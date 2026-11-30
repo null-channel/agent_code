@@ -180,8 +180,9 @@ Common fields, then fields by `kind`.
 
 The common fields above are the complete set for version 1; anything new goes
 into a kind's own fields. `turn_id` is always present: an item that arrives
-when no turn is running is attached to the most recent turn, so a client must
-accept `item.started` for a turn that has already completed.
+when no turn is running is attached to the most recent turn that has not been
+rewound, so a client must accept `item.started` for a turn that has already
+completed.
 
 Tool content blocks:
 
@@ -207,7 +208,8 @@ Content blocks in a user message:
 
 The server passes these blocks to the driver unchanged, and the driver turns
 them into whatever its harness takes. A client sending an image includes
-`data`. The server may leave `data` out of an image when it sends items in
+`data`; an input image without it is `invalid_params`. The server may leave
+`data` out of an image when it sends items in
 snapshots, replays, pages and events; `session/item` returns the item in full.
 
 ### Request
@@ -297,7 +299,7 @@ with a different method or different params is `invalid_params`.
 | `session/set_config` | operate | `{session_id, key, value}` for model, effort, permission mode and driver-defined options. |
 | `session/subscribe` | read | Snapshot or replay, then live events (section 8). |
 | `session/unsubscribe` | read | Stop receiving a session's events. |
-| `session/items` | read | Page older items: `{session_id, before_turn, limit}`. |
+| `session/items` | read | Page older items: `{session_id, before_item, limit}` or `{session_id, before_turn, limit}`. |
 | `session/item` | read | One item in full, including image data: `{session_id, item_id}`. |
 | `turn/start` | operate | `{session_id, input: [content blocks]}`. Error `-32004` if a turn is running. |
 | `turn/steer` | operate | Add input to the running turn. Needs the `steer` capability. |
@@ -322,7 +324,8 @@ generated `ClientMethods` type.
 `workspace/diff` takes `from` as the state before that turn and `to` as the
 state after it; `workspace/revert` restores the state before `to_turn`, undoing
 that turn and every later one; `session/fork` keeps the given turn and
-everything before it.
+everything before it. Without a turn, a fork starts from the latest completed
+turn that has not been rewound; forking at a rewound turn is `invalid_state`.
 
 ## 7. Events
 
@@ -347,7 +350,7 @@ Session scope:
 | `turns.rewound` | yes | `{turn_ids, rewound_at}`: a revert removed these turns from the conversation |
 | `item.started` | yes | `item` |
 | `item.delta` | no | `{item_id, channel, text}`; append `text` to the channel. Channels: `text`, `output` |
-| `item.updated` | yes | `{item_id, patch}` where patch is `{status?, body?}`. A present `body` is the item's complete kind-specific fields, including text streamed so far; the client replaces the body and nothing else |
+| `item.updated` | no | `{item_id, patch}` where patch is `{status?, body?}`. A present `body` is the item's complete kind-specific fields, including text streamed so far; the client replaces the body and nothing else. Not stored: a reconnecting client gets in-progress items from `in_flight` |
 | `item.completed` | yes | full `item`. A final status always arrives this way, never in `item.updated` |
 | `request.opened` | yes | `request` |
 | `request.resolved` | yes | `request`, now `resolved` or `expired` |
@@ -382,6 +385,10 @@ Server scope (after `server/subscribe`), all ephemeral:
   or under the client's `window.max_bytes`, the server returns fewer turns
   with `has_older: true`, leaves image data out of items, or answers with a
   snapshot where a replay would be too large.
+- The oldest turn in a snapshot or a page may be partial, holding only its
+  most recent items, so one very large turn can still be delivered. Whenever
+  `has_older` is true the client pages further back with `session/items` and
+  `before_item` set to the oldest item it holds.
 - `in_flight` holds items still in progress with the text accumulated so far,
   so a client joining mid-stream shows the partial message and then applies
   deltas. An item appears in `items` or in `in_flight`, never both. Both modes

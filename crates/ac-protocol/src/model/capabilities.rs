@@ -229,7 +229,13 @@ pub struct ConfigChoice {
 /// There is one number variant, so a value written by a JavaScript client
 /// (where `1` and `1.0` are the same number) compares equal to the value the
 /// server stores. A number with no fractional part is written without one.
-#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
+///
+/// Readers also accept any other JSON value (an array, an object, `null`
+/// inside a list) as [`ConfigValue::Other`] and write it back unchanged, so a
+/// value kind added later never makes a session unparseable. Writers in
+/// protocol version 1 send only booleans, numbers and strings, which is all
+/// the schema lists.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum ConfigValue {
     /// A boolean.
@@ -238,6 +244,24 @@ pub enum ConfigValue {
     Number(f64),
     /// A string.
     String(String),
+    /// Any other JSON value, kept as received.
+    Other(serde_json::Value),
+}
+
+impl JsonSchema for ConfigValue {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "ConfigValue".into()
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "A config value: a string, boolean or number.\n\nOne number type, so `1` and `1.0` are equal. Readers must also accept any other JSON value (a kind added later) and keep it unchanged.",
+            "anyOf": [
+                { "description": "A boolean.", "type": "boolean" },
+                { "description": "A number.", "type": "number" },
+                { "description": "A string.", "type": "string" }
+            ]
+        })
+    }
 }
 
 impl Serialize for ConfigValue {
@@ -252,6 +276,7 @@ impl Serialize for ConfigValue {
             }
             Self::Number(n) => s.serialize_f64(*n),
             Self::String(v) => s.serialize_str(v),
+            Self::Other(v) => v.serialize(s),
         }
     }
 }

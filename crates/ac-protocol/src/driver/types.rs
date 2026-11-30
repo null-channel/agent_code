@@ -21,7 +21,8 @@ use crate::{open_enum, open_union};
 ///
 /// Drivers never emit `user_message` items (the server records those for
 /// `turn/start` and `turn/steer`). An item emitted while no turn is running
-/// is attached to the most recent turn.
+/// is attached to the most recent turn that has not been rewound; if there is
+/// none, the server holds it until the next turn starts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DriverItem {
     /// Driver-local item id, unique within the driver session.
@@ -39,12 +40,14 @@ pub struct DriverItem {
 }
 
 impl DriverItem {
-    /// Normalises the item of an `item_completed` event: a status still
-    /// `in_progress` (or absent, which reads as `in_progress`) becomes
-    /// `completed`. Other statuses, including unknown ones, are kept. The
-    /// server applies this to every `item_completed`.
+    /// Normalises the item of an `item_completed` event, which is final
+    /// regardless of what it says: any status that is not a known final
+    /// status (`in_progress`, an absent status, which reads as `in_progress`,
+    /// or an unknown one) becomes `completed`. `completed`, `failed` and
+    /// `cancelled` are kept. The server applies this to every
+    /// `item_completed`.
     pub fn normalize_completed(&mut self) {
-        if self.status == ItemStatus::InProgress {
+        if !self.status.is_final() {
             self.status = ItemStatus::Completed;
         }
     }

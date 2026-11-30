@@ -53,7 +53,9 @@ fn every_object_field_accepts_an_empty_array() {
                 continue;
             }
             for (key, (prop, _)) in common::properties_of(&parts, &defs) {
-                if common::is_opaque(&prop) {
+                // Opaque values, and values whose schema admits no object
+                // (`ConfigValue` keeps any JSON as `Other`), are not objects.
+                if common::is_opaque(&prop) || !admits_object(&prop, &defs) {
                     continue;
                 }
                 let mut with_object = inst.clone();
@@ -76,6 +78,34 @@ fn every_object_field_accepts_an_empty_array() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(checked > 50, "only {checked} fields checked");
+}
+
+/// True when a schema can describe a JSON object.
+fn admits_object(s: &Value, defs: &serde_json::Map<String, Value>) -> bool {
+    let Some(o) = s.as_object() else {
+        return s == &Value::Bool(true);
+    };
+    if o.contains_key("properties")
+        || o.contains_key("additionalProperties")
+        || o.contains_key("x-open-union")
+    {
+        return true;
+    }
+    match o.get("type") {
+        Some(Value::String(t)) if t == "object" => return true,
+        Some(Value::Array(ts)) if ts.iter().any(|t| t == "object") => return true,
+        _ => {}
+    }
+    if let Some(r) = o.get("$ref").and_then(Value::as_str)
+        && admits_object(common::resolve(defs, r), defs)
+    {
+        return true;
+    }
+    ["anyOf", "oneOf", "allOf"].iter().any(|k| {
+        o.get(*k)
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.iter().any(|m| admits_object(m, defs)))
+    })
 }
 
 /// Payloads exactly as a Lua client would encode them.

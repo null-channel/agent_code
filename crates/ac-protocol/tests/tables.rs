@@ -88,7 +88,7 @@ const DOCUMENTED_EVENTS: &[(&str, &str, Durability)] = &[
     ("turns.rewound", "session", Durability::Durable),
     ("item.started", "session", Durability::Durable),
     ("item.delta", "session", Durability::Ephemeral),
-    ("item.updated", "session", Durability::Durable),
+    ("item.updated", "session", Durability::Ephemeral),
     ("item.completed", "session", Durability::Durable),
     ("request.opened", "session", Durability::Durable),
     ("request.resolved", "session", Durability::Durable),
@@ -213,4 +213,9 @@ fn durable_events_carry_seq_in_examples() {
     }))
     .unwrap();
     assert_eq!(delta.durability(), Some(Durability::Ephemeral));
+    let update: EventPayload = serde_json::from_value(serde_json::json!({
+        "type": "item.updated", "data": {"item_id": "itm_1", "patch": {}}
+    }))
+    .unwrap();
+    assert_eq!(update.durability(), Some(Durability::Ephemeral));
 }

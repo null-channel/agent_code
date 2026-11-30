@@ -4,9 +4,20 @@
 //! Message size: the server never emits a message over
 //! [`MAX_MESSAGE_BYTES`](crate::framing::MAX_MESSAGE_BYTES), or over the
 //! client's `window.max_bytes` when smaller. To stay under it, it returns
-//! fewer turns (with `has_older: true`), leaves out image data in
+//! fewer items (with `has_older: true`), leaves out image data in
 //! `user_message` items (fetch the full item with `session/item`), or falls
 //! back from a replay to a snapshot.
+//!
+//! Partial turns: a snapshot and a `session/items` page shrink at item
+//! granularity, not only by whole turns, so the newest items are always
+//! deliverable however large one turn is. The oldest turn included may
+//! therefore be partial (only its most recent items). `has_older` is true
+//! whenever older items or turns exist; the client pages further back with
+//! `session/items` and `before_item` set to the oldest item id it holds.
+//!
+//! In-progress items: their current state comes from `in_flight` (in both
+//! subscribe modes), never from replayed events. `item.updated` and
+//! `item.delta` are ephemeral and are not replayed.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -56,9 +67,11 @@ open_union! {
     /// after the response (deltas included) applies on top of it.
     ///
     /// The server never makes this response larger than `MAX_MESSAGE_BYTES`
-    /// (or `window.max_bytes`): it returns fewer turns with
-    /// `has_older: true`, leaves out image data, or sends a snapshot instead
-    /// of a replay that would be too large. A client that meets a mode it
+    /// (or `window.max_bytes`): it returns fewer items with
+    /// `has_older: true` (the oldest turn included may then be partial),
+    /// leaves out image data, or sends a snapshot instead of a replay that
+    /// would be too large. The state of items still in progress comes from
+    /// `in_flight`, never from replayed events. A client that meets a mode it
     /// does not know subscribes again without `after_seq`.
     #[tag = "mode"]
     pub enum SessionSubscribeResult {
@@ -86,15 +99,21 @@ impl SessionSubscribeResult {
 /// Apply `events` in order, then replace the client's copy of each item in
 /// `in_flight`; deltas and other events that arrive after the response apply
 /// on top. Items in replayed events may have their image data left out.
+///
+/// The replay holds only durable events, so it never contains `item.updated`
+/// or `item.delta`: the state of items still in progress comes from
+/// `in_flight` alone. When the replay would exceed the size limit, the server
+/// sends a snapshot instead (whose oldest turn may be partial; see
+/// `SessionSnapshot`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionReplay {
     /// The missing durable events, in `seq` order, starting at
     /// `after_seq + 1`. Empty when the client is up to date.
     pub events: Vec<Event>,
     /// Every item still in progress, with everything accumulated so far
-    /// (including delta text the client may have missed while away). Each
+    /// (including updates and delta text the client missed while away). Each
     /// replaces the client's copy of that item. Same meaning as in the
-    /// snapshot.
+    /// snapshot. The only source of in-progress state in a replay.
     #[serde(default, deserialize_with = "crate::util::null_default")]
     pub in_flight: Vec<Item>,
     /// The `seq` of the last durable event.
@@ -105,24 +124,33 @@ pub struct SessionReplay {
 /// client held for the session; events that arrive after the response
 /// (deltas included) apply on top of it. Items may have their image data
 /// left out.
+///
+/// Also the fallback when a replay would be too large. To stay under the size
+/// limit the server includes fewer items, newest first, so the oldest turn
+/// included may be partial (only its most recent items); `has_older` is then
+/// true and the client pages back with `session/items` and `before_item` set
+/// to the oldest item id it holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionSnapshot {
     /// The session.
     pub session: Session,
     /// The most recent `window.turns` turns, oldest first (fewer when the
-    /// size limit requires it). Rewound turns are included.
+    /// size limit requires it). Rewound turns are included. The oldest may be
+    /// partial: only its most recent items are in `items`.
     pub turns: Vec<Turn>,
     /// Items of those turns that are no longer in progress, in creation
-    /// order.
+    /// order: the newest ones, as many as fit.
     pub items: Vec<Item>,
     /// Requests of those turns plus every request still open, oldest first.
     pub requests: Vec<Request>,
     /// Every item still in progress, with everything accumulated so far.
-    /// Not repeated in `items`. Later deltas apply to these.
+    /// Not repeated in `items`. Later deltas and updates apply to these.
     pub in_flight: Vec<Item>,
     /// The `seq` of the last durable event the snapshot includes.
     pub last_seq: u64,
-    /// True when older turns exist; page them with `session/items`.
+    /// True whenever older items or turns exist (including older items of a
+    /// partial oldest turn); page them with `session/items` and
+    /// `before_item` set to the oldest item id the client holds.
     pub has_older: bool,
 }
 
@@ -137,32 +165,45 @@ pub struct SessionUnsubscribeParams {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionUnsubscribeResult {}
 
-/// Params of `session/items`: page turns older than a given one.
+/// Params of `session/items`: page history older than a given turn or item.
+///
+/// Exactly one of `before_turn` and `before_item` must be set; neither or
+/// both is `invalid_params`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionItemsParams {
     /// The session.
     pub session_id: SessionId,
-    /// Return turns before this one (usually the oldest turn the client
-    /// has).
-    pub before_turn: TurnId,
+    /// Return turns before this one. Absent when `before_item` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_turn: Option<TurnId>,
+    /// Return items older than this one (usually the oldest item the client
+    /// holds), with the turns they belong to, including the rest of this
+    /// item's own turn. Absent when `before_turn` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_item: Option<ItemId>,
     /// Maximum turns to return. Absent for 50.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
 }
 
-/// Result of `session/items`. Like the snapshot, never larger than
-/// `MAX_MESSAGE_BYTES`: the server returns fewer turns (with `has_older`)
-/// or leaves out image data to stay under it.
+/// Result of `session/items`: the newest window of what is older than the
+/// cursor. Like the snapshot, never larger than `MAX_MESSAGE_BYTES`: the
+/// server returns fewer items (with `has_older`) or leaves out image data to
+/// stay under it, so the oldest turn included may be partial (only its most
+/// recent items). At least the newest older item is always delivered.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionItemsResult {
-    /// Up to `limit` turns immediately before `before_turn`, oldest first.
-    /// Rewound turns are included.
+    /// The turns the returned items belong to, oldest first, at most
+    /// `limit`. With `before_item`, the first is (or ends with) that item's
+    /// own turn when it has older items. Rewound turns are included.
     pub turns: Vec<Turn>,
-    /// Every item of those turns, in creation order.
+    /// The returned items, in creation order: the newest items older than
+    /// the cursor, as many as fit.
     pub items: Vec<Item>,
     /// Every request of those turns, oldest first.
     pub requests: Vec<Request>,
-    /// True when still older turns exist.
+    /// True whenever older items or turns exist; page on with `before_item`
+    /// set to the oldest item id the client now holds.
     pub has_older: bool,
 }
 

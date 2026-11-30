@@ -38,7 +38,7 @@
     },
     {
       "data": "ItemUpdatedData",
-      "durability": "durable",
+      "durability": "ephemeral",
       "name": "item.updated",
       "scope": "session"
     },

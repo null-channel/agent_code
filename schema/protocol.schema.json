@@ -885,7 +885,6 @@
         },
         {
           "description": "A number.",
-          "format": "double",
           "type": "number"
         },
         {
@@ -893,7 +892,7 @@
           "type": "string"
         }
       ],
-      "description": "A config value: a string, boolean or number.\n\nThere is one number variant, so a value written by a JavaScript client\n(where `1` and `1.0` are the same number) compares equal to the value the\nserver stores. A number with no fractional part is written without one."
+      "description": "A config value: a string, boolean or number.\n\nOne number type, so `1` and `1.0` are equal. Readers must also accept any other JSON value (a kind added later) and keep it unchanged."
     },
     "ContentBlock": {
       "anyOf": [
@@ -1791,7 +1790,7 @@
           "x-unknown-variant": true
         }
       ],
-      "description": "An item as a driver reports it: the same kind-specific body as\n[`crate::model::Item`], with driver-local ids. The server assigns the\nitem id, turn, timestamps and sequence numbers.\n\nDrivers never emit `user_message` items (the server records those for\n`turn/start` and `turn/steer`). An item emitted while no turn is running\nis attached to the most recent turn.",
+      "description": "An item as a driver reports it: the same kind-specific body as\n[`crate::model::Item`], with driver-local ids. The server assigns the\nitem id, turn, timestamps and sequence numbers.\n\nDrivers never emit `user_message` items (the server records those for\n`turn/start` and `turn/steer`). An item emitted while no turn is running\nis attached to the most recent turn that has not been rewound; if there is\nnone, the server holds it until the next turn starts.",
       "properties": {
         "id": {
           "description": "Driver-local item id, unique within the driver session.",
@@ -2370,7 +2369,7 @@
           "type": "object"
         },
         {
-          "description": "Fields of an item in progress changed.",
+          "description": "Fields of an item in progress changed. Ephemeral: not stored and not\nreplayed; a client that missed it gets the item's current state from\n`in_flight` or from `item.completed`.",
           "properties": {
             "data": {
               "$ref": "#/$defs/ItemUpdatedData"
@@ -2748,7 +2747,7 @@
           "type": "object"
         },
         {
-          "description": "Fields of an item in progress changed.",
+          "description": "Fields of an item in progress changed. Ephemeral: not stored and not\nreplayed; a client that missed it gets the item's current state from\n`in_flight` or from `item.completed`.",
           "properties": {
             "data": {
               "$ref": "#/$defs/ItemUpdatedData"
@@ -3754,7 +3753,7 @@
         },
         "turn_id": {
           "$ref": "#/$defs/TurnId",
-          "description": "The turn the item belongs to. Always set: an item a driver emits while\nno turn is running is attached to the most recent turn, so clients\nmust accept `item.started` for a turn that has already completed. A\nnotice the server creates between turns (such as `files_reverted`) is\nrecorded when the next turn starts, in that turn."
+          "description": "The turn the item belongs to. Always set: an item a driver emits while\nno turn is running is attached to the most recent turn that has not\nbeen rewound, so clients must accept `item.started` for a turn that has\nalready completed; if no such turn exists, the server holds the item\nuntil the next turn starts and records it there. A\nnotice the server creates between turns (such as `files_reverted`) is\nrecorded when the next turn starts, in that turn."
         }
       },
       "required": [
@@ -3923,7 +3922,7 @@
       "properties": {
         "item": {
           "$ref": "#/$defs/DriverItem",
-          "description": "The full, final item, delta-fed text included. A status still\n`in_progress` is read as `completed`\n([`DriverItem::normalize_completed`])."
+          "description": "The full, final item, delta-fed text included. Final regardless: a\nstatus that is not `completed`, `failed` or `cancelled` (including an\nunknown one) is read as `completed`\n([`DriverItem::normalize_completed`])."
         }
       },
       "required": [
@@ -3984,7 +3983,7 @@
       "x-id-prefix": "itm_"
     },
     "ItemPatch": {
-      "description": "A change to an item in progress (`item.updated`, driver `item_updated`).\n\nEach present member replaces the item's current value; absent members are\nunchanged. `body`, when present, replaces every kind-specific field at\nonce (its `kind` must equal the item's), so fields can be cleared by\nleaving them out of the new body.\n\nFrom the server (`item.updated`) `body` is always complete, including the\ntext accumulated from deltas: a client replaces the body\n([`Item::apply_patch`]). From a driver (`item_updated`) an empty `text` of\nan `agent_message` or `reasoning` body, or an empty `output` of a\n`terminal` block, means \"keep what has accumulated\"\n([`Item::merge_driver_patch`]); drivers leave those fields empty unless\nthey mean to replace them.",
+      "description": "A change to an item in progress (`item.updated`, driver `item_updated`).\n\nEach present member replaces the item's current value; absent members are\nunchanged. `body`, when present, replaces every kind-specific field at\nonce (its `kind` must equal the item's), so fields can be cleared by\nleaving them out of the new body.\n\nFrom the server (`item.updated`) `body` is always complete, including the\ntext accumulated from deltas: a client replaces the body\n([`Item::apply_patch`]).\n\nFrom a driver (`item_updated`), the body still replaces every field: in\nparticular a tool call's `content` always replaces the whole list, so a\ndriver resends every block it wants kept (an empty `content` clears it).\n\"Empty means keep what has accumulated\" applies only to two fields\n([`Item::merge_driver_patch`]):\n\n- an empty `text` of an `agent_message` or `reasoning` body;\n- an empty `output` of a `terminal` block, and only when the patch has\n  the same number of terminal blocks as the current body with the same\n  `command` values in the same order. Otherwise the patch applies as\n  given.\n\nDrivers leave those fields empty unless they mean to replace them.",
       "properties": {
         "body": {
           "anyOf": [
@@ -4016,7 +4015,7 @@
       "properties": {
         "item": {
           "$ref": "#/$defs/Item",
-          "description": "The new item, usually `in_progress`. Its turn may already have\ncompleted (an item the driver emitted between turns is attached to the\nmost recent turn)."
+          "description": "The new item, usually `in_progress`. Its turn may already have\ncompleted (an item the driver emitted between turns is attached to the\nmost recent turn that has not been rewound)."
         }
       },
       "required": [
@@ -4029,7 +4028,7 @@
       "properties": {
         "item": {
           "$ref": "#/$defs/DriverItem",
-          "description": "The item, in the current turn (or, when none is running, attached by\nthe server to the most recent turn). Never a `user_message`."
+          "description": "The item, in the current turn (or, when none is running, attached by\nthe server to the most recent turn that has not been rewound, or held\nuntil the next turn when there is none). Never a `user_message`."
         }
       },
       "required": [
@@ -4056,7 +4055,7 @@
       "x-open-enum": true
     },
     "ItemUpdatedData": {
-      "description": "Data of `item.updated`.",
+      "description": "Data of `item.updated`. The event is ephemeral (no `seq`, not stored):\nreplays never contain it, and the state of an item in progress after a\n(re)subscribe comes from `in_flight`. Storing the full accumulated body on\nevery update would add nothing to a replay and grow the log quadratically.",
       "properties": {
         "item_id": {
           "$ref": "#/$defs/ItemId",
@@ -6103,7 +6102,7 @@
       "type": "object"
     },
     "SessionForkParams": {
-      "description": "Params of `session/fork`. Needs the `fork` capability. The new session's\n`forked_from` names the original and the turn.",
+      "description": "Params of `session/fork`. Needs the `fork` capability. The new session's\n`forked_from` names the original and the turn. Forking at a rewound turn\nis `invalid_state`.",
       "properties": {
         "idempotency_key": {
           "description": "Makes a repeat return the first result.",
@@ -6132,7 +6131,7 @@
               "type": "null"
             }
           ],
-          "description": "The new session contains this turn and everything before it. Absent\nfor the latest completed turn."
+          "description": "The new session contains this turn and everything before it. Absent\nfor the latest completed turn that has not been rewound. A rewound\nturn gives `invalid_state`."
         },
         "workspace": {
           "anyOf": [
@@ -6228,11 +6227,29 @@
       "type": "object"
     },
     "SessionItemsParams": {
-      "description": "Params of `session/items`: page turns older than a given one.",
+      "description": "Params of `session/items`: page history older than a given turn or item.\n\nExactly one of `before_turn` and `before_item` must be set; neither or\nboth is `invalid_params`.",
       "properties": {
+        "before_item": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Return items older than this one (usually the oldest item the client\nholds), with the turns they belong to, including the rest of this\nitem's own turn. Absent when `before_turn` is set."
+        },
         "before_turn": {
-          "$ref": "#/$defs/TurnId",
-          "description": "Return turns before this one (usually the oldest turn the client\nhas)."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TurnId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Return turns before this one. Absent when `before_item` is set."
         },
         "limit": {
           "description": "Maximum turns to return. Absent for 50.",
@@ -6249,20 +6266,19 @@
         }
       },
       "required": [
-        "session_id",
-        "before_turn"
+        "session_id"
       ],
       "type": "object"
     },
     "SessionItemsResult": {
-      "description": "Result of `session/items`. Like the snapshot, never larger than\n`MAX_MESSAGE_BYTES`: the server returns fewer turns (with `has_older`)\nor leaves out image data to stay under it.",
+      "description": "Result of `session/items`: the newest window of what is older than the\ncursor. Like the snapshot, never larger than `MAX_MESSAGE_BYTES`: the\nserver returns fewer items (with `has_older`) or leaves out image data to\nstay under it, so the oldest turn included may be partial (only its most\nrecent items). At least the newest older item is always delivered.",
       "properties": {
         "has_older": {
-          "description": "True when still older turns exist.",
+          "description": "True whenever older items or turns exist; page on with `before_item`\nset to the oldest item id the client now holds.",
           "type": "boolean"
         },
         "items": {
-          "description": "Every item of those turns, in creation order.",
+          "description": "The returned items, in creation order: the newest items older than\nthe cursor, as many as fit.",
           "items": {
             "$ref": "#/$defs/Item"
           },
@@ -6276,7 +6292,7 @@
           "type": "array"
         },
         "turns": {
-          "description": "Up to `limit` turns immediately before `before_turn`, oldest first.\nRewound turns are included.",
+          "description": "The turns the returned items belong to, oldest first, at most\n`limit`. With `before_item`, the first is (or ends with) that item's\nown turn when it has older items. Rewound turns are included.",
           "items": {
             "$ref": "#/$defs/Turn"
           },
@@ -6455,7 +6471,7 @@
       "type": "object"
     },
     "SessionReplay": {
-      "description": "The `replay` form of the subscribe result.\n\nApply `events` in order, then replace the client's copy of each item in\n`in_flight`; deltas and other events that arrive after the response apply\non top. Items in replayed events may have their image data left out.",
+      "description": "The `replay` form of the subscribe result.\n\nApply `events` in order, then replace the client's copy of each item in\n`in_flight`; deltas and other events that arrive after the response apply\non top. Items in replayed events may have their image data left out.\n\nThe replay holds only durable events, so it never contains `item.updated`\nor `item.delta`: the state of items still in progress comes from\n`in_flight` alone. When the replay would exceed the size limit, the server\nsends a snapshot instead (whose oldest turn may be partial; see\n`SessionSnapshot`).",
       "properties": {
         "events": {
           "description": "The missing durable events, in `seq` order, starting at\n`after_seq + 1`. Empty when the client is up to date.",
@@ -6466,7 +6482,7 @@
         },
         "in_flight": {
           "default": [],
-          "description": "Every item still in progress, with everything accumulated so far\n(including delta text the client may have missed while away). Each\nreplaces the client's copy of that item. Same meaning as in the\nsnapshot.",
+          "description": "Every item still in progress, with everything accumulated so far\n(including updates and delta text the client missed while away). Each\nreplaces the client's copy of that item. Same meaning as in the\nsnapshot. The only source of in-progress state in a replay.",
           "items": {
             "$ref": "#/$defs/Item"
           },
@@ -6535,21 +6551,21 @@
       "type": "object"
     },
     "SessionSnapshot": {
-      "description": "The `snapshot` form of the subscribe result. It replaces everything the\nclient held for the session; events that arrive after the response\n(deltas included) apply on top of it. Items may have their image data\nleft out.",
+      "description": "The `snapshot` form of the subscribe result. It replaces everything the\nclient held for the session; events that arrive after the response\n(deltas included) apply on top of it. Items may have their image data\nleft out.\n\nAlso the fallback when a replay would be too large. To stay under the size\nlimit the server includes fewer items, newest first, so the oldest turn\nincluded may be partial (only its most recent items); `has_older` is then\ntrue and the client pages back with `session/items` and `before_item` set\nto the oldest item id it holds.",
       "properties": {
         "has_older": {
-          "description": "True when older turns exist; page them with `session/items`.",
+          "description": "True whenever older items or turns exist (including older items of a\npartial oldest turn); page them with `session/items` and\n`before_item` set to the oldest item id the client holds.",
           "type": "boolean"
         },
         "in_flight": {
-          "description": "Every item still in progress, with everything accumulated so far.\nNot repeated in `items`. Later deltas apply to these.",
+          "description": "Every item still in progress, with everything accumulated so far.\nNot repeated in `items`. Later deltas and updates apply to these.",
           "items": {
             "$ref": "#/$defs/Item"
           },
           "type": "array"
         },
         "items": {
-          "description": "Items of those turns that are no longer in progress, in creation\norder.",
+          "description": "Items of those turns that are no longer in progress, in creation\norder: the newest ones, as many as fit.",
           "items": {
             "$ref": "#/$defs/Item"
           },
@@ -6573,7 +6589,7 @@
           "description": "The session."
         },
         "turns": {
-          "description": "The most recent `window.turns` turns, oldest first (fewer when the\nsize limit requires it). Rewound turns are included.",
+          "description": "The most recent `window.turns` turns, oldest first (fewer when the\nsize limit requires it). Rewound turns are included. The oldest may be\npartial: only its most recent items are in `items`.",
           "items": {
             "$ref": "#/$defs/Turn"
           },
@@ -6699,7 +6715,7 @@
           "x-unknown-variant": true
         }
       ],
-      "description": "Result of `session/subscribe`, tagged by `mode`. Live events with\n`seq > last_seq` follow the response, and every event that arrives\nafter the response (deltas included) applies on top of it.\n\nThe server never makes this response larger than `MAX_MESSAGE_BYTES`\n(or `window.max_bytes`): it returns fewer turns with\n`has_older: true`, leaves out image data, or sends a snapshot instead\nof a replay that would be too large. A client that meets a mode it\ndoes not know subscribes again without `after_seq`.\n\nOpen union tagged by `mode`: readers must accept tags not listed here.",
+      "description": "Result of `session/subscribe`, tagged by `mode`. Live events with\n`seq > last_seq` follow the response, and every event that arrives\nafter the response (deltas included) applies on top of it.\n\nThe server never makes this response larger than `MAX_MESSAGE_BYTES`\n(or `window.max_bytes`): it returns fewer items with\n`has_older: true` (the oldest turn included may then be partial),\nleaves out image data, or sends a snapshot instead of a replay that\nwould be too large. The state of items still in progress comes from\n`in_flight`, never from replayed events. A client that meets a mode it\ndoes not know subscribes again without `after_seq`.\n\nOpen union tagged by `mode`: readers must accept tags not listed here.",
       "x-open-union": "mode"
     },
     "SessionSummary": {
@@ -7745,7 +7761,7 @@
           ]
         },
         "input": {
-          "description": "The prompt. `image` blocks need the `images` capability and must\ninclude `data`. The server records the blocks as the turn's\n`user_message` item and passes them to the driver unchanged.",
+          "description": "The prompt. `image` blocks need the `images` capability and must\ninclude `data`; an image without `data` is `invalid_params`. The\nserver records the blocks as the turn's\n`user_message` item and passes them to the driver unchanged.",
           "items": {
             "$ref": "#/$defs/ContentBlock"
           },
@@ -7830,7 +7846,7 @@
           ]
         },
         "input": {
-          "description": "Input to add to the running turn. The server records it as a new\n`user_message` item in that turn and passes it to the driver\nunchanged.",
+          "description": "Input to add to the running turn. The server records it as a new\n`user_message` item in that turn and passes it to the driver\nunchanged. As for `turn/start`, an `image` block without `data` is\n`invalid_params`.",
           "items": {
             "$ref": "#/$defs/ContentBlock"
           },

@@ -28,11 +28,21 @@ use crate::model::item::{DeltaChannel, Item, ItemBody, ItemStatus};
 ///
 /// From the server (`item.updated`) `body` is always complete, including the
 /// text accumulated from deltas: a client replaces the body
-/// ([`Item::apply_patch`]). From a driver (`item_updated`) an empty `text` of
-/// an `agent_message` or `reasoning` body, or an empty `output` of a
-/// `terminal` block, means "keep what has accumulated"
-/// ([`Item::merge_driver_patch`]); drivers leave those fields empty unless
-/// they mean to replace them.
+/// ([`Item::apply_patch`]).
+///
+/// From a driver (`item_updated`), the body still replaces every field: in
+/// particular a tool call's `content` always replaces the whole list, so a
+/// driver resends every block it wants kept (an empty `content` clears it).
+/// "Empty means keep what has accumulated" applies only to two fields
+/// ([`Item::merge_driver_patch`]):
+///
+/// - an empty `text` of an `agent_message` or `reasoning` body;
+/// - an empty `output` of a `terminal` block, and only when the patch has
+///   the same number of terminal blocks as the current body with the same
+///   `command` values in the same order. Otherwise the patch applies as
+///   given.
+///
+/// Drivers leave those fields empty unless they mean to replace them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ItemPatch {
     /// The new status. Absent when unchanged. A final status normally
@@ -79,11 +89,17 @@ impl ItemPatch {
     }
 }
 
-/// Merges a driver's patch body into the current body: the patch replaces
-/// every field, except that an empty `text` (agent message, reasoning) and an
-/// empty `output` of a `terminal` block keep the current value. Terminal
-/// blocks are matched in order: the n-th terminal block of the patch takes
-/// its output from the n-th terminal block of the current body.
+/// Merges a driver's patch body into the current body. The patch replaces
+/// every field (a tool call's `content` replaces the whole list), except:
+///
+/// - an empty `text` of an agent message or reasoning body keeps the current
+///   text;
+/// - an empty `output` of a `terminal` block keeps the current output of the
+///   matching block, but only when the patch's terminal blocks match the
+///   current ones exactly: the same number, with the same `command` values in
+///   the same order (other blocks in between do not matter). Otherwise the
+///   patch applies as given, so one command's output never moves under
+///   another.
 ///
 /// Bodies of different kinds are not merged: the patch is returned as is
 /// (callers check the kind first).
@@ -96,14 +112,22 @@ pub fn merge_driver_body(current: &ItemBody, mut patch: ItemBody) -> ItemBody {
             new.text.clone_from(&cur.text);
         }
         (ItemBody::ToolCall(cur), ItemBody::ToolCall(new)) => {
-            let mut current_terminals = cur.content.iter().filter_map(|c| match c {
-                ToolContent::Terminal(t) => Some(t),
-                _ => None,
-            });
-            for block in &mut new.content {
-                if let ToolContent::Terminal(t) = block {
-                    let matching: Option<&ToolTerminal> = current_terminals.next();
-                    if let Some(old) = matching.filter(|_| t.output.is_empty()) {
+            let current: Vec<&ToolTerminal> = terminals(&cur.content).collect();
+            let same_commands = {
+                let patch: Vec<&ToolTerminal> = terminals(&new.content).collect();
+                patch.len() == current.len()
+                    && patch
+                        .iter()
+                        .zip(&current)
+                        .all(|(p, c)| p.command == c.command)
+            };
+            if same_commands {
+                let mut olds = current.into_iter();
+                for block in &mut new.content {
+                    if let ToolContent::Terminal(t) = block
+                        && let Some(old) = olds.next()
+                        && t.output.is_empty()
+                    {
                         t.output.clone_from(&old.output);
                     }
                 }
@@ -112,6 +136,14 @@ pub fn merge_driver_body(current: &ItemBody, mut patch: ItemBody) -> ItemBody {
         _ => {}
     }
     patch
+}
+
+/// The terminal blocks of a tool call's content, in order.
+fn terminals(content: &[ToolContent]) -> impl Iterator<Item = &ToolTerminal> {
+    content.iter().filter_map(|c| match c {
+        ToolContent::Terminal(t) => Some(t),
+        _ => None,
+    })
 }
 
 impl Item {

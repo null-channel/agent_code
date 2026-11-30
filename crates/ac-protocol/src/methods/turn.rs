@@ -13,7 +13,8 @@ pub struct TurnStartParams {
     /// The session. Fails with `conflict` (-32004) while a turn is running.
     pub session_id: SessionId,
     /// The prompt. `image` blocks need the `images` capability and must
-    /// include `data`. The server records the blocks as the turn's
+    /// include `data`; an image without `data` is `invalid_params`. The
+    /// server records the blocks as the turn's
     /// `user_message` item and passes them to the driver unchanged.
     pub input: Vec<ContentBlock>,
     /// Makes a repeat return the first result.
@@ -36,7 +37,8 @@ pub struct TurnSteerParams {
     pub session_id: SessionId,
     /// Input to add to the running turn. The server records it as a new
     /// `user_message` item in that turn and passes it to the driver
-    /// unchanged.
+    /// unchanged. As for `turn/start`, an `image` block without `data` is
+    /// `invalid_params`.
     pub input: Vec<ContentBlock>,
     /// Makes a repeat return the first result.
     #[serde(default, skip_serializing_if = "Option::is_none")]

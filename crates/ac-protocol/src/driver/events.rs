@@ -10,10 +10,12 @@
 //!   starts one by itself, and emits `turn_started` only in answer to it.
 //! - Drivers never emit `user_message` items; the server records them.
 //! - An item emitted while no turn is running is attached by the server to
-//!   the most recent turn.
+//!   the most recent turn that has not been rewound; if there is none, the
+//!   server holds it until the next turn starts.
 //! - `item_updated` patches may leave delta-fed fields empty to keep what
 //!   has accumulated (see [`ItemPatch`]).
-//! - `item_completed` with an item still `in_progress` is treated as
+//! - `item_completed` is final regardless: an item whose status is not a
+//!   known final status (`in_progress`, absent or unknown) is treated as
 //!   `completed` ([`DriverItem::normalize_completed`]).
 //! - `usage` and `turn_completed` carry per-turn figures, never running
 //!   session totals.
@@ -96,7 +98,8 @@ pub struct TurnStartedEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ItemStartedEvent {
     /// The item, in the current turn (or, when none is running, attached by
-    /// the server to the most recent turn). Never a `user_message`.
+    /// the server to the most recent turn that has not been rewound, or held
+    /// until the next turn when there is none). Never a `user_message`.
     pub item: DriverItem,
 }
 
@@ -128,8 +131,9 @@ pub struct ItemUpdatedEvent {
 /// Data of `item_completed`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ItemCompletedEvent {
-    /// The full, final item, delta-fed text included. A status still
-    /// `in_progress` is read as `completed`
+    /// The full, final item, delta-fed text included. Final regardless: a
+    /// status that is not `completed`, `failed` or `cancelled` (including an
+    /// unknown one) is read as `completed`
     /// ([`DriverItem::normalize_completed`]).
     pub item: DriverItem,
 }

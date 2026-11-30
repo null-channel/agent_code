@@ -140,8 +140,10 @@ events! {
     ItemStarted = "item.started" as ITEM_STARTED, "session", Durable, ItemStartedData;
     /// Streaming text or output for an item in progress.
     ItemDelta = "item.delta" as ITEM_DELTA, "session", Ephemeral, ItemDeltaData;
-    /// Fields of an item in progress changed.
-    ItemUpdated = "item.updated" as ITEM_UPDATED, "session", Durable, ItemUpdatedData;
+    /// Fields of an item in progress changed. Ephemeral: not stored and not
+    /// replayed; a client that missed it gets the item's current state from
+    /// `in_flight` or from `item.completed`.
+    ItemUpdated = "item.updated" as ITEM_UPDATED, "session", Ephemeral, ItemUpdatedData;
     /// An item reached a final status.
     ItemCompleted = "item.completed" as ITEM_COMPLETED, "session", Durable, ItemCompletedData;
     /// A request opened.
@@ -197,7 +199,7 @@ pub struct TurnsRewoundData {
 pub struct ItemStartedData {
     /// The new item, usually `in_progress`. Its turn may already have
     /// completed (an item the driver emitted between turns is attached to the
-    /// most recent turn).
+    /// most recent turn that has not been rewound).
     pub item: Item,
 }
 
@@ -212,7 +214,10 @@ pub struct ItemDeltaData {
     pub text: String,
 }
 
-/// Data of `item.updated`.
+/// Data of `item.updated`. The event is ephemeral (no `seq`, not stored):
+/// replays never contain it, and the state of an item in progress after a
+/// (re)subscribe comes from `in_flight`. Storing the full accumulated body on
+/// every update would add nothing to a replay and grow the log quadratically.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ItemUpdatedData {
     /// The item in progress.

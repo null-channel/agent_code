@@ -30,8 +30,10 @@ pub struct Item {
     /// The item's id.
     pub id: ItemId,
     /// The turn the item belongs to. Always set: an item a driver emits while
-    /// no turn is running is attached to the most recent turn, so clients
-    /// must accept `item.started` for a turn that has already completed. A
+    /// no turn is running is attached to the most recent turn that has not
+    /// been rewound, so clients must accept `item.started` for a turn that has
+    /// already completed; if no such turn exists, the server holds the item
+    /// until the next turn starts and records it there. A
     /// notice the server creates between turns (such as `files_reverted`) is
     /// recorded when the next turn starts, in that turn.
     pub turn_id: TurnId,

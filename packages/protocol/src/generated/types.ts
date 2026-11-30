@@ -446,9 +446,7 @@ export type ConfigOptionKind = "select" | "boolean" | "text" | "number" | (strin
 /**
  * A config value: a string, boolean or number.
  *
- * There is one number variant, so a value written by a JavaScript client
- * (where `1` and `1.0` are the same number) compares equal to the value the
- * server stores. A number with no fractional part is written without one.
+ * One number type, so `1` and `1.0` are equal. Readers must also accept any other JSON value (a kind added later) and keep it unchanged.
  */
 export type ConfigValue =
   /** A boolean. */
@@ -712,7 +710,8 @@ export interface DriverInitializeResult {
  *
  * Drivers never emit `user_message` items (the server records those for
  * `turn/start` and `turn/steer`). An item emitted while no turn is running
- * is attached to the most recent turn.
+ * is attached to the most recent turn that has not been rewound; if there is
+ * none, the server holds it until the next turn starts.
  */
 export type DriverItem = {
   /** Driver-local item id, unique within the driver session. */
@@ -1028,7 +1027,11 @@ export type EventPayload =
   | { data: ItemStartedData; type: "item.started" }
   /** Streaming text or output for an item in progress. */
   | { data: ItemDeltaData; type: "item.delta" }
-  /** Fields of an item in progress changed. */
+  /**
+   * Fields of an item in progress changed. Ephemeral: not stored and not
+   * replayed; a client that missed it gets the item's current state from
+   * `in_flight` or from `item.completed`.
+   */
   | { data: ItemUpdatedData; type: "item.updated" }
   /** An item reached a final status. */
   | { data: ItemCompletedData; type: "item.completed" }
@@ -1362,8 +1365,10 @@ export type Item = {
   status: ItemStatus;
   /**
    * The turn the item belongs to. Always set: an item a driver emits while
-   * no turn is running is attached to the most recent turn, so clients
-   * must accept `item.started` for a turn that has already completed. A
+   * no turn is running is attached to the most recent turn that has not
+   * been rewound, so clients must accept `item.started` for a turn that has
+   * already completed; if no such turn exists, the server holds the item
+   * until the next turn starts and records it there. A
    * notice the server creates between turns (such as `files_reverted`) is
    * recorded when the next turn starts, in that turn.
    */
@@ -1414,8 +1419,9 @@ export interface ItemCompletedData {
 /** Data of `item_completed`. */
 export interface ItemCompletedEvent {
   /**
-   * The full, final item, delta-fed text included. A status still
-   * `in_progress` is read as `completed`
+   * The full, final item, delta-fed text included. Final regardless: a
+   * status that is not `completed`, `failed` or `cancelled` (including an
+   * unknown one) is read as `completed`
    * ([`DriverItem::normalize_completed`]).
    */
   item: DriverItem;
@@ -1454,11 +1460,21 @@ export type ItemId = `itm_${string}`;
  *
  * From the server (`item.updated`) `body` is always complete, including the
  * text accumulated from deltas: a client replaces the body
- * ([`Item::apply_patch`]). From a driver (`item_updated`) an empty `text` of
- * an `agent_message` or `reasoning` body, or an empty `output` of a
- * `terminal` block, means "keep what has accumulated"
- * ([`Item::merge_driver_patch`]); drivers leave those fields empty unless
- * they mean to replace them.
+ * ([`Item::apply_patch`]).
+ *
+ * From a driver (`item_updated`), the body still replaces every field: in
+ * particular a tool call's `content` always replaces the whole list, so a
+ * driver resends every block it wants kept (an empty `content` clears it).
+ * "Empty means keep what has accumulated" applies only to two fields
+ * ([`Item::merge_driver_patch`]):
+ *
+ * - an empty `text` of an `agent_message` or `reasoning` body;
+ * - an empty `output` of a `terminal` block, and only when the patch has
+ *   the same number of terminal blocks as the current body with the same
+ *   `command` values in the same order. Otherwise the patch applies as
+ *   given.
+ *
+ * Drivers leave those fields empty unless they mean to replace them.
  */
 export interface ItemPatch {
   /**
@@ -1478,7 +1494,7 @@ export interface ItemStartedData {
   /**
    * The new item, usually `in_progress`. Its turn may already have
    * completed (an item the driver emitted between turns is attached to the
-   * most recent turn).
+   * most recent turn that has not been rewound).
    */
   item: Item;
 }
@@ -1487,7 +1503,8 @@ export interface ItemStartedData {
 export interface ItemStartedEvent {
   /**
    * The item, in the current turn (or, when none is running, attached by
-   * the server to the most recent turn). Never a `user_message`.
+   * the server to the most recent turn that has not been rewound, or held
+   * until the next turn when there is none). Never a `user_message`.
    */
   item: DriverItem;
 }
@@ -1505,7 +1522,12 @@ export interface ItemStartedEvent {
  */
 export type ItemStatus = "in_progress" | "completed" | "failed" | "cancelled" | (string & {});
 
-/** Data of `item.updated`. */
+/**
+ * Data of `item.updated`. The event is ephemeral (no `seq`, not stored):
+ * replays never contain it, and the state of an item in progress after a
+ * (re)subscribe comes from `in_flight`. Storing the full accumulated body on
+ * every update would add nothing to a replay and grow the log quadratically.
+ */
 export interface ItemUpdatedData {
   /** The item in progress. */
   item_id: ItemId;
@@ -2430,7 +2452,8 @@ export interface SessionDeletedData {
 
 /**
  * Params of `session/fork`. Needs the `fork` capability. The new session's
- * `forked_from` names the original and the turn.
+ * `forked_from` names the original and the turn. Forking at a rewound turn
+ * is `invalid_state`.
  */
 export interface SessionForkParams {
   /** Makes a repeat return the first result. */
@@ -2441,7 +2464,8 @@ export interface SessionForkParams {
   title?: string;
   /**
    * The new session contains this turn and everything before it. Absent
-   * for the latest completed turn.
+   * for the latest completed turn that has not been rewound. A rewound
+   * turn gives `invalid_state`.
    */
   turn_id?: TurnId;
   /**
@@ -2490,13 +2514,21 @@ export interface SessionItemResult {
   item: Item;
 }
 
-/** Params of `session/items`: page turns older than a given one. */
+/**
+ * Params of `session/items`: page history older than a given turn or item.
+ *
+ * Exactly one of `before_turn` and `before_item` must be set; neither or
+ * both is `invalid_params`.
+ */
 export interface SessionItemsParams {
   /**
-   * Return turns before this one (usually the oldest turn the client
-   * has).
+   * Return items older than this one (usually the oldest item the client
+   * holds), with the turns they belong to, including the rest of this
+   * item's own turn. Absent when `before_turn` is set.
    */
-  before_turn: TurnId;
+  before_item?: ItemId;
+  /** Return turns before this one. Absent when `before_item` is set. */
+  before_turn?: TurnId;
   /** Maximum turns to return. Absent for 50. */
   limit?: number;
   /** The session. */
@@ -2504,20 +2536,29 @@ export interface SessionItemsParams {
 }
 
 /**
- * Result of `session/items`. Like the snapshot, never larger than
- * `MAX_MESSAGE_BYTES`: the server returns fewer turns (with `has_older`)
- * or leaves out image data to stay under it.
+ * Result of `session/items`: the newest window of what is older than the
+ * cursor. Like the snapshot, never larger than `MAX_MESSAGE_BYTES`: the
+ * server returns fewer items (with `has_older`) or leaves out image data to
+ * stay under it, so the oldest turn included may be partial (only its most
+ * recent items). At least the newest older item is always delivered.
  */
 export interface SessionItemsResult {
-  /** True when still older turns exist. */
+  /**
+   * True whenever older items or turns exist; page on with `before_item`
+   * set to the oldest item id the client now holds.
+   */
   has_older: boolean;
-  /** Every item of those turns, in creation order. */
+  /**
+   * The returned items, in creation order: the newest items older than
+   * the cursor, as many as fit.
+   */
   items: Item[];
   /** Every request of those turns, oldest first. */
   requests: Request[];
   /**
-   * Up to `limit` turns immediately before `before_turn`, oldest first.
-   * Rewound turns are included.
+   * The turns the returned items belong to, oldest first, at most
+   * `limit`. With `before_item`, the first is (or ends with) that item's
+   * own turn when it has older items. Rewound turns are included.
    */
   turns: Turn[];
 }
@@ -2582,6 +2623,12 @@ export interface SessionPatch {
  * Apply `events` in order, then replace the client's copy of each item in
  * `in_flight`; deltas and other events that arrive after the response apply
  * on top. Items in replayed events may have their image data left out.
+ *
+ * The replay holds only durable events, so it never contains `item.updated`
+ * or `item.delta`: the state of items still in progress comes from
+ * `in_flight` alone. When the replay would exceed the size limit, the server
+ * sends a snapshot instead (whose oldest turn may be partial; see
+ * `SessionSnapshot`).
  */
 export interface SessionReplay {
   /**
@@ -2591,9 +2638,9 @@ export interface SessionReplay {
   events: Event[];
   /**
    * Every item still in progress, with everything accumulated so far
-   * (including delta text the client may have missed while away). Each
+   * (including updates and delta text the client missed while away). Each
    * replaces the client's copy of that item. Same meaning as in the
-   * snapshot.
+   * snapshot. The only source of in-progress state in a replay.
    */
   in_flight: Item[];
   /** The `seq` of the last durable event. */
@@ -2631,18 +2678,28 @@ export interface SessionSetConfigResult {
  * client held for the session; events that arrive after the response
  * (deltas included) apply on top of it. Items may have their image data
  * left out.
+ *
+ * Also the fallback when a replay would be too large. To stay under the size
+ * limit the server includes fewer items, newest first, so the oldest turn
+ * included may be partial (only its most recent items); `has_older` is then
+ * true and the client pages back with `session/items` and `before_item` set
+ * to the oldest item id it holds.
  */
 export interface SessionSnapshot {
-  /** True when older turns exist; page them with `session/items`. */
+  /**
+   * True whenever older items or turns exist (including older items of a
+   * partial oldest turn); page them with `session/items` and
+   * `before_item` set to the oldest item id the client holds.
+   */
   has_older: boolean;
   /**
    * Every item still in progress, with everything accumulated so far.
-   * Not repeated in `items`. Later deltas apply to these.
+   * Not repeated in `items`. Later deltas and updates apply to these.
    */
   in_flight: Item[];
   /**
    * Items of those turns that are no longer in progress, in creation
-   * order.
+   * order: the newest ones, as many as fit.
    */
   items: Item[];
   /** The `seq` of the last durable event the snapshot includes. */
@@ -2653,7 +2710,8 @@ export interface SessionSnapshot {
   session: Session;
   /**
    * The most recent `window.turns` turns, oldest first (fewer when the
-   * size limit requires it). Rewound turns are included.
+   * size limit requires it). Rewound turns are included. The oldest may be
+   * partial: only its most recent items are in `items`.
    */
   turns: Turn[];
 }
@@ -2692,9 +2750,11 @@ export interface SessionSubscribeParams {
  * after the response (deltas included) applies on top of it.
  *
  * The server never makes this response larger than `MAX_MESSAGE_BYTES`
- * (or `window.max_bytes`): it returns fewer turns with
- * `has_older: true`, leaves out image data, or sends a snapshot instead
- * of a replay that would be too large. A client that meets a mode it
+ * (or `window.max_bytes`): it returns fewer items with
+ * `has_older: true` (the oldest turn included may then be partial),
+ * leaves out image data, or sends a snapshot instead of a replay that
+ * would be too large. The state of items still in progress comes from
+ * `in_flight`, never from replayed events. A client that meets a mode it
  * does not know subscribes again without `after_seq`.
  *
  * Open union tagged by `mode`: readers must accept tags not listed here.
@@ -3191,7 +3251,8 @@ export interface TurnStartParams {
   idempotency_key?: string;
   /**
    * The prompt. `image` blocks need the `images` capability and must
-   * include `data`. The server records the blocks as the turn's
+   * include `data`; an image without `data` is `invalid_params`. The
+   * server records the blocks as the turn's
    * `user_message` item and passes them to the driver unchanged.
    */
   input: ContentBlock[];
@@ -3246,7 +3307,8 @@ export interface TurnSteerParams {
   /**
    * Input to add to the running turn. The server records it as a new
    * `user_message` item in that turn and passes it to the driver
-   * unchanged.
+   * unchanged. As for `turn/start`, an `image` block without `data` is
+   * `invalid_params`.
    */
   input: ContentBlock[];
   /** The session. Fails with `invalid_state` when no turn is running. */

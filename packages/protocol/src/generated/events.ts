@@ -75,7 +75,7 @@ export const EVENTS = [
   },
   {
     "data": "ItemUpdatedData",
-    "durability": "durable",
+    "durability": "ephemeral",
     "name": "item.updated",
     "scope": "session"
   },

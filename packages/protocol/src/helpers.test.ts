@@ -13,6 +13,7 @@ import {
   isKnownResolution,
   isKnownTag,
   type Session,
+  type SessionPatch,
 } from "./index.js";
 
 const ts = "2026-11-29T22:41:07.120Z";
@@ -154,6 +155,18 @@ describe("applySessionPatch", () => {
     expect(next.title).toBe("Fixed");
     expect(next.error).toBeUndefined();
     expect(session.error).toBe("driver crashed");
+  });
+
+  it("skips null members and ignores members it does not know", () => {
+    const patch = JSON.parse(
+      '{"title": null, "status": null, "archived": true, "hologram": {"x": 1}}',
+    ) as SessionPatch;
+    const next = applySessionPatch({ ...session, title: "Keep" }, patch);
+    expect(next.title).toBe("Keep");
+    expect(next.status).toBe("error");
+    expect(next.error).toBe("driver crashed");
+    expect(next.archived).toBe(true);
+    expect("hologram" in next).toBe(false);
   });
 });
 

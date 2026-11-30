@@ -139,13 +139,15 @@ pub struct SessionDeleteParams {
 pub struct SessionDeleteResult {}
 
 /// Params of `session/fork`. Needs the `fork` capability. The new session's
-/// `forked_from` names the original and the turn.
+/// `forked_from` names the original and the turn. Forking at a rewound turn
+/// is `invalid_state`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionForkParams {
     /// The session to fork.
     pub session_id: SessionId,
     /// The new session contains this turn and everything before it. Absent
-    /// for the latest completed turn.
+    /// for the latest completed turn that has not been rewound. A rewound
+    /// turn gives `invalid_state`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<TurnId>,
     /// Title of the new session. Absent to derive one.

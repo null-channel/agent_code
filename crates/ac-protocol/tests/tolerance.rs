@@ -339,3 +339,19 @@ fn error_data_that_does_not_fit_is_kept_raw() {
     assert_eq!(d.capability.as_deref(), Some("fork"));
     assert!(d.raw.is_none());
 }
+
+#[test]
+fn config_values_of_a_later_kind_are_kept() {
+    use ac_protocol::model::ConfigValue;
+    let mut v = session_json();
+    v["config"] = json!({"options": {
+        "tools": ["read", "edit"], "limits": {"max": 3}, "verbose": true, "depth": 2
+    }});
+    let s: Session = serde_json::from_value(v.clone()).unwrap();
+    assert_eq!(
+        s.config.options["tools"],
+        ConfigValue::Other(json!(["read", "edit"]))
+    );
+    assert_eq!(s.config.options["depth"], ConfigValue::Number(2.0));
+    assert_eq!(serde_json::to_value(&s).unwrap()["config"], v["config"]);
+}

@@ -611,7 +611,6 @@
     "item"
   ],
   "SessionItemsParams": [
-    "before_turn",
     "session_id"
   ],
   "SessionItemsResult": [

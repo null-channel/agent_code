@@ -178,6 +178,19 @@ fn tool_call(content: Vec<ToolContent>) -> ItemBody {
     })
 }
 
+fn outputs(item: &Item) -> Vec<String> {
+    let ItemBody::ToolCall(t) = &item.body else {
+        panic!("not a tool call")
+    };
+    t.content
+        .iter()
+        .filter_map(|c| match c {
+            ToolContent::Terminal(t) => Some(t.output.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn driver_patches_keep_accumulated_delta_text() {
     // Agent message: an empty text in the patch keeps the streamed text.
@@ -207,7 +220,8 @@ fn driver_patches_keep_accumulated_delta_text() {
     assert!(msg.merge_driver_patch(&replace));
     assert!(matches!(&msg.body, ItemBody::AgentMessage(m) if m.text == "Bye"));
 
-    // Tool call: terminal blocks are matched in order.
+    // Tool call: same commands in the same order, so empty outputs keep the
+    // accumulated ones; a non-empty output replaces.
     let mut call = item(tool_call(vec![
         terminal("one", "out one\n"),
         ToolContent::text("note"),
@@ -218,24 +232,43 @@ fn driver_patches_keep_accumulated_delta_text() {
         body: Some(tool_call(vec![
             terminal("one", ""),
             terminal("two", "replaced\n"),
-            terminal("three", ""),
         ])),
     };
     assert!(call.merge_driver_patch(&patch));
+    assert_eq!(outputs(&call), ["out one\n", "replaced\n"]);
+
+    // Reordered commands: applied as given, no output moves under another.
+    let mut call = item(tool_call(vec![
+        terminal("one", "out one\n"),
+        terminal("two", "out two\n"),
+    ]));
+    let reordered = ItemPatch {
+        status: None,
+        body: Some(tool_call(vec![terminal("two", ""), terminal("one", "")])),
+    };
+    assert!(call.merge_driver_patch(&reordered));
+    assert_eq!(outputs(&call), ["", ""]);
+
+    // A different number of terminal blocks: applied as given.
+    let mut call = item(tool_call(vec![terminal("one", "out one\n")]));
+    let more = ItemPatch {
+        status: None,
+        body: Some(tool_call(vec![terminal("one", ""), terminal("two", "")])),
+    };
+    assert!(call.merge_driver_patch(&more));
+    assert_eq!(outputs(&call), ["", ""]);
+
+    // An empty `content` replaces the whole list: it clears it.
+    let mut call = item(tool_call(vec![terminal("one", "out one\n")]));
+    let cleared = ItemPatch {
+        status: None,
+        body: Some(tool_call(vec![])),
+    };
+    assert!(call.merge_driver_patch(&cleared));
     let ItemBody::ToolCall(t) = &call.body else {
         panic!()
     };
-    let outputs: Vec<&str> = t
-        .content
-        .iter()
-        .filter_map(|c| match c {
-            ToolContent::Terminal(t) => Some(t.output.as_str()),
-            _ => None,
-        })
-        .collect();
-    // The first keeps its output, the second is replaced, the third (new,
-    // with no counterpart) stays empty.
-    assert_eq!(outputs, ["out one\n", "replaced\n", ""]);
+    assert!(t.content.is_empty());
 
     // Kinds must match.
     assert!(!call.merge_driver_patch(&replace));
@@ -258,6 +291,14 @@ fn item_completed_in_progress_means_completed() {
     failed.status = ItemStatus::Failed;
     failed.normalize_completed();
     assert_eq!(failed.status, ItemStatus::Failed);
+    let mut unknown = it.clone();
+    unknown.status = ItemStatus::Unknown("paused".into());
+    unknown.normalize_completed();
+    assert_eq!(
+        unknown.status,
+        ItemStatus::Completed,
+        "item_completed is final"
+    );
 }
 
 #[test]

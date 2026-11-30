@@ -59,10 +59,12 @@
 //!   `turn/steer`; drivers never emit `user_message` items.
 //! - The server passes user content blocks to the driver unchanged. The
 //!   driver lowers `file`, `selection` and `diagnostics` blocks into whatever
-//!   its harness takes; a `file` block is a reference the agent reads.
+//!   its harness takes; a `file` block is a reference the agent reads. An
+//!   `image` block in client input without `data` is `invalid_params`.
 //! - `Item.turn_id` is always set. An item a driver emits while no turn is
-//!   running is attached to the most recent turn (clients accept
-//!   `item.started` for a completed turn); a notice the server creates
+//!   running is attached to the most recent turn that has not been rewound
+//!   (clients accept `item.started` for a completed turn); if there is none,
+//!   the server holds it until the next turn starts. A notice the server creates
 //!   between turns, such as `files_reverted`, is recorded when the next turn
 //!   starts.
 //! - A rewind (`workspace/revert`) keeps the undone turns, marks them with

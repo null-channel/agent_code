@@ -175,18 +175,34 @@ export function applyItemDelta(item: Item, channel: DeltaChannel, text: string):
   return undefined;
 }
 
+/** Every member of `SessionPatch`; `satisfies` makes the compiler flag a missing one. */
+const SESSION_PATCH_KEYS = {
+  archived: true,
+  capabilities: true,
+  config: true,
+  error: true,
+  status: true,
+  title: true,
+  updated_at: true,
+  usage: true,
+  workspace: true,
+} as const satisfies Record<keyof SessionPatch, true>;
+
 /**
- * Applies a `session.updated` patch: each present member replaces the session's value. A new
- * status other than `error` drops `error`. Mirrors Rust `Session::apply_patch`.
+ * Applies a `session.updated` patch: each present member replaces the session's value; absent
+ * and `null` members leave it unchanged, and members this version does not know are ignored.
+ * A new status other than `error` drops `error`. Mirrors Rust `Session::apply_patch`.
  */
 export function applySessionPatch(session: Session, patch: SessionPatch): Session {
   const next: Session = { ...session };
-  if (patch.status !== undefined && patch.status !== "error") {
+  const present = (value: unknown): boolean => value !== undefined && value !== null;
+  if (present(patch.status) && patch.status !== "error") {
     delete next.error;
   }
+  const target = next as unknown as Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
-    if (value !== undefined) {
-      (next as unknown as Record<string, unknown>)[key] = value;
+    if (Object.hasOwn(SESSION_PATCH_KEYS, key) && present(value)) {
+      target[key] = value;
     }
   }
   return next;

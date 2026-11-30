@@ -111,7 +111,11 @@ What every driver must hold to:
 - In an `ItemUpdated` patch, leave fields that are fed by deltas empty (message
   text, terminal output) unless you mean to replace them; the server keeps
   what has accumulated.
-- An item emitted when no turn is running is attached to the most recent turn.
+- An item emitted when no turn is running is attached to the most recent turn
+  that has not been rewound; with none, the server holds it until the next
+  turn starts.
+- In a patch, `content` always replaces the whole list, so a driver resends
+  every block it wants kept.
 
 ## 4. Capabilities
 

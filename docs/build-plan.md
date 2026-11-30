@@ -38,9 +38,9 @@ OpenSSH, WebKitGTK 4.1 (what Tauri needs on Linux).
 
 ## 3. Phase 0: foundation
 
-Five agents, each reviewed by the lead before anything builds on its output.
-F1, then F2, then F3 and F4 side by side, then F5. This is the part that must
-be right.
+Four agents, each reviewed before anything builds on its output. F1, then F2
+(reviewed independently, then fixed), then F3 and F4 side by side. This is the
+part that must be right.
 
 | ID | Owns | Delivers |
 |----|------|----------|
@@ -48,16 +48,23 @@ be right.
 | F2 | `crates/ac-protocol`, `schema/`, `packages/protocol` | Every type in protocol.md; JSON-RPC framing; method and event tables as typed enums; JSON Schema and TypeScript generation with a drift check; round-trip tests |
 | F3 | `crates/ac-driver-api` | `Driver`, `DriverSession`, `DriverHost`, `DriverEvent`, `Capabilities`; the scriptable mock driver; the conformance kit |
 | F4 | `crates/ac-store` | Schema and migrations; typed queries for sessions, turns, items, requests, events, usage rows, tokens |
-| F5 | `fixtures/`, `crates/ac-fixtures` | Protocol transcripts generated from typed Rust builders so they always match the schema, each paired with the mock-driver script it represents; a stdio replayer clients can test against |
 
 Gate: workspace builds, `just check` passes, the mock driver passes its own
-conformance kit, fixtures exist for at least: a plain turn, a turn with a
-permission request, an interrupted turn, a reconnect with replay, a reconnect
-with snapshot.
+conformance kit.
 
 ## 4. Phase 1: core, in parallel
 
-Fourteen builders at once.
+Eleven builders at once (C11 was built early because it depends on no
+contract). When they are merged, F5 records fixtures by running the real
+server against mock-driver scripts, so the transcripts clients test against
+are what the server actually sends. C13 and C14 then build the client cores
+against those fixtures.
+
+| ID | Owns | Delivers | Needs |
+|----|------|----------|-------|
+| F5 | `fixtures/`, `crates/ac-fixtures` | Protocol transcripts recorded from the server for at least: a plain turn, a permission request, a question, an interrupted turn, a reconnect with replay, a reconnect with snapshot, a rewind; a stdio replayer clients can test against | C1 F3 |
+
+The builders:
 
 | ID | Owns | Delivers | Needs |
 |----|------|----------|-------|
@@ -73,8 +80,8 @@ Fourteen builders at once.
 | C10 | `crates/ac-telemetry` | Counters, daily report, preview, log, the no-free-strings test, generated field docs | F4 |
 | C11 | `crates/ac-llm` | Provider trait; Anthropic, OpenAI and compatible providers; model catalog. Tested against recorded HTTP, no live calls. | F2 |
 | C12 | `crates/ac-tools` | Tool trait and built-in tools; MCP client | F2 |
-| C13 | `packages/client` | TypeScript client and event reducer, tested against fixtures | F2 F4 |
-| C14 | `clients/nvim` (rpc, state, session and prompt buffers) | Plugin core, tested against the fixture replayer | F2 F4 |
+| C13 | `packages/client` | TypeScript client and event reducer, tested against fixtures | F2 F5 |
+| C14 | `clients/nvim` (rpc, state, session and prompt buffers) | Plugin core, tested against the fixture replayer | F2 F5 |
 
 Gate: each package passes its checks in isolation; the lead merges, applies
 any agreed contract changes, and the workspace passes `just check`.
