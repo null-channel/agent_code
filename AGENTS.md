@@ -67,14 +67,14 @@ Each work package owns its paths and writes nowhere else. From
 | 0 | F2 | `crates/ac-protocol`, `schema/`, `packages/protocol` |
 | 0 | F3 | `crates/ac-driver-api` |
 | 0 | F4 | `crates/ac-store` |
-| 0 | F5 | `fixtures/`, `crates/ac-fixtures` |
+| 1 | F5 | `fixtures/`, `crates/ac-fixtures` (after C1) |
 | 1 | C1 | `crates/ac-server` |
 | 1 | C2 | `crates/ac-net` |
 | 1 | C3 | `crates/ac-client` |
 | 1 | C4 | `crates/ac-workspace` |
 | 1 | C5 | `crates/ac-driver-codex` |
-| 1 | C6 | `crates/ac-driver-ext`, `packages/driver-sdk` |
-| 1 | C7 | `drivers/claude` |
+| 1 | C6 | `crates/ac-driver-ext` |
+| 1 | C7 | `packages/driver-sdk`, `drivers/claude` |
 | 1 | C8 | `crates/ac-driver-acp` |
 | 1 | C9 | `crates/ac-usage` |
 | 1 | C10 | `crates/ac-telemetry` |

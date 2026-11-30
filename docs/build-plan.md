@@ -73,8 +73,8 @@ The builders:
 | C3 | `crates/ac-client` | Rust client: connect over any transport, reconnect, resubscribe, typed calls | F2 |
 | C4 | `crates/ac-workspace` | Worktrees; checkpoints as hidden refs with a temporary index; diffs between checkpoints; revert; scoped `fs` read, list, search | F2 |
 | C5 | `crates/ac-driver-codex` | Codex driver with vendored schema and recorded transcripts | F3 |
-| C6 | `crates/ac-driver-ext`, `packages/driver-sdk` | Stdio driver host with crash restart; TypeScript helper for writing drivers | F2 F3 |
-| C7 | `drivers/claude` | Claude bridge on the Agent SDK, speaking the stdio driver protocol | F2 |
+| C6 | `crates/ac-driver-ext` | Stdio driver host with crash restart | F2 F3 |
+| C7 | `packages/driver-sdk`, `drivers/claude` | TypeScript helper for writing drivers; Claude bridge on the Agent SDK, speaking the stdio driver protocol | F2 |
 | C8 | `crates/ac-driver-acp` | ACP v1 client driver; fs and terminal services; capability derivation | F3 |
 | C9 | `crates/ac-usage` | Per-turn rows, rollups, cost estimation from the catalog, export | F2 F4 |
 | C10 | `crates/ac-telemetry` | Counters, daily report, preview, log, the no-free-strings test, generated field docs | F4 |
