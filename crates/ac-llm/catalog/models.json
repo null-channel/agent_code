@@ -1,0 +1,283 @@
+{
+  "schema": 1,
+  "as_of": "2026-11-29",
+  "models": {
+    "anthropic/claude-fable-5-2": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cache_read": 0.2,
+        "cache_write": 10,
+        "cache_write_long": 16
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-mythos-5-2": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cache_read": 0.2,
+        "cache_write": 10,
+        "cache_write_long": 16
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-fable-5-1": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cache_read": 0.25,
+        "cache_write": 12.5,
+        "cache_write_long": 20
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-mythos-5-1": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cache_read": 0.25,
+        "cache_write": 12.5,
+        "cache_write_long": 20
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-fable-5": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cache_read": 1,
+        "cache_write": 12.5,
+        "cache_write_long": 20
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-mythos-5": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cache_read": 1,
+        "cache_write": 12.5,
+        "cache_write_long": 20
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-opus-5-5": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 4,
+        "output": 20,
+        "cache_read": 0.2,
+        "cache_write": 5,
+        "cache_write_long": 8
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-opus-5": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cache_read": 0.5,
+        "cache_write": 6.25,
+        "cache_write_long": 10
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-opus-4-8": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cache_read": 0.5,
+        "cache_write": 6.25,
+        "cache_write_long": 10
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-opus-4-7": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cache_read": 0.5,
+        "cache_write": 6.25,
+        "cache_write_long": 10
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-opus-4-6": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cache_read": 0.5,
+        "cache_write": 6.25,
+        "cache_write_long": 10
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-sonnet-5-5": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cache_read": 0.1,
+        "cache_write": 2.5,
+        "cache_write_long": 4
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-sonnet-5": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cache_read": 0.2,
+        "cache_write": 2.5,
+        "cache_write_long": 4
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-sonnet-4-6": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 3,
+        "output": 15,
+        "cache_read": 0.3,
+        "cache_write": 3.75,
+        "cache_write_long": 6
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "anthropic/claude-haiku-5-5": {
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 0.1,
+        "output": 0.5,
+        "cache_read": 0.01,
+        "cache_write": 0.125,
+        "cache_write_long": 0.2
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)",
+      "long_context": {
+        "above_input_tokens": 100000,
+        "price": {
+          "input": 0.5,
+          "output": 2.5,
+          "cache_read": 0.05,
+          "cache_write": 0.625,
+          "cache_write_long": 1
+        }
+      }
+    },
+    "anthropic/claude-haiku-4-5": {
+      "context_window": 200000,
+      "max_output_tokens": 64000,
+      "price": {
+        "input": 1,
+        "output": 5,
+        "cache_read": 0.1,
+        "cache_write": 1.25,
+        "cache_write_long": 2
+      },
+      "as_of": "2026-11-29",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (and the claude-api skill reference shared/models.md)"
+    },
+    "openai/gpt-6.2-astra": {
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cache_read": 0.4,
+        "cache_write": 10,
+        "cache_write_long": 20
+      },
+      "as_of": "2026-11-29",
+      "source": "https://developers.openai.com/api/docs/pricing and https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+      "long_context": {
+        "above_input_tokens": 272000,
+        "price": {
+          "input": 16,
+          "output": 60,
+          "cache_read": 0.8,
+          "cache_write": 20,
+          "cache_write_long": 40
+        }
+      }
+    },
+    "openai/gpt-6.2-sol": {
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cache_read": 0.1,
+        "cache_write": 2.5,
+        "cache_write_long": 5
+      },
+      "as_of": "2026-11-29",
+      "source": "https://developers.openai.com/api/docs/pricing and https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "long_context": {
+        "above_input_tokens": 272000,
+        "price": {
+          "input": 4,
+          "output": 15,
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "cache_write_long": 10
+        }
+      }
+    },
+    "openai/gpt-5.4-mini": {
+      "context_window": 400000,
+      "max_output_tokens": 128000,
+      "price": {
+        "input": 0.75,
+        "output": 4.5,
+        "cache_read": 0.075,
+        "cache_write": null,
+        "cache_write_long": null
+      },
+      "as_of": "2026-11-29",
+      "source": "https://developers.openai.com/api/docs/pricing and https://developers.openai.com/api/docs/models/gpt-5.4-mini"
+    }
+  }
+}

@@ -1,0 +1,74 @@
+---
+source: crates/ac-llm/tests/anthropic_request.rs
+expression: "serde_json::to_string_pretty(&v).unwrap()"
+---
+{
+  "cache_control": {
+    "type": "ephemeral"
+  },
+  "fallbacks": "default",
+  "max_tokens": 64000,
+  "messages": [
+    {
+      "content": [
+        {
+          "text": "List the files.",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "model": "claude-opus-5-5",
+  "output_config": {
+    "effort": "high"
+  },
+  "stream": true,
+  "system": [
+    {
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "text": "You are a coding agent.",
+      "type": "text"
+    }
+  ],
+  "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+  },
+  "tools": [
+    {
+      "description": "The glob tool.",
+      "eager_input_streaming": true,
+      "input_schema": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "glob"
+    },
+    {
+      "description": "The read tool.",
+      "eager_input_streaming": true,
+      "input_schema": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "read"
+    }
+  ]
+}
