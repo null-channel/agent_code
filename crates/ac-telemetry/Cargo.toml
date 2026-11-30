@@ -1,0 +1,13 @@
+[package]
+name = "ac-telemetry"
+description = "Opt-in telemetry: counters, daily report, preview and local log"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

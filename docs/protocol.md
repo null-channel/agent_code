@@ -1,6 +1,6 @@
 # agentcode: client/server protocol
 
-Status: draft for review, 2026-11-29. Protocol version 1.
+Status: agreed 2026-11-29. Protocol version 1.
 
 The Rust types in `crates/ac-protocol` are the contract. This document
 explains the design; where the two disagree, the crate wins and this document
@@ -81,6 +81,20 @@ Scopes:
   from a version string.
 
 ## 5. Data model
+
+JSON conventions, applied everywhere:
+
+- Field names and enum values are `snake_case`.
+- Tagged unions carry their tag in `kind` (items, requests) or `type` (content
+  blocks, tool content, events).
+- An absent optional field and an explicit `null` mean the same thing. Readers
+  accept both. The server omits absent fields when writing; the `null`s in the
+  examples below are there to show that a field exists.
+- Enums marked open (item kind, tool kind, content block type, event type,
+  notice code, stop reason) may gain values. A reader that meets an unknown
+  value keeps going and treats it as unknown; it does not fail the message.
+- Lists that can grow are paged: `{cursor?, limit?}` in, `{items,
+  next_cursor?}` out.
 
 Identifiers are opaque strings with a type prefix: `prj_`, `ses_`, `trn_`,
 `itm_`, `req_`, `tok_`. Timestamps are RFC 3339 UTC strings.

@@ -1,0 +1,13 @@
+[package]
+name = "ac-driver-codex"
+description = "Driver for Codex through `codex app-server` over stdio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

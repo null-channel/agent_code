@@ -1,0 +1,13 @@
+[package]
+name = "ac-workspace"
+description = "Git worktrees, checkpoints as hidden refs, diffs between checkpoints, revert, and scoped file access"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

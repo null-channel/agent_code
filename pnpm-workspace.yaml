@@ -1,0 +1,16 @@
+packages:
+  - "packages/*"
+  - "drivers/*"
+  - "clients/web"
+  - "clients/desktop"
+
+# Shared tool versions. Packages refer to these as "catalog:" so every package
+# uses the same TypeScript, Vitest and Biome. Change versions here only.
+catalog:
+  "@biomejs/biome": 2.6.9
+  # StyLua formats clients/nvim. A dev tool only; never shipped.
+  "@johnnymorganz/stylua-bin": 2.6.0
+  "@types/node": 22.20.7
+  typescript: 7.0.2
+  vite: 8.4.0
+  vitest: 5.1.2

@@ -1,0 +1,38 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# JavaScript and TypeScript
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+.turbo/
+.pnpm-store/
+*.log
+
+# Tauri build output (clients/desktop)
+src-tauri/target/
+src-tauri/gen/
+
+# Local data and secrets
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+.env
+.env.*
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json

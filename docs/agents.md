@@ -1,6 +1,6 @@
 # agentcode: drivers, agents, and the native loop
 
-Status: draft for review, 2026-11-29.
+Status: agreed 2026-11-29.
 
 ## 1. Two words
 

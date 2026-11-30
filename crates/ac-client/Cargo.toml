@@ -1,0 +1,13 @@
+[package]
+name = "ac-client"
+description = "Rust client library: connect over any transport, reconnect, resubscribe, typed calls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

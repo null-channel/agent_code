@@ -1,6 +1,6 @@
 # agentcode: clients
 
-Status: draft for review, 2026-11-29.
+Status: agreed 2026-11-29.
 
 Clients are thin. They render server state and send commands. The agent loop,
 permissions, checkpoints and storage are all on the server, so a second client

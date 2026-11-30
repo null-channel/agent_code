@@ -1,0 +1,23 @@
+{
+  "name": "@agentcode/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Web UI, served by the server at `/` and wrapped by the desktop app. React, Vite and Tailwind are set up by A5",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "biome check ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

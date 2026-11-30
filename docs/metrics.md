@@ -1,6 +1,6 @@
 # agentcode: usage and telemetry
 
-Status: draft for review, 2026-11-29.
+Status: agreed 2026-11-29.
 
 Two different things, kept apart in code, in configuration and in every UI:
 

@@ -1,0 +1,13 @@
+[package]
+name = "ac-fixtures"
+description = "Builds the recorded protocol transcripts in `fixtures/` from typed builders, and provides a stdio replayer for client tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

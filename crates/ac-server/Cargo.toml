@@ -1,0 +1,13 @@
+[package]
+name = "ac-server"
+description = "The server: hub, session actors, method dispatch, subscriptions with replay and snapshot, request routing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

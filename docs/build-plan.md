@@ -1,6 +1,6 @@
 # agentcode: build plan
 
-Status: draft for review, 2026-11-29.
+Status: agreed 2026-11-29.
 
 How the design in this directory gets built by many Opus 5.5 agents working
 in parallel, with one lead session integrating.
@@ -23,7 +23,7 @@ in parallel, with one lead session integrating.
 
 ## 2. Preflight
 
-Approved by the project owner on 2026-11-30.
+Approved by the project owner on 2026-11-29.
 
 | Step | State |
 |------|-------|

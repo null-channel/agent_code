@@ -1,0 +1,13 @@
+[package]
+name = "ac-agent"
+description = "The native agent loop, agent definitions, permission rules, compaction and subagents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

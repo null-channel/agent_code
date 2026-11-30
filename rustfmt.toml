@@ -1,0 +1,7 @@
+# Stable rustfmt options only, so `cargo fmt --check` behaves the same for
+# everyone on the pinned toolchain.
+edition = "2024"
+max_width = 100
+use_field_init_shorthand = true
+use_try_shorthand = true
+newline_style = "Unix"

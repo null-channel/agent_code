@@ -1,0 +1,13 @@
+[package]
+name = "ac-llm"
+description = "Model providers (Anthropic, OpenAI and compatible) and the model catalog for the native loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

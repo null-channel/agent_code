@@ -1,0 +1,5 @@
+# Lint configuration shared by every crate. The lint levels themselves live in
+# `[workspace.lints]` in the root Cargo.toml.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true

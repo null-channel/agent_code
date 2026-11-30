@@ -1,6 +1,6 @@
 # agentcode: architecture
 
-Status: design agreed with the project owner on 2026-11-30; decisions from the
+Status: design agreed with the project owner on 2026-11-29; decisions from the
 review are in section 11. `agentcode` is a working name. Licensed Apache-2.0.
 
 Companion documents:
@@ -292,14 +292,14 @@ the order things become usable, not a serial schedule.
 
 ## 11. Decisions from review
 
-Settled with the project owner on 2026-11-30 unless marked open.
+Settled with the project owner on 2026-11-29 unless marked open.
 
 **O1. Claude and subscriptions. Decided, with one confirmation open.** The
 project owner wants to use their own Claude subscription the way T3 Code
 allows, provided Anthropic is fine with it.
 
 Anthropic's published policy (the Claude Code "Legal and compliance" page,
-read 2026-11-30) says third-party developers may not offer Claude.ai login in
+read 2026-11-29) says third-party developers may not offer Claude.ai login in
 their own applications, may not route requests through subscription
 credentials on behalf of their users, and may not collect, store or
 intermediate Claude.ai credentials or session tokens. The Claude Code binary
