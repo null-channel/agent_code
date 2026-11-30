@@ -8,6 +8,22 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ac-protocol = { path = "../ac-protocol" }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# `process` and `fs` back `LocalHost`; `rt` runs the mock's turn tasks.
+tokio = { workspace = true, features = ["process", "fs", "rt"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util", "process", "fs", "rt"] }
 
 [lints]
 workspace = true
