@@ -1,0 +1,433 @@
+# agentcode: drivers, agents, and the native loop
+
+Status: draft for review, 2026-11-29.
+
+## 1. Two words
+
+A **driver** is code that knows how to run one kind of agent harness. There
+are four built in.
+
+An **agent** is what a person picks when starting a session: a driver plus
+settings. `claude` and `codex` are built-in agents. `reviewer.md` in your
+config directory is an agent you wrote.
+
+Sessions are routed by agent id, not by driver. Two agents can share a driver,
+for example two Claude agents using different API keys.
+
+## 2. The driver interface
+
+Defined in `crates/ac-driver-api`. Sketch:
+
+```rust
+#[async_trait]
+pub trait Driver: Send + Sync {
+    /// Static facts: id, display name.
+    fn descriptor(&self) -> DriverDescriptor;
+
+    /// Is the harness installed, which version, is it authenticated,
+    /// which models and options does it offer.
+    async fn probe(&self, agent: &AgentConfig) -> ProbeReport;
+
+    /// Open a new session or resume one from a token the driver issued earlier.
+    async fn open(
+        &self,
+        params: OpenParams,            // agent config, workspace path, resume token, MCP servers
+        host: Arc<dyn DriverHost>,     // services the server offers the driver
+        events: mpsc::Sender<DriverEvent>,
+    ) -> Result<Box<dyn DriverSession>, DriverError>;
+}
+
+#[async_trait]
+pub trait DriverSession: Send {
+    fn capabilities(&self) -> &Capabilities;
+
+    async fn start_turn(&mut self, input: Vec<ContentBlock>) -> Result<(), DriverError>;
+    async fn interrupt(&mut self) -> Result<(), DriverError>;
+    async fn resolve_request(&mut self, id: DriverRequestId, r: Resolution) -> Result<(), DriverError>;
+    async fn set_config(&mut self, key: &str, value: ConfigValue) -> Result<ConfigEffect, DriverError>;
+    async fn close(self: Box<Self>) -> Result<(), DriverError>;
+
+    // Optional; default implementations return DriverError::Unsupported.
+    async fn steer(&mut self, input: Vec<ContentBlock>) -> Result<(), DriverError>;
+    async fn fork(&mut self, at: Option<DriverTurnId>) -> Result<ResumeToken, DriverError>;
+    async fn rewind(&mut self, to: DriverTurnId) -> Result<(), DriverError>;
+}
+```
+
+`ConfigEffect` says when a change applies: `immediate`, `next_turn`, or
+`restart_required`. The server acts on that instead of knowing which driver
+it is talking to.
+
+### Rules that keep the interface small
+
+T3 Code's adapter interface grew about fifteen optional methods, mostly for
+edge cases. To avoid that:
+
+1. A new behaviour is first an event or a capability, and only then a method.
+2. The three optional methods above are the complete list for version 1.
+3. Nothing outside a driver's crate may branch on a driver or agent name. CI
+   greps for it.
+4. A capability the driver does not declare is not faked. In particular a
+   permission mode is never simulated by auto-answering approvals.
+
+## 3. Driver events
+
+Drivers emit `DriverEvent`s. The session actor assigns ids and sequence
+numbers, stores what is durable, and publishes the client events described in
+[protocol.md](protocol.md). The item, request and usage shapes are the same
+types as on the wire, with driver-local ids.
+
+| Event | Meaning |
+|-------|---------|
+| `Ready { resume_token, config }` | Session is open. The token reopens it later. |
+| `TurnStarted { turn }` | |
+| `ItemStarted { item }` | |
+| `ItemDelta { item, channel, text }` | Streaming text or command output. |
+| `ItemUpdated { item, patch }` | For example a tool call gaining a title or a plan entry changing status. |
+| `ItemCompleted { item }` | Final content. |
+| `RequestOpened { request }` | Permission or question. |
+| `RequestWithdrawn { request }` | The agent stopped waiting, for example after an interrupt. |
+| `Usage { usage }` | Running totals for the turn. |
+| `RateLimit { info }` | Needs the `rate_limits` capability. |
+| `ConfigChanged { config }` | The harness changed model or mode by itself. |
+| `TurnCompleted { turn, stop_reason, usage }` | |
+| `Fatal { error }` | The driver process died or cannot continue. |
+
+## 4. Capabilities
+
+```rust
+pub struct Capabilities {
+    pub resume: bool,                 // reopen after a server or driver restart
+    pub steer: bool,                  // add input to a running turn
+    pub fork: bool,
+    pub rewind: Rewind,               // None | Conversation | ConversationAndFiles
+    pub images: bool,
+    pub reasoning: Reasoning,         // None | Summary | Full
+    pub plan: bool,
+    pub questions: bool,              // structured questions to the user
+    pub subagents: bool,
+    pub usage: UsageDetail,           // None | ContextOnly | PerTurn | PerModel
+    pub cost: CostDetail,             // None | Cumulative | PerTurn
+    pub rate_limits: bool,
+    pub mcp_passthrough: bool,        // accepts MCP server definitions from us
+    pub system_prompt: SystemPrompt,  // None | Append | Replace
+    pub permission_modes: Vec<PermissionMode>,
+    pub config: Vec<ConfigOption>,    // model, effort and driver-specific options with allowed values
+}
+```
+
+Clients read these from the session and hide what is not supported.
+
+### Permission modes
+
+One vocabulary across drivers. A driver lists the modes it enforces natively.
+
+| Mode | Meaning |
+|------|---------|
+| `ask` | Ask before edits and commands. The fallback when a requested mode is unsupported. |
+| `accept_edits` | File edits are allowed; commands still ask. |
+| `plan` | Read-only. The agent proposes and does not change anything. |
+| `auto` | The harness decides using its own sandbox or classifier. |
+| `full_access` | No prompts. Shown with a warning. |
+
+## 5. The built-in drivers
+
+Facts about the three external surfaces below were checked against their
+published documentation on 2026-11-29. They change quickly; each driver crate
+pins the version it was written against and says so in its README.
+
+### 5.1 Codex (`ac-driver-codex`, Rust)
+
+Spawns `codex app-server` and speaks its JSON-RPC over stdio (line-delimited,
+no `jsonrpc` field). Types are generated from the schema that
+`codex app-server generate-json-schema` emits, vendored at a pinned version,
+with unknown fields and variants tolerated.
+
+| Ours | Codex app-server |
+|------|------------------|
+| open / resume | `initialize`, `thread/start`, `thread/resume` |
+| start turn | `turn/start` with per-turn `model`, `effort`, sandbox policy |
+| steer | `turn/steer` |
+| interrupt | `turn/interrupt` |
+| fork | `thread/fork` |
+| rewind | `thread/revert` |
+| items | `item/started`, `item/completed`, `item/*/delta`, `turn/plan/updated`, `turn/diff/updated` |
+| requests | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput`, `mcpServer/elicitation/request` |
+| usage | `thread/tokenUsage/updated`; cost is estimated from the model catalog |
+| rate limits | `account/rateLimits/updated` |
+| models | `model/list` with supported reasoning efforts |
+
+Authentication is Codex's own: an existing `codex login` (ChatGPT sign-in or
+API key) under `CODEX_HOME`. `probe` reports the account state through
+`account/*`. ChatGPT sign-in sets `billing: subscription`.
+
+### 5.2 Claude (`ac-driver-ext` host + `drivers/claude` bridge, TypeScript)
+
+The Claude Agent SDK exists for TypeScript and Python. The bridge is a small
+Node program that uses `@anthropic-ai/claude-agent-sdk` and speaks the stdio
+driver protocol (section 6) to the server. Node 18 or newer is needed only
+when the Claude agent is used; `agentcode doctor` checks for it.
+
+| Ours | Claude Agent SDK |
+|------|------------------|
+| open / resume | `query()` in streaming-input mode; `resume` option |
+| start turn, steer | push an `SDKUserMessage` into the input stream |
+| interrupt | `Query.interrupt()` |
+| fork | `forkSession` |
+| rewind | `rewindFiles()` with `enableFileCheckpointing`; `resumeSessionAt` |
+| items | `assistant` and `user` messages, `stream_event` deltas with `includePartialMessages`, `parent_tool_use_id` for subagents |
+| requests | `canUseTool` for permissions; the built-in `AskUserQuestion` tool for questions |
+| set model, mode | `Query.setModel()`, `Query.setPermissionMode()` |
+| usage and cost | `usage`, `modelUsage`, `total_cost_usd` on the `result` message (the SDK documents the cost as an estimate) |
+| rate limits | `SDKRateLimitEvent` |
+| MCP, subagents, prompt | `mcpServers`, `agents`, `systemPrompt` preset with `append` |
+
+Authentication follows the rules in [architecture.md](architecture.md),
+section 11, O1. In practice:
+
+- The bridge points the SDK at the Claude Code the user installed
+  (`pathToClaudeCodeExecutable`: `claude` on `PATH`, or the path in the agent's
+  config). agentcode does not ship or modify the binary. If none is found,
+  `probe` reports "not installed" with a pointer to Anthropic's install page.
+- The bridge passes its environment through untouched and sets nothing that
+  limits how Claude Code authenticates. Whatever that install is signed in
+  with is used: a Claude account, `ANTHROPIC_API_KEY`, or Bedrock, Vertex or
+  Foundry through Claude Code's own environment switches.
+- There is no Claude login in agentcode. `probe` reports signed in or not, and
+  when not, tells the user to run `claude` and sign in there.
+- The bridge and server never open, copy or log Claude Code's credential
+  files or tokens, and no config key accepts one.
+- A second Claude agent with a different `CLAUDE_CONFIG_DIR` is allowed for
+  keeping work and personal accounts apart. Nothing rotates between accounts.
+- The agent is shown as "Claude". Nothing is called "Claude Code".
+
+### 5.3 ACP (`ac-driver-acp`, Rust)
+
+Runs any agent that speaks the Agent Client Protocol over stdio, using the
+`agent-client-protocol` crate. The server is the ACP client. It implements
+`fs/*` and `terminal/*` against the session workspace and turns
+`session/request_permission` and `elicitation/create` into requests.
+
+Targets ACP v1, the stable version. ACP v2 is in preview and is added behind
+version negotiation once it settles.
+
+Capabilities are derived from what the agent advertises at `initialize`.
+Standard ACP reports context fill and cumulative cost through `usage_update`
+but not per-turn token counts, so most ACP agents show `usage: ContextOnly`.
+An agent may send per-turn tokens in `_meta.agentcode.usage`; the field is
+documented in the driver crate so agent authors can opt in.
+
+```toml
+# ~/.config/agentcode/config.toml
+[agents.gemini]
+driver = "acp"
+command = ["gemini", "--acp"]
+
+[agents.mine]
+driver = "acp"
+command = ["python", "-m", "my_agent"]
+```
+
+### 5.4 Native (`ac-agent`, `ac-llm`, `ac-tools`, Rust)
+
+Our own loop. Section 8.
+
+## 6. The stdio driver protocol
+
+An out-of-process driver is a program that reads and writes line-delimited
+JSON-RPC on stdio. The methods mirror `DriverSession` one to one and the
+payloads are the same `ac-protocol` types, so TypeScript drivers get their
+types from `packages/protocol` and `packages/driver-sdk`.
+
+| Direction | Method | Mirrors |
+|-----------|--------|---------|
+| host to driver | `driver/initialize` | `descriptor` |
+| host to driver | `driver/probe` | `probe` |
+| host to driver | `session/open` | `open`; returns capabilities |
+| host to driver | `turn/start`, `turn/steer`, `turn/interrupt` | |
+| host to driver | `request/resolve` | `resolve_request` |
+| host to driver | `session/set_config`, `session/fork`, `session/rewind`, `session/close` | |
+| driver to host | `driver/event` (notification) | one `DriverEvent` |
+
+One driver process serves many sessions. The host restarts a crashed driver
+and resumes sessions whose driver declares `resume`.
+
+```toml
+[agents.custom]
+driver = "ext"
+command = ["node", "/path/to/my-driver.js"]
+```
+
+## 7. Three ways to bring an agent
+
+| You have | Do this |
+|----------|---------|
+| A prompt, a model and a set of rules | Write an agent file (section 9). Runs on the native driver, or on Claude or Codex as a preset. |
+| An agent program in any language | Make it speak ACP. Three lines of config. |
+| A harness with features ACP cannot express | Write a stdio driver with `packages/driver-sdk`, as the Claude bridge does. |
+
+## 8. The native loop
+
+### 8.1 Model providers (`ac-llm`)
+
+```rust
+#[async_trait]
+pub trait ModelProvider: Send + Sync {
+    async fn models(&self) -> Result<Vec<ModelInfo>, LlmError>;
+    async fn stream(&self, req: ModelRequest) -> Result<ModelStream, LlmError>;
+}
+```
+
+`ModelRequest` is provider-neutral: system text, messages made of content
+blocks (text, image, tool use, tool result, reasoning), tool definitions,
+effort, output limit. `ModelStream` yields text deltas, reasoning deltas, tool
+call deltas, usage, and a stop reason.
+
+First build:
+
+| Provider | API | Notes |
+|----------|-----|-------|
+| `anthropic` | Messages API over HTTP with SSE | There is no official Rust SDK, so this is direct HTTP. |
+| `openai` | Responses API | |
+| `openai_compatible` | Chat Completions | Ollama, llama.cpp, vLLM, OpenRouter and similar. |
+
+Rules for the Anthropic provider, from the current API reference:
+
+- Always stream.
+- Thinking is adaptive (`thinking: {type: "adaptive"}`), with
+  `display: "summarized"` when reasoning is shown. Depth is set with
+  `output_config.effort`. No `budget_tokens`, no sampling parameters, no
+  assistant prefill, no forced `tool_choice`.
+- History is append-only. Thinking blocks are passed back unchanged. Recent
+  models reject edited history, which constrains compaction (8.4).
+- Handle `stop_reason` values `refusal` and `pause_turn` explicitly.
+- Prompt caching: stable order of tools, then system, then messages, with
+  cache breakpoints; verify with `cache_read_input_tokens`.
+- Client tools set `eager_input_streaming: true`, and tool input is validated
+  against its schema before the tool runs.
+- All tool results for one assistant message go back in one user message.
+- Model limits come from the Models API, not from constants.
+
+Model ids are written `provider/model`, for example
+`anthropic/claude-opus-5-5`. A bundled catalog supplies context sizes and list
+prices for cost estimates. `agentcode models refresh` updates it on request;
+nothing fetches it automatically.
+
+API keys are read from environment variables or from a file with mode 0600
+named in the config. They are not stored in the database.
+
+### 8.2 Tools (`ac-tools`)
+
+```rust
+#[async_trait]
+pub trait Tool: Send + Sync {
+    fn spec(&self) -> ToolSpec;      // name, description, JSON Schema, ToolKind
+    async fn run(&self, input: Value, cx: &dyn ToolContext) -> ToolResult;
+}
+```
+
+`ToolContext` gives a tool the workspace root, a way to ask for permission, a
+way to stream output, and cancellation.
+
+Built in: `read`, `write`, `edit` (exact string replacement), `glob`, `grep`,
+`bash`, `web_fetch`, `todo`, `task` (run a subagent), plus every tool from
+configured MCP servers (stdio and HTTP). The MCP client library is the
+builder's choice; the `rmcp` crate is the first candidate to evaluate.
+
+### 8.3 Permissions
+
+A rule is `{action, resource, effect}`.
+
+- `action`: `read`, `edit`, `execute`, `fetch`, `mcp`, `task`.
+- `resource`: a glob over a path, a command line, a URL, or `server:tool`.
+- `effect`: `allow`, `ask`, `deny`.
+
+Rules are evaluated last match wins, in the order: built-in defaults for the
+session's permission mode, then user config, then project config, then the
+agent file, then rules saved from "always allow" answers. `deny` in project or
+user config cannot be overridden by an agent file.
+
+### 8.4 The loop (`ac-agent`)
+
+1. Build the request: system prompt (agent file body, project `AGENTS.md`,
+   environment facts), history, tools the rules do not deny outright.
+2. Stream the model. Emit items and deltas.
+3. Run tool calls, concurrently where the tools are read-only. Check rules;
+   on `ask`, open a request and wait.
+4. Append results and repeat until the model stops without calling a tool.
+5. Before a request that would exceed the context budget, compact.
+
+Compaction summarises the oldest turns into a new message and starts the next
+request from the summary plus the recent turns. It builds a new history
+instead of editing the old one, which satisfies the append-only rule. The full
+transcript stays in the database.
+
+Subagents are agent files with `mode: subagent`. The `task` tool runs one in a
+child loop; its items carry `parent_id`.
+
+Capabilities the native driver declares: resume, steer, fork, rewind
+(conversation and files), images, reasoning summary, plan, questions,
+subagents, per-model usage, per-turn cost, MCP passthrough, system prompt
+replace, all permission modes except `auto`.
+
+## 9. Agent files
+
+Markdown with frontmatter. Looked up in `<project>/.agentcode/agents/` and
+`~/.config/agentcode/agents/`. The file name is the agent id.
+
+```markdown
+---
+description: Reviews a diff for bugs. Never edits files.
+driver: native                 # native | claude | codex
+model: anthropic/claude-opus-5-5
+effort: high
+mode: primary                  # primary | subagent | all
+permission_mode: plan
+permissions:
+  - { action: read,    resource: "**",        effect: allow }
+  - { action: execute, resource: "git diff*", effect: allow }
+  - { action: execute, resource: "*",         effect: ask }
+  - { action: edit,    resource: "**",        effect: deny }
+mcp: [github]
+---
+You are a code reviewer. Read the diff before anything else...
+```
+
+On the native driver every field applies. On `claude` and `codex` the file is
+a preset: the body is appended to the harness's system prompt where the driver
+declares `system_prompt: Append`, `model`, `effort` and `permission_mode` set
+the session config, and `mcp` is passed through. `permissions` rules apply to
+the native driver only; the other harnesses enforce their own modes, and the
+agent list says so when a file's rules will not be enforced.
+
+## 10. Checkpoints and rewinding
+
+The server takes a checkpoint before and after each turn (see
+[architecture.md](architecture.md), D11). `workspace/revert` behaves by
+capability:
+
+| Driver's `rewind` | Revert does |
+|-------------------|-------------|
+| `ConversationAndFiles` | Driver rewinds both. Server verifies files against its checkpoint. |
+| `Conversation` | Server restores files; driver rewinds the conversation. |
+| `None` | Refused unless `files_only` is set. With `files_only` the server restores files and adds a `files_reverted` notice the agent sees at the start of the next turn. |
+
+## 11. Testing drivers
+
+- `ac-driver-api` ships a **conformance kit**: a suite any driver must pass
+  (turn lifecycle ordering, every started item completes, interrupt ends the
+  turn, a declared capability works, an undeclared one returns `Unsupported`).
+- A **mock driver** plays scripted event sequences. Server and client tests
+  use it; no test calls a real model.
+- Each external driver keeps **recorded transcripts** of the real harness and
+  replays them in tests, so a harness upgrade shows up as a fixture diff.
+
+## 12. Later
+
+- ACP v2 once it leaves preview.
+- A driver for Anthropic's hosted Managed Agents, where the loop and sandbox
+  run on Anthropic's side.
+- `agentcode acp`: expose any agentcode agent as an ACP agent, so editors that
+  already speak ACP can use the server without a plugin.
+- Client-provided tools: an MCP server run by agentcode whose tools are
+  fulfilled by connected editors (diagnostics, open buffers, selection).
