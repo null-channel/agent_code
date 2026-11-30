@@ -1,0 +1,120 @@
+{
+  "events": [
+    {
+      "data": "SessionPatch",
+      "durability": "durable",
+      "name": "session.updated",
+      "scope": "session"
+    },
+    {
+      "data": "TurnStartedData",
+      "durability": "durable",
+      "name": "turn.started",
+      "scope": "session"
+    },
+    {
+      "data": "TurnCompletedData",
+      "durability": "durable",
+      "name": "turn.completed",
+      "scope": "session"
+    },
+    {
+      "data": "TurnsRewoundData",
+      "durability": "durable",
+      "name": "turns.rewound",
+      "scope": "session"
+    },
+    {
+      "data": "ItemStartedData",
+      "durability": "durable",
+      "name": "item.started",
+      "scope": "session"
+    },
+    {
+      "data": "ItemDeltaData",
+      "durability": "ephemeral",
+      "name": "item.delta",
+      "scope": "session"
+    },
+    {
+      "data": "ItemUpdatedData",
+      "durability": "durable",
+      "name": "item.updated",
+      "scope": "session"
+    },
+    {
+      "data": "ItemCompletedData",
+      "durability": "durable",
+      "name": "item.completed",
+      "scope": "session"
+    },
+    {
+      "data": "RequestOpenedData",
+      "durability": "durable",
+      "name": "request.opened",
+      "scope": "session"
+    },
+    {
+      "data": "RequestResolvedData",
+      "durability": "durable",
+      "name": "request.resolved",
+      "scope": "session"
+    },
+    {
+      "data": "UsageUpdatedData",
+      "durability": "ephemeral",
+      "name": "usage.updated",
+      "scope": "session"
+    },
+    {
+      "data": "RateLimitUpdatedData",
+      "durability": "ephemeral",
+      "name": "rate_limit.updated",
+      "scope": "session"
+    },
+    {
+      "data": "CheckpointCreatedData",
+      "durability": "durable",
+      "name": "checkpoint.created",
+      "scope": "session"
+    },
+    {
+      "data": "SyncLostData",
+      "durability": "ephemeral",
+      "name": "sync.lost",
+      "scope": "session"
+    },
+    {
+      "data": "SessionCreatedData",
+      "durability": "ephemeral",
+      "name": "session.created",
+      "scope": "server"
+    },
+    {
+      "data": "SessionChangedData",
+      "durability": "ephemeral",
+      "name": "session.changed",
+      "scope": "server"
+    },
+    {
+      "data": "SessionDeletedData",
+      "durability": "ephemeral",
+      "name": "session.deleted",
+      "scope": "server"
+    },
+    {
+      "data": "AgentChangedData",
+      "durability": "ephemeral",
+      "name": "agent.changed",
+      "scope": "server"
+    },
+    {
+      "data": "ProjectChangedData",
+      "durability": "ephemeral",
+      "name": "project.changed",
+      "scope": "server"
+    }
+  ],
+  "notification": "event",
+  "protocol_version": 1
+}

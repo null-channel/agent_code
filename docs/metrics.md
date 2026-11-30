@@ -64,6 +64,15 @@ figure can always be traced to the turns that produced it. Background model
 calls the native loop makes (titles, compaction) are recorded as rows with a
 `purpose` column so they are counted and visible instead of hidden.
 
+Three members of a total are not plain sums, and the UI says so where it
+matters:
+
+- Context is the latest value, not a sum.
+- Files changed counts a file once for each turn that touched it.
+- Billing is the rows' common value, or `mixed` when they differ.
+
+A turn undone by a revert stays counted, because its tokens were spent.
+
 ### 1.4 Where you see it
 
 | Place | Shows |

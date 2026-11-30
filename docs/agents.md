@@ -77,21 +77,41 @@ numbers, stores what is durable, and publishes the client events described in
 [protocol.md](protocol.md). The item, request and usage shapes are the same
 types as on the wire, with driver-local ids.
 
+On the wire the event tag is `type` in snake_case (`ready`, `turn_started`,
+`item_delta` and so on).
+
 | Event | Meaning |
 |-------|---------|
-| `Ready { resume_token, config }` | Session is open. The token reopens it later. |
-| `TurnStarted { turn }` | |
+| `Ready { resume_token, config, capabilities? }` | Session is open. The token reopens it later. |
+| `TurnStarted { turn_id }` | |
 | `ItemStarted { item }` | |
-| `ItemDelta { item, channel, text }` | Streaming text or command output. |
-| `ItemUpdated { item, patch }` | For example a tool call gaining a title or a plan entry changing status. |
+| `ItemDelta { item_id, channel, text }` | Streaming text or command output. |
+| `ItemUpdated { item_id, patch }` | For example a tool call gaining a title or a plan entry changing status. |
 | `ItemCompleted { item }` | Final content. |
 | `RequestOpened { request }` | Permission or question. |
-| `RequestWithdrawn { request }` | The agent stopped waiting, for example after an interrupt. |
+| `RequestWithdrawn { request_id }` | The agent stopped waiting, for example after an interrupt. The server marks the request `expired`. |
 | `Usage { usage }` | Running totals for the turn. |
 | `RateLimit { info }` | Needs the `rate_limits` capability. |
-| `ConfigChanged { config }` | The harness changed model or mode by itself. |
-| `TurnCompleted { turn, stop_reason, usage }` | |
+| `ConfigChanged { config, capabilities? }` | The harness changed model or mode by itself, or its options changed (for example effort choices that depend on the model). |
+| `TurnCompleted { turn_id, stop_reason, usage }` | |
 | `Fatal { error }` | The driver process died or cannot continue. |
+
+What every driver must hold to:
+
+- A turn starts only when the server calls `start_turn`. A driver never starts
+  one by itself.
+- A driver never emits `user_message` items. The server records one for each
+  `turn/start` and each `turn/steer`.
+- The server passes the user's content blocks through unchanged. The driver
+  turns `file`, `selection` and `diagnostics` blocks into what its harness
+  takes; `ac-driver-api` has a default rendering so drivers agree. A `file`
+  block is a reference the agent reads, not content to paste.
+- Usage is always per turn. A driver whose harness reports only running
+  session totals subtracts.
+- In an `ItemUpdated` patch, leave fields that are fed by deltas empty (message
+  text, terminal output) unless you mean to replace them; the server keeps
+  what has accumulated.
+- An item emitted when no turn is running is attached to the most recent turn.
 
 ## 4. Capabilities
 
@@ -113,10 +133,14 @@ pub struct Capabilities {
     pub system_prompt: SystemPrompt,  // None | Append | Replace
     pub permission_modes: Vec<PermissionMode>,
     pub config: Vec<ConfigOption>,    // model, effort and driver-specific options with allowed values
+    pub commands: Vec<CommandInfo>,   // slash commands the agent accepts in prompt text
 }
 ```
 
-Clients read these from the session and hide what is not supported.
+Clients read these from the session and hide what is not supported. A
+session's `capabilities.config` is the authority on what can be set right now;
+the model list on an agent is only what a probe saw before any session
+existed.
 
 ### Permission modes
 
@@ -247,10 +271,15 @@ types from `packages/protocol` and `packages/driver-sdk`.
 | host to driver | `turn/start`, `turn/steer`, `turn/interrupt` | |
 | host to driver | `request/resolve` | `resolve_request` |
 | host to driver | `session/set_config`, `session/fork`, `session/rewind`, `session/close` | |
+| host to driver | `driver/shutdown` | asks the driver process to exit cleanly |
 | driver to host | `driver/event` (notification) | one `DriverEvent` |
 
-One driver process serves many sessions. The host restarts a crashed driver
-and resumes sessions whose driver declares `resume`.
+One driver process serves many sessions. The host chooses the driver-side
+session id and passes it in `session/open`, so events sent while the session
+is still opening already carry it; `session/open` returns `{capabilities,
+config, resume_token?}`. The driver protocol has its own version number,
+`DRIVER_PROTOCOL_VERSION`, exchanged in `driver/initialize`. The host restarts
+a crashed driver and resumes sessions whose driver declares `resume`.
 
 ```toml
 [agents.custom]
@@ -403,8 +432,9 @@ agent list says so when a file's rules will not be enforced.
 ## 10. Checkpoints and rewinding
 
 The server takes a checkpoint before and after each turn (see
-[architecture.md](architecture.md), D11). `workspace/revert` behaves by
-capability:
+[architecture.md](architecture.md), D11). `workspace/revert` with `to_turn`
+restores the state before that turn: it undoes that turn and every later one.
+A driver's `rewind` takes the same meaning. It behaves by capability:
 
 | Driver's `rewind` | Revert does |
 |-------------------|-------------|

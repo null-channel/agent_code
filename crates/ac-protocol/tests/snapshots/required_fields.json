@@ -1,0 +1,867 @@
+{
+  "AgentChangedData": [
+    "agent"
+  ],
+  "AgentId": [],
+  "AgentInfo": [
+    "availability",
+    "capabilities",
+    "config",
+    "driver",
+    "id",
+    "models",
+    "name"
+  ],
+  "AgentListParams": [],
+  "AgentListResult": [
+    "agents"
+  ],
+  "AgentMessageItem": [
+    "text"
+  ],
+  "AgentProbeParams": [
+    "agent_id"
+  ],
+  "AgentProbeResult": [
+    "agent"
+  ],
+  "Answer": [
+    "option_ids"
+  ],
+  "AnswersResolution": [
+    "answers"
+  ],
+  "AuthPairRedeemParams": [
+    "code"
+  ],
+  "AuthPairStartParams": [],
+  "AuthPairStartResult": [
+    "code",
+    "expires_at"
+  ],
+  "AuthTokenCreateParams": [
+    "name",
+    "scopes"
+  ],
+  "AuthTokenCreateResult": [
+    "secret",
+    "token"
+  ],
+  "AuthTokenListParams": [],
+  "AuthTokenListResult": [
+    "tokens"
+  ],
+  "AuthTokenRevokeParams": [
+    "token_id"
+  ],
+  "AuthTokenRevokeResult": [],
+  "Availability": [],
+  "Billing": [],
+  "BridgeState": [],
+  "BridgeStatusParams": [
+    "state"
+  ],
+  "Capabilities": [
+    "commands",
+    "config",
+    "cost",
+    "fork",
+    "images",
+    "mcp_passthrough",
+    "permission_modes",
+    "plan",
+    "questions",
+    "rate_limits",
+    "reasoning",
+    "resume",
+    "rewind",
+    "steer",
+    "subagents",
+    "system_prompt",
+    "usage"
+  ],
+  "Changes": [
+    "added",
+    "files",
+    "removed"
+  ],
+  "CheckpointCreatedData": [
+    "checkpoint",
+    "position",
+    "turn_id"
+  ],
+  "CheckpointPosition": [],
+  "ClientCapabilities": [],
+  "ClientInfo": [
+    "kind",
+    "name",
+    "version"
+  ],
+  "ClientKind": [],
+  "ConfigChangedEvent": [
+    "config"
+  ],
+  "ConfigChoice": [
+    "label",
+    "value"
+  ],
+  "ConfigEffect": [],
+  "ConfigOption": [
+    "key",
+    "kind",
+    "label"
+  ],
+  "ConfigOptionKind": [],
+  "ConfigValue": [],
+  "ContentBlock": [],
+  "ContextUsage": [
+    "size",
+    "used"
+  ],
+  "Cost": [
+    "amount",
+    "currency",
+    "source"
+  ],
+  "CostDetail": [],
+  "CostSource": [],
+  "DeclinedResolution": [],
+  "DeltaChannel": [],
+  "Diagnostic": [
+    "line",
+    "message",
+    "severity"
+  ],
+  "DiagnosticSeverity": [],
+  "DiagnosticsBlock": [
+    "entries",
+    "path"
+  ],
+  "DiffPoint": [],
+  "DriverAck": [],
+  "DriverDescriptor": [
+    "kind",
+    "name",
+    "version"
+  ],
+  "DriverError": [
+    "code",
+    "message"
+  ],
+  "DriverErrorCode": [],
+  "DriverEvent": [],
+  "DriverEventParams": [
+    "event",
+    "session_id"
+  ],
+  "DriverForkParams": [
+    "session_id"
+  ],
+  "DriverForkResult": [
+    "resume_token"
+  ],
+  "DriverInitializeParams": [
+    "host",
+    "protocol"
+  ],
+  "DriverInitializeResult": [
+    "driver",
+    "protocol"
+  ],
+  "DriverItem": [
+    "id",
+    "status"
+  ],
+  "DriverKind": [],
+  "DriverOpenParams": [
+    "agent_id",
+    "cwd",
+    "session_id"
+  ],
+  "DriverOpenResult": [
+    "capabilities",
+    "config"
+  ],
+  "DriverProbeParams": [
+    "agent_id"
+  ],
+  "DriverRequest": [
+    "id",
+    "liveness"
+  ],
+  "DriverResolveParams": [
+    "request_id",
+    "resolution",
+    "session_id"
+  ],
+  "DriverRewindParams": [
+    "session_id",
+    "turn_id"
+  ],
+  "DriverSessionParams": [
+    "session_id"
+  ],
+  "DriverSetConfigParams": [
+    "key",
+    "session_id",
+    "value"
+  ],
+  "DriverSetConfigResult": [
+    "effect"
+  ],
+  "DriverShutdownParams": [],
+  "DriverTurnInputParams": [
+    "input",
+    "session_id"
+  ],
+  "Durations": [
+    "total",
+    "waiting",
+    "working"
+  ],
+  "EditorCapabilities": [
+    "context",
+    "fs"
+  ],
+  "ErrorCode": [],
+  "ErrorData": [],
+  "ErrorObject": [
+    "code",
+    "message"
+  ],
+  "Event": [
+    "scope",
+    "ts"
+  ],
+  "EventPayload": [],
+  "EventScope": [],
+  "FatalEvent": [
+    "error"
+  ],
+  "FileBlock": [
+    "path"
+  ],
+  "FileChange": [],
+  "FileDiff": [
+    "added",
+    "binary",
+    "change",
+    "path",
+    "removed",
+    "unified"
+  ],
+  "ForkOrigin": [
+    "session_id",
+    "turn_id"
+  ],
+  "FsEncoding": [],
+  "FsEntry": [
+    "kind",
+    "name",
+    "path"
+  ],
+  "FsEntryKind": [],
+  "FsListParams": [],
+  "FsListResult": [
+    "entries"
+  ],
+  "FsMatch": [
+    "path"
+  ],
+  "FsReadParams": [
+    "path"
+  ],
+  "FsReadResult": [
+    "content",
+    "encoding",
+    "path",
+    "size",
+    "truncated"
+  ],
+  "FsSearchKind": [],
+  "FsSearchParams": [
+    "kind",
+    "query"
+  ],
+  "FsSearchResult": [
+    "matches",
+    "truncated"
+  ],
+  "HostInfo": [
+    "name",
+    "version"
+  ],
+  "ImageBlock": [
+    "media_type"
+  ],
+  "InPlaceWorkspace": [
+    "path"
+  ],
+  "InitializeParams": [
+    "client",
+    "protocol"
+  ],
+  "InitializeResult": [
+    "capabilities",
+    "protocol",
+    "scopes",
+    "server"
+  ],
+  "Item": [
+    "created_at",
+    "id",
+    "status",
+    "turn_id"
+  ],
+  "ItemBody": [],
+  "ItemCompletedData": [
+    "item"
+  ],
+  "ItemCompletedEvent": [
+    "item"
+  ],
+  "ItemDeltaData": [
+    "channel",
+    "item_id",
+    "text"
+  ],
+  "ItemDeltaEvent": [
+    "channel",
+    "item_id",
+    "text"
+  ],
+  "ItemId": [],
+  "ItemPatch": [],
+  "ItemStartedData": [
+    "item"
+  ],
+  "ItemStartedEvent": [
+    "item"
+  ],
+  "ItemStatus": [],
+  "ItemUpdatedData": [
+    "item_id",
+    "patch"
+  ],
+  "ItemUpdatedEvent": [
+    "item_id",
+    "patch"
+  ],
+  "JsonRpcVersion": [],
+  "LineRange": [
+    "end_line",
+    "start_line"
+  ],
+  "Liveness": [],
+  "McpHttpServer": [
+    "headers",
+    "name",
+    "url"
+  ],
+  "McpServer": [],
+  "McpSseServer": [
+    "headers",
+    "name",
+    "url"
+  ],
+  "McpStdioServer": [
+    "command",
+    "env",
+    "name"
+  ],
+  "ModelInfo": [
+    "default",
+    "efforts",
+    "id"
+  ],
+  "ModelUsage": [
+    "model"
+  ],
+  "NoticeCode": [],
+  "NoticeItem": [
+    "code",
+    "level",
+    "text"
+  ],
+  "NoticeLevel": [],
+  "OptionResolution": [
+    "option_id"
+  ],
+  "PermissionMode": [],
+  "PermissionOption": [
+    "id",
+    "kind",
+    "label"
+  ],
+  "PermissionOptionKind": [],
+  "PermissionPrompt": [
+    "options",
+    "title"
+  ],
+  "PermissionRequest": [
+    "permission"
+  ],
+  "PingParams": [],
+  "PingResult": [],
+  "PlanEntry": [
+    "status",
+    "text"
+  ],
+  "PlanEntryStatus": [],
+  "PlanItem": [
+    "entries"
+  ],
+  "ProbeReport": [
+    "config",
+    "installed",
+    "models"
+  ],
+  "Project": [
+    "created_at",
+    "git",
+    "id",
+    "name",
+    "root"
+  ],
+  "ProjectAddParams": [
+    "root"
+  ],
+  "ProjectAddResult": [
+    "project"
+  ],
+  "ProjectChangedData": [
+    "project",
+    "removed"
+  ],
+  "ProjectId": [],
+  "ProjectListParams": [],
+  "ProjectListResult": [
+    "projects"
+  ],
+  "ProjectRemoveParams": [
+    "project_id"
+  ],
+  "ProjectRemoveResult": [],
+  "Question": [
+    "allow_other",
+    "id",
+    "multi",
+    "secret",
+    "text"
+  ],
+  "QuestionOption": [
+    "id",
+    "label"
+  ],
+  "QuestionPrompt": [
+    "questions"
+  ],
+  "QuestionRequest": [
+    "question"
+  ],
+  "RateLimitEvent": [
+    "info"
+  ],
+  "RateLimitInfo": [
+    "status"
+  ],
+  "RateLimitStatus": [],
+  "RateLimitUpdatedData": [
+    "info"
+  ],
+  "ReadyEvent": [
+    "config"
+  ],
+  "Reasoning": [],
+  "ReasoningItem": [
+    "summarized",
+    "text"
+  ],
+  "Request": [
+    "created_at",
+    "id",
+    "liveness",
+    "session_id",
+    "status"
+  ],
+  "RequestBody": [],
+  "RequestId": [],
+  "RequestOpenedData": [
+    "request"
+  ],
+  "RequestOpenedEvent": [
+    "request"
+  ],
+  "RequestResolvedData": [
+    "request"
+  ],
+  "RequestRespondParams": [
+    "request_id",
+    "resolution",
+    "session_id"
+  ],
+  "RequestRespondResult": [
+    "request"
+  ],
+  "RequestStatus": [],
+  "RequestWithdrawnEvent": [
+    "request_id"
+  ],
+  "Resolution": [],
+  "ResolvedBy": [
+    "client"
+  ],
+  "ResumeToken": [],
+  "Rewind": [],
+  "RpcId": [],
+  "RpcNotification": [
+    "jsonrpc",
+    "method"
+  ],
+  "RpcRequest": [
+    "id",
+    "jsonrpc",
+    "method"
+  ],
+  "RpcResponse": [
+    "id",
+    "jsonrpc"
+  ],
+  "Scope": [],
+  "SelectionBlock": [
+    "path",
+    "range",
+    "text"
+  ],
+  "ServerCapabilities": [
+    "workspace"
+  ],
+  "ServerId": [],
+  "ServerIdentity": [
+    "id",
+    "name",
+    "version"
+  ],
+  "ServerInfoParams": [],
+  "ServerInfoResult": [
+    "config_dir",
+    "data_dir",
+    "protocol",
+    "server",
+    "started_at",
+    "transports"
+  ],
+  "ServerSubscribeParams": [],
+  "ServerSubscribeResult": [],
+  "ServerUnsubscribeParams": [],
+  "ServerUnsubscribeResult": [],
+  "Session": [
+    "agent_id",
+    "archived",
+    "capabilities",
+    "config",
+    "created_at",
+    "id",
+    "last_seq",
+    "project_id",
+    "status",
+    "updated_at",
+    "usage",
+    "workspace"
+  ],
+  "SessionChangedData": [
+    "session"
+  ],
+  "SessionConfig": [],
+  "SessionCreateParams": [
+    "agent_id",
+    "project_id"
+  ],
+  "SessionCreateResult": [
+    "session"
+  ],
+  "SessionCreatedData": [
+    "session"
+  ],
+  "SessionDeleteParams": [
+    "session_id"
+  ],
+  "SessionDeleteResult": [],
+  "SessionDeletedData": [
+    "session"
+  ],
+  "SessionForkParams": [
+    "session_id"
+  ],
+  "SessionForkResult": [
+    "session"
+  ],
+  "SessionGetParams": [
+    "session_id"
+  ],
+  "SessionGetResult": [
+    "session"
+  ],
+  "SessionId": [],
+  "SessionItemParams": [
+    "item_id",
+    "session_id"
+  ],
+  "SessionItemResult": [
+    "item"
+  ],
+  "SessionItemsParams": [
+    "before_turn",
+    "session_id"
+  ],
+  "SessionItemsResult": [
+    "has_older",
+    "items",
+    "requests",
+    "turns"
+  ],
+  "SessionListParams": [],
+  "SessionListResult": [
+    "items"
+  ],
+  "SessionPatch": [],
+  "SessionReplay": [
+    "events",
+    "in_flight",
+    "last_seq"
+  ],
+  "SessionSetConfigParams": [
+    "key",
+    "session_id",
+    "value"
+  ],
+  "SessionSetConfigResult": [
+    "config",
+    "effect"
+  ],
+  "SessionSnapshot": [
+    "has_older",
+    "in_flight",
+    "items",
+    "last_seq",
+    "requests",
+    "session",
+    "turns"
+  ],
+  "SessionStatus": [],
+  "SessionSubscribeParams": [
+    "session_id"
+  ],
+  "SessionSubscribeResult": [],
+  "SessionSummary": [
+    "agent_id",
+    "archived",
+    "created_at",
+    "id",
+    "project_id",
+    "status",
+    "updated_at",
+    "workspace"
+  ],
+  "SessionUnsubscribeParams": [
+    "session_id"
+  ],
+  "SessionUnsubscribeResult": [],
+  "SessionUpdateParams": [
+    "session_id"
+  ],
+  "SessionUpdateResult": [
+    "session"
+  ],
+  "SlashCommand": [
+    "name"
+  ],
+  "StopReason": [],
+  "SubscribeWindow": [],
+  "SyncLostData": [],
+  "SystemPrompt": [],
+  "TelemetryLogEntry": [
+    "report",
+    "sent_at"
+  ],
+  "TelemetryLogParams": [],
+  "TelemetryLogResult": [
+    "items"
+  ],
+  "TelemetryPreviewParams": [],
+  "TelemetryPreviewResult": [
+    "report"
+  ],
+  "TelemetryResetIdParams": [],
+  "TelemetrySetParams": [
+    "enabled"
+  ],
+  "TelemetryStatusParams": [],
+  "TelemetryStatusResult": [
+    "enabled",
+    "reason"
+  ],
+  "TextBlock": [
+    "text"
+  ],
+  "Timestamp": [],
+  "TokenId": [],
+  "TokenInfo": [
+    "created_at",
+    "id",
+    "name",
+    "scopes"
+  ],
+  "TokenUsage": [],
+  "ToolCallItem": [
+    "content",
+    "locations",
+    "tool"
+  ],
+  "ToolContent": [],
+  "ToolDiff": [
+    "added",
+    "path",
+    "removed",
+    "truncated",
+    "unified"
+  ],
+  "ToolInfo": [
+    "kind",
+    "name"
+  ],
+  "ToolKind": [],
+  "ToolLocation": [
+    "path"
+  ],
+  "ToolTerminal": [
+    "command",
+    "output",
+    "truncated"
+  ],
+  "ToolText": [
+    "text",
+    "truncated"
+  ],
+  "TransportInfo": [
+    "address",
+    "kind",
+    "tls"
+  ],
+  "TransportKind": [],
+  "Turn": [
+    "id",
+    "index",
+    "session_id",
+    "started_at",
+    "status",
+    "usage"
+  ],
+  "TurnCheckpoint": [],
+  "TurnCompletedData": [
+    "turn"
+  ],
+  "TurnCompletedEvent": [
+    "stop_reason",
+    "turn_id"
+  ],
+  "TurnId": [],
+  "TurnInterruptParams": [
+    "session_id"
+  ],
+  "TurnInterruptResult": [],
+  "TurnStartParams": [
+    "input",
+    "session_id"
+  ],
+  "TurnStartResult": [
+    "turn_id"
+  ],
+  "TurnStartedData": [
+    "turn"
+  ],
+  "TurnStartedEvent": [
+    "turn_id"
+  ],
+  "TurnStatus": [],
+  "TurnSteerParams": [
+    "input",
+    "session_id"
+  ],
+  "TurnSteerResult": [
+    "turn_id"
+  ],
+  "TurnsRewoundData": [
+    "rewound_at",
+    "turn_ids"
+  ],
+  "Usage": [],
+  "UsageDetail": [],
+  "UsageEvent": [
+    "usage"
+  ],
+  "UsageFilter": [],
+  "UsageGroup": [
+    "key",
+    "turns",
+    "usage"
+  ],
+  "UsageGroupBy": [],
+  "UsagePurpose": [],
+  "UsageRow": [
+    "agent_id",
+    "driver",
+    "project_id",
+    "purpose",
+    "session_id",
+    "started_at",
+    "usage"
+  ],
+  "UsageSummaryParams": [
+    "group_by"
+  ],
+  "UsageSummaryResult": [
+    "groups",
+    "total"
+  ],
+  "UsageTurnsParams": [],
+  "UsageTurnsResult": [
+    "items"
+  ],
+  "UsageUpdatedData": [
+    "turn_id",
+    "usage"
+  ],
+  "UserMessageItem": [
+    "content"
+  ],
+  "Workspace": [],
+  "WorkspaceCapabilities": [
+    "checkpoints",
+    "worktrees"
+  ],
+  "WorkspaceDiffParams": [
+    "session_id"
+  ],
+  "WorkspaceDiffResult": [
+    "files"
+  ],
+  "WorkspaceMode": [],
+  "WorkspaceRevertParams": [
+    "session_id",
+    "to_turn"
+  ],
+  "WorkspaceRevertResult": [
+    "conversation_rewound",
+    "files",
+    "rewound_turn_ids"
+  ],
+  "WorkspaceSpec": [
+    "mode"
+  ],
+  "WorktreeWorkspace": [
+    "base_ref",
+    "branch",
+    "path"
+  ]
+}

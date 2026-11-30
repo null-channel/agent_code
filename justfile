@@ -85,8 +85,10 @@ install:
 
 # Regenerate schema/, packages/protocol types and fixtures/.
 gen:
-    @echo "just gen: nothing to generate yet; generation is wired up by work package F2 (F5 adds fixtures)"
+    cargo run -q --locked -p ac-protocol --bin ac-protocol-gen -- --schema schema --ts packages/protocol/src/generated
+    @echo "just gen: fixtures are wired up by work package F5"
 
 # Fail if generated files are out of date.
 gen-check:
-    @echo "just gen-check: nothing to check yet; the drift check is wired up by work package F2 (F5 adds fixtures)"
+    cargo run -q --locked -p ac-protocol --bin ac-protocol-gen -- --schema schema --ts packages/protocol/src/generated --check
+    @echo "just gen-check: fixtures are wired up by work package F5"

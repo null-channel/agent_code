@@ -38,7 +38,8 @@ server, so an editor plugin needs no networking code.
 
 The bridge holds the token, does TLS, and reconnects. It tells the editor
 about connection state with a `bridge/status` notification so the plugin can
-resubscribe after a reconnect.
+resubscribe after a reconnect. On reconnect the bridge replays the editor's
+`initialize` itself, so resubscribing is all the plugin has to do.
 
 ```toml
 # ~/.config/agentcode/servers.toml
@@ -98,7 +99,8 @@ second) so a fast stream does not stall the editor.
 - The prompt buffer is a normal buffer: write freely, send with `<C-s>` or
   `<CR>` in normal mode.
 - `@` completes project files through `fs/search`. A completed path becomes a
-  `file` content block, so the server reads the file; the text is not pasted.
+  `file` content block, so the agent reads the file itself; the text is not
+  pasted.
 - `:'<,'>AgentCode ask` sends the selection as a `selection` block with path
   and line range.
 - `:AgentCode ask --diagnostics` attaches diagnostics for the current buffer.

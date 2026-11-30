@@ -35,7 +35,8 @@ capabilities (section 9).
 The stdio bridge (`agentcode connect --stdio`) adds one notification of its
 own, `bridge/status {state}`, with state `connecting`, `connected` or
 `disconnected`. It is not part of the server protocol; it tells an editor when
-to resubscribe.
+to resubscribe. After a reconnect the bridge replays the editor's `initialize`
+(with its token) itself, so the editor only has to resubscribe.
 
 ## 3. Connection lifecycle
 
@@ -74,7 +75,11 @@ Scopes:
 - `protocol` is an integer. The server answers with the version it will speak,
   which is the lower of the two.
 - Within a version, changes are additive only: new methods, new optional
-  fields, new event types, new enum values in fields marked open.
+  fields, new event types, new enum values and union members. A field added to
+  an existing type within a version is always optional; a test in the contract
+  crate fails if an existing type gains a required field.
+- Every enum and tagged union on the wire is open. A reader keeps an unknown
+  value as unknown instead of failing the message.
 - Clients must ignore unknown fields and skip unknown event types while still
   advancing their cursor.
 - Features that may be absent are advertised in `capabilities`, never inferred
@@ -97,7 +102,15 @@ JSON conventions, applied everywhere:
   next_cursor?}` out.
 
 Identifiers are opaque strings with a type prefix: `prj_`, `ses_`, `trn_`,
-`itm_`, `req_`, `tok_`. Timestamps are RFC 3339 UTC strings.
+`itm_`, `req_`, `tok_`, `srv_`. Token secrets start with `act_`. Timestamps
+are RFC 3339 UTC strings.
+
+The examples below show the main fields. The complete, authoritative shape of
+every type, method and event is in `crates/ac-protocol`, and in generated form
+in `schema/` and `packages/protocol/src/generated/`. Fields the examples leave
+out include `archived` and `error` on a session, `model` and `error` on a
+turn, `created_at` and `resolved_at` on a request, per-model figures in
+`usage.models`, and driver-defined keys under `config.options`.
 
 ### Session
 
@@ -118,7 +131,8 @@ Identifiers are opaque strings with a type prefix: `prj_`, `ses_`, `trn_`,
 }
 ```
 
-`waiting` means at least one request is open.
+`waiting` means at least one request is open, whether or not a turn is
+running.
 
 ### Turn
 
@@ -129,9 +143,13 @@ Identifiers are opaque strings with a type prefix: `prj_`, `ses_`, `trn_`,
   "stop_reason": "end_turn",   // end_turn | interrupted | error | max_turns | refusal | other
   "started_at": "...", "completed_at": "...",
   "usage": { ... },
-  "checkpoint": {"before": "...", "after": "..."}   // null when the project is not a git repo
+  "checkpoint": {"before": "...", "after": "..."},  // null when the project is not a git repo
+  "rewound_at": null           // set when a revert removed this turn from the conversation
 }
 ```
+
+A rewound turn is kept, shown as undone, and still counted in usage; the agent
+no longer sees it. Turn indexes are never reused.
 
 ### Item
 
@@ -160,6 +178,11 @@ Common fields, then fields by `kind`.
 `fetch`, `think`, `subagent`, `mcp`, `other`. Clients choose rendering from
 `kind`, not from the tool's name.
 
+The common fields above are the complete set for version 1; anything new goes
+into a kind's own fields. `turn_id` is always present: an item that arrives
+when no turn is running is attached to the most recent turn, so a client must
+accept `item.started` for a turn that has already completed.
+
 Tool content blocks:
 
 | Type | Fields |
@@ -168,15 +191,24 @@ Tool content blocks:
 | `diff` | `path`, `unified` (a unified diff), `added`, `removed` |
 | `terminal` | `command`, `cwd`, `output`, `exit_code` |
 
+Each also has `truncated`: true when the server shortened the block on
+storing it, keeping the head and the tail. Truncated content cannot be fetched
+in full; for a diff, `workspace/diff` returns the real thing.
+
 Content blocks in a user message:
 
 | Type | Fields |
 |------|--------|
 | `text` | `text` |
-| `file` | `path`, optional `range` `{start_line, end_line}`. A reference; the server reads it. |
+| `file` | `path`, optional `range` `{start_line, end_line}`. A reference; the agent reads the file. |
 | `selection` | `path`, `range`, `text`. For unsaved editor content. |
-| `image` | `media_type`, `data` (base64) |
+| `image` | `media_type`, `data` (base64), `size` |
 | `diagnostics` | `path`, `entries`: `[{line, severity, message, source}]` |
+
+The server passes these blocks to the driver unchanged, and the driver turns
+them into whatever its harness takes. A client sending an image includes
+`data`. The server may leave `data` out of an image when it sends items in
+snapshots, replays, pages and events; `session/item` returns the item in full.
 
 ### Request
 
@@ -196,16 +228,30 @@ Content blocks in a user message:
       {"id": "o4", "label": "Deny",               "kind": "deny"}
     ]
   },
-  "resolution": null,          // {"option_id": "o1", "note"?: "..."} or {"answers": {...}}
+  "resolution": null,          // see below
   "resolved_by": null          // {"client": "agentcode.nvim"}
 }
 ```
 
-A `question` request carries `question.questions`: `[{id, text, options?,
-multi, allow_other}]`, and is resolved with `answers` keyed by question id.
+A `question` request carries `question.questions`: `[{id, header?, text,
+options?, multi, allow_other, secret}]`, where each option is
+`{id, label, description?}`.
 
-The option list comes from the driver. Clients render what they are given and
-do not assume all four kinds are present.
+A resolution is tagged by `type`:
+
+| Type | Fields | Answers |
+|------|--------|---------|
+| `option` | `option_id`, `note?` | a permission request |
+| `answers` | `answers`: question id to `{option_ids, text?}` | a question request |
+| `declined` | `note?` | either: the person dismissed it. A permission is denied; a question gets no answer. |
+
+The permission option list comes from the driver. Option kinds are
+`allow_once`, `allow_session`, `allow_always`, `deny` and `deny_always`.
+Clients render what they are given and do not assume every kind is present.
+
+A request answered with `declined` is `resolved`; its resolution says it was
+declined. A request that can no longer be answered (the agent withdrew it, the
+turn ended, or the driver died) becomes `expired`.
 
 ### Usage
 
@@ -228,14 +274,17 @@ Definitions of every member are in [metrics.md](metrics.md).
 ## 6. Methods
 
 All are client-to-server requests. Mutating methods accept an optional
-`idempotency_key`; a repeat with the same key returns the first result.
+`idempotency_key`. A key is unique across the server and remembered for at
+least 24 hours. A repeat with the same key and method returns the first result
+without acting again, which makes a retry after a reconnect safe. The same key
+with a different method or different params is `invalid_params`.
 
 | Method | Scope | Purpose |
 |--------|-------|---------|
 | `initialize` | none | Handshake and authentication. |
 | `ping` | any | Liveness. |
 | `server/info` | read | Version, data paths, enabled transports. |
-| `server/subscribe` | read | Start the server-wide feed (section 7). |
+| `server/subscribe`, `server/unsubscribe` | read | Start and stop the server-wide feed (section 7). |
 | `agent/list` | read | Agents with driver, availability, models, config options, capabilities. |
 | `agent/probe` | read | Re-check one agent: installed, version, authenticated. |
 | `project/list`, `project/add`, `project/remove` | read / operate | Manage project roots. |
@@ -249,20 +298,31 @@ All are client-to-server requests. Mutating methods accept an optional
 | `session/subscribe` | read | Snapshot or replay, then live events (section 8). |
 | `session/unsubscribe` | read | Stop receiving a session's events. |
 | `session/items` | read | Page older items: `{session_id, before_turn, limit}`. |
+| `session/item` | read | One item in full, including image data: `{session_id, item_id}`. |
 | `turn/start` | operate | `{session_id, input: [content blocks]}`. Error `-32004` if a turn is running. |
 | `turn/steer` | operate | Add input to the running turn. Needs the `steer` capability. |
 | `turn/interrupt` | operate | Ask the agent to stop. The turn ends with `stop_reason: interrupted`. |
-| `request/respond` | operate | `{session_id, request_id, option_id}` or `{..., answers}`. |
+| `request/respond` | operate | `{session_id, request_id, resolution}`. |
 | `workspace/diff` | read | `{session_id, from?, to?}` where each is a turn id or `"start"` / `"now"`. Returns per-file diffs. |
 | `workspace/revert` | operate | `{session_id, to_turn, paths?, files_only?}`. See agents.md for conversation rewind rules. |
-| `fs/list`, `fs/read`, `fs/search` | read | Scoped to project and worktree roots. |
+| `fs/list`, `fs/read`, `fs/search` | read | Scoped to project and worktree roots. `fs/read` takes an optional `at` to read a file as it was at a checkpoint; a turn id there means the state after that turn. A path that escapes its root is `invalid_params`. |
 | `usage/summary` | read | `{group_by, since?, until?, filter?}`; see metrics.md. |
 | `usage/turns` | read | The per-turn rows behind a summary. |
 | `telemetry/status`, `telemetry/preview`, `telemetry/log` | read | See metrics.md. |
 | `telemetry/set` | admin | `{enabled}` |
+| `telemetry/reset_id` | admin | Replace the random install id. |
 | `auth/token/create`, `auth/token/list`, `auth/token/revoke` | admin | Manage tokens. |
 | `auth/pair/start` | admin | Mint a one-time pairing code. |
 | `auth/pair/redeem` | none | Exchange a code for a token. Allowed before `initialize`. |
+
+Exact params and results for each method are in `schema/methods.json` and the
+generated `ClientMethods` type.
+
+"A turn" as a position means different things by method, so each says which:
+`workspace/diff` takes `from` as the state before that turn and `to` as the
+state after it; `workspace/revert` restores the state before `to_turn`, undoing
+that turn and every later one; `session/fork` keeps the given turn and
+everything before it.
 
 ## 7. Events
 
@@ -271,7 +331,7 @@ The server sends one notification method, `event`:
 ```json
 {"jsonrpc":"2.0","method":"event","params":{
   "scope":"session","session_id":"ses_...","seq":413,
-  "ts":"2026-11-29T22:41:07.120Z","type":"item.completed","data":{"item":{}}}}
+  "ts":"2026-11-29T22:41:07.120Z","type":"item.completed","data":{"item":{"...":"a full item"}}}}
 ```
 
 Durable events carry `seq`, which increases by one per session with no gaps.
@@ -284,13 +344,15 @@ Session scope:
 | `session.updated` | yes | changed session fields |
 | `turn.started` | yes | `turn` |
 | `turn.completed` | yes | `turn` with final usage and checkpoint |
+| `turns.rewound` | yes | `{turn_ids, rewound_at}`: a revert removed these turns from the conversation |
 | `item.started` | yes | `item` |
 | `item.delta` | no | `{item_id, channel, text}`; append `text` to the channel. Channels: `text`, `output` |
-| `item.updated` | yes | `{item_id, patch}`; replaces the named fields |
-| `item.completed` | yes | full `item` |
+| `item.updated` | yes | `{item_id, patch}` where patch is `{status?, body?}`. A present `body` is the item's complete kind-specific fields, including text streamed so far; the client replaces the body and nothing else |
+| `item.completed` | yes | full `item`. A final status always arrives this way, never in `item.updated` |
 | `request.opened` | yes | `request` |
-| `request.resolved` | yes | `request` |
+| `request.resolved` | yes | `request`, now `resolved` or `expired` |
 | `usage.updated` | no | live `usage` for the running turn |
+| `rate_limit.updated` | no | the agent's rate-limit state; needs the `rate_limits` capability |
 | `checkpoint.created` | yes | `{turn_id, position}` |
 | `sync.lost` | no | the client must resubscribe |
 
@@ -307,18 +369,25 @@ Server scope (after `server/subscribe`), all ephemeral:
 `session/subscribe {session_id, after_seq?, window?}` returns one of:
 
 ```jsonc
-{"mode": "replay",   "events": [ ... ], "last_seq": 413}
+{"mode": "replay",   "events": [ ... ], "in_flight": [ ... ], "last_seq": 413}
 {"mode": "snapshot", "session": { ... }, "turns": [ ... ], "items": [ ... ],
  "requests": [ ... ], "in_flight": [ ... ], "last_seq": 413, "has_older": true}
 ```
 
 - With `after_seq` inside the retained log, the server replays the missing
-  durable events.
+  durable events. An `after_seq` ahead of the server gets a snapshot.
 - Otherwise it sends a snapshot of the most recent `window.turns` turns
   (default 50). Older items are paged with `session/items`.
+- No message is ever larger than the frame limit (16 MiB). To stay under it,
+  or under the client's `window.max_bytes`, the server returns fewer turns
+  with `has_older: true`, leaves image data out of items, or answers with a
+  snapshot where a replay would be too large.
 - `in_flight` holds items still in progress with the text accumulated so far,
   so a client joining mid-stream shows the partial message and then applies
-  deltas.
+  deltas. An item appears in `items` or in `in_flight`, never both. Both modes
+  carry it, because deltas are not stored: after a replay the client replaces
+  its copy of each in-progress item with the one in `in_flight`, and deltas
+  that arrive afterwards apply on top.
 - After the response, live events follow with `seq > last_seq`.
 
 Backpressure: each connection has a bounded queue. When it fills, deltas for
@@ -363,7 +432,7 @@ Standard JSON-RPC codes, plus:
 <- event item.completed   seq 404
 <- event item.started     seq 405  tool_call  kind=execute "cargo test retry_test"
 <- event request.opened   seq 406  permission
--> request/respond {request_id, option_id:"o1"}
+-> request/respond {request_id, resolution:{type:"option",option_id:"o1"}}
 <- event request.resolved seq 407
 <- event item.delta       (no seq) channel=output
 <- event item.completed   seq 408
