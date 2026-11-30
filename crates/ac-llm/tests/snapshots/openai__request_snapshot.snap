@@ -1,0 +1,45 @@
+---
+source: crates/ac-llm/tests/openai.rs
+expression: "serde_json::to_string_pretty(&v).unwrap()"
+---
+{
+  "include": [
+    "reasoning.encrypted_content"
+  ],
+  "input": [
+    {
+      "content": [
+        {
+          "text": "Weather in Paris and Oslo?",
+          "type": "input_text"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "instructions": "Be brief.",
+  "max_output_tokens": 4000,
+  "model": "gpt-6.2-astra",
+  "reasoning": {
+    "effort": "xhigh",
+    "summary": "auto"
+  },
+  "store": false,
+  "stream": true,
+  "tools": [
+    {
+      "description": "Current weather.",
+      "name": "get_weather",
+      "parameters": {
+        "properties": {
+          "location": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "strict": false,
+      "type": "function"
+    }
+  ]
+}

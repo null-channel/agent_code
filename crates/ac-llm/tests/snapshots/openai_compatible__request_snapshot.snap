@@ -1,0 +1,63 @@
+---
+source: crates/ac-llm/tests/openai_compatible.rs
+expression: "serde_json::to_string_pretty(&v).unwrap()"
+---
+{
+  "max_tokens": 2048,
+  "messages": [
+    {
+      "content": "You are terse.",
+      "role": "system"
+    },
+    {
+      "content": "List files",
+      "role": "user"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"pattern\":\"*.rs\"}",
+            "name": "glob"
+          },
+          "id": "c1",
+          "type": "function"
+        }
+      ]
+    },
+    {
+      "content": "a.rs\nb.rs",
+      "role": "tool",
+      "tool_call_id": "c1"
+    },
+    {
+      "content": "and quickly",
+      "role": "user"
+    }
+  ],
+  "model": "qwen3-coder",
+  "reasoning_effort": "low",
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  },
+  "tools": [
+    {
+      "function": {
+        "description": "Find files.",
+        "name": "glob",
+        "parameters": {
+          "properties": {
+            "pattern": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "function"
+    }
+  ]
+}
