@@ -36,3 +36,6 @@ Thumbs.db
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Builder worktrees (one per parallel builder; never committed)
+.claude/worktrees/

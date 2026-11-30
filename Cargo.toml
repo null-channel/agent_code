@@ -42,6 +42,51 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
 
+# Async plumbing.
+bytes = "1.12.2"
+futures = "0.3.34"
+tokio-stream = "0.1.19"
+tokio-util = "0.7.20"
+
+# HTTP, WebSocket and TLS. TLS is rustls everywhere; never enable a
+# native-tls or OpenSSL feature. reqwest's defaults already use rustls; add
+# `json` or `stream` in your own manifest if you need them.
+axum = "0.8.9"
+http = "1.5.0"
+reqwest = "0.13.5"
+rustls = "0.23"
+tokio-rustls = "0.26.6"
+tokio-tungstenite = "0.30.0"
+tower-http = "0.7.1"
+url = "2.5.9"
+
+# Storage. `bundled` compiles SQLite in, so no system library is needed.
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite_migration = "2.9.0"
+
+# Files, text and config.
+directories = "6.0.0"
+globset = "0.4.22"
+ignore = "0.4.35"
+regex = "1.13.2"
+similar = "3.2.1"
+toml = "1.2.3"
+
+# Encoding, hashing and randomness.
+base64 = "0.23.1"
+hex = "0.4.3"
+rand = "0.10.4"
+sha2 = "0.11.2"
+subtle = "2.6.1"
+
+# CLI.
+clap = { version = "4.6.10", features = ["derive"] }
+
+# Tests.
+insta = "1.49.0"
+pretty_assertions = "1.4.1"
+tempfile = "3.27.0"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unused_must_use = "deny"
