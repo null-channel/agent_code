@@ -8,10 +8,17 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "bin": {
+    "agentcode-driver-claude": "dist/main.mjs"
+  },
+  "engines": {
+    "node": ">=18.14.0"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "lint": "biome check ."
+    "lint": "biome check .",
+    "build": "vite build -c build.config.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
@@ -19,5 +26,10 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@agentcode/driver-sdk": "workspace:*",
+    "@agentcode/protocol": "workspace:*",
+    "@anthropic-ai/claude-agent-sdk": "0.3.334"
   }
 }
