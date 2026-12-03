@@ -1,0 +1,49 @@
+# agentcode user guide
+
+agentcode is a server that runs coding agents where your code lives. One
+program, `agentcode`, is the server, the command-line interface and the
+bridge that editors start. The server keeps sessions, checkpoints and usage
+numbers; the Neovim plugin and the command line attach to it.
+
+This guide describes what the software does today. Read the chapters in
+order the first time; later, use them as a reference.
+
+| Chapter | What it covers |
+|---------|----------------|
+| [1. Installing and building](01-install.md) | What you need, building from source, checking the result with `agentcode doctor`, starting and stopping the server |
+| [2. A first session in Neovim](02-neovim.md) | Installing the plugin with lazy.nvim, the panel, prompting, approvals, interrupting, reviewing and reverting, switching model and mode |
+| [3. The command-line program](03-cli.md) | Every command, with an example and the shape of its output; exit statuses |
+| [4. Configuration](04-configuration.md) | Every table and key in `config.toml`, environment variables, and where data, logs and the socket live |
+| [5. Agents](05-agents.md) | The built-in agents and what each needs, agent files, permission rules and modes, ACP agents, model providers for the native agent |
+| [6. Writing your own driver](06-drivers.md) | A driver in TypeScript with the driver SDK, and the stdio driver protocol for other languages |
+| [7. Remote use](07-remote.md) | Listening on the network, tokens and scopes, pairing, TLS, plaintext on a VPN, SSH, the servers file, reconnecting |
+| [8. Usage numbers and telemetry](08-usage-and-telemetry.md) | What each usage number means, cost labels, `agentcode usage` and export; telemetry, off by default |
+| [9. Troubleshooting](09-troubleshooting.md) | The problems a first-time user hits, the message you see, and the fix |
+
+[`examples/`](examples/) holds the example programs from chapters 5 and 6:
+a minimal ACP agent (`echo_acp.py`), a driver in Python (`hello_driver.py`)
+and a driver in TypeScript (`hello-driver/`).
+
+The Neovim plugin has its own [README](../../clients/nvim/README.md) and a
+full manual in [`clients/nvim/doc/agentcode.txt`](../../clients/nvim/doc/agentcode.txt)
+(`:help agentcode` inside Neovim). Chapter 2 is a walk-through; the manual is
+the reference.
+
+## Words used in this guide
+
+- **Server**: the `agentcode serve` process. It owns all state and runs the
+  agents. One runs per user per machine.
+- **Client**: anything that talks to the server: the Neovim plugin, the
+  command-line program, the web UI.
+- **Driver**: the code that knows how to run one kind of agent program
+  (Codex, Claude, any ACP agent, the built-in native loop, or your own).
+- **Agent**: what you pick when you start a session: a driver plus its
+  settings. `codex` and `claude` are agents; a file `reviewer.md` you write is
+  another.
+- **Project**: a directory the server knows about. A session belongs to one
+  project and one agent.
+- **Session**: one conversation with an agent. It is made of **turns**: you
+  send a prompt, the agent works, the turn ends.
+- **Checkpoint**: a snapshot of the project's files that the server takes
+  before and after each turn, so you can compare and revert. Needs a git
+  repository.
