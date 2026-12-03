@@ -134,6 +134,50 @@ impl WorkspaceService for GitWorkspace {
         Ok(Workspace::Worktree(w))
     }
 
+    async fn create_worktree_at(
+        &self,
+        project: &Project,
+        session_id: &SessionId,
+        spec: &WorkspaceSpec,
+        checkpoint: &str,
+    ) -> Result<Workspace, WorkspaceError> {
+        let ws = self.at(&project.root).await?;
+        let request = WorktreeRequest {
+            name: session_id.to_string(),
+            branch: spec.branch.clone(),
+            base_ref: spec.base_ref.clone(),
+        };
+        let w = ws
+            .create_worktree_at(
+                &self.worktrees,
+                request,
+                session_id,
+                Point::Checkpoint(checkpoint.to_owned()),
+            )
+            .await
+            .map_err(wrap)?;
+        Ok(Workspace::Worktree(w))
+    }
+
+    async fn share_checkpoints(
+        &self,
+        ctx: &WorkspaceCtx,
+        from: &SessionId,
+        ids: &[String],
+    ) -> Result<(), WorkspaceError> {
+        let Some(to) = &ctx.session_id else {
+            return Ok(());
+        };
+        let ws = self.at(&ctx.path).await?;
+        if !ws.has_checkpoints() || ids.is_empty() {
+            return Ok(());
+        }
+        ws.share_checkpoints(from, to, ids.to_vec())
+            .await
+            .map_err(wrap)?;
+        Ok(())
+    }
+
     async fn remove_worktree(
         &self,
         project: &Project,

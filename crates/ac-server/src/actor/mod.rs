@@ -10,13 +10,14 @@
 //! (commit, publish, status), [`answer`] (a command's response before the
 //! events it caused), [`turns`], [`items`] and [`events`] (driver
 //! events), [`requests`], [`manage`] (config, update, delete, reopening the
-//! driver), [`subscribe`] (sync), [`revert`], [`create`] (new sessions and
-//! forks), [`recovery`] (repair after a crash) and [`reload`] (after a
-//! failed commit).
+//! driver), [`subscribe`] (sync), [`revert`], [`create`] (new sessions),
+//! [`fork`] (forks, with shared checkpoints), [`recovery`] (repair after a
+//! crash) and [`reload`] (after a failed commit).
 
 mod answer;
 pub(crate) mod create;
 mod events;
+mod fork;
 mod items;
 pub(crate) mod link;
 mod manage;
