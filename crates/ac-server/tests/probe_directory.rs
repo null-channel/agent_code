@@ -42,6 +42,7 @@ async fn a_relative_command_is_not_started_without_a_directory() {
         .driver("rec", rec.clone())
         .agent(with_command("rel", json!(["./bin/agent", "--acp"])))
         .agent(with_command("script", json!(["python3", "./agent.py"])))
+        .agent(with_command("dist", json!(["node", "dist/agent.js"])))
         .agent(with_command("bare", json!(["my-agent", "--acp"])))
         .agent(with_command("abs", json!("/opt/agent/bin/agent")))
         .start()
@@ -49,7 +50,7 @@ async fn a_relative_command_is_not_started_without_a_directory() {
         .unwrap();
     let mut c = ts.client().await.unwrap();
 
-    for id in ["rel", "script"] {
+    for id in ["rel", "script", "dist"] {
         let a = probe(&mut c, id, None).await;
         assert_eq!(a.availability, Availability::NotProbed, "{a:?}");
         let m = a.probe.as_ref().unwrap().message.clone().unwrap();
@@ -68,7 +69,9 @@ async fn a_relative_command_is_not_started_without_a_directory() {
         .map(|p| p.agent_id.to_string())
         .collect();
     assert!(
-        !started.iter().any(|id| id == "rel" || id == "script"),
+        !started
+            .iter()
+            .any(|id| id == "rel" || id == "script" || id == "dist"),
         "{started:?}"
     );
 

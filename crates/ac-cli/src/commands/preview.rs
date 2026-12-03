@@ -66,6 +66,12 @@ fn agent(out: &mut Vec<String>, a: &ProjectConfigAgent) {
         out.push(format!("    permission mode: {}", u(m.as_str())));
         if let Some(w) = mode_warning(m) {
             out.push(format!("    WARNING: {w}"));
+        } else if !m.is_known() {
+            out.push(format!(
+                "    WARNING: `{}` is a permission mode this program does not know: what it \
+                 lets the agent do without asking is up to its driver",
+                u(m.as_str())
+            ));
         }
     }
     if !a.rules.is_empty() {
@@ -441,6 +447,18 @@ mod tests {
         let mut out = Vec::new();
         agent(&mut out, &auto);
         assert!(out.join("\n").contains("WARNING: it defaults to auto"));
+        // A mode this program does not know is not passed over in silence.
+        let mut odd = project_agent("odd");
+        odd.permission_mode = Some(PermissionMode::Unknown("dontAsk\u{202e}".into()));
+        let mut out = Vec::new();
+        agent(&mut out, &odd);
+        let text = out.join("\n");
+        assert!(
+            text.contains(
+                "WARNING: `dontAsk\\u202e` is a permission mode this program does not know"
+            ),
+            "{text}"
+        );
         let mut plan = project_agent("planner");
         plan.permission_mode = Some(PermissionMode::Plan);
         let mut out = Vec::new();
