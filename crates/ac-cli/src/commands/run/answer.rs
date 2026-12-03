@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use ac_protocol::model::{
     Answer, AnswersResolution, DeclinedResolution, OptionResolution, PermissionOptionKind, Request,
-    RequestBody, Resolution,
+    RequestBody, Resolution, ToolCallItem,
 };
 
+use super::describe;
 use crate::cli::{PermissionPolicy, QuestionPolicy};
 
 /// What to do with an open request.
@@ -18,19 +19,22 @@ pub enum Decision {
     Stop(String),
 }
 
-/// Decides how to answer `r` under the given policies.
+/// Decides how to answer `r` under the given policies. `call` is the tool
+/// call the request is about, when known: a stop shows all of it, so the
+/// person deciding sees what would actually run.
 pub fn decide(
     r: &Request,
     permission: Option<PermissionPolicy>,
     question: Option<QuestionPolicy>,
+    call: Option<&ToolCallItem>,
 ) -> Decision {
     match &r.body {
         RequestBody::Permission(p) => {
-            let title = &p.permission.title;
             let Some(policy) = permission else {
                 return Decision::Stop(format!(
-                    "the agent asked for permission: {title}. Rerun with `--permission allow` or \
-                     `--permission deny` to answer such requests."
+                    "{}Rerun with `--permission allow` or `--permission deny` to answer such \
+                     requests.",
+                    describe::permission(&p.permission, call)
                 ));
             };
             let wanted: &[PermissionOptionKind] = match policy {
@@ -57,22 +61,16 @@ pub fn decide(
                     }))
                 }
                 None => Decision::Stop(format!(
-                    "the agent asked for permission ({title}) but offered no way to allow it"
+                    "{}The agent offered no way to allow it.",
+                    describe::permission(&p.permission, call)
                 )),
             }
         }
         RequestBody::Question(q) => match question {
-            None => {
-                let text = q
-                    .question
-                    .questions
-                    .first()
-                    .map_or("a question", |q| q.text.as_str());
-                Decision::Stop(format!(
-                    "the agent asked: {text}. Rerun with `--question decline` or \
-                     `--question first` to answer questions."
-                ))
-            }
+            None => Decision::Stop(format!(
+                "{}Rerun with `--question decline` or `--question first` to answer questions.",
+                describe::questions(&q.question)
+            )),
             Some(QuestionPolicy::Decline) => {
                 Decision::Answer(Resolution::Declined(DeclinedResolution::default()))
             }

@@ -61,7 +61,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             if !e.message.is_empty() {
-                eprintln!("agentcode: {}", e.message);
+                output::eprintln_err(&format!("agentcode: {}", e.message));
             }
             ExitCode::from(e.code.max(1))
         }
@@ -86,7 +86,7 @@ fn dispatch(cli: Cli) -> CliResult {
             let code = match &result {
                 Ok(()) => 0,
                 Err(e) => {
-                    eprintln!("agentcode: {}", e.message);
+                    output::eprintln_err(&format!("agentcode: {}", e.message));
                     i32::from(e.code.max(1))
                 }
             };

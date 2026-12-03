@@ -21,7 +21,7 @@ use tokio::sync::watch;
 
 use crate::cli::ServeArgs;
 use crate::error::{CliError, CliResult};
-use crate::paths::{Dirs, catalog_file, create_private_dir, write_private_file};
+use crate::paths::{Dirs, catalog_file, ensure_private_dir, private_database, write_private_file};
 
 /// Registers the mock driver when set to `1` or `true`.
 pub const MOCK_ENV: &str = "AGENTCODE_MOCK_DRIVER";
@@ -71,8 +71,21 @@ fn catalog(data_dir: &Path) -> CliResult<Catalog> {
 
 async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZone) -> CliResult {
     let data_dir = config.paths.data_dir.clone();
-    create_private_dir(&data_dir)
-        .map_err(|e| CliError::new(format!("cannot create {}: {e}", data_dir.display())))?;
+    // Sessions, transcripts and pairing-code hashes live here: private to
+    // the user, even when the directory already existed with a looser mode.
+    match ensure_private_dir(&data_dir) {
+        Ok(None) => {}
+        Ok(Some(mode)) => tracing::warn!(
+            "the data directory {} could be read by other users (mode {mode:o}); it is now 700",
+            data_dir.display()
+        ),
+        Err(e) => {
+            return Err(CliError::new(format!(
+                "cannot make the data directory {} private (mode 700): {e}",
+                data_dir.display()
+            )));
+        }
+    }
 
     // Bind first: a second server stops here, before touching anything.
     let unix = UnixListener::bind(&dirs.socket).map_err(|e| CliError::new(e.to_string()))?;
@@ -106,9 +119,18 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
         None => None,
     };
 
-    let store = ac_store::Store::open(data_dir.join("agentcode.db"))
+    let db = data_dir.join("agentcode.db");
+    let private_db = |db: &Path| {
+        private_database(db)
+            .map_err(|e| CliError::new(format!("cannot make {} private: {e}", db.display())))
+    };
+    private_db(&db)?;
+    let store = ac_store::Store::open(&db)
         .await
         .map_err(|e| CliError::new(format!("cannot open the database: {e}")))?;
+    // The WAL and shared-memory files now exist; make sure none was left
+    // readable by an older version.
+    private_db(&db)?;
     let catalog = catalog(&data_dir)?;
     let drivers = registry::assemble(
         &config,
