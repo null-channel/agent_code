@@ -42,17 +42,42 @@ pub use format::{
 pub use generate::{fixtures_dir, schema_dir};
 pub use recorder::FixtureError;
 pub use replay::{Pace, ReplayEnd, ReplayError, ReplayOptions, replay};
+pub use schema::SchemaError;
 pub use view::{ClientView, ViewFile, views};
+
+/// Why [`load`] failed.
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    /// The file could not be read.
+    #[error("{path}: {source}")]
+    Io {
+        /// The file.
+        path: std::path::PathBuf,
+        /// The error.
+        source: std::io::Error,
+    },
+    /// The file is not a transcript.
+    #[error("{path}: {source}")]
+    Format {
+        /// The file.
+        path: std::path::PathBuf,
+        /// The error.
+        source: FormatError,
+    },
+}
 
 /// Loads a transcript by scenario name from a fixtures directory, or from a
 /// path when `name_or_path` names an existing file.
-pub fn load(dir: &std::path::Path, name_or_path: &str) -> Result<Transcript, String> {
+pub fn load(dir: &std::path::Path, name_or_path: &str) -> Result<Transcript, LoadError> {
     let as_path = std::path::Path::new(name_or_path);
     let path = if as_path.is_file() {
         as_path.to_path_buf()
     } else {
         dir.join(format!("{name_or_path}.jsonl"))
     };
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Transcript::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(source) => return Err(LoadError::Io { path, source }),
+    };
+    Transcript::parse(&text).map_err(|source| LoadError::Format { path, source })
 }

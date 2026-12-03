@@ -66,11 +66,14 @@ fn main() -> ExitCode {
     let dir = dir.unwrap_or_else(ac_fixtures::fixtures_dir);
     let transcript = match ac_fixtures::load(&dir, &target) {
         Ok(t) => t,
-        Err(e) => return usage(&e),
+        Err(e) => return usage(&e.to_string()),
     };
     let input = BufReader::new(stdin().lock());
     match ac_fixtures::replay(&transcript, &opts, input, stdout().lock()) {
         Ok(_) => ExitCode::SUCCESS,
+        Err(
+            e @ (ac_fixtures::ReplayError::NoClient(_) | ac_fixtures::ReplayError::NoMark { .. }),
+        ) => usage(&e.to_string()),
         Err(e) => {
             eprintln!("ac-fixtures-replay: {}: {e}", transcript.header.scenario);
             ExitCode::FAILURE

@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use ac_protocol::{ErrorCode, ErrorObject};
 use ac_server::PeerInfo;
 use serde_json::{Value, json};
 
@@ -152,16 +153,36 @@ async fn server_feed(rec: &mut Recorder) -> Result<(), FixtureError> {
     b.settle().await
 }
 
+/// Fails the recording when an error is not the one the scenario shows.
+fn expect(e: ErrorObject, code: ErrorCode) -> Result<(), FixtureError> {
+    if e.code == code {
+        Ok(())
+    } else {
+        Err(FixtureError::Unexpected(format!(
+            "expected error {code:?}, got {e:?}"
+        )))
+    }
+}
+
 async fn errors(rec: &mut Recorder) -> Result<(), FixtureError> {
     // A call before initialize: refused, and the connection is closed.
     let mut x = rec.raw_client("x", "agentcode.cli", "cli", PeerInfo::trusted_local());
-    x.call_err("session/list", json!({})).await?;
+    expect(
+        x.call_err("session/list", json!({})).await?,
+        ErrorCode::UNAUTHENTICATED,
+    )?;
     x.wait_closed("closed").await?;
 
     let mut a = editor(rec).await?;
-    a.call_err("session/frobnicate", json!({})).await?;
-    a.call_err("session/get", json!({"session_id": "ses_missing"}))
-        .await?;
+    expect(
+        a.call_err("session/frobnicate", json!({})).await?,
+        ErrorCode::METHOD_NOT_FOUND,
+    )?;
+    expect(
+        a.call_err("session/get", json!({"session_id": "ses_missing"}))
+            .await?,
+        ErrorCode::NOT_FOUND,
+    )?;
     let token = a
         .call(
             "auth/token/create",
@@ -174,8 +195,11 @@ async fn errors(rec: &mut Recorder) -> Result<(), FixtureError> {
         .ok_or_else(|| FixtureError::Unexpected("no secret".into()))?
         .to_owned();
     let sid = create(rec, &mut a, "Errors").await?;
-    a.call_err("turn/start", json!({"session_id": sid, "input": []}))
-        .await?;
+    expect(
+        a.call_err("turn/start", json!({"session_id": sid, "input": []}))
+            .await?,
+        ErrorCode::INVALID_PARAMS,
+    )?;
 
     // A network client whose token lacks `operate`.
     let mut r = rec.raw_client(
@@ -186,21 +210,27 @@ async fn errors(rec: &mut Recorder) -> Result<(), FixtureError> {
     );
     r.set_token(&secret);
     r.initialize().await?;
-    r.call_err(
-        "turn/start",
-        json!({"session_id": sid, "input": super::text_input("hello")}),
-    )
-    .await?;
+    expect(
+        r.call_err(
+            "turn/start",
+            json!({"session_id": sid, "input": super::text_input("hello")}),
+        )
+        .await?,
+        ErrorCode::FORBIDDEN,
+    )?;
 
     // A second turn while one is running.
     a.subscribe(&sid, None, None).await?;
     start(&mut a, &sid, &prompt_for("interrupt", "Wait")).await?;
     a.until("item.delta").await?;
-    a.call_err(
-        "turn/start",
-        json!({"session_id": sid, "input": super::text_input("another")}),
-    )
-    .await?;
+    expect(
+        a.call_err(
+            "turn/start",
+            json!({"session_id": sid, "input": super::text_input("another")}),
+        )
+        .await?,
+        ErrorCode::CONFLICT,
+    )?;
     a.call("turn/interrupt", json!({"session_id": sid})).await?;
     a.until("turn.completed").await?;
     a.settle().await?;

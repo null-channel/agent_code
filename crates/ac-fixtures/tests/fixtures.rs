@@ -281,3 +281,48 @@ fn the_replayer_binary_speaks_stdio() {
     assert_eq!(seen, expected_out);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn the_replayer_refuses_a_cut_point_that_is_not_a_mark_of_the_client() {
+    let t = ac_fixtures::load(&fixtures_dir(), "two_clients").unwrap();
+    for (client, mark) in [("a", "no_such_mark"), ("a", "request_open_b")] {
+        let opts = ReplayOptions {
+            client: Some(client.into()),
+            cut_at: Some(mark.into()),
+            ..ReplayOptions::default()
+        };
+        let mut output = Vec::new();
+        let err = ac_fixtures::replay(&t, &opts, Cursor::new(""), &mut output).unwrap_err();
+        assert!(
+            matches!(err, ac_fixtures::ReplayError::NoMark { .. }),
+            "{err}"
+        );
+        assert!(output.is_empty());
+    }
+}
+
+#[test]
+fn the_schema_check_catches_a_negative_count_and_a_bare_id_prefix() {
+    let schema = Schema::load(&schema_dir()).unwrap();
+    let mut t = ac_fixtures::load(&fixtures_dir(), "plain_reply").unwrap();
+    let mut broken = 0;
+    for r in &mut t.records {
+        if let Record::Message(m) = r
+            && m.message["params"]["type"] == "item.completed"
+        {
+            m.message["params"]["seq"] = Value::from(-1);
+            m.message["params"]["session_id"] = Value::from("ses_");
+            broken += 1;
+        }
+    }
+    assert!(broken > 0);
+    let errs = check_transcript(&schema, &t);
+    assert!(errs.iter().any(|e| e.contains("minimum")), "{errs:?}");
+    assert!(errs.iter().any(|e| e.contains("`ses_`")), "{errs:?}");
+}
+
+#[test]
+fn loading_a_missing_scenario_is_a_typed_error() {
+    let err = ac_fixtures::load(&fixtures_dir(), "no_such_scenario").unwrap_err();
+    assert!(matches!(err, ac_fixtures::LoadError::Io { .. }), "{err}");
+}

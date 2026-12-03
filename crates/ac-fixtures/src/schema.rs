@@ -1,7 +1,7 @@
 //! Checking transcripts against the generated JSON Schema in `schema/`.
 //!
 //! A small validator for what a conforming sender writes: types, `const`,
-//! `enum`, `$ref`, `allOf`, unions (open unions by their tag), required
+//! `enum`, `minimum`, `$ref`, `allOf`, unions (open unions by their tag), required
 //! properties, `additionalProperties`, `items`, identifier prefixes, and no
 //! optional property written as `null`.
 
@@ -20,26 +20,44 @@ pub struct Schema {
     methods: HashMap<String, (String, String)>,
 }
 
-fn read_json(path: &Path) -> Result<Value, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+/// Why the schema files did not load.
+#[derive(Debug, thiserror::Error)]
+#[error("{path}: {message}")]
+pub struct SchemaError {
+    /// The file.
+    pub path: std::path::PathBuf,
+    /// What went wrong.
+    pub message: String,
+}
+
+fn read_json(path: &Path) -> Result<Value, SchemaError> {
+    let err = |message: String| SchemaError {
+        path: path.to_path_buf(),
+        message,
+    };
+    let text = std::fs::read_to_string(path).map_err(|e| err(e.to_string()))?;
+    serde_json::from_str(&text).map_err(|e| err(e.to_string()))
 }
 
 impl Schema {
     /// Loads `protocol.schema.json` and `methods.json` from a directory.
-    pub fn load(dir: &Path) -> Result<Self, String> {
+    pub fn load(dir: &Path) -> Result<Self, SchemaError> {
+        let missing = |file: &str, what: &str| SchemaError {
+            path: dir.join(file),
+            message: format!("no {what}"),
+        };
         let protocol = read_json(&dir.join("protocol.schema.json"))?;
         let defs = protocol
             .get("$defs")
             .and_then(Value::as_object)
             .cloned()
-            .ok_or("protocol.schema.json has no $defs")?;
+            .ok_or_else(|| missing("protocol.schema.json", "$defs"))?;
         let methods_json = read_json(&dir.join("methods.json"))?;
         let mut methods = HashMap::new();
         for m in methods_json
             .get("client_methods")
             .and_then(Value::as_array)
-            .ok_or("methods.json has no client_methods")?
+            .ok_or_else(|| missing("methods.json", "client_methods"))?
         {
             let field = |k: &str| {
                 m.get(k)
@@ -94,10 +112,18 @@ impl Schema {
         {
             errs.push(format!("{path}: {v} is not one of {e:?}"));
         }
-        if let (Some(p), Some(x)) = (o.get("x-id-prefix").and_then(Value::as_str), v.as_str())
-            && !x.starts_with(p)
+        // `x-id-prefix` comes with `pattern: ^<prefix>\S+$`: the prefix
+        // and a non-empty body without whitespace.
+        if let (Some(p), Some(x)) = (o.get("x-id-prefix").and_then(Value::as_str), v.as_str()) {
+            let body = x.strip_prefix(p);
+            if body.is_none_or(|b| b.is_empty() || b.chars().any(char::is_whitespace)) {
+                errs.push(format!("{path}: `{x}` is not `{p}` and a body"));
+            }
+        }
+        if let (Some(min), Some(x)) = (o.get("minimum").and_then(Value::as_f64), v.as_f64())
+            && x < min
         {
-            errs.push(format!("{path}: `{x}` does not start with `{p}`"));
+            errs.push(format!("{path}: {v} is below the minimum {min}"));
         }
         self.check_type(v, o, path, errs);
         if let Some(all) = o.get("allOf").and_then(Value::as_array) {

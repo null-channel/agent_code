@@ -102,6 +102,14 @@ pub enum ReplayError {
     /// No such client in the transcript.
     #[error("no client `{0}` in the transcript")]
     NoClient(String),
+    /// The cut point names no mark of the played client.
+    #[error("no mark `{mark}` of client `{client}` in the transcript")]
+    NoMark {
+        /// The mark asked for.
+        mark: String,
+        /// The client played.
+        client: String,
+    },
     /// Reading or writing failed.
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
@@ -186,6 +194,18 @@ pub fn replay<R: BufRead, W: Write>(
     };
     if !t.header.clients.iter().any(|c| c.label == client) {
         return Err(ReplayError::NoClient(client));
+    }
+    if let Some(cut) = &opts.cut_at {
+        let known = t
+            .records
+            .iter()
+            .any(|r| matches!(r, Record::Mark(m) if m.client == client && m.name == *cut));
+        if !known {
+            return Err(ReplayError::NoMark {
+                mark: cut.clone(),
+                client,
+            });
+        }
     }
     let mut p = Player {
         input,

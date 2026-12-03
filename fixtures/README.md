@@ -268,7 +268,8 @@ ac-fixtures-replay <scenario|file.jsonl> [--client LABEL] [--realtime]
   bridge replays the editor's `initialize`), so the client only
   resubscribes.
 - At a `closed` mark it sends `bridge/status` `disconnected` and exits.
-- `--cut-at <mark>` stops at that mark and closes stdout, to test a lost
+- `--cut-at <mark>` (a mark of the played client; any other name is a
+  usage error) stops at that mark and closes stdout, to test a lost
   connection.
 - After the last record it waits for end of input (`--no-wait` exits at
   once).
