@@ -39,8 +39,9 @@ impl std::fmt::Debug for Handshake {
 pub enum ConnectionStatus {
     /// Opening a transport and handshaking. Calls made now wait.
     Connecting {
-        /// Which attempt this is since the last connection was up,
-        /// starting at 1.
+        /// Which attempt this is since the last connection that stayed up
+        /// for [`crate::ClientConfig::stable_after`], starting at 1. A
+        /// connection that dropped sooner counts as an attempt.
         attempt: u32,
     },
     /// Connected and initialised. Subscriptions are being restored.

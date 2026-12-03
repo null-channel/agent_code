@@ -2,9 +2,11 @@
 //! reconnects with backoff, and keeps calls and subscriptions alive across
 //! connections.
 
+mod feed;
 mod handshake;
 mod routing;
 mod state;
+mod sub;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -91,7 +93,6 @@ impl Actor {
             };
             match outcome {
                 Ok((transport, hs)) => {
-                    failures = 0;
                     ever_connected = true;
                     self.connections = hs.connection;
                     if let Some(p) = &hs.paired {
@@ -101,9 +102,25 @@ impl Actor {
                             *t = Some(p.secret.clone());
                         }
                     }
+                    let up = Instant::now();
                     match self.serve(transport, hs).await {
                         End::Closed => return self.stop(ConnectError::Closed),
                         End::Lost(reason) => last_reason = reason,
+                    }
+                    // Only a connection that stayed up resets the backoff:
+                    // one that drops at once counts as a failed attempt, so
+                    // a server that accepts and drops cannot cause a
+                    // reconnect storm, and `max_attempts` still applies.
+                    if up.elapsed() >= self.config.stable_after {
+                        failures = 0;
+                    } else {
+                        failures += 1;
+                        if !self.config.backoff.allows(failures) {
+                            return self.stop(ConnectError::GaveUp {
+                                attempts: failures,
+                                last: last_reason,
+                            });
+                        }
                     }
                 }
                 Err(e) => {
@@ -165,14 +182,24 @@ impl Actor {
         let end = loop {
             let mut failed = None;
             for msg in self.state.take_outbox() {
-                if let Err(e) = sink.send(msg).await {
-                    failed = Some(format!("send failed: {e}"));
-                    break;
+                // A peer that stops reading blocks the send; the task reads
+                // nothing meanwhile, so a send must not wait forever.
+                match tokio::time::timeout(self.config.send_timeout, sink.send(msg)).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        failed = Some(format!("send failed: {e}"));
+                        break;
+                    }
+                    Err(_) => {
+                        failed = Some("send timed out: the peer is not reading".to_owned());
+                        break;
+                    }
                 }
             }
             if let Some(reason) = failed {
                 break End::Lost(reason);
             }
+            let retry = self.state.next_retry();
             tokio::select! {
                 cmd = self.cmd_rx.recv() => match cmd {
                     Some(cmd) => {
@@ -186,6 +213,9 @@ impl Actor {
                     Some(Err(e)) => break End::Lost(format!("transport error: {e}")),
                     None => break End::Lost("connection closed".into()),
                 },
+                () = sleep_until_some(retry), if retry.is_some() => {
+                    self.state.retry_due(Instant::now());
+                }
                 _ = ticker.tick(), if self.config.keepalive.is_some() => {
                     if self.state.ping.is_some() {
                         break End::Lost("keepalive ping unanswered".into());
@@ -217,5 +247,13 @@ impl Actor {
             self.state.closed = true;
             self.state.handle_command(cmd);
         }
+    }
+}
+
+/// Sleeps until `at`; never wakes for `None`.
+async fn sleep_until_some(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
     }
 }

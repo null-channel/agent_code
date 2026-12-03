@@ -21,6 +21,10 @@
 //! - Reconnect with backoff: initialise again, resubscribe every session
 //!   with the last `seq` seen (the subscription stream then carries the
 //!   replay or snapshot), resubscribe the server feed, retry in-flight calls.
+//!   A resubscribe that fails with an error that may pass is retried with
+//!   backoff.
+//! - Bounded buffers: a consumer that stops reading never grows memory
+//!   without limit; see the buffering notes on each stream type.
 //! - [`SessionMirror`]: a reducer giving the complete view of a session.
 //! - [`ConnectionStatus`] as a watch or stream for user interfaces.
 //!
@@ -54,6 +58,7 @@ mod error;
 pub mod memory;
 mod mirror;
 mod mirrored;
+mod queue;
 mod status;
 mod subscription;
 mod transport;
@@ -65,6 +70,6 @@ pub use mirror::{Applied, SessionMirror, SyncState};
 pub use mirrored::MirroredSession;
 pub use status::{ConnectionStatus, Handshake};
 pub use subscription::{
-    Notifications, ServerFeed, ServerFeedUpdate, SessionSubscription, SessionUpdate,
+    Notifications, Resync, ServerFeed, ServerFeedUpdate, SessionSubscription, SessionUpdate,
 };
 pub use transport::{BoxTransport, Connector};

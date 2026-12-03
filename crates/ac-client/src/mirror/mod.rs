@@ -122,7 +122,7 @@ impl SessionMirror {
             SessionUpdate::Synced(result) => self.apply_subscribe_result(result),
             SessionUpdate::Event(ev) => self.apply_event(ev),
             SessionUpdate::Skipped { seq, .. } => self.skip(*seq),
-            SessionUpdate::Ended(_) => Applied::Unchanged,
+            SessionUpdate::Resyncing(_) | SessionUpdate::Ended(_) => Applied::Unchanged,
         }
     }
 
@@ -176,7 +176,11 @@ impl SessionMirror {
         for item in &r.in_flight {
             self.insert_in_flight(item.clone());
         }
-        self.set_cursor(r.last_seq);
+        // Never backwards: a replay that ends before the cursor has nothing
+        // the mirror lacks.
+        if self.cursor.is_none_or(|c| r.last_seq > c) {
+            self.set_cursor(r.last_seq);
+        }
         self.sync = SyncState::Synced;
         Applied::Changed
     }

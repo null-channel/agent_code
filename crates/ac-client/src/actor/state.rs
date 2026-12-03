@@ -1,21 +1,30 @@
 //! The connection task's bookkeeping: calls in flight, subscriptions and
 //! fan-out. Synchronous: handlers queue outgoing messages in an outbox that
-//! the task sends.
+//! the task sends, and report when they next need waking for a retry.
 
 use std::collections::{BTreeMap, HashMap};
 
 use ac_protocol::events::EVENT_METHOD;
 use ac_protocol::jsonrpc::{Message, RpcId, RpcNotification, RpcRequest, RpcResponse};
 use ac_protocol::methods::names;
-use ac_protocol::sync::{SessionSubscribeParams, SessionUnsubscribeParams, SubscribeWindow};
+use ac_protocol::sync::{SessionSubscribeParams, SessionUnsubscribeParams};
 use ac_protocol::{ErrorObject, SessionId};
 use serde_json::Value;
-use tokio::sync::mpsc;
+use tokio::time::Instant;
 
+use super::feed::ServerFeedState;
 use super::routing::{Incoming, Route, route_live};
-use crate::command::{CallReply, Command, SubscribeReply};
+use super::sub::{Phase, Sub};
+use crate::command::{CallReply, Command};
+use crate::config::Backoff;
 use crate::error::CallError;
-use crate::subscription::{ServerFeedUpdate, SessionUpdate};
+use crate::queue::{Push, QueueTx};
+use crate::subscription::SessionUpdate;
+
+/// How many durable events a session holds while its `session/subscribe`
+/// is in flight. Past this the held events are dropped and the session
+/// subscribes again once the result is in.
+const MAX_HELD: usize = 4096;
 
 /// One request this client has made and not yet had answered.
 struct Call {
@@ -40,49 +49,17 @@ enum CallKind {
     Ignore,
 }
 
-/// Where a session subscription stands on the current connection.
-pub(super) enum Phase {
-    /// Not connected; resubscribes on the next connection.
-    Idle,
-    /// `session/subscribe` is in flight. Events for the session that arrive
-    /// meanwhile are held and filtered against its result.
-    Subscribing { call: i64, held: Vec<Incoming> },
-    /// Subscribed; events flow.
-    Live,
-}
-
-/// A tracked session subscription.
-pub(super) struct Sub {
-    pub(super) token: u64,
-    pub(super) tx: mpsc::UnboundedSender<SessionUpdate>,
-    /// The last `seq` delivered (or the `after_seq` asked for).
-    pub(super) last_seq: Option<u64>,
-    pub(super) window: Option<SubscribeWindow>,
-    pub(super) phase: Phase,
-    /// The subscriber waiting for the first result.
-    pub(super) first: Option<SubscribeReply>,
-}
-
-/// The wire state of the server feed.
-#[derive(Default)]
-struct ServerFeedState {
-    subscribers: Vec<(u64, mpsc::UnboundedSender<ServerFeedUpdate>)>,
-    waiting: Vec<(u64, mpsc::UnboundedSender<ServerFeedUpdate>, SubscribeReply)>,
-    /// `Some(call)` while `server/subscribe` is in flight.
-    pending: Option<i64>,
-    live: bool,
-}
-
 /// Everything the connection task tracks between messages.
-#[derive(Default)]
 pub(crate) struct State {
     next_internal: i64,
     calls: BTreeMap<i64, Call>,
     pub(super) sessions: HashMap<SessionId, Sub>,
-    server: ServerFeedState,
-    raw: Vec<mpsc::UnboundedSender<RpcNotification>>,
-    connected: bool,
+    pub(super) server: ServerFeedState,
+    raw: Vec<QueueTx<RpcNotification>>,
+    pub(super) connected: bool,
     outbox: Vec<Message>,
+    /// Delays between retries of a failed resubscribe.
+    pub(super) backoff: Backoff,
     /// Set by `Command::Close`.
     pub(crate) closed: bool,
     /// The keepalive ping in flight, if any.
@@ -90,6 +67,21 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn new(backoff: Backoff) -> Self {
+        Self {
+            next_internal: 0,
+            calls: BTreeMap::new(),
+            sessions: HashMap::new(),
+            server: ServerFeedState::default(),
+            raw: Vec::new(),
+            connected: false,
+            outbox: Vec::new(),
+            backoff,
+            closed: false,
+            ping: None,
+        }
+    }
+
     /// Internal calls use negative ids; callers' ids are positive.
     fn internal_id(&mut self) -> i64 {
         self.next_internal -= 1;
@@ -148,7 +140,7 @@ impl State {
         for id in ids {
             self.subscribe_session(&id);
         }
-        if !self.server.subscribers.is_empty() || !self.server.waiting.is_empty() {
+        if self.server.wanted() {
             self.subscribe_server();
         }
     }
@@ -167,8 +159,32 @@ impl State {
         for sub in self.sessions.values_mut() {
             sub.phase = Phase::Idle;
         }
-        self.server.pending = None;
-        self.server.live = false;
+        self.server.on_disconnected();
+    }
+
+    /// When the task must next wake to retry a failed resubscribe.
+    pub(crate) fn next_retry(&self) -> Option<Instant> {
+        let sessions = self.sessions.values().filter_map(|s| match s.phase {
+            Phase::Retrying { at } => Some(at),
+            _ => None,
+        });
+        sessions.chain(self.server.retry_at).min()
+    }
+
+    /// Starts the resubscribes whose retry time has come.
+    pub(crate) fn retry_due(&mut self, now: Instant) {
+        let due: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| matches!(s.phase, Phase::Retrying { at } if at <= now))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in due {
+            self.subscribe_session(&id);
+        }
+        if self.server.retry_at.is_some_and(|at| at <= now) {
+            self.subscribe_server();
+        }
     }
 
     /// Sends `session/subscribe` for a tracked session.
@@ -193,11 +209,14 @@ impl State {
             sub.phase = Phase::Subscribing {
                 call,
                 held: Vec::new(),
+                overflowed: false,
             };
         }
     }
 
-    fn subscribe_server(&mut self) {
+    /// Sends `server/subscribe` unless one is in flight.
+    pub(super) fn subscribe_server(&mut self) {
+        self.server.retry_at = None;
         if !self.connected || self.server.pending.is_some() {
             return;
         }
@@ -207,6 +226,17 @@ impl State {
             CallKind::ServerSubscribe,
         );
         self.server.pending = Some(call);
+    }
+
+    /// Sends `server/unsubscribe`, when connected.
+    pub(super) fn unsubscribe_server(&mut self) {
+        if self.connected {
+            self.internal_call(
+                names::SERVER_UNSUBSCRIBE,
+                &serde_json::json!({}),
+                CallKind::Ignore,
+            );
+        }
     }
 
     /// Sends a keepalive `ping`.
@@ -264,9 +294,21 @@ impl State {
                         window,
                         phase: Phase::Idle,
                         first: Some(reply),
+                        retries: 0,
                     },
                 );
                 self.subscribe_session(&session_id);
+            }
+            Command::Resync { session_id, token } => {
+                if let Some(sub) = self.sessions.get_mut(&session_id)
+                    && sub.token == token
+                {
+                    tracing::debug!("consumer asked for a snapshot; resubscribing");
+                    sub.last_seq = None;
+                    if !matches!(sub.phase, Phase::Idle) {
+                        self.subscribe_session(&session_id);
+                    }
+                }
             }
             Command::UnsubscribeSession { session_id, token } => {
                 if self
@@ -281,34 +323,8 @@ impl State {
                     }
                 }
             }
-            Command::SubscribeServer { token, tx, reply } => {
-                if self.server.live {
-                    let _ = tx.send(ServerFeedUpdate::Subscribed);
-                    self.server.subscribers.push((token, tx));
-                    let _ = reply.send(Ok(()));
-                } else {
-                    self.server.waiting.push((token, tx, reply));
-                    self.subscribe_server();
-                }
-            }
-            Command::UnsubscribeServer { token } => {
-                self.server.subscribers.retain(|(t, _)| *t != token);
-                self.server.waiting.retain(|(t, _, _)| *t != token);
-                if self.server.subscribers.is_empty()
-                    && self.server.waiting.is_empty()
-                    && (self.server.live || self.server.pending.is_some())
-                {
-                    self.server.live = false;
-                    self.server.pending = None;
-                    if self.connected {
-                        self.internal_call(
-                            names::SERVER_UNSUBSCRIBE,
-                            &serde_json::json!({}),
-                            CallKind::Ignore,
-                        );
-                    }
-                }
-            }
+            Command::SubscribeServer { token, tx, reply } => self.join_server(token, tx, reply),
+            Command::UnsubscribeServer { token } => self.leave_server(token),
             Command::Notifications { tx } => self.raw.push(tx),
             Command::Close => self.closed = true,
         }
@@ -353,44 +369,21 @@ impl State {
         }
     }
 
-    fn on_server_subscribed(&mut self, id: i64, outcome: Result<Value, ErrorObject>) {
-        if self.server.pending != Some(id) {
-            return;
-        }
-        self.server.pending = None;
-        match outcome {
-            Ok(_) => {
-                self.server.live = true;
-                for (token, tx, reply) in std::mem::take(&mut self.server.waiting) {
-                    let _ = reply.send(Ok(()));
-                    self.server.subscribers.push((token, tx));
-                }
-                self.server
-                    .subscribers
-                    .retain(|(_, tx)| tx.send(ServerFeedUpdate::Subscribed).is_ok());
-            }
-            Err(e) => {
-                for (_, _, reply) in std::mem::take(&mut self.server.waiting) {
-                    let _ = reply.send(Err(CallError::Rpc(e.clone())));
-                }
-                for (_, tx) in std::mem::take(&mut self.server.subscribers) {
-                    let _ = tx.send(ServerFeedUpdate::Ended(CallError::Rpc(e.clone())));
-                }
-            }
-        }
-    }
-
     fn on_notification(&mut self, n: RpcNotification) {
-        self.raw.retain(|tx| tx.send(n.clone()).is_ok());
+        // The overflow policy documented on `Notifications`.
+        self.raw.retain(|tx| match tx.push(n.clone()) {
+            Push::Queued => true,
+            Push::Closed => false,
+            Push::Full => {
+                tx.clear();
+                tx.push(n.clone()) != Push::Closed
+            }
+        });
         if n.method != EVENT_METHOD {
             return;
         }
         match Incoming::parse(n.params) {
-            Incoming::Parsed(ev) if ev.session_id.is_none() => {
-                self.server
-                    .subscribers
-                    .retain(|(_, tx)| tx.send(ServerFeedUpdate::Event(ev.clone())).is_ok());
-            }
+            Incoming::Parsed(ev) if ev.session_id.is_none() => self.on_server_event(ev),
             incoming => {
                 let Some(session_id) = incoming.session_id().cloned() else {
                     tracing::debug!("unreadable event without a session");
@@ -406,8 +399,19 @@ impl State {
             return;
         };
         match &mut sub.phase {
-            Phase::Idle => {}
-            Phase::Subscribing { held, .. } => held.push(incoming),
+            Phase::Idle | Phase::Retrying { .. } => {}
+            Phase::Subscribing {
+                held, overflowed, ..
+            } => {
+                if incoming.seq().is_none() || *overflowed {
+                    // Covered by the result, or another subscribe follows.
+                } else if held.len() >= MAX_HELD {
+                    held.clear();
+                    *overflowed = true;
+                } else {
+                    held.push(incoming);
+                }
+            }
             Phase::Live => {
                 if route_live(sub, incoming) == Route::Resubscribe {
                     self.subscribe_session(session_id);
@@ -430,17 +434,10 @@ impl State {
                 Some(first) => {
                     let _ = first.send(Err(err()));
                 }
-                None => {
-                    let _ = sub.tx.send(SessionUpdate::Ended(err()));
-                }
+                None => sub.tx.push_last(SessionUpdate::Ended(err())),
             }
         }
-        for (_, _, reply) in std::mem::take(&mut self.server.waiting) {
-            let _ = reply.send(Err(err()));
-        }
-        for (_, tx) in std::mem::take(&mut self.server.subscribers) {
-            let _ = tx.send(ServerFeedUpdate::Ended(err()));
-        }
+        self.server.shut_down(&err());
         self.raw.clear();
     }
 }
