@@ -154,3 +154,65 @@ async fn a_session_waiting_on_a_resumable_request_is_repaired_once() {
         drop(ts3);
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn background_repair_serves_at_once_and_holds_back_sessions_it_may_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agentcode.db");
+    let store = Store::open(&path).await.unwrap();
+    let ts = TestServer::builder().store(store).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let mut all = Vec::new();
+    for _ in 0..40 {
+        all.push(create(&ts, &mut c, "mock").await);
+    }
+    let broken = all[17].clone();
+    subscribe(&mut c, &broken.id, None).await;
+    run_turn(&mut c, &broken.id, "hello").await;
+    ts.server.shutdown().await;
+    drop(c);
+    let store = ts.server.store().clone();
+    drop(ts);
+    let item = leave_item(&store, &broken.id, SessionStatus::Running).await;
+    drop(store);
+
+    let store = Store::open(&path).await.unwrap();
+    let ts = TestServer::builder()
+        .store(store)
+        .background_repair()
+        .start()
+        .await
+        .unwrap();
+    // Connections work while repair runs; the broken session is answered
+    // only once repaired, never in its stale state and never with an error.
+    let mut c = ts.client().await.unwrap();
+    let got = c
+        .request("session/get", serde_json::json!({"session_id": broken.id}))
+        .await
+        .unwrap();
+    assert_eq!(got["session"]["status"], "idle", "{got}");
+    let r = subscribe(&mut c, &broken.id, None).await;
+    let ac_protocol::sync::SessionSubscribeResult::Snapshot(snap) = r else {
+        panic!("expected a snapshot")
+    };
+    let cancelled = snap
+        .items
+        .iter()
+        .find(|i| i.id == item)
+        .map(|i| i.status.clone());
+    assert_eq!(cancelled, Some(ItemStatus::Cancelled));
+    // Every other session works too.
+    for s in &all {
+        let got = c
+            .request("session/get", serde_json::json!({"session_id": s.id}))
+            .await
+            .unwrap();
+        assert_eq!(got["session"]["status"], "idle");
+    }
+    ts.server.wait_repaired().await;
+    let store = ts.server.store().clone();
+    assert_eq!(
+        item_status(&store, &broken.id, &item).await,
+        ItemStatus::Cancelled
+    );
+}

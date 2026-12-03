@@ -43,6 +43,7 @@ dependencies = [
  "ac-server",
  "ac-store",
  "ac-usage",
+ "async-trait",
  "axum",
  "clap",
  "futures",

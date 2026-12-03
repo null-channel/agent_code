@@ -3,6 +3,7 @@
 
 pub(crate) mod agents;
 pub(crate) mod memory;
+pub(crate) mod repair;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -45,6 +46,8 @@ pub(crate) struct Shared {
     pub pairing: crate::dispatch::auth::PairingLimiter,
     /// Background tasks (maintenance, telemetry), stopped with the server.
     pub tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// Start-up repair's progress; sessions it may still change wait.
+    pub repair: repair::RepairGate,
     next_conn: AtomicU64,
 }
 
@@ -93,10 +96,21 @@ pub struct ServerBuilder {
     config: ServerConfig,
     zone: Option<LocalZone>,
     maintenance: bool,
+    background_repair: bool,
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl ServerBuilder {
+    /// Repairs sessions interrupted by the last stop in the background
+    /// instead of before [`ServerBuilder::start`] returns (default: off).
+    /// Connections work at once; a session repair may still change makes
+    /// its callers wait until it has been looked at. See
+    /// [`Server::wait_repaired`].
+    pub fn background_repair(mut self, on: bool) -> Self {
+        self.background_repair = on;
+        self
+    }
+
     /// Adds the agents the server offers, in display order.
     pub fn agents(mut self, agents: impl IntoIterator<Item = AgentDefinition>) -> Self {
         self.agents.extend(agents);
@@ -207,9 +221,27 @@ impl ServerBuilder {
             memory: SessionMemory::default(),
             key_locks: KeyLocks::default(),
             started_at,
+            repair: repair::RepairGate::new(),
             next_conn: AtomicU64::new(0),
         });
-        crate::actor::recovery::repair(&shared).await?;
+        if self.background_repair {
+            let s = shared.clone();
+            let task = tokio::spawn(async move {
+                if let Err(e) = crate::actor::recovery::repair(&s).await {
+                    tracing::error!(error = %e, "start-up repair failed");
+                }
+                s.repair.finish();
+            });
+            shared
+                .tasks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(task);
+        } else {
+            let r = crate::actor::recovery::repair(&shared).await;
+            shared.repair.finish();
+            r?;
+        }
         if self.maintenance {
             let task = crate::maintenance::spawn(&shared);
             shared
@@ -233,6 +265,7 @@ impl Server {
             config: ServerConfig::default(),
             zone: None,
             maintenance: true,
+            background_repair: false,
             tasks: Vec::new(),
         }
     }
@@ -259,11 +292,11 @@ impl Server {
         crate::maintenance::run_once(&self.shared).await;
     }
 
-    /// Probes every agent's harness (as `agent/probe` does for one) and
-    /// announces changes on the server feed.
+    /// Probes every agent's harness (as `agent/probe` does for one), all at
+    /// once, and announces each change on the server feed as it arrives.
     pub async fn probe_agents(&self) {
         let timeout = self.shared.config.limits.probe_timeout;
-        for entry in self.shared.agents.all() {
+        let probes = self.shared.agents.all().iter().map(|entry| async move {
             let (info, changed) = entry.probe(self.shared.now(), timeout).await;
             if changed {
                 self.shared
@@ -272,7 +305,14 @@ impl Server {
                         ac_protocol::events::AgentChangedData { agent: info },
                     ));
             }
-        }
+        });
+        futures::future::join_all(probes).await;
+    }
+
+    /// Waits until start-up repair has finished (at once unless the server
+    /// was built with [`ServerBuilder::background_repair`]).
+    pub async fn wait_repaired(&self) {
+        self.shared.repair.wait_all().await;
     }
 
     /// The number of live session actors (for diagnostics and tests).

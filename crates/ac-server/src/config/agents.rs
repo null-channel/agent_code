@@ -2,27 +2,65 @@
 //! user's agent files, then the project's, each replacing an agent with
 //! the same id (agents.md sections 1 and 9).
 //!
-//! Defaults are data: one agent per registered driver kind, named after
-//! the driver's descriptor, so a fresh install with a driver registered
-//! has an agent to pick. No driver or agent name is compared here.
+//! Defaults are data: the caller says which driver kinds get a default
+//! agent (those that work with no configuration), and each gets one named
+//! after the driver's descriptor. No driver or agent name is compared
+//! here.
 
 use ac_driver_api::DriverRegistry;
 use ac_protocol::{AgentId, DriverKind};
+use serde_json::{Map, Value};
 
 use super::AgentDefinition;
 use super::agent_file::{AgentFile, AgentFileError};
 use super::file::LoadedConfig;
 
-/// One default agent per driver kind in `registry`: id and driver are the
-/// kind, the name is the driver's display name.
-pub fn default_agents(registry: &DriverRegistry) -> Vec<AgentDefinition> {
-    registry
-        .kinds()
-        .filter_map(|kind| {
-            let name = registry.get(kind.as_str())?.descriptor().name;
-            Some(AgentDefinition::new(kind.as_str(), kind.as_str(), name))
-        })
-        .collect()
+/// A driver kind that gets a default agent, with the settings that agent
+/// starts with (for example a default model).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DefaultAgent {
+    /// The driver kind; also the agent's id.
+    pub kind: DriverKind,
+    /// Driver settings for the agent. Never credentials.
+    pub settings: Map<String, Value>,
+}
+
+impl DefaultAgent {
+    /// A default agent for `kind` with no settings.
+    pub fn new(kind: impl Into<String>) -> Self {
+        Self {
+            kind: DriverKind(kind.into()),
+            settings: Map::new(),
+        }
+    }
+
+    /// Builder form: sets the agent's settings.
+    pub fn with_settings(mut self, settings: Map<String, Value>) -> Self {
+        self.settings = settings;
+        self
+    }
+}
+
+/// One default agent for each of `wanted` whose driver is registered, in
+/// the order given: id and driver are the kind, the name is the driver's
+/// display name. Kinds not in `wanted` get none, so a fresh install lists
+/// only agents that can work without configuration.
+pub fn default_agents(registry: &DriverRegistry, wanted: &[DefaultAgent]) -> Vec<AgentDefinition> {
+    let mut out: Vec<AgentDefinition> = Vec::new();
+    for w in wanted {
+        let Some(driver) = registry.get(w.kind.as_str()) else {
+            continue;
+        };
+        if out.iter().any(|d| d.driver == w.kind) {
+            continue;
+        }
+        let name = driver.descriptor().name;
+        out.push(
+            AgentDefinition::new(w.kind.as_str(), w.kind.as_str(), name)
+                .with_settings(w.settings.clone()),
+        );
+    }
+    out
 }
 
 /// Where agents come from, lowest precedence first.

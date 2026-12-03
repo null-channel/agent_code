@@ -1,6 +1,9 @@
 //! Assembling the driver registry. This is the one place driver kinds are
 //! named: each built-in driver is registered here, and the server and
-//! everything else find drivers by the kind configuration gives.
+//! everything else find drivers by the kind configuration gives. It also
+//! decides which kinds get a default agent: those that work with no
+//! configuration (Codex, Claude; the native loop only with a provider and
+//! `[drivers.native] model`; the mock driver when enabled).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,14 +11,15 @@ use std::sync::Arc;
 
 use ac_agent::{NATIVE_KIND, NativeDriver, NativeDriverConfig};
 use ac_driver_acp::AcpDriver;
-use ac_driver_api::{DriverRegistry, MockDriver};
+use ac_driver_api::{DriverRegistry, MOCK_KIND, MockDriver};
 use ac_driver_codex::CodexDriver;
 use ac_driver_ext::{ExtDriver, ExtDriverOptions};
 use ac_llm::{Catalog, ProviderConfig, Registry};
 use ac_protocol::DriverKind;
-use ac_server::config::{AgentFile, LoadedConfig};
+use ac_server::config::{AgentFile, DefaultAgent, LoadedConfig};
 use serde_json::{Map, Value};
 
+use super::built::NeedsBuild;
 use crate::claude::{self, ClaudeBridge};
 use crate::error::{CliError, CliResult};
 
@@ -30,6 +34,9 @@ pub struct Drivers {
     pub hosts: Vec<Arc<ExtDriver>>,
     /// Driver kinds that enforce an agent file's permission rules.
     pub rule_enforcing: Vec<DriverKind>,
+    /// The driver kinds that get a built-in default agent: those that work
+    /// with no configuration.
+    pub default_agents: Vec<DefaultAgent>,
     /// Warnings about configuration that did not apply.
     pub warnings: Vec<String>,
     /// How the Claude driver is run.
@@ -49,7 +56,13 @@ pub fn assemble(
         r.register(d).map_err(|e| CliError::new(e.to_string()))
     };
 
-    reg(&mut registry, Arc::new(CodexDriver::new()))?;
+    // Agents that work with no configuration get a default agent; ACP and
+    // `ext` need a command, so they get none.
+    let mut defaults = Vec::new();
+
+    let codex: Arc<dyn ac_driver_api::Driver> = Arc::new(CodexDriver::new());
+    defaults.push(DefaultAgent::new(codex.descriptor().kind.0));
+    reg(&mut registry, codex)?;
     reg(&mut registry, Arc::new(AcpDriver::new()))?;
 
     let ext = Arc::new(ExtDriver::new());
@@ -62,7 +75,11 @@ pub fn assemble(
         default_command: Some(bridge.command()),
         ..ExtDriverOptions::default()
     }));
-    reg(&mut registry, claude.clone())?;
+    reg(
+        &mut registry,
+        Arc::new(NeedsBuild::new(claude.clone(), bridge.clone())),
+    )?;
+    defaults.push(DefaultAgent::new(CLAUDE_KIND)); // lint:allow(driver-name)
 
     let providers = match providers(config) {
         Ok(p) => p,
@@ -71,6 +88,11 @@ pub fn assemble(
             Registry::new()
         }
     };
+    match native_default(config, &providers) {
+        Ok(Some(d)) => defaults.push(d),
+        Ok(None) => {}
+        Err(e) => warnings.push(e),
+    }
     let (agents, bad) = native_agents(&config.agent_files);
     warnings.extend(bad);
     let native = NativeDriver::new(NativeDriverConfig::new(
@@ -83,15 +105,52 @@ pub fn assemble(
 
     if mock {
         reg(&mut registry, Arc::new(MockDriver::new()))?;
+        defaults.push(DefaultAgent::new(MOCK_KIND));
     }
 
     Ok(Drivers {
         registry,
         hosts: vec![ext, claude],
         rule_enforcing: vec![DriverKind::from(NATIVE_KIND)], // lint:allow(driver-name)
+        default_agents: defaults,
         warnings,
         claude: bridge,
     })
+}
+
+/// The native driver's default agent: only when a model provider is
+/// configured and `[drivers.native] model` names one of its models.
+fn native_default(
+    config: &LoadedConfig,
+    providers: &Registry,
+) -> Result<Option<DefaultAgent>, String> {
+    let model = config
+        .other
+        .get("drivers")
+        .and_then(toml::Value::as_table)
+        .and_then(|d| d.get(NATIVE_KIND)) // the driver's own config table
+        .and_then(toml::Value::as_table)
+        .and_then(|t| t.get("model"));
+    let Some(model) = model else {
+        return Ok(None);
+    };
+    let Some(model) = model.as_str().filter(|m| !m.trim().is_empty()) else {
+        return Err(format!(
+            "[drivers.{NATIVE_KIND}] model: expected a model id"
+        ));
+    };
+    if providers.names().next().is_none() {
+        return Err(format!(
+            "[drivers.{NATIVE_KIND}] model is set but no [providers] are configured; \
+             the native agent is not offered"
+        ));
+    }
+    providers
+        .resolve(model)
+        .map_err(|e| format!("[drivers.{NATIVE_KIND}] model `{model}`: {e}"))?;
+    let mut settings = Map::new();
+    settings.insert("model".into(), Value::String(model.to_owned()));
+    Ok(Some(DefaultAgent::new(NATIVE_KIND).with_settings(settings)))
 }
 
 /// The model registry from the `[providers.*]` tables.
@@ -160,4 +219,60 @@ fn native_definition(f: &AgentFile) -> Result<ac_agent::AgentDefinition, String>
         Value::String(f.prompt.clone().unwrap_or_default()),
     );
     serde_json::from_value(Value::Object(m)).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ac_driver_api::Driver;
+    use ac_server::config::ConfigPaths;
+
+    fn config(toml_text: &str) -> LoadedConfig {
+        let mut c = LoadedConfig::defaults(ConfigPaths {
+            config_dir: "/nonexistent/config".into(),
+            data_dir: "/nonexistent/data".into(),
+        });
+        c.other = toml::from_str(toml_text).unwrap();
+        c
+    }
+
+    fn kinds(d: &Drivers) -> Vec<&str> {
+        d.default_agents.iter().map(|a| a.kind.as_str()).collect()
+    }
+
+    const PROVIDER: &str =
+        "[providers.local]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:9/v1\"\n";
+
+    #[test]
+    fn default_agents_are_only_those_that_work_unconfigured() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = Catalog::bundled().unwrap();
+        let d = assemble(&config(""), &catalog, dir.path(), false).unwrap();
+        let codex = CodexDriver::new().descriptor().kind;
+        assert_eq!(kinds(&d), vec![codex.as_str(), CLAUDE_KIND]);
+        // Every kind is still registered, for configuration to use.
+        assert_eq!(d.registry.kinds().count(), 5);
+
+        let d = assemble(&config(""), &catalog, dir.path(), true).unwrap();
+        assert_eq!(kinds(&d).last(), Some(&MOCK_KIND));
+
+        // The native loop only with a provider and a default model.
+        let with_model = format!("{PROVIDER}\n[drivers.native]\nmodel = \"local/m\"\n");
+        let d = assemble(&config(&with_model), &catalog, dir.path(), false).unwrap();
+        let native = d.default_agents.last().unwrap();
+        assert_eq!(native.kind.as_str(), NATIVE_KIND);
+        assert_eq!(native.settings["model"], "local/m");
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+
+        let d = assemble(&config(PROVIDER), &catalog, dir.path(), false).unwrap();
+        assert!(!kinds(&d).contains(&NATIVE_KIND));
+        let no_provider = "[drivers.native]\nmodel = \"local/m\"\n";
+        let d = assemble(&config(no_provider), &catalog, dir.path(), false).unwrap();
+        assert!(!kinds(&d).contains(&NATIVE_KIND));
+        assert_eq!(d.warnings.len(), 1, "{:?}", d.warnings);
+        let unknown = format!("{PROVIDER}\n[drivers.native]\nmodel = \"other/m\"\n");
+        let d = assemble(&config(&unknown), &catalog, dir.path(), false).unwrap();
+        assert!(!kinds(&d).contains(&NATIVE_KIND));
+        assert!(d.warnings[0].contains("other/m"), "{:?}", d.warnings);
+    }
 }

@@ -24,6 +24,7 @@ ac-protocol = { path = "../ac-protocol" }
 ac-server = { path = "../ac-server" }
 ac-store = { path = "../ac-store" }
 ac-usage = { path = "../ac-usage" }
+async-trait = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 futures = { workspace = true }

@@ -76,7 +76,7 @@ async fn start_and_wait(dirs: &Dirs) -> CliResult<Connection> {
     if let Ok(c) = connect_unix(&dirs.socket).await {
         return Ok(c);
     }
-    let log = dirs.log_file();
+    let log = dirs.configured_log_file();
     let mut child = spawn_server(dirs, &log)?;
     let deadline = Instant::now() + START_TIMEOUT;
     loop {

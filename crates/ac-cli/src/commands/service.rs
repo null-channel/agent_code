@@ -151,7 +151,7 @@ fn launchd(ctx: &Ctx, cmd: ServiceCommand, path_env: Option<&str>) -> CliResult 
     let service = format!("{domain}/{LABEL}");
     match cmd {
         ServiceCommand::Install { print } => {
-            let text = launchd_plist(&exe()?, path_env, &ctx.dirs.log_file());
+            let text = launchd_plist(&exe()?, path_env, &ctx.dirs.configured_log_file());
             if print {
                 return println_out(text.trim_end());
             }

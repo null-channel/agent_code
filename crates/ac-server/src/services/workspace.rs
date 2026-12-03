@@ -142,6 +142,34 @@ pub trait WorkspaceService: Send + Sync {
         Err(WorkspaceError::unsupported(WORKTREES))
     }
 
+    /// Creates a git worktree for a new session whose files start as they
+    /// were at `checkpoint` (a fork of a session: the files of the turn it
+    /// forks at), while its branch starts at the base. The default ignores
+    /// the checkpoint: without checkpoints there is none to start from.
+    async fn create_worktree_at(
+        &self,
+        project: &Project,
+        session_id: &SessionId,
+        spec: &WorkspaceSpec,
+        checkpoint: &str,
+    ) -> Result<Workspace, WorkspaceError> {
+        let _ = checkpoint;
+        self.create_worktree(project, session_id, spec).await
+    }
+
+    /// Makes the checkpoints `ids` that session `from` holds belong to the
+    /// session in `ctx` (`ctx.path` is the project root) as well, so a
+    /// fork's copied turns keep their checkpoints after `from` is deleted.
+    async fn share_checkpoints(
+        &self,
+        ctx: &WorkspaceCtx,
+        from: &SessionId,
+        ids: &[String],
+    ) -> Result<(), WorkspaceError> {
+        let _ = (ctx, from, ids);
+        Ok(())
+    }
+
     /// Removes a session's worktree. Called for worktree workspaces only.
     /// Without `force` a worktree holding uncommitted work is kept (and an
     /// error returned); `force` is for a worktree the server just made.

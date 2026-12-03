@@ -1,11 +1,13 @@
 //! `sessions`, `agents`, `projects`.
 
-use ac_protocol::ProjectId;
+use std::time::Duration;
+
 use ac_protocol::methods::{
     AgentList, AgentListParams, AgentProbe, AgentProbeParams, ProjectList, ProjectListParams,
-    SessionList, SessionListParams,
+    ServerInfo, ServerInfoParams, SessionList, SessionListParams,
 };
 use ac_protocol::model::{AgentInfo, Availability};
+use ac_protocol::{ProjectId, Timestamp};
 
 use super::Ctx;
 use crate::cli::{AgentsArgs, SessionsArgs};
@@ -96,10 +98,54 @@ pub async fn agent_list(client: &ac_client::Client, probe: bool) -> CliResult<Ve
     Ok(agents)
 }
 
+/// How long after its start a server is taken to be still running its
+/// first probes (a little more than the server's probe timeout).
+const FIRST_PROBES: Duration = Duration::from_secs(40);
+/// The longest `agents` waits for them.
+const FIRST_PROBES_WAIT: Duration = Duration::from_secs(5);
+/// How often it looks again meanwhile.
+const FIRST_PROBES_POLL: Duration = Duration::from_millis(100);
+
+fn unprobed(agents: &[AgentInfo]) -> bool {
+    agents
+        .iter()
+        .any(|a| matches!(a.availability, Availability::NotProbed))
+}
+
+/// The agent list, waiting briefly for the first probes of a server that
+/// has just started (one this command may have started itself), so a first
+/// run does not show every agent as not checked. A server that has been up
+/// for a while and still has unprobed agents runs without start-up probes;
+/// nothing is waited for then.
+async fn after_first_probes(
+    client: &ac_client::Client,
+    mut agents: Vec<AgentInfo>,
+) -> CliResult<Vec<AgentInfo>> {
+    if !unprobed(&agents) {
+        return Ok(agents);
+    }
+    let info = client.call::<ServerInfo>(ServerInfoParams {}).await?;
+    let up_ms = Timestamp::now()
+        .unix_millis()
+        .saturating_sub(info.started_at.unix_millis());
+    if up_ms > FIRST_PROBES.as_millis() as i64 {
+        return Ok(agents);
+    }
+    let deadline = tokio::time::Instant::now() + FIRST_PROBES_WAIT;
+    while unprobed(&agents) && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(FIRST_PROBES_POLL).await;
+        agents = client.call::<AgentList>(AgentListParams {}).await?.agents;
+    }
+    Ok(agents)
+}
+
 /// `agentcode agents`.
 pub async fn agents(ctx: &Ctx, args: AgentsArgs) -> CliResult {
     let client = ctx.client().await?;
-    let agents = agent_list(&client, args.probe).await?;
+    let mut agents = agent_list(&client, args.probe).await?;
+    if !args.probe {
+        agents = after_first_probes(&client, agents).await?;
+    }
     if ctx.json() {
         return print_json(&agents);
     }

@@ -64,6 +64,7 @@ pub struct TestServerBuilder {
     namespace: Option<String>,
     config: Option<ServerConfig>,
     no_maintenance: bool,
+    background_repair: bool,
     zone: Option<crate::services::usage::LocalZone>,
     identity: Option<ServerIdentity>,
 }
@@ -157,6 +158,13 @@ impl TestServerBuilder {
         self
     }
 
+    /// Repairs interrupted sessions in the background (see
+    /// [`crate::ServerBuilder::background_repair`]).
+    pub fn background_repair(mut self) -> Self {
+        self.background_repair = true;
+        self
+    }
+
     /// Replaces the server configuration (its `limits` are replaced by
     /// [`TestServerBuilder::limits`] when that is set too).
     pub fn server_config(mut self, config: ServerConfig) -> Self {
@@ -236,6 +244,7 @@ impl TestServerBuilder {
         if self.no_maintenance {
             b = b.maintenance(false);
         }
+        b = b.background_repair(self.background_repair);
         if let Some(u) = self.usage {
             b = b.usage(u);
         }
