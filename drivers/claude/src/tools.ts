@@ -9,6 +9,7 @@ import type {
   ToolKind,
   ToolLocation,
 } from "@agentcode/protocol";
+import { describeCall, mcpParts, oneLine } from "./describe.js";
 
 type Input = Record<string, unknown>;
 
@@ -50,51 +51,62 @@ function str(input: Input | undefined, key: string): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
 
-function firstLine(text: string): string {
-  const line = text.split("\n")[0] ?? "";
-  return line.length > 120 ? `${line.slice(0, 117)}...` : line;
-}
-
 /** The tool's display name: Claude's name, or `server/tool` for an MCP tool. */
 export function toolName(name: string): string {
   if (!name.startsWith("mcp__")) return name;
-  const [server, ...rest] = name.slice("mcp__".length).split("__");
-  return rest.length > 0 ? `${server}/${rest.join("__")}` : (server ?? name);
+  const { server, tool } = mcpParts(name);
+  return server === tool ? server : `${server}/${tool}`;
+}
+
+/** The longest value a title shows before it is cut. */
+const TITLE_MAX = 160;
+
+/**
+ * `prefix` and `value` as one line. A value with several lines or cut short says so, because the
+ * title never carries all of it: the request's description and the item's content do.
+ */
+function titled(prefix: string, value: string, quote = false): string {
+  const { text, cut } = oneLine(value, TITLE_MAX);
+  const lines = value.split(/\r\n|\r|\n/).length;
+  const shown = quote ? `\`${text}\`` : text;
+  if (cut) return `${prefix} ${shown} (shortened, ${lines} ${lines === 1 ? "line" : "lines"})`;
+  if (lines > 1) return `${prefix} ${shown} (${lines} lines)`;
+  return `${prefix} ${shown}`;
 }
 
 /** A one-line description of this call, when the input says enough. */
 export function toolTitle(name: string, input: Input | undefined): string | undefined {
   const path = str(input, "file_path") ?? str(input, "notebook_path");
+  const of = (key: string, prefix: string) => {
+    const v = str(input, key);
+    return v === undefined ? undefined : titled(prefix, v);
+  };
   switch (name) {
     case "Bash": {
       const command = str(input, "command");
-      return command === undefined ? undefined : `Run \`${firstLine(command)}\``;
+      return command === undefined ? undefined : titled("Run", command, true);
     }
     case "Read":
-      return path === undefined ? undefined : `Read ${path}`;
+      return path === undefined ? undefined : titled("Read", path);
     case "Edit":
     case "MultiEdit":
     case "NotebookEdit":
-      return path === undefined ? undefined : `Edit ${path}`;
+      return path === undefined ? undefined : titled("Edit", path);
     case "Write":
-      return path === undefined ? undefined : `Write ${path}`;
+      return path === undefined ? undefined : titled("Write", path);
     case "Glob":
-      return str(input, "pattern") === undefined
-        ? undefined
-        : `Find files matching ${str(input, "pattern")}`;
+      return of("pattern", "Find files matching");
     case "Grep":
-      return str(input, "pattern") === undefined
-        ? undefined
-        : `Search for ${str(input, "pattern")}`;
+      return of("pattern", "Search for");
     case "WebFetch":
-      return str(input, "url") === undefined ? undefined : `Fetch ${str(input, "url")}`;
+      return of("url", "Fetch");
     case "WebSearch":
-      return str(input, "query") === undefined
-        ? undefined
-        : `Search the web for ${str(input, "query")}`;
+      return of("query", "Search the web for");
     case "Agent":
-    case "Task":
-      return str(input, "description") ?? "Run a subagent";
+    case "Task": {
+      const d = str(input, "description");
+      return d === undefined ? "Run a subagent" : oneLine(d, TITLE_MAX).text;
+    }
     case "TodoWrite":
     case "TaskCreate":
     case "TaskUpdate":
@@ -104,7 +116,7 @@ export function toolTitle(name: string, input: Input | undefined): string | unde
     case "ExitPlanMode":
       return "Present the plan";
     default:
-      return name.startsWith("mcp__") ? toolName(name) : undefined;
+      return name.startsWith("mcp__") ? oneLine(toolName(name), TITLE_MAX).text : undefined;
   }
 }
 
@@ -141,9 +153,18 @@ export function toolCallBody(name: string, input: Input | undefined): ToolCallIt
     body.content = [diffBlock(path, "", str(input, "content") ?? "")];
   } else if (name === "ExitPlanMode" && str(input, "plan") !== undefined) {
     body.content = [{ type: "text", text: str(input, "plan") ?? "", truncated: false }];
+  } else if (
+    input !== undefined &&
+    (!SELF_EXPLAINED.has(toolKind(name)) || name === "ExitPlanMode")
+  ) {
+    // Everything else a person may be asked to approve: the call in full, as text.
+    body.content = [{ type: "text", text: describeCall(name, input), truncated: false }];
   }
   return body;
 }
+
+/** Kinds whose title and locations say all there is: reads, searches and plan updates. */
+const SELF_EXPLAINED: ReadonlySet<ToolKind> = new Set<ToolKind>(["read", "search", "think"]);
 
 function locations(name: string, input: Input | undefined): ToolLocation[] {
   const path = str(input, "file_path") ?? str(input, "notebook_path");

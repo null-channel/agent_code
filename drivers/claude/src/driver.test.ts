@@ -24,6 +24,7 @@ import {
   toolResult,
   uuids,
 } from "./fake.js";
+import { steerId } from "./history.js";
 import { encodeToken } from "./token.js";
 
 const SID = "s1";
@@ -367,7 +368,8 @@ describe("a turn", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(ofType(h, "turn_completed")).toHaveLength(0);
     expect(ofType(h, "usage")).toHaveLength(1);
-    q.emit(result({ uuids: [TURN2] }));
+    expect(q.prompts[1]?.uuid).toBe(steerId(TURN1, 1));
+    q.emit(result({ uuids: [steerId(TURN1, 1)] }));
     const done = await h.waitFor(SID, "turn_completed");
     expect(done.turn_id).toBe(TURN1);
   });
@@ -421,6 +423,7 @@ describe("requests", () => {
       kind: "permission",
       permission: {
         title: "Run `rm -rf build`",
+        description: "Tool: Bash\nCommand:\n```\nrm -rf build\n```",
         options: [
           { id: "allow", kind: "allow_once", label: "Allow" },
           { id: "always-0", kind: "allow_always", label: "Always allow Bash(rm:*)" },

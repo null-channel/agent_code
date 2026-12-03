@@ -3,15 +3,23 @@
 // `permission` request whose options are allow once, one option per suggestion the SDK offers
 // (allow always, or for the session, as the suggestion's destination says), and deny. The
 // person's answer goes back as the `canUseTool` result; a denial note is the message Claude sees.
+//
+// A request carries everything that will be done: the title is one line, and the description
+// holds the complete call (every line of a command, the whole change to a file, the full URL, an
+// MCP tool's server and input, any other tool's name and input; see ./describe.ts). Before the
+// request opens, the tool call item it links to is in progress and shows the same input.
 
-import { invalidParams, notFound, type SessionEmitter } from "@agentcode/driver-sdk";
+import { fitJson, invalidParams, notFound, type SessionEmitter } from "@agentcode/driver-sdk";
 import type { DriverRequest, PermissionOption, Question, Resolution } from "@agentcode/protocol";
 import type {
   CanUseTool,
   PermissionResult,
   PermissionUpdate,
 } from "@anthropic-ai/claude-agent-sdk";
+import { describeCall, oneLine } from "./describe.js";
+import { DESCRIPTION_BUDGET, fitDescription } from "./limits.js";
 import { toolTitle } from "./tools.js";
+import { messageOf } from "./util.js";
 
 type Input = Record<string, unknown>;
 type CanUseToolOptions = Parameters<CanUseTool>[2];
@@ -24,6 +32,19 @@ interface Pending {
   finish: (result: PermissionResult) => void;
 }
 
+/** What the broker needs from the session. */
+export interface BrokerHooks {
+  /** Hears the tool-use id of every call the person refused. */
+  denied(toolUseId: string): void;
+  /**
+   * Makes sure the call's tool call item is in progress and shows `input`. Returns false when
+   * there is no item to link to.
+   */
+  showCall(toolUseId: string, toolName: string, input: Input): boolean;
+  /** Why no request may be opened now (Claude is answering a turn that ended), if so. */
+  refusal(): string | undefined;
+}
+
 const ALLOW = "allow";
 const DENY = "deny";
 const ALWAYS = "always-";
@@ -32,26 +53,34 @@ const ALWAYS = "always-";
 export class RequestBroker {
   private readonly pending = new Map<string, Pending>();
 
-  /** `onDenied` hears the tool-use id of every call the person refused. */
   constructor(
     private readonly events: SessionEmitter,
-    private readonly onDenied: (toolUseId: string) => void,
+    private readonly hooks: BrokerHooks,
   ) {}
 
   /** The `canUseTool` callback for `query()`. */
-  readonly canUseTool: CanUseTool = (toolName, input, options) => {
-    if (!this.events.alive) return Promise.resolve(deny("The session is closing."));
-    if (options.signal.aborted) return Promise.resolve(deny("The request was cancelled.", true));
+  readonly canUseTool: CanUseTool = async (toolName, input, options) => {
+    if (options.signal.aborted) return deny("The request was cancelled.", true);
+    // Claude sends the message with the call before it asks; let the session map what already
+    // arrived first (the call's item, the prompt being answered) before deciding.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (!this.events.alive) return deny("The session is closing.");
+    if (options.signal.aborted) return deny("The request was cancelled.", true);
+    const refusal = this.hooks.refusal();
+    if (refusal !== undefined) return deny(refusal);
     const id = `${toolName === "AskUserQuestion" ? "q" : "p"}-${options.requestId}`;
     const request =
       toolName === "AskUserQuestion"
         ? questionRequest(id, input)
         : permissionRequest(id, toolName, input, options);
-    if (this.events.seen(options.toolUseID)) request.item_id = options.toolUseID;
+    // The item first, showing the input that will run, so a client shows the two together.
+    if (this.hooks.showCall(options.toolUseID, toolName, input)) {
+      request.item_id = options.toolUseID;
+    }
     return new Promise<PermissionResult>((resolve) => {
       const finish = (result: PermissionResult) => {
         if (!this.pending.delete(id)) return;
-        if (result.behavior === "deny") this.onDenied(options.toolUseID);
+        if (result.behavior === "deny") this.hooks.denied(options.toolUseID);
         resolve(result);
       };
       this.pending.set(id, {
@@ -66,7 +95,13 @@ export class RequestBroker {
         this.events.requestWithdrawn(id);
         finish(deny("The request was cancelled.", true));
       });
-      this.events.requestOpened(request);
+      try {
+        this.events.requestOpened(request);
+      } catch (err) {
+        // Never left waiting on a request nobody can see.
+        this.pending.delete(id);
+        resolve(deny(`The request could not be shown: ${messageOf(err)}`));
+      }
     });
   };
 
@@ -121,22 +156,26 @@ function permissionRequest(
     opts.push(suggestionOption(s, `${ALWAYS}${i}`));
   }
   opts.push({ id: DENY, kind: "deny", label: "Deny" });
-  const title =
-    options.title ?? toolTitle(toolName, input) ?? `Use ${options.displayName ?? toolName}`;
+  const own = toolTitle(toolName, input);
+  const sdkTitle = options.title === undefined ? undefined : oneLine(options.title, 200).text;
+  const title = own ?? sdkTitle ?? oneLine(`Use ${options.displayName ?? toolName}`, 200).text;
   const details = [
-    options.description ?? options.decisionReason,
+    own !== undefined && sdkTitle !== undefined ? options.title : undefined,
+    options.description,
+    options.decisionReason,
     options.blockedPath && `Path: ${options.blockedPath}`,
-  ]
-    .filter((d): d is string => typeof d === "string" && d !== "")
-    .join("\n");
-  const request: DriverRequest = {
+  ].filter((d): d is string => typeof d === "string" && d !== "");
+  const full = describeCall(toolName, input, options.mcpServer);
+  return {
     id,
     liveness: "live",
     kind: "permission",
-    permission: { title, options: opts },
+    permission: {
+      title,
+      options: opts,
+      description: fitDescription([...new Set(details), full].join("\n\n")),
+    },
   };
-  if (details !== "") request.permission.description = details;
-  return request;
 }
 
 function suggestionOption(s: PermissionUpdate, id: string): PermissionOption {
@@ -201,15 +240,22 @@ function questionRequest(id: string, input: Input): DriverRequest {
           id: `o${j}`,
           label: typeof o.label === "string" ? o.label : "",
         };
-        if (typeof o.description === "string" && o.description !== "")
-          opt.description = o.description;
+        const detail = [
+          typeof o.description === "string" ? o.description : "",
+          typeof o.preview === "string" && o.preview !== "" ? `Preview:\n${o.preview}` : "",
+        ]
+          .filter((d) => d !== "")
+          .join("\n\n");
+        if (detail !== "") opt.description = detail;
         return opt;
       }),
     };
     if (typeof q.header === "string" && q.header !== "") question.header = q.header;
     return question;
   });
-  return { id, liveness: "live", kind: "question", question: { questions } };
+  // Only an absurdly large question is shortened; the marker in the text says so.
+  const prompt = fitJson({ questions }, DESCRIPTION_BUDGET).value;
+  return { id, liveness: "live", kind: "question", question: prompt };
 }
 
 function answerQuestion(p: Pending, resolution: Resolution): PermissionResult {
