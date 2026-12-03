@@ -4,14 +4,19 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, resolve, sep } from "node:path";
 
 /** How the bridge looks for Claude. Replaced in tests. */
 export interface Installation {
-  /** The executable: `explicit` when set and runnable, else `claude` on PATH. */
-  locate(explicit: string | undefined): Promise<string | undefined>;
-  /** The output of `<path> --version`, or `undefined` when it does not run. */
-  version(path: string): Promise<string | undefined>;
+  /**
+   * The executable: `explicit` when set and runnable, else `claude` on PATH. With `cwd` (the
+   * directory Claude will run in), a relative `explicit` path is resolved against `cwd` and the
+   * absolute path returned; never against the bridge's own working directory. A bare name
+   * (`claude-beta`) is looked up on PATH.
+   */
+  locate(explicit: string | undefined, cwd?: string): Promise<string | undefined>;
+  /** The output of `<path> --version` run in `cwd` (default: ours), or `undefined` when it does not run. */
+  version(path: string, cwd?: string): Promise<string | undefined>;
 }
 
 /** Where to read about installing Claude. Text only; the bridge fetches nothing. */
@@ -19,19 +24,27 @@ export const INSTALL_URL = "https://code.claude.com/docs/en/setup";
 
 /** The real lookup: PATH and the file system. */
 export const systemInstallation: Installation = {
-  async locate(explicit) {
-    if (explicit !== undefined) return (await isRunnable(explicit)) ? explicit : undefined;
-    return findOnPath("claude", process.env.PATH ?? "");
+  async locate(explicit, cwd) {
+    if (explicit === undefined) return findOnPath("claude", process.env.PATH ?? "");
+    if (isBare(explicit)) return findOnPath(explicit, process.env.PATH ?? "");
+    const path = cwd === undefined || isAbsolute(explicit) ? explicit : resolve(cwd, explicit);
+    return (await isRunnable(path)) ? path : undefined;
   },
-  version(path) {
-    return new Promise((resolve) => {
-      execFile(path, ["--version"], { timeout: 15_000, windowsHide: true }, (err, stdout) => {
-        if (err !== null) resolve(undefined);
-        else resolve(parseVersion(String(stdout)));
+  version(path, cwd) {
+    return new Promise((done) => {
+      const options = { timeout: 15_000, windowsHide: true, ...(cwd === undefined ? {} : { cwd }) };
+      execFile(path, ["--version"], options, (err, stdout) => {
+        if (err !== null) done(undefined);
+        else done(parseVersion(String(stdout)));
       });
     });
   },
 };
+
+/** True for a bare program name (`claude`), false for any path (`./claude`, `bin/claude`). */
+export function isBare(program: string): boolean {
+  return program !== "" && !program.includes("/") && !program.includes(sep);
+}
 
 /** The first `x.y.z` in `claude --version` output (`2.1.335 (Claude Code)` gives `2.1.335`). */
 export function parseVersion(output: string): string | undefined {

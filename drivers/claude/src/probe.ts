@@ -52,7 +52,10 @@ export async function probeClaude(
       message: `Invalid agent settings: ${messageOf(err)}`,
     };
   }
-  const executable = await deps.install.locate(settings.path);
+  // The directory the server names (a project's root), so a relative `path` means what it will
+  // in a session there; else the temporary directory, as before.
+  const cwd = params.cwd;
+  const executable = await deps.install.locate(settings.path, cwd);
   if (executable === undefined) {
     return {
       installed: false,
@@ -62,7 +65,7 @@ export async function probeClaude(
     };
   }
   const report: ProbeReport = { installed: true, models: [], config: configOptions([], undefined) };
-  const version = await deps.install.version(executable);
+  const version = await deps.install.version(executable, cwd);
   if (version !== undefined) report.version = version;
 
   const input = new AsyncQueue<SDKUserMessage>();
@@ -71,12 +74,13 @@ export async function probeClaude(
   try {
     const sdk = await deps.sdk();
     const options: Parameters<ClaudeSdk["query"]>[0]["options"] = {
-      cwd: tmpdir(),
+      cwd: cwd ?? tmpdir(),
       pathToClaudeCodeExecutable: executable,
       persistSession: false,
       abortController: abort,
-      // A probe belongs to no trusted project (and runs in the temporary directory, which any
-      // local user can write to): the user's own settings only, and no MCP servers.
+      // A probe is never trusted, whatever directory it runs in (the project's root, whose files
+      // come with the repository, or the temporary directory, which any local user can write
+      // to): the user's own settings only, and no MCP servers.
       settingSources: allowedSources(settings.settingSources, false),
       strictMcpConfig: true,
     };

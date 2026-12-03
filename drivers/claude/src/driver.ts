@@ -66,7 +66,8 @@ export function createClaudeDriver(options: ClaudeDriverOptions = {}): Driver {
 
     async open(params: DriverOpenParams, events: SessionEmitter): Promise<OpenedSession> {
       const settings = parseSettings(params.agent_settings);
-      const executable = await install.locate(settings.path);
+      // A relative `path` means a file in the session's directory, as in a probe given it.
+      const executable = await install.locate(settings.path, params.cwd);
       if (executable === undefined) {
         throw new DriverError("not_installed", notInstalledMessage(settings.path));
       }
