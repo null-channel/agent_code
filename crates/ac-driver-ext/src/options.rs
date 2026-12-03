@@ -2,6 +2,7 @@
 //! [`LaunchSpec`]: which program to run, read from an agent's settings.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
 
 use ac_protocol::DriverKind;
@@ -90,6 +91,9 @@ pub struct LaunchSpec {
     pub args: Vec<String>,
     /// Variables added to the server's environment.
     pub env: BTreeMap<String, String>,
+    /// The directory the process starts in. Set by [`Self::for_dir`] when
+    /// the program is a relative path; `None`: the server's own.
+    pub cwd: Option<String>,
 }
 
 impl std::fmt::Debug for LaunchSpec {
@@ -98,6 +102,7 @@ impl std::fmt::Debug for LaunchSpec {
             .field("program", &self.program)
             .field("args", &self.args.len())
             .field("env", &self.env.keys().collect::<Vec<_>>())
+            .field("cwd", &self.cwd)
             .finish()
     }
 }
@@ -145,7 +150,60 @@ impl LaunchSpec {
             program,
             args: parts.collect(),
             env,
+            cwd: None,
         })
+    }
+
+    /// The spec for an agent whose relative paths mean paths in `cwd` (a
+    /// session's working directory, or the directory a probe is given).
+    /// The program is resolved explicitly, never against the server's own
+    /// working directory:
+    ///
+    /// - an absolute path is kept;
+    /// - a relative path (`./driver`, `bin/driver`) is joined to `cwd`, and
+    ///   the process starts in `cwd`;
+    /// - a bare name (`node`) is looked up on the absolute entries of the
+    ///   `PATH` the process gets (from `env`, else the server's); the
+    ///   process starts in the server's directory as before, so one process
+    ///   still serves every directory.
+    ///
+    /// Errors: `not_installed` when a bare name is on no `PATH` entry;
+    /// `invalid_params` when `cwd` is not absolute.
+    pub fn for_dir(mut self, cwd: &str) -> Result<Self, DriverError> {
+        if !Path::new(cwd).is_absolute() {
+            // Relative to the server's own directory: never used.
+            return Err(DriverError::InvalidParams {
+                message: format!("the working directory `{cwd}` is not an absolute path"),
+            });
+        }
+        let program = Path::new(&self.program);
+        if program.is_absolute() {
+            return Ok(self);
+        }
+        let path = crate::program::path_for(self.env.iter());
+        let resolved = crate::program::resolve(&self.program, Path::new(cwd), path.as_deref())
+            .map_err(|e| DriverError::NotInstalled {
+                message: format!("could not start driver program `{}`: {e}", self.program),
+            })?;
+        if !crate::program::is_bare(&self.program) {
+            self.cwd = Some(cwd.to_owned());
+        }
+        self.program = resolved.to_string_lossy().into_owned();
+        Ok(self)
+    }
+
+    /// The spec when no directory is given (a probe without one): a bare
+    /// name is resolved on `PATH` exactly as [`Self::for_dir`] resolves it,
+    /// so the spec names the same process a session's does and a probe
+    /// reuses it; any other program is kept as is (as before).
+    ///
+    /// Errors: `not_installed` when a bare name is on no `PATH` entry.
+    pub fn on_path(self) -> Result<Self, DriverError> {
+        if !crate::program::is_bare(&self.program) {
+            return Ok(self);
+        }
+        // The directory is not used for a bare name.
+        self.for_dir("/")
     }
 
     /// A short label for logs: the program's file name.
@@ -216,6 +274,42 @@ mod tests {
         ] {
             let r = LaunchSpec::from_settings(&settings(bad.clone()), None);
             assert!(matches!(r, Err(DriverError::InvalidParams { .. })), "{bad}");
+        }
+    }
+
+    #[test]
+    fn for_dir_resolves_the_program_for_the_directory() {
+        let spec = |c: Value| LaunchSpec::from_settings(&settings(json!({"command": c})), None);
+        let abs = spec(json!(["/usr/bin/x"])).unwrap();
+        assert_eq!(abs.clone().for_dir("/p").unwrap(), abs);
+        let rel = spec(json!(["./bin/x", "a"]))
+            .unwrap()
+            .for_dir("/p")
+            .unwrap();
+        assert_eq!(rel.program, "/p/./bin/x");
+        assert_eq!(rel.cwd.as_deref(), Some("/p"));
+        assert_eq!(rel.args, vec!["a"]);
+        let rel = spec(json!(["bin/x"])).unwrap().for_dir("/p").unwrap();
+        assert_eq!(rel.program, "/p/bin/x");
+        // A bare name on no absolute PATH entry is not installed; a bare
+        // name found keeps the server's directory.
+        let missing = settings(json!({"command": ["agentcode-no-such-x"], "env": {"PATH": "."}}));
+        let r = LaunchSpec::from_settings(&missing, None)
+            .unwrap()
+            .for_dir("/p");
+        assert!(matches!(r, Err(DriverError::NotInstalled { .. })), "{r:?}");
+        let sh = settings(json!({"command": ["sh"], "env": {"PATH": "/bin:/usr/bin"}}));
+        let found = LaunchSpec::from_settings(&sh, None)
+            .unwrap()
+            .for_dir("/p")
+            .unwrap();
+        assert!(found.program.ends_with("/sh"), "{found:?}");
+        assert!(Path::new(&found.program).is_absolute());
+        assert_eq!(found.cwd, None);
+        // A relative directory is refused, whatever the program.
+        for c in [json!(["/usr/bin/x"]), json!(["./x"]), json!(["sh"])] {
+            let r = spec(c).unwrap().for_dir("p");
+            assert!(matches!(r, Err(DriverError::InvalidParams { .. })), "{r:?}");
         }
     }
 

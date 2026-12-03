@@ -31,6 +31,7 @@ pub mod driver;
 pub mod items;
 pub mod probe;
 mod process;
+mod program;
 pub mod ratelimit;
 pub mod requests;
 pub mod rpc;

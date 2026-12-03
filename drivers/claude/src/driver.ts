@@ -9,6 +9,7 @@
 // accounts; the agent is shown as "Claude".
 
 import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
 import {
   type Driver,
   DriverError,
@@ -18,7 +19,7 @@ import {
 } from "@agentcode/driver-sdk";
 import type { DriverOpenParams } from "@agentcode/protocol";
 import { type Installation, systemInstallation } from "./install.js";
-import { notInstalledMessage, probeClaude } from "./probe.js";
+import { notInstalledMessage, probeClaude, relativeDirMessage } from "./probe.js";
 import { type ClaudeSdk, loadClaudeSdk } from "./sdk.js";
 import { ClaudeSession } from "./session.js";
 import { parseSettings } from "./settings.js";
@@ -66,7 +67,11 @@ export function createClaudeDriver(options: ClaudeDriverOptions = {}): Driver {
 
     async open(params: DriverOpenParams, events: SessionEmitter): Promise<OpenedSession> {
       const settings = parseSettings(params.agent_settings);
-      const executable = await install.locate(settings.path);
+      if (!isAbsolute(params.cwd)) {
+        throw new DriverError("invalid_params", relativeDirMessage(params.cwd));
+      }
+      // A relative `path` means a file in the session's directory, as in a probe given it.
+      const executable = await install.locate(settings.path, params.cwd);
       if (executable === undefined) {
         throw new DriverError("not_installed", notInstalledMessage(settings.path));
       }

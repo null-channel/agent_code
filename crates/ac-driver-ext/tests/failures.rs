@@ -10,7 +10,9 @@ use std::time::Duration;
 use ac_driver_api::{Driver, NullHost};
 use ac_driver_ext::{ExtDriver, ExtDriverOptions};
 use ac_protocol::AgentId;
-use ac_protocol::driver::{DriverError, DriverErrorCode, DriverEvent, DriverProbeParams};
+use ac_protocol::driver::{
+    DriverError, DriverErrorCode, DriverEvent, DriverProbeParams, ProbeReport,
+};
 use common::{Session, open, open_params, options, ready_pid, require_node, settings};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
@@ -146,8 +148,9 @@ async fn a_wrong_protocol_version_is_refused() {
     assert!(rx.try_recv().is_err(), "a failed open sends nothing");
     assert_eq!(d.running_processes(), 0);
 
+    // It started, then refused the handshake: failing, not "not installed".
     let report = d.probe(&probe_params(s)).await;
-    assert!(!report.installed);
+    assert!(failing(&report), "{report:?}");
     assert!(report.message.unwrap().contains("protocol version 99"));
 }
 
@@ -171,6 +174,24 @@ async fn a_driver_that_dies_at_start_fails_the_open() {
         Ok(_) => panic!("open must fail"),
     }
     assert!(rx.try_recv().is_err());
+
+    // A probe of a program that starts and exits reports it failing, with
+    // the reason.
+    let report = d
+        .probe(&probe_params(settings(&["--exit-at-start"], json!({}))))
+        .await;
+    assert!(failing(&report), "{report:?}");
+    let message = report.message.unwrap();
+    assert!(
+        message.contains("exit") || message.contains("closed"),
+        "{message}"
+    );
+    assert_eq!(d.running_processes(), 0);
+}
+
+/// What the server reads as failing: installed, a reason, nothing learned.
+fn failing(r: &ProbeReport) -> bool {
+    r.installed && r.message.is_some() && r.authenticated.is_none() && r.capabilities.is_none()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -8,6 +8,9 @@
 //   --protocol=N        answer driver/initialize with protocol N
 //   --exit-at-start     exit with status 7 before reading anything
 //   --ignore-shutdown   answer driver/shutdown but do not exit
+//   --probe-cwd         answer driver/probe with this process's working
+//                       directory as the version and the probe's `cwd` as
+//                       the message
 //   --grandchild=DIR    start `sleep 300` sharing this process's stdout and
 //                       write both pids to DIR/harness and DIR/grandchild
 //
@@ -276,6 +279,14 @@ function handle(msg) {
         driver: { kind: "ext", name: "Fixture", version: "1.0.0" },
       });
     case "driver/probe":
+      if (flag("probe-cwd")) {
+        return reply(id, {
+          installed: true,
+          version: process.cwd(),
+          authenticated: true,
+          message: `cwd: ${p.cwd ?? "none"}`,
+        });
+      }
       return reply(id, { installed: true, version: "1.0.0-fixture", authenticated: true });
     case "driver/shutdown":
       for (const [sid, s] of sessions) endTurn(sid, s, "interrupted");

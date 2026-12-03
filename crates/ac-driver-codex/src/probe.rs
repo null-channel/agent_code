@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use crate::config::{Settings, config_options, model_infos};
 use crate::rpc::{Inbound, Rpc, RpcError};
 use crate::session::state::capabilities;
-use crate::transport::{LaunchError, Launcher};
+use crate::transport::{LaunchError, Launcher, Pipes};
 use crate::wire::client::{
     AccountKind, ClientInfo, GetAccountParams, GetAccountResponse, InitializeCapabilities,
     InitializeParams, InitializeResponse, Model, ModelListParams, ModelListResponse,
@@ -62,9 +62,7 @@ pub async fn connect(
     cwd: Option<String>,
     timeout: Duration,
 ) -> Result<Connection, DriverError> {
-    let mut spec = settings.launch.clone();
-    spec.cwd = cwd;
-    let pipes = launcher.launch(&spec).await.map_err(|e| match e {
+    let pipes = launch(launcher, settings, cwd).await.map_err(|e| match e {
         LaunchError::NotFound(_) => DriverError::NotInstalled {
             message: INSTALL_HINT.into(),
         },
@@ -72,6 +70,23 @@ pub async fn connect(
             message: e.to_string(),
         },
     })?;
+    handshake(pipes, timeout).await
+}
+
+/// Starts an app-server in `cwd` (the server's working directory when
+/// `None`).
+async fn launch(
+    launcher: &dyn Launcher,
+    settings: &Settings,
+    cwd: Option<String>,
+) -> Result<Pipes, LaunchError> {
+    let mut spec = settings.launch.clone();
+    spec.cwd = cwd;
+    launcher.launch(&spec).await
+}
+
+/// `initialize` and `initialized` on a started app-server.
+async fn handshake(pipes: Pipes, timeout: Duration) -> Result<Connection, DriverError> {
     let (rpc, inbound) = Rpc::start(pipes.stdin, pipes.stdout, timeout);
     let params = InitializeParams {
         client_info: ClientInfo {
@@ -159,11 +174,21 @@ pub fn is_authenticated(account: &GetAccountResponse) -> bool {
 
 /// The whole probe. Never fails; stops the app-server before returning,
 /// and gives up after [`PROBE_TIMEOUT`].
-pub async fn probe(launcher: &dyn Launcher, settings: &Settings) -> ProbeReport {
+///
+/// The app-server starts in `cwd` (the directory the server names for the
+/// probe), else in the server's working directory. A program that could
+/// not be found or started is not installed; one that started and then
+/// failed is failing: installed, with the reason and nothing learned.
+pub async fn probe(
+    launcher: &dyn Launcher,
+    settings: &Settings,
+    cwd: Option<String>,
+) -> ProbeReport {
     let timeout = settings.request_timeout.min(PROBE_TIMEOUT);
     // Dropping the unfinished probe drops its connection, which stops the
     // app-server.
-    match tokio::time::timeout(PROBE_TIMEOUT, probe_inner(launcher, settings, timeout)).await {
+    let inner = probe_inner(launcher, settings, cwd, timeout);
+    match tokio::time::timeout(PROBE_TIMEOUT, inner).await {
         Ok(report) => report,
         Err(_) => ProbeReport {
             installed: true,
@@ -179,17 +204,25 @@ pub async fn probe(launcher: &dyn Launcher, settings: &Settings) -> ProbeReport 
 async fn probe_inner(
     launcher: &dyn Launcher,
     settings: &Settings,
+    cwd: Option<String>,
     timeout: Duration,
 ) -> ProbeReport {
-    let conn = match connect(launcher, settings, None, timeout).await {
-        Ok(c) => c,
-        Err(DriverError::NotInstalled { message }) => {
+    let pipes = match launch(launcher, settings, cwd).await {
+        Ok(p) => p,
+        Err(e) => {
+            let message = match e {
+                LaunchError::NotFound(_) => INSTALL_HINT.to_owned(),
+                LaunchError::Failed { .. } => e.to_string(),
+            };
             return ProbeReport {
                 installed: false,
                 message: Some(message),
                 ..ProbeReport::default()
             };
         }
+    };
+    let conn = match handshake(pipes, timeout).await {
+        Ok(c) => c,
         Err(e) => {
             return ProbeReport {
                 installed: true,

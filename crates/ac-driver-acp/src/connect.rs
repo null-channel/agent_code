@@ -2,12 +2,14 @@
 //! [`ProcessConnector`], which spawns the configured command.
 
 use std::io::ErrorKind;
+use std::path::Path;
 
 use ac_protocol::driver::DriverError;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::process::Command;
 
 use crate::process::{self, Control};
+use crate::program;
 use crate::settings::AcpSettings;
 use crate::shown;
 
@@ -16,7 +18,9 @@ use crate::shown;
 pub struct Launch {
     /// The agent's settings (command, environment).
     pub settings: AcpSettings,
-    /// The absolute working directory (the session's workspace).
+    /// The absolute working directory: the session's workspace, or for a
+    /// probe the directory the server names (else the server's own). A
+    /// relative program path is resolved against it.
     pub cwd: String,
 }
 
@@ -54,12 +58,16 @@ pub trait AgentConnector: Send + Sync {
     fn connect(&self, launch: &Launch) -> Result<(AgentIo, Box<dyn AgentHandle>), DriverError>;
 }
 
-/// Spawns the configured command with piped stdio in the session's working
+/// Spawns the configured command with piped stdio in the launch's working
 /// directory, as the leader of a process group of its own. Killing or
 /// dropping its handle stops the whole group (`SIGTERM`, then `SIGKILL`
 /// after a grace period), so nothing the agent started is left behind. Its
 /// output ends shortly after it exits, even while something it started
 /// still holds the pipe, so its death is always noticed.
+///
+/// A relative program path is resolved against that directory and a bare
+/// name on the absolute entries of `PATH` (the agent's `env` may set it),
+/// never against the server's own working directory.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ProcessConnector;
 
@@ -84,11 +92,16 @@ impl AgentConnector for ProcessConnector {
                 message: "an ACP agent needs `command`".into(),
             });
         };
-        let mut cmd = Command::new(program);
-        cmd.args(args)
-            .envs(&launch.settings.env)
-            .current_dir(&launch.cwd);
-        let spawned = process::spawn(cmd).map_err(|e| {
+        let path = program::path_for(launch.settings.env.iter());
+        let resolved = program::resolve(program, Path::new(&launch.cwd), path.as_deref());
+        let spawned = resolved.and_then(|resolved| {
+            let mut cmd = Command::new(resolved);
+            cmd.args(args)
+                .envs(&launch.settings.env)
+                .current_dir(&launch.cwd);
+            process::spawn(cmd)
+        });
+        let spawned = spawned.map_err(|e| {
             // From the agent's settings: shown bounded.
             let program = shown::command(program);
             match e.kind() {
