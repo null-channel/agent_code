@@ -16,7 +16,11 @@
 //! - [`Workspace::fs_list`], [`Workspace::fs_read_params`] and
 //!   [`Workspace::fs_search`] for `fs/*`.
 //! - [`Workspace::create_worktree`] and [`Workspace::remove_worktree`] for
-//!   sessions with a worktree.
+//!   sessions with a worktree; [`Workspace::create_worktree_at`] for a fork
+//!   whose worktree starts from the files at a checkpoint.
+//! - [`Workspace::share_checkpoints`] when a session is forked, so the
+//!   fork holds the checkpoints its copied turns name, and
+//!   [`Workspace::delete_checkpoints`] when a session is deleted.
 //!
 //! Git is driven through the `git` program as a child process. A checkpoint
 //! is a parentless commit of the working tree (tracked files plus untracked
@@ -42,6 +46,7 @@ mod git;
 mod repo;
 mod revert;
 mod service;
+mod share;
 mod snapshot;
 mod worktree;
 
