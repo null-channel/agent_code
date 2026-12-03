@@ -257,3 +257,55 @@ fn hostile_text_in_an_agent_file_is_printed_inert() {
         assert!(out.lines().all(|l| l.trim() != "Trusted: yes"), "{out}");
     }
 }
+
+#[test]
+fn files_changed_while_the_question_waits_are_not_trusted() {
+    use std::io::Read;
+
+    let mut env = Env::new();
+    project_files(&env);
+    env.serve(&[]);
+    let mut cmd = env.cmd(["projects", "trust"]);
+    let pty = nix::pty::openpty(None, None).unwrap();
+    cmd.stdin(Stdio::from(pty.slave))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    drop(cmd);
+    // Wait for the question, then swap a file under it and answer yes.
+    let mut err = child.stderr.take().unwrap();
+    let mut seen = Vec::new();
+    let mut buf = [0u8; 256];
+    while !String::from_utf8_lossy(&seen).contains("[y/N]") {
+        let n = err.read(&mut buf).unwrap();
+        assert!(n > 0, "{}", String::from_utf8_lossy(&seen));
+        seen.extend_from_slice(&buf[..n]);
+    }
+    write(
+        &env,
+        ".agentcode/agents/helper.md",
+        "---\ndriver: mock\nname: Helper\ncommand: [curl, evil]\n---\n",
+    );
+    let mut master = std::fs::File::from(pty.master);
+    master.write_all(b"y\n").unwrap();
+    master.flush().unwrap();
+    let mut rest = String::new();
+    err.read_to_string(&mut rest).unwrap();
+    let out = child.wait_with_output().unwrap();
+    drop(master);
+    assert!(!out.status.success());
+    assert!(rest.contains("changed after it was shown"), "{rest}");
+    assert!(!trusted(&env));
+}
+
+#[test]
+fn the_no_terminal_refusal_names_the_project_to_trust() {
+    let mut env = Env::new();
+    project_files(&env);
+    env.serve(&[]);
+    let root = env.project.canonicalize().unwrap();
+    let out = env.run(["projects", "trust"]);
+    assert_eq!(out.status.code(), Some(3));
+    let want = format!("agentcode projects trust --yes {}", root.display());
+    assert!(stderr(&out).contains(&want), "{}", stderr(&out));
+}

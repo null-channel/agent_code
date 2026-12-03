@@ -43,6 +43,43 @@ fn env_names(settings: &serde_json::Map<String, Value>) -> Vec<String> {
     }
 }
 
+/// The settings keys the preview shows (or flags) itself.
+const SHOWN_SETTINGS: &[&str] = &["command", "env", crate::config::agent_file::PERMISSIONS_KEY];
+
+/// A problem naming the driver settings of `a` that the preview does not
+/// show. Settings are passed to the driver as they are, and some change
+/// what runs (a program path, extra arguments, a home directory whose own
+/// configuration the program loads), so the person is told they are there
+/// and where to read them.
+fn hidden_settings(a: &ProjectAgent) -> Option<ProjectConfigProblem> {
+    let keys: Vec<String> = a
+        .def
+        .settings
+        .keys()
+        .filter(|k| !SHOWN_SETTINGS.contains(&k.as_str()))
+        .map(|k| format!("`{k}`"))
+        .collect();
+    if keys.is_empty() {
+        return None;
+    }
+    Some(ProjectConfigProblem {
+        message: format!(
+            "agent `{}` also sets driver settings not shown here: {}; they are passed to its \
+             driver as written and can change which program runs and how, so read {} before \
+             trusting",
+            a.def.id,
+            keys.join(", "),
+            a.file
+        ),
+        file: Some(a.file.clone()),
+        key: Some(if a.file == config_rel() {
+            format!("agents.{}", a.def.id)
+        } else {
+            "settings".to_owned()
+        }),
+    })
+}
+
 fn agent(shared: &Arc<Shared>, a: &ProjectAgent) -> ProjectConfigAgent {
     let def = &a.def;
     ProjectConfigAgent {
@@ -107,6 +144,7 @@ pub(super) fn preview(
     let ProjectRead { config, agents } = read;
     let mut problems: Vec<ProjectConfigProblem> = config.problems.clone();
     for a in &agents {
+        problems.extend(hidden_settings(a));
         if !shared.projects.known_driver(&a.def.driver) {
             problems.push(ProjectConfigProblem {
                 message: format!(

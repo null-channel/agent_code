@@ -85,11 +85,7 @@ impl Actor {
         if self.turn.is_some() {
             return Err(ErrorObject::conflict("a turn is running"));
         }
-        let bound = self.check_trust().await?;
-        let agent = self
-            .agent
-            .clone()
-            .ok_or_else(|| ErrorObject::invalid_state("the session's agent is not configured"))?;
+        let bound = self.check_trust(false).await?;
         let sid = self.sid.clone();
         let turns = self
             .shared
@@ -123,6 +119,12 @@ impl Actor {
             ));
         }
         self.ensure_driver().await?;
+        // After the driver session is open, so a session reopened after a
+        // restart forks onto the agent it now runs on.
+        let agent = self
+            .agent_for_fork(bound)
+            .await?
+            .ok_or_else(|| ErrorObject::invalid_state("the session's agent is not configured"))?;
         let timeout = self.timeout();
         let token = match self.driver.as_mut() {
             Some(l) => timed(timeout, l.session.fork(driver_at.as_deref())).await,

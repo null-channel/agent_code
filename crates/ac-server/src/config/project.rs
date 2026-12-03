@@ -141,6 +141,14 @@ fn inside(root: &Path, path: &Path) -> Result<PathBuf, String> {
 
 /// Reads a regular file of at most `max` bytes as UTF-8.
 fn read_bounded(path: &Path, max: usize) -> Result<String, String> {
+    // Checked before opening: opening a FIFO waits for a writer, which
+    // would hang the request (and a blocking thread) for good.
+    if !std::fs::metadata(path)
+        .map_err(|e| e.to_string())?
+        .is_file()
+    {
+        return Err("not a regular file".to_owned());
+    }
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
@@ -240,8 +248,22 @@ pub fn has_project_config(root: &Path) -> bool {
     let Some((root_c, pdir)) = project_dir(root, &mut scratch) else {
         return false;
     };
-    std::fs::symlink_metadata(pdir.join(CONFIG_FILE)).is_ok()
-        || !agent_paths(&root_c, &pdir, 1, &mut scratch).is_empty()
+    if std::fs::symlink_metadata(pdir.join(CONFIG_FILE)).is_ok() {
+        return true;
+    }
+    // Stops at the first agent file: this runs for every project listed,
+    // and a directory with a great many entries must not slow that down.
+    let Ok(dir) = inside(&root_c, &pdir.join(AGENTS_DIR)) else {
+        return false;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.filter_map(Result::ok).any(|e| {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        name.ends_with(".md") && !name.starts_with('.')
+    })
 }
 
 /// Reads and parses a project's own configuration. `user_mcp` are the MCP

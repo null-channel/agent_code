@@ -173,6 +173,17 @@ async fn ask() -> CliResult<bool> {
     ))
 }
 
+/// `text` as one shell word: as it is when it holds only safe characters,
+/// otherwise in single quotes.
+fn shell_word(text: &str) -> String {
+    let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+:@%,=".contains(c);
+    if !text.is_empty() && text.chars().all(safe) {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
 async fn trust(ctx: &Ctx, path: Option<PathBuf>, yes: bool) -> CliResult {
     let dir = directory(path.as_deref())?;
     let client = ctx.client().await?;
@@ -196,15 +207,29 @@ async fn trust(ctx: &Ctx, path: Option<PathBuf>, yes: bool) -> CliResult {
         return println_out("\nThe project is already trusted.");
     }
     if !yes {
+        // The command names the project's root: run from elsewhere, a bare
+        // `trust --yes` would trust another project, unseen.
         if !std::io::stdin().is_terminal() {
             return Err(CliError::with_code(
-                "not trusting: there is no terminal to confirm on; read the above and run \
-                 `agentcode projects trust --yes` to trust without asking",
+                format!(
+                    "not trusting: there is no terminal to confirm on; read the above and run \
+                     `agentcode projects trust --yes {}` to trust without asking",
+                    shell_word(&project.root)
+                ),
                 EXIT_NEEDS_INPUT,
             ));
         }
         if !ask().await? {
             return println_out("Not trusted. The project's own configuration stays ignored.");
+        }
+        // What is trusted must be what was read: files changed while the
+        // question waited are shown again instead.
+        if preview(&client, &project).await? != r {
+            return Err(CliError::new(format!(
+                "not trusting: the project's own configuration changed after it was shown; run \
+                 `agentcode projects trust {}` again to see it as it is now",
+                shell_word(&project.root)
+            )));
         }
     }
     let project = set_trusted(&client, &project, true).await?;
@@ -232,5 +257,18 @@ async fn untrust(ctx: &Ctx, path: Option<PathBuf>) -> CliResult {
         )
     } else {
         println_out("The project was not trusted; nothing changed.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shell_word;
+
+    #[test]
+    fn a_root_is_one_shell_word() {
+        assert_eq!(shell_word("/home/u/src/app-1"), "/home/u/src/app-1");
+        assert_eq!(shell_word("/tmp/a b"), "'/tmp/a b'");
+        assert_eq!(shell_word("/tmp/it's;rm"), r"'/tmp/it'\''s;rm'");
+        assert_eq!(shell_word(""), "''");
     }
 }
