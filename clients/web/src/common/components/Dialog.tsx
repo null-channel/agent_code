@@ -1,9 +1,20 @@
 // A modal dialog: rendered over the page, closed by Escape, the close button or a click on
 // the backdrop. Focus moves into it on open (to the first field, or the dialog itself) and
 // back to where it was on close; Tab stays inside. Dialogs stack: one opened from another
-// (the trust dialog from the new-session dialog) takes the keys until it closes.
+// (the trust dialog from the new-session dialog) takes the keys until it closes. A body
+// taller than the dialog scrolls, and says so while more of it is below: platforms that hide
+// scrollbars (phones, overlay scrollbars) would not.
 
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { IconButton } from "./Button";
 import { cx } from "./cx";
@@ -20,6 +31,33 @@ export interface DialogProps {
   readonly className?: string;
   /** A wider panel from `sm` up, for long content such as a configuration to review. */
   readonly wide?: boolean;
+}
+
+/**
+ * Whether the scrolling element has content below what it shows, measured on scroll and
+ * whenever it or its content changes size. `check` measures again on demand.
+ */
+function useMoreBelow(
+  box: RefObject<HTMLElement | null>,
+  content: RefObject<HTMLElement | null>,
+  open: boolean,
+): { more: boolean; check: () => void } {
+  const [more, setMore] = useState(false);
+  const check = useCallback(() => {
+    const el = box.current;
+    if (el === null) return;
+    setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+  }, [box]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    if (box.current !== null) observer.observe(box.current);
+    if (content.current !== null) observer.observe(content.current);
+    return () => observer.disconnect();
+  }, [open, box, content, check]);
+  return { more, check };
 }
 
 /** Open dialogs, oldest first; only the last one answers keys. */
@@ -43,6 +81,9 @@ export function Dialog({
   const panel = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const body = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const { more, check } = useMoreBelow(body, inner, open);
 
   useEffect(() => {
     if (!open) return;
@@ -117,7 +158,28 @@ export function Dialog({
           </div>
           <IconButton icon="close" label="Close" size="sm" onClick={() => onCloseRef.current()} />
         </div>
-        <div className="overflow-y-auto px-4 py-3">{children}</div>
+        <div
+          ref={body}
+          className="min-h-0 overflow-y-auto px-4 py-3"
+          onScroll={check}
+          data-dialog-body=""
+        >
+          <div ref={inner}>{children}</div>
+        </div>
+        {more ? (
+          <button
+            type="button"
+            className="flex items-center justify-center gap-1 border-t border-line bg-raised px-4 py-1 text-xs text-muted hover:text-fg"
+            onClick={() => {
+              const el = body.current;
+              if (el !== null) el.scrollTop += Math.max(40, el.clientHeight - 40);
+              check();
+            }}
+            data-testid="dialog-more-below"
+          >
+            More below: scroll down
+          </button>
+        ) : null}
         {footer !== undefined ? (
           <div className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3">
             {footer}

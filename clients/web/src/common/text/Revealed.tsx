@@ -21,6 +21,7 @@ function Mark({ mark }: { readonly mark: HiddenMark }) {
       className="mx-px rounded-sm border border-warn/70 bg-warn/15 px-0.5 align-baseline font-mono text-[0.85em] text-warn"
       title={mark.title}
       data-hidden-char={mark.label}
+      data-raw={mark.raw}
     >
       <span className="sr-only">hidden character </span>
       {mark.label}

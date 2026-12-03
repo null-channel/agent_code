@@ -1,6 +1,7 @@
 // A project's page (`#/p/<project id>`): its trust, what is loaded from its own
-// configuration when it is trusted (the files as they are now and the agents this project
-// sees), revoking trust after asking, and its sessions.
+// configuration when it is trusted (the files as they are now, read again whenever the
+// project changes, and the agents this project sees), revoking trust after asking, and its
+// sessions. When trust is lost while the page is open, it says why.
 
 import type { Project, ProjectConfigResult, ProjectId } from "@agentcode/protocol";
 import { useEffect, useState } from "react";
@@ -12,7 +13,12 @@ import { Revealed } from "../../common/text/Revealed";
 import { useProjectAgents } from "../../common/trust/agents";
 import { ConfigPreview, Exact } from "../../common/trust/ConfigPreview";
 import { useTrust } from "../../common/trust/context";
-import { lostText, OriginBadge, RevokeTrustButton } from "../../common/trust/TrustBanner";
+import {
+  lostText,
+  OriginBadge,
+  RevokeTrustButton,
+  reviewLabel,
+} from "../../common/trust/TrustBanner";
 import { errorMessage, needsTrust } from "../../common/trust/trust";
 import { pathOf } from "../router";
 
@@ -102,7 +108,12 @@ export function ProjectTrust({ project }: { readonly project: Project }) {
   return (
     <section aria-label="Trust" className="flex flex-col gap-2" data-testid="project-trust">
       {how !== undefined ? (
-        <p role="status" className="text-sm text-warn">
+        <p
+          role="status"
+          className={how === "here" ? "text-sm text-muted" : "text-sm text-warn"}
+          data-testid="project-trust-lost"
+          data-trust-lost={how}
+        >
           {lostText(how)}
         </p>
       ) : null}
@@ -113,7 +124,7 @@ export function ProjectTrust({ project }: { readonly project: Project }) {
             the server ignores until you trust the project.
           </p>
           <Button icon="shield" onClick={() => openTrust(project.id)}>
-            Review and trust…
+            {reviewLabel(how)}
           </Button>
         </div>
       ) : (
@@ -133,13 +144,20 @@ function Loaded({ project }: { readonly project: Project }) {
   const [preview, setPreview] = useState<ProjectConfigResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { agents, error: agentsError } = useProjectAgents(project.id);
+  // Read again whenever the project changes: a new project from the feed, or any
+  // `project.changed` event for it (its files may have changed with nothing else).
+  const revision = useTrust().changes.get(project.id) ?? 0;
 
   useEffect(() => {
+    void project;
+    void revision;
     if (call === undefined) return;
     let live = true;
     call("project/config", { project_id: project.id as ProjectId }).then(
       (r) => {
-        if (live) setPreview(r);
+        if (!live) return;
+        setPreview(r);
+        setError(null);
       },
       (err: unknown) => {
         if (live) setError(errorMessage(err));
@@ -148,7 +166,7 @@ function Loaded({ project }: { readonly project: Project }) {
     return () => {
       live = false;
     };
-  }, [call, project.id]);
+  }, [call, project, revision]);
 
   return (
     <div className="flex flex-col gap-4">

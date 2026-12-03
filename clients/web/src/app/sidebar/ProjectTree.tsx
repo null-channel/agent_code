@@ -1,6 +1,8 @@
 // Projects and their sessions, with live status from the server store, a marker on every
 // session waiting for an answer, a quiet marker on a project whose own configuration is not
-// loaded (it opens the trust dialog), and search. A project's name opens its page.
+// loaded (it opens the trust dialog), and search. A project's name opens its page. Each
+// session shows its agent's display name as its project sees the agents (a trusted
+// project's own agents by the names its files give them).
 
 import type { ServerView } from "@agentcode/client";
 import type { Project, SessionSummary } from "@agentcode/protocol";
@@ -10,6 +12,8 @@ import { Link } from "../../common/components/Link";
 import { RelativeTime } from "../../common/components/RelativeTime";
 import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
 import { Icon } from "../../common/icons/icons";
+import { Revealed } from "../../common/text/Revealed";
+import { useAgentNames } from "../../common/trust/agents";
 import { TrustMarker } from "../../common/trust/TrustBanner";
 import { pathOf } from "../router";
 
@@ -75,7 +79,6 @@ export function ProjectTree({
   connected = true,
 }: ProjectTreeProps) {
   const groups = groupSessions(view, query);
-  const agents = new Map(view.agents.map((a) => [a.id, a.name]));
   if (groups.length === 0) {
     return (
       <p className="px-3 py-2 text-sm text-muted">
@@ -95,7 +98,6 @@ export function ProjectTree({
         <ProjectSection
           key={g.projectId}
           group={g}
-          agents={agents}
           activeSessionId={activeSessionId}
           expandAll={query.trim() !== ""}
           {...(onNavigate !== undefined ? { onNavigate } : {})}
@@ -107,18 +109,17 @@ export function ProjectTree({
 
 function ProjectSection({
   group,
-  agents,
   activeSessionId,
   expandAll,
   onNavigate,
 }: {
   group: ProjectGroup;
-  agents: ReadonlyMap<string, string>;
   activeSessionId: string | null;
   expandAll: boolean;
   onNavigate?: () => void;
 }) {
   const [showAll, setShowAll] = useState(false);
+  const agents = useAgentNames(group.project);
   const name = group.project?.name ?? "Other sessions";
   const shown = expandAll || showAll ? group.sessions : group.sessions.slice(0, COLLAPSED_LIMIT);
   const waiting = group.sessions.filter((s) => s.status === "waiting").length;
@@ -135,7 +136,8 @@ function ProjectSection({
             onClick={onNavigate}
             className="min-w-0 truncate hover:underline"
           >
-            {name}
+            {/* A project's name is its directory's: drawn with hidden characters marked. */}
+            <Revealed exact breaks text={name} />
           </Link>
         ) : (
           <span className="truncate">{name}</span>
@@ -205,7 +207,7 @@ function SessionLink({
       <span className="min-w-0 flex-1">
         <span className="block truncate">{title}</span>
         <span className="block truncate text-xs text-muted">
-          {agentName} · <RelativeTime ts={session.updated_at} />
+          <Revealed exact breaks text={agentName} /> · <RelativeTime ts={session.updated_at} />
         </span>
       </span>
       <span className="sr-only">{statusLabel(session.status)}</span>

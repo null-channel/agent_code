@@ -3,11 +3,13 @@
 // button), never on its own.
 //
 // The confirm button is not the default action: nothing is focused on open, Enter submits
-// nothing, and Cancel comes first. On confirm the preview is fetched again and compared
-// with what was shown; if anything differs nothing is trusted and the new preview is shown
-// instead. Only then is `project/trust` called, with an idempotency key. Without the admin
-// scope the preview is still shown, with how to trust the project from the command line on
-// the server's machine.
+// nothing, and Cancel comes first. On confirm `project/trust` is called with the digest of
+// the preview shown, so the server trusts exactly that: when the files changed since, it
+// refuses (`conflict`), nothing is trusted, and the new preview is shown instead. A server
+// that gives no digest gets the older check: the preview is fetched again and compared with
+// what was shown before trusting. Every attempt carries an idempotency key. Without the
+// admin scope the preview is still shown, with how to trust the project from the command
+// line on the server's machine.
 
 import type { ProjectConfigResult, ProjectId } from "@agentcode/protocol";
 import { useEffect, useRef, useState } from "react";
@@ -18,10 +20,12 @@ import { hasScope } from "../hooks/capabilities";
 import { Icon } from "../icons/icons";
 import { Revealed } from "../text/Revealed";
 import { ConfigPreview, Exact } from "./ConfigPreview";
+import { PreviewSummary } from "./Rules";
 import {
   cliCommand,
   errorMessage,
   isForbidden,
+  isStalePreview,
   isTrusted,
   newIdempotencyKey,
   samePreview,
@@ -63,6 +67,16 @@ export function TrustDialog({
     [],
   );
   const call = info?.call;
+  // When the configuration changed, the notice saying so is brought into view: the person
+  // may have scrolled to the end before confirming.
+  const changedNotice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    void preview;
+    const el = changedNotice.current;
+    if (changed && el !== null && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "nearest" });
+    }
+  }, [changed, preview]);
 
   useEffect(() => {
     if (call === undefined) return;
@@ -84,31 +98,58 @@ export function TrustDialog({
   const admin = info !== null && hasScope(info.scopes, "admin") && !forbidden;
   const alreadyTrusted = !done && (isTrusted(project) || preview?.trusted === true);
 
+  /** The configuration changed since it was shown: show what it holds now, trust nothing. */
+  const replaceShown = (again: ProjectConfigResult) => {
+    key.current = null;
+    setPreview(again);
+    setChanged(true);
+    setHolding(true);
+    if (holdTimer.current !== null) clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => setHolding(false), CHANGED_HOLD_MS);
+  };
+
   const confirm = async () => {
     if (call === undefined || preview === null || busy !== null || holding) return;
     const shown = preview;
-    setBusy("checking");
+    const digest = shown.digest;
     setError(null);
     setChanged(false);
     try {
-      const again = await call("project/config", { project_id: projectId });
-      if (!samePreview(shown, again)) {
-        // Refused: the person has not seen this. Show it instead, with a new key.
-        key.current = null;
-        setPreview(again);
-        setChanged(true);
-        setHolding(true);
-        if (holdTimer.current !== null) clearTimeout(holdTimer.current);
-        holdTimer.current = setTimeout(() => setHolding(false), CHANGED_HOLD_MS);
-        return;
+      if (digest === undefined) {
+        // An older server: no digest, so read the preview again and compare.
+        setBusy("checking");
+        const again = await call("project/config", { project_id: projectId });
+        if (!samePreview(shown, again)) {
+          replaceShown(again);
+          return;
+        }
       }
       setBusy("trusting");
       key.current ??= newIdempotencyKey();
-      await call("project/trust", {
-        project_id: projectId,
-        trusted: true,
-        idempotency_key: key.current,
-      });
+      try {
+        await call("project/trust", {
+          project_id: projectId,
+          trusted: true,
+          ...(digest !== undefined ? { digest } : {}),
+          idempotency_key: key.current,
+        });
+      } catch (err) {
+        if (digest === undefined || !isStalePreview(err)) throw err;
+        // Refused: the files no longer match what was shown. Show them as they are now.
+        key.current = null;
+        setBusy("checking");
+        let again: ProjectConfigResult;
+        try {
+          again = await call("project/config", { project_id: projectId });
+        } catch (loadErr) {
+          setPreview(null);
+          setChanged(true);
+          setLoadError(errorMessage(loadErr));
+          return;
+        }
+        replaceShown(again);
+        return;
+      }
       setDone(true);
     } catch (err) {
       if (isForbidden(err)) setForbidden(true);
@@ -165,10 +206,11 @@ export function TrustDialog({
         ) : (
           <p className="text-sm text-muted">This project is not in the server's list.</p>
         )}
+        {preview !== null ? <PreviewSummary preview={preview} /> : null}
         <p className="text-sm">
           Trusting lets the files in this project's <code>.agentcode/</code> directory define the
-          agents, commands and MCP servers the server runs for sessions in this project. Until then
-          the server ignores them. Trust stays until it is revoked.
+          agents, commands, MCP servers and permission rules the server uses for sessions in this
+          project. Until then the server ignores them. Trust stays until it is revoked.
         </p>
         {done ? (
           <p role="status" className="flex items-center gap-1.5 text-sm text-ok">
@@ -182,12 +224,13 @@ export function TrustDialog({
         ) : null}
         {changed ? (
           <p
+            ref={changedNotice}
             role="alert"
-            className="rounded-md border-2 border-warn bg-warn/10 p-2 text-sm"
+            className="scroll-mt-3 rounded-md border-2 border-warn bg-warn/10 p-2 text-sm"
             data-testid="trust-changed"
           >
-            The project's configuration changed after this dialog loaded it, so nothing was trusted.
-            Below is what it holds now; review it again.
+            The project's configuration changed since it was shown here, so nothing was trusted.
+            Below is what it holds now; review it again before trusting it.
           </p>
         ) : null}
         {error !== null ? (
@@ -235,12 +278,50 @@ export function NoAdmin({
         server's machine, run:
       </p>
       {root !== undefined ? (
-        <Exact text={cliCommand(action, root)} className="rounded bg-surface p-1.5" />
+        <CopyableCommand command={cliCommand(action, root)} />
       ) : (
         <code className="font-mono text-xs">agentcode projects {action} PATH</code>
       )}
       {action === "trust" ? (
         <p className="text-xs text-muted">It shows the same preview and asks before trusting.</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A command to run on the server's machine, drawn exactly, with a button that copies its
+ * real characters. Copying a selection of it copies the real characters too, never the
+ * labels of the markers that make hidden characters visible.
+ */
+function CopyableCommand({ command }: { readonly command: string }) {
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  const copy = async () => {
+    const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+    try {
+      if (clip === undefined) throw new Error("no clipboard");
+      await clip.writeText(command);
+      setCopied("yes");
+    } catch {
+      setCopied("failed");
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-start gap-2 rounded bg-surface p-1.5">
+        <Exact text={command} className="min-w-0 flex-1" copyable />
+        <Button size="sm" icon="copy" onClick={() => void copy()} data-testid="trust-copy-command">
+          Copy
+        </Button>
+      </div>
+      {copied === "yes" ? (
+        <p role="status" className="text-xs text-ok">
+          Copied.
+        </p>
+      ) : copied === "failed" ? (
+        <p role="status" className="text-xs text-muted">
+          This page cannot use the clipboard. Select the command and copy it instead.
+        </p>
       ) : null}
     </div>
   );

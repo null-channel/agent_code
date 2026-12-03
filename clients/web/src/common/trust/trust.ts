@@ -6,7 +6,12 @@
 // would load (`project/config`). Nothing here decides anything from a message's text.
 
 import { type AgentClient, isClientError, isRpcError } from "@agentcode/client";
-import type { AgentOrigin, Project, ProjectConfigResult } from "@agentcode/protocol";
+import type {
+  AgentOrigin,
+  Project,
+  ProjectConfigResult,
+  ProjectConfigRule,
+} from "@agentcode/protocol";
 
 /** Whether the project has its own configuration that is not loaded: something to trust. */
 export function needsTrust(project: Project | null | undefined): boolean {
@@ -32,7 +37,8 @@ export function canonicalJson(value: unknown): string {
 
 /**
  * Whether two previews describe the same configuration: the same files, agents, MCP
- * servers and problems. The `trusted` flag is not part of what was reviewed.
+ * servers, problems and permission rules. The `trusted` flag is not part of what was
+ * reviewed. Used only against a server that gives no digest.
  */
 export function samePreview(a: ProjectConfigResult, b: ProjectConfigResult): boolean {
   const { trusted: _a, ...ra } = a;
@@ -42,6 +48,7 @@ export function samePreview(a: ProjectConfigResult, b: ProjectConfigResult): boo
     agents: r.agents ?? [],
     mcp_servers: r.mcp_servers ?? [],
     problems: r.problems ?? [],
+    permission_rules: r.permission_rules ?? [],
   });
   return canonicalJson(norm(ra)) === canonicalJson(norm(rb));
 }
@@ -85,6 +92,64 @@ export async function isTrustRefusalFor(
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether `project/trust` given a digest was refused because the project's files no longer
+ * match it: the `conflict` error. Decided from the code, never from the message.
+ */
+export function isStalePreview(error: unknown): boolean {
+  return isRpcError(error, "conflict");
+}
+
+/** A project's permission rules, allow rules first, each group in file order. */
+export function rulesByEffect(preview: ProjectConfigResult): {
+  allow: ProjectConfigRule[];
+  other: ProjectConfigRule[];
+} {
+  const rules = preview.permission_rules ?? [];
+  return {
+    allow: rules.filter((r) => r.effect === "allow"),
+    other: rules.filter((r) => r.effect !== "allow"),
+  };
+}
+
+/** What a preview defines, counted, for the line at the top of the trust dialog. */
+export interface PreviewCounts {
+  readonly agents: number;
+  /** Command lines the server would run: agents' and MCP servers'. */
+  readonly commands: number;
+  readonly mcpServers: number;
+  readonly allowRules: number;
+  /**
+   * Agents whose own definition carries permission rules (`permissions` in an agent file).
+   * `project/config` says only that they do, not which rules, so they may allow actions too.
+   */
+  readonly agentsWithRules: number;
+  readonly problems: number;
+}
+
+export function previewCounts(preview: ProjectConfigResult): PreviewCounts {
+  const agents = preview.agents ?? [];
+  const mcp = preview.mcp_servers ?? [];
+  const problems =
+    (preview.files ?? []).filter((f) => f.problem !== undefined).length +
+    (preview.problems ?? []).length;
+  return {
+    agents: agents.length,
+    commands:
+      agents.filter((a) => a.command !== undefined).length +
+      mcp.filter((m) => m.command !== undefined).length,
+    mcpServers: mcp.length,
+    allowRules: rulesByEffect(preview).allow.length,
+    agentsWithRules: agents.filter((a) => a.permission_rules === true).length,
+    problems,
+  };
+}
+
+/** "1 agent", "2 agents". */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 /** Whether a call was refused for lack of a scope. */

@@ -64,6 +64,12 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   // A turn the server refused because the session's project is not trusted (any more).
   const [trustError, setTrustError] = useState<string | null>(null);
   const project = useProject(session.project_id);
+  // Once the project is trusted again, that refusal is over: a later loss of trust must not
+  // bring it back.
+  const projectTrusted = project?.trusted === true;
+  useEffect(() => {
+    if (projectTrusted) setTrustError(null);
+  }, [projectTrusted]);
   const [notice, setNotice] = useState<string | null>(null);
   const [problems, setProblems] = useState<readonly string[]>([]);
   const [dragging, setDragging] = useState(false);
