@@ -17,7 +17,7 @@ pub use server::{HEALTHZ_PATH, WS_PATH, WsListener, WsServerConfig};
 /// the peer are answered automatically whether or not this is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Keepalive {
-    /// Time between pings.
+    /// Time between pings (at least one millisecond; zero is raised to it).
     pub interval: Duration,
     /// Silence after which the peer is considered gone.
     pub timeout: Duration,

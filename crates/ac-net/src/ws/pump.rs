@@ -27,6 +27,9 @@ use crate::peer::PeerInfo;
 /// Messages buffered in each direction between the pump and its user.
 const CHANNEL: usize = 32;
 
+/// The shortest ping interval; a shorter one (including zero) is raised to it.
+const MIN_PING_INTERVAL: Duration = Duration::from_millis(1);
+
 /// How long to wait for the peer's Close frame after sending ours.
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
@@ -113,98 +116,150 @@ async fn sleep_until(deadline: Option<Instant>) {
     }
 }
 
-type Incoming = mpsc::Sender<Result<Message, RecvError>>;
-
-/// Hands an item to the reader. While closing, never wait: the user may be
-/// waiting for the close to finish before reading.
-async fn deliver(tx: &Incoming, item: Result<Message, RecvError>, closing: bool) {
-    if closing {
-        let _ = tx.try_send(item);
-    } else {
-        let _ = tx.send(item).await;
+/// Sends one frame. With keepalive set, a peer that has not taken the frame
+/// within the keepalive timeout (it stopped reading and the socket buffers
+/// are full) is gone: the pump cannot ping or notice silence while it waits.
+async fn send_frame<K>(
+    sink: &mut K,
+    frame: WsMessage,
+    keepalive: Option<Keepalive>,
+) -> Result<(), Option<RecvError>>
+where
+    K: Sink<WsMessage, Error = tungstenite::Error> + Unpin,
+{
+    let Some(k) = keepalive else {
+        return sink.send(frame).await.map_err(|e| Some(map_ws_error(e)));
+    };
+    match tokio::time::timeout(k.timeout, sink.send(frame)).await {
+        Ok(result) => result.map_err(|e| Some(map_ws_error(e))),
+        Err(_) => Err(Some(RecvError::KeepaliveTimeout(k.timeout))),
     }
 }
 
+type Item = Result<Message, RecvError>;
+type Incoming = mpsc::Sender<Item>;
+
+/// Runs one connection, then hands a fatal error (if any) to the reader.
+///
+/// The final error is delivered only after the socket is closed and the
+/// outgoing channel and close signal are dropped, so waiting for a slow
+/// reader never blocks a writer or [`WsSink::poll_close`].
 async fn pump<S>(
     ws: WebSocketStream<S>,
     keepalive: Option<Keepalive>,
     in_tx: Incoming,
+    out_rx: mpsc::Receiver<String>,
+    done: oneshot::Sender<()>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    if let Some(error) = run(ws, keepalive, &in_tx, out_rx, done).await {
+        // Fails at once if the reader is gone.
+        let _ = in_tx.send(Err(error)).await;
+    }
+}
+
+/// The connection loop. Returns the fatal error that ended it, if any.
+///
+/// Incoming frames are read only when the reader has room for one (a
+/// reserved permit), so a slow reader applies backpressure to the peer
+/// without stopping outgoing messages or pings: sending never waits for
+/// the reader, as on a socket.
+async fn run<S>(
+    ws: WebSocketStream<S>,
+    keepalive: Option<Keepalive>,
+    in_tx: &Incoming,
     mut out_rx: mpsc::Receiver<String>,
     _done: oneshot::Sender<()>,
-) where
+) -> Option<RecvError>
+where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let (mut sink, mut stream) = ws.split();
     let mut ticker = keepalive.map(|k| {
-        let mut t = tokio::time::interval_at(Instant::now() + k.interval, k.interval);
+        // A zero period would panic in `interval_at`.
+        let period = k.interval.max(MIN_PING_INTERVAL);
+        let mut t = tokio::time::interval_at(Instant::now() + period, period);
         t.set_missed_tick_behavior(MissedTickBehavior::Delay);
         t
     });
     let mut last_seen = Instant::now();
     // Set once either side has sent a Close frame.
     let mut closing: Option<Instant> = None;
+    // Room for one item in the reader's queue.
+    let mut permit: Option<mpsc::Permit<'_, Item>> = None;
+    // The reader was dropped: frames are read and discarded.
+    let mut reader_gone = false;
 
-    loop {
+    let fatal = loop {
+        // While closing, never wait for the reader: the user may be waiting
+        // for the close to finish before reading.
+        let readable = permit.is_some() || reader_gone || closing.is_some();
         tokio::select! {
             out = out_rx.recv(), if closing.is_none() => match out {
                 Some(text) => {
-                    if let Err(e) = sink.send(WsMessage::text(text)).await {
-                        deliver(&in_tx, Err(map_ws_error(e)), false).await;
-                        break;
+                    if let Err(e) = send_frame(&mut sink, WsMessage::text(text), keepalive).await {
+                        break e;
                     }
                 }
                 None => {
                     // The writer closed: start the close handshake.
                     closing = Some(Instant::now() + CLOSE_GRACE);
-                    if sink.send(WsMessage::Close(None)).await.is_err() {
-                        break;
+                    if send_frame(&mut sink, WsMessage::Close(None), keepalive).await.is_err() {
+                        break None;
                     }
                 }
             },
-            frame = stream.next() => {
+            reserved = in_tx.reserve(), if !readable => match reserved {
+                Ok(p) => permit = Some(p),
+                Err(_) => reader_gone = true,
+            },
+            frame = stream.next(), if readable => {
                 last_seen = Instant::now();
-                match frame {
-                    None => break,
-                    Some(Ok(WsMessage::Text(text))) => {
-                        deliver(&in_tx, decode_text(text.as_str()), closing.is_some()).await;
-                        // Time spent waiting on the reader is not the peer's.
-                        last_seen = Instant::now();
-                    }
-                    Some(Ok(WsMessage::Binary(_))) => {
-                        deliver(&in_tx, Err(RecvError::BinaryFrame), closing.is_some()).await;
-                    }
+                let item = match frame {
+                    None => break None,
+                    Some(Ok(WsMessage::Text(text))) => decode_text(text.as_str()),
+                    Some(Ok(WsMessage::Binary(_))) => Err(RecvError::BinaryFrame),
                     Some(Ok(WsMessage::Close(_))) => {
                         // tungstenite queues the reply; keep reading until
                         // the stream ends so it gets flushed.
                         closing.get_or_insert(Instant::now() + CLOSE_GRACE);
+                        continue;
                     }
-                    Some(Ok(_)) => {}
+                    Some(Ok(_)) => continue,
                     Some(Err(
                         tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed,
-                    )) => break,
-                    Some(Err(e)) => {
-                        if closing.is_none() {
-                            deliver(&in_tx, Err(map_ws_error(e)), false).await;
-                        }
-                        break;
+                    )) => break None,
+                    Some(Err(e)) => break closing.is_none().then(|| map_ws_error(e)),
+                };
+                match permit.take() {
+                    Some(p) => p.send(item),
+                    None => {
+                        let _ = in_tx.try_send(item);
                     }
                 }
             },
             () = tick(&mut ticker), if closing.is_none() => {
+                if permit.is_none() && !reader_gone && in_tx.capacity() == 0 {
+                    // Not reading because the reader is behind: the silence
+                    // is ours, not the peer's.
+                    last_seen = Instant::now();
+                }
                 let timeout = keepalive.map_or(Duration::MAX, |k| k.timeout);
                 if last_seen.elapsed() >= timeout {
-                    deliver(&in_tx, Err(RecvError::KeepaliveTimeout(timeout)), false).await;
-                    break;
+                    break Some(RecvError::KeepaliveTimeout(timeout));
                 }
-                if sink.send(WsMessage::Ping(Default::default())).await.is_err() {
-                    break;
+                if let Err(e) = send_frame(&mut sink, WsMessage::Ping(Default::default()), keepalive).await {
+                    break e;
                 }
             },
-            () = sleep_until(closing) => break,
+            () = sleep_until(closing) => break None,
         }
-    }
+    };
+    drop(permit);
     // Flush a pending Close reply, then drop the socket.
     let _ = tokio::time::timeout(Duration::from_secs(1), sink.close()).await;
+    fatal
 }
 
 /// The outgoing half: encodes and checks the size here, so an oversize

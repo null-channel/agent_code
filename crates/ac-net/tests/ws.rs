@@ -427,3 +427,115 @@ async fn dropping_the_listener_stops_accepting() {
             .is_err()
     );
 }
+
+/// A user that sends many messages before reading any must not stall: the
+/// pump keeps sending while the incoming queue is full (as a socket would).
+#[tokio::test]
+async fn sending_does_not_wait_for_the_reader() {
+    let mut listener = listen(WsServerConfig::new(loopback())).await;
+    let url = plain_url(&listener);
+    let (mut server, mut client) = connect(&mut listener, &url, &WsConnectOptions::default()).await;
+    let echo = tokio::spawn(async move {
+        while let Some(Ok(m)) = server.recv().await {
+            if server.send(m).await.is_err() {
+                break;
+            }
+        }
+    });
+    const N: i64 = 500;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        for i in 0..N {
+            client.send(request(i, "test/echo")).await.unwrap();
+        }
+    })
+    .await
+    .expect("sending stalled because nothing was read");
+    for i in 0..N {
+        assert_eq!(next_ok(&mut client).await, request(i, "test/echo"));
+    }
+    client.close().await.unwrap();
+    drop(client);
+    echo.await.unwrap();
+}
+
+/// A reader that falls behind is not mistaken for a silent peer.
+#[tokio::test]
+async fn keepalive_does_not_drop_a_peer_while_the_reader_is_behind() {
+    let mut config = WsServerConfig::new(loopback());
+    config.keepalive = Some(Keepalive {
+        interval: Duration::from_millis(50),
+        timeout: Duration::from_millis(300),
+    });
+    let mut listener = listen(config).await;
+    let url = plain_url(&listener);
+    let quiet = WsConnectOptions {
+        keepalive: None,
+        ..Default::default()
+    };
+    let (mut server, mut client) = connect(&mut listener, &url, &quiet).await;
+    const N: i64 = 200;
+    for i in 0..N {
+        client.send(request(i, "queued")).await.unwrap();
+    }
+    // The server's reader does nothing for well over the timeout.
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    for i in 0..N {
+        assert_eq!(next_ok(&mut server).await, request(i, "queued"));
+    }
+    round_trip(&mut client, &mut server, &[request(N, "alive")]).await;
+}
+
+/// A peer that stops reading cannot wedge the connection: a send it never
+/// takes ends the connection after the keepalive timeout, and closing
+/// finishes.
+#[tokio::test]
+async fn a_peer_that_stops_reading_is_dropped() {
+    let mut config = WsServerConfig::new(loopback());
+    config.keepalive = Some(Keepalive {
+        interval: Duration::from_millis(50),
+        timeout: Duration::from_millis(500),
+    });
+    let mut listener = listen(config).await;
+    let (_raw, server) = tokio::join!(raw_client(listener.local_addr()), listener.accept());
+    let (_, mut reader, mut writer) = server.unwrap().split();
+    let big = message_of_len(1 << 20);
+    let writing = tokio::spawn(async move {
+        // Far more than the socket buffers hold.
+        for _ in 0..256 {
+            if writer.send(big.clone()).await.is_err() {
+                break;
+            }
+        }
+        writer.close().await
+    });
+    let item = tokio::time::timeout(
+        Duration::from_secs(10),
+        futures::StreamExt::next(&mut reader),
+    )
+    .await
+    .expect("a wedged peer was never dropped");
+    match item {
+        Some(Err(e @ RecvError::KeepaliveTimeout(_))) => assert!(e.is_fatal()),
+        other => panic!("expected KeepaliveTimeout, got {other:?}"),
+    }
+    tokio::time::timeout(Duration::from_secs(10), writing)
+        .await
+        .expect("the writer stayed blocked")
+        .unwrap()
+        .unwrap();
+}
+
+/// A zero ping interval is a configuration mistake, not a panic.
+#[tokio::test]
+async fn zero_keepalive_interval_does_not_kill_the_connection() {
+    let mut config = WsServerConfig::new(loopback());
+    config.keepalive = Some(Keepalive {
+        interval: Duration::ZERO,
+        timeout: Duration::from_secs(5),
+    });
+    let mut listener = listen(config).await;
+    let url = plain_url(&listener);
+    let (mut server, mut client) = connect(&mut listener, &url, &WsConnectOptions::default()).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    round_trip(&mut client, &mut server, &[request(1, "alive")]).await;
+}
