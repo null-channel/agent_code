@@ -27,6 +27,16 @@
 //! `core.trustctime=false`, `core.checkStat=minimal`, `core.ignoreStat`, the
 //! untracked cache, fsmonitor) are overridden for snapshot commands, so a
 //! snapshot is right however fast the edits before it were.
+//!
+//! No filter driver runs (see `harden.rs`), so a snapshot holds each file's
+//! bytes as they are on disk. The user's index, though, holds for a
+//! filtered file the id of what the filter made of it (for Git LFS, the
+//! pointer), and trusting its stat data would keep that id for every
+//! filtered file that did not change. So in the copy, every entry whose
+//! `filter` attribute names a configured driver loses its stat data first
+//! (`update-index --index-info` with the same mode and id), and `add -A`
+//! hashes its content as it is on disk. A repository with no filter drivers
+//! pays nothing for this.
 
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
@@ -105,8 +115,6 @@ impl<'a> Repo<'a> {
     fn snapshot_cmd(&self, index: &Path) -> Git<'a> {
         self.top_cmd().index(index).args([
             "-c",
-            "core.fsmonitor=false",
-            "-c",
             "core.splitIndex=false",
             "-c",
             "advice.sparseIndexExpanded=false",
@@ -130,15 +138,15 @@ impl<'a> Repo<'a> {
             // `add -A`; clear the bit in the copy. Skip-worktree entries
             // (`S`, or `s` with assume-unchanged too) are outside a sparse
             // cone and must survive `add -A`.
-            let listing = base().args(["ls-files", "-v", "-z"]).output()?;
+            let listing = base().args(["ls-files", "-s", "-v", "-z"]).output()?;
+            let entries = parse_listing(&listing);
             let mut hidden = Vec::new();
-            for rec in listing.split(|b| *b == 0).filter(|r| r.len() > 2) {
-                let path = &rec[2..];
-                if rec[0].eq_ignore_ascii_case(&b's') {
-                    kept.insert(path.to_vec());
+            for e in &entries {
+                if e.tag.eq_ignore_ascii_case(&b's') {
+                    kept.insert(e.path.to_vec());
                 }
-                if rec[0].is_ascii_lowercase() {
-                    hidden.extend_from_slice(path);
+                if e.tag.is_ascii_lowercase() {
+                    hidden.extend_from_slice(e.path);
                     hidden.push(0);
                 }
             }
@@ -148,6 +156,7 @@ impl<'a> Repo<'a> {
                     .stdin(hidden)
                     .output()?;
             }
+            self.restat_filtered(index, &entries, &kept)?;
         } else {
             if self.is_sparse()? {
                 return Err(WorkspaceError::SparseCheckout(
@@ -167,6 +176,58 @@ impl<'a> Repo<'a> {
         Ok(base().arg("write-tree").text()?)
     }
 
+    /// Drops the stat data of every entry of the copied index whose `filter`
+    /// attribute names a configured driver, so `add -A` hashes the file as
+    /// it is on disk (see the module documentation). Skip-worktree entries
+    /// (not on disk), unmerged stages and submodules are left alone.
+    fn restat_filtered(
+        &self,
+        index: &Path,
+        entries: &[IndexEntry<'_>],
+        kept: &BTreeSet<Vec<u8>>,
+    ) -> Result<()> {
+        let drivers = Git::filter_drivers(self.git, &self.info.toplevel)?;
+        let candidates: Vec<&IndexEntry<'_>> = entries
+            .iter()
+            .filter(|e| e.stage == "0" && e.mode != "160000" && !kept.contains(e.path))
+            .collect();
+        if drivers.is_empty() || candidates.is_empty() {
+            return Ok(());
+        }
+        let mut paths = Vec::new();
+        for e in &candidates {
+            paths.extend_from_slice(e.path);
+            paths.push(0);
+        }
+        let attrs = self
+            .snapshot_cmd(index)
+            .args(["check-attr", "-z", "--stdin", "filter"])
+            .stdin(paths)
+            .output()?;
+        // Records of three fields: path, attribute, value.
+        let fields: Vec<&[u8]> = attrs.split(|b| *b == 0).collect();
+        let filtered: BTreeSet<&[u8]> = fields
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|[_, _, value]| drivers.iter().any(|d| d.as_bytes() == *value))
+            .map(|[path, _, _]| *path)
+            .collect();
+        let mut info = Vec::new();
+        for e in candidates.iter().filter(|e| filtered.contains(e.path)) {
+            info.extend_from_slice(format!("{} {}\t", e.mode, e.oid).as_bytes());
+            info.extend_from_slice(e.path);
+            info.push(0);
+        }
+        if !info.is_empty() {
+            self.snapshot_cmd(index)
+                .args(["update-index", "-z", "--index-info"])
+                .stdin(info)
+                .output()?;
+        }
+        Ok(())
+    }
+
     /// Fails unless every skip-worktree entry is still in the index.
     fn check_kept(&self, index: &Path, kept: &BTreeSet<Vec<u8>>) -> Result<()> {
         let listing = self.snapshot_cmd(index).args(["ls-files", "-z"]).output()?;
@@ -181,10 +242,55 @@ impl<'a> Repo<'a> {
     }
 }
 
+/// One record of `ls-files -s -v -z`: `<tag> <mode> <id> <stage>\t<path>`.
+pub(crate) struct IndexEntry<'b> {
+    tag: u8,
+    mode: &'b str,
+    oid: &'b str,
+    stage: &'b str,
+    path: &'b [u8],
+}
+
+fn parse_listing(listing: &[u8]) -> Vec<IndexEntry<'_>> {
+    let mut entries = Vec::new();
+    for rec in listing.split(|b| *b == 0) {
+        let Some(tab) = rec.iter().position(|b| *b == b'\t') else {
+            continue;
+        };
+        let (Some(&tag), Ok(head)) = (rec.first(), std::str::from_utf8(&rec[..tab])) else {
+            continue;
+        };
+        let mut f = head.split(' ').skip(1);
+        if let (Some(mode), Some(oid), Some(stage)) = (f.next(), f.next(), f.next()) {
+            entries.push(IndexEntry {
+                tag,
+                mode,
+                oid,
+                stage,
+                path: &rec[tab + 1..],
+            });
+        }
+    }
+    entries
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git::GitConfig;
+
+    #[test]
+    fn parses_the_index_listing() {
+        let l = b"H 100644 aaaa 0\tsp ace\0s 100644 bbbb 0\tdir/x\0";
+        let e = parse_listing(l);
+        assert_eq!(e.len(), 2);
+        assert_eq!(
+            (e[0].tag, e[0].mode, e[0].oid, e[0].stage),
+            (b'H', "100644", "aaaa", "0")
+        );
+        assert_eq!(e[0].path, b"sp ace");
+        assert_eq!((e[1].tag, e[1].path), (b's', &b"dir/x"[..]));
+    }
     use crate::repo::{Discovery, discover};
     use std::time::SystemTime;
 

@@ -97,13 +97,7 @@ pub(crate) fn create(
         .branch
         .clone()
         .unwrap_or_else(|| format!("{DEFAULT_BRANCH_PREFIX}{}", req.name));
-    if branch.starts_with('-')
-        || repo
-            .top_cmd()
-            .args(["check-ref-format", "--branch", &branch])
-            .probe()?
-            .is_none()
-    {
+    if !valid_branch(repo, &branch)? {
         return Err(WorkspaceError::param(
             "workspace.branch",
             format!("`{branch}` is not a valid branch name"),
@@ -128,7 +122,7 @@ pub(crate) fn create(
             .probe()?
             .unwrap_or_else(|| "HEAD".to_owned()),
     };
-    let base_commit = if base_name.starts_with('-') {
+    let base_commit = if !valid_base(repo, &base_name)? {
         None
     } else {
         repo.top_cmd()
@@ -160,19 +154,38 @@ pub(crate) fn create(
             path.display()
         )));
     }
+    // Without a checkout: `worktree add` would check out in a child process
+    // whose configuration can differ from what is seen here (an
+    // `includeIf "onbranch:..."` for the new branch); the checkout is done
+    // below by a command run in the new worktree itself.
     repo.top_cmd()
-        .args(["worktree", "add", "--no-track", "-b", &branch])
+        .args([
+            "worktree",
+            "add",
+            "--no-checkout",
+            "--no-track",
+            "-b",
+            &branch,
+        ])
+        .arg("--end-of-options")
         .arg(&path)
         .arg(&base_commit)
         .output()?;
     let set_up = mark_created_branch(repo, &path, &branch)
+        .and_then(|()| check_out(repo, &path))
         .and_then(|()| start.map_or(Ok(()), |tree| start_files_at(repo, &path, tree)));
     if let Err(e) = set_up {
         // Without the record the branch would never be cleaned up, and a
         // worktree without the files asked for is not what was asked; undo.
         let _ = repo
             .top_cmd()
-            .args(["worktree", "remove", "--force", "--force"])
+            .args([
+                "worktree",
+                "remove",
+                "--force",
+                "--force",
+                "--end-of-options",
+            ])
             .arg(&path)
             .output();
         let _ = repo
@@ -186,6 +199,49 @@ pub(crate) fn create(
         branch,
         base_ref: base_name,
     })
+}
+
+/// True when `branch` can be created as a branch: a valid name under
+/// `refs/heads/`, not `HEAD` or `@` (which revisions read as `HEAD`), not
+/// starting with `-`. Unlike `check-ref-format --branch`, which this
+/// replaces, `@{-1}` is not expanded to the previous branch;
+/// `check-ref-format` refuses `@{`, `~`, `^`, `:` and every other piece of
+/// revision syntax.
+fn valid_branch(repo: &Repo<'_>, branch: &str) -> Result<bool> {
+    if branch.is_empty() || branch.starts_with('-') || branch == "HEAD" || branch == "@" {
+        return Ok(false);
+    }
+    Ok(repo
+        .top_cmd()
+        .args(["check-ref-format", &format!("refs/heads/{branch}")])
+        .probe()?
+        .is_some())
+}
+
+/// True when `base` is a full object id or a ref name without revision
+/// syntax (so `main~3`, `:/text`, `@{-1}` or `HEAD@{yesterday}` are
+/// refused), not starting with `-`.
+fn valid_base(repo: &Repo<'_>, base: &str) -> Result<bool> {
+    if crate::checkpoint::is_full_object_id(base) {
+        return Ok(true);
+    }
+    if base.is_empty() || base.starts_with('-') {
+        return Ok(false);
+    }
+    Ok(repo
+        .top_cmd()
+        .args(["check-ref-format", "--allow-onelevel", base])
+        .probe()?
+        .is_some())
+}
+
+/// Checks out `HEAD` in the freshly created worktree at `path`, which
+/// `worktree add --no-checkout` left empty.
+fn check_out(repo: &Repo<'_>, path: &Path) -> Result<()> {
+    crate::git::Git::new(repo.git, path)
+        .args(["read-tree", "-m", "-u", "HEAD"])
+        .output()?;
+    Ok(())
 }
 
 /// Makes the files of the freshly created worktree at `path` those of
@@ -361,8 +417,18 @@ pub(crate) fn remove(
         return Err(outside());
     }
     if !force && wt.path.is_dir() {
+        // `dirty` keeps `status` out of submodules, whose own repositories
+        // have configuration this crate does not override. A submodule
+        // with a new commit still shows; `worktree remove` refuses one that
+        // is checked out at all.
         let status = crate::git::Git::new(repo.git, &wt.path)
-            .args(["status", "--porcelain", "-z", "--untracked-files=normal"])
+            .args([
+                "status",
+                "--porcelain",
+                "-z",
+                "--untracked-files=normal",
+                "--ignore-submodules=dirty",
+            ])
             .output()?;
         if !status.is_empty() {
             return Err(WorkspaceError::WorktreeDirty(wt.path.clone()));
@@ -370,12 +436,18 @@ pub(crate) fn remove(
     }
     // Read before removing: git deletes the record with the worktree.
     let created = created_branch(repo, &wt.path);
-    let mut cmd = repo.top_cmd().args(["worktree", "remove"]);
+    // Without `--force`, git runs `status` in the worktree as a child
+    // process; the filter drivers to override are the ones seen there.
+    let mut cmd = repo.top_cmd();
+    if !force && wt.path.is_dir() {
+        cmd = cmd.filters_from(&wt.path);
+    }
+    cmd = cmd.args(["worktree", "remove"]);
     if force {
         // Twice also removes a locked worktree.
         cmd = cmd.args(["--force", "--force"]);
     }
-    cmd.arg(&wt.path).output()?;
+    cmd.arg("--end-of-options").arg(&wt.path).output()?;
     let mut removal = WorktreeRemoval {
         branch: wt.branch.clone(),
         branch_deleted: false,
@@ -388,6 +460,20 @@ pub(crate) fn remove(
     else {
         return Ok(removal);
     };
+    // The name comes from the repository (the worktree's `HEAD` and the
+    // record this service wrote there); use it only if it is a plain
+    // branch name.
+    match valid_branch(repo, branch) {
+        Ok(true) => {}
+        Ok(false) => {
+            removal.branch_error = Some(format!("`{branch}` is not a valid branch name"));
+            return Ok(removal);
+        }
+        Err(e) => {
+            removal.branch_error = Some(e.to_string());
+            return Ok(removal);
+        }
+    }
     let deleted = branch_has_no_own_commits(repo, branch).and_then(|unshared| {
         if unshared {
             repo.top_cmd()

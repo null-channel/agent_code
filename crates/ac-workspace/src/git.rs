@@ -5,7 +5,9 @@
 //! configuration), reads neither the global nor the system configuration
 //! file, forces the C locale so messages are stable, never prompts, and
 //! takes no optional locks (so read-only commands never rewrite the user's
-//! index). Only the repository's own configuration applies.
+//! index). Only the repository's own configuration applies, and none of it
+//! may run a program or reach the network: every invocation carries the
+//! overrides described in `harden.rs`.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -15,6 +17,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 
 use crate::error::GitError;
+use crate::harden;
 
 /// How to run git.
 #[derive(Debug, Clone)]
@@ -39,7 +42,7 @@ impl Default for GitConfig {
 pub const MIN_GIT_VERSION: (u32, u32) = (2, 36);
 
 /// The file git is told to use as its global configuration: none.
-const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+const NULL_DEVICE: &str = harden::NULL_DEVICE;
 
 /// True for an inherited variable that is dropped before running git.
 ///
@@ -69,19 +72,64 @@ pub(crate) struct Git<'a> {
     config: &'a GitConfig,
     cwd: &'a Path,
     args: Vec<OsString>,
+    /// How many leading arguments are this crate's fixed configuration
+    /// (left out of error messages).
+    fixed: usize,
     env: Vec<(OsString, OsString)>,
     stdin: Option<Vec<u8>>,
+    filters: Filters,
+}
+
+/// Where the filter drivers to override are listed (see `harden.rs`).
+#[derive(Clone)]
+enum Filters {
+    /// In the command's own directory.
+    Here,
+    /// In another directory, where a child process of the command runs.
+    From(PathBuf),
+    /// Not at all: this is the listing itself, or `git --version`.
+    Skip,
 }
 
 impl<'a> Git<'a> {
     pub(crate) fn new(config: &'a GitConfig, cwd: &'a Path) -> Self {
+        let mut args: Vec<OsString> = vec!["-c".into(), "core.quotepath=false".into()];
+        args.extend(harden::config_args());
         Self {
             config,
             cwd,
-            args: vec!["-c".into(), "core.quotepath=false".into()],
+            fixed: args.len(),
+            args,
             env: Vec::new(),
             stdin: None,
+            filters: Filters::Here,
         }
+    }
+
+    /// Lists the filter drivers to override in `dir` instead of the
+    /// command's directory, for a command whose child process runs there
+    /// (`worktree remove` runs `status` in the worktree) and may see other
+    /// configuration (`includeIf "onbranch:..."`).
+    pub(crate) fn filters_from(mut self, dir: &Path) -> Self {
+        self.filters = Filters::From(dir.to_path_buf());
+        self
+    }
+
+    /// The filter drivers the configuration seen from `dir` defines.
+    pub(crate) fn filter_drivers(config: &GitConfig, dir: &Path) -> Result<Vec<String>, GitError> {
+        let mut list = Git::new(config, dir).args(harden::LIST_FILTERS);
+        list.filters = Filters::Skip;
+        let (ok, out, status, stderr) = list.run_raw()?;
+        // `--get-regexp` exits with 1 when nothing matches (and outside a
+        // repository, where only the files this crate turned off remain).
+        if ok || (status_code(&status) == Some(1) && stderr.is_empty()) {
+            return Ok(harden::parse_filter_drivers(&out));
+        }
+        Err(GitError::Failed {
+            command: list.describe(),
+            status,
+            stderr,
+        })
     }
 
     pub(crate) fn arg(mut self, a: impl AsRef<OsStr>) -> Self {
@@ -118,13 +166,18 @@ impl<'a> Git<'a> {
     fn describe(&self) -> String {
         self.args
             .iter()
-            .skip(2)
+            .skip(self.fixed)
             .map(|a| a.to_string_lossy())
             .collect::<Vec<_>>()
             .join(" ")
     }
 
-    fn command(&self) -> Command {
+    fn command(&self) -> Result<Command, GitError> {
+        let drivers = match &self.filters {
+            Filters::Skip => Vec::new(),
+            Filters::Here => Self::filter_drivers(self.config, self.cwd)?,
+            Filters::From(dir) => Self::filter_drivers(self.config, dir)?,
+        };
         let mut cmd = Command::new(&self.config.program);
         cmd.current_dir(self.cwd);
         for k in scrubbed_names(std::env::vars_os()) {
@@ -141,18 +194,27 @@ impl<'a> Git<'a> {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_PAGER", "cat");
+        for (k, v) in harden::ENV {
+            cmd.env(k, v);
+        }
         for (k, v) in &self.config.env {
             cmd.env(k, v);
+        }
+        // After the caller's environment, so these always apply.
+        if !matches!(self.filters, Filters::Skip) {
+            for (k, v) in harden::filter_overrides(&drivers) {
+                cmd.env(k, v);
+            }
         }
         for (k, v) in &self.env {
             cmd.env(k, v);
         }
         cmd.args(&self.args);
-        cmd
+        Ok(cmd)
     }
 
     fn spawn(&self, stderr: Stdio) -> Result<Child, GitError> {
-        let mut cmd = self.command();
+        let mut cmd = self.command()?;
         cmd.stdout(Stdio::piped())
             .stderr(stderr)
             .stdin(if self.stdin.is_some() {
@@ -297,6 +359,11 @@ impl Streamed {
     }
 }
 
+/// The exit code in a status as `ExitStatus` displays it (`exit status: 1`).
+fn status_code(status: &str) -> Option<i32> {
+    status.rsplit(' ').next()?.parse().ok()
+}
+
 /// Parses `git version 2.45.1` (also `2.39.3 (Apple Git-146)` and
 /// `2.45.1.windows.1`) into major and minor.
 fn parse_version(text: &str) -> Option<(u32, u32)> {
@@ -343,7 +410,9 @@ impl VersionProblem {
 fn probe_version(config: &GitConfig) -> Result<(), VersionProblem> {
     let (min_major, min_minor) = MIN_GIT_VERSION;
     let cwd = std::env::temp_dir();
-    let text = match Git::new(config, &cwd).arg("--version").text() {
+    let mut version = Git::new(config, &cwd).arg("--version");
+    version.filters = Filters::Skip;
+    let text = match version.text() {
         Ok(t) => t,
         Err(e @ GitError::Spawn { .. }) => {
             return Err(VersionProblem::Spawn(format!("git could not be run ({e})")));
@@ -409,13 +478,13 @@ mod tests {
                 .last()
                 .and_then(|(_, v)| v.map(OsStr::to_owned))
         };
-        let cmd = Git::new(&config, &cwd).command();
+        let cmd = Git::new(&config, &cwd).command().unwrap();
         assert_eq!(get(&cmd, "GIT_CONFIG_NOSYSTEM"), Some("1".into()));
         assert_eq!(get(&cmd, "GIT_CONFIG_GLOBAL"), Some(NULL_DEVICE.into()));
         config
             .env
             .push(("GIT_CONFIG_GLOBAL".into(), "/chosen".into()));
-        let cmd = Git::new(&config, &cwd).command();
+        let cmd = Git::new(&config, &cwd).command().unwrap();
         assert_eq!(get(&cmd, "GIT_CONFIG_GLOBAL"), Some("/chosen".into()));
     }
 }

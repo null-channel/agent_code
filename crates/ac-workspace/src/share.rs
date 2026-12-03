@@ -40,7 +40,13 @@ impl Repo<'_> {
         }
         Ok(self
             .top_cmd()
-            .args(["rev-parse", "--verify", "-q", &format!("{id}^{{commit}}")])
+            .args([
+                "rev-parse",
+                "--verify",
+                "-q",
+                "--end-of-options",
+                &format!("{id}^{{commit}}"),
+            ])
             .probe()?)
     }
 

@@ -28,42 +28,38 @@ pub(crate) fn read_blob(
         return Err(not_file());
     }
     let full = format!("{}{}", repo.info.prefix, rel.as_string());
-    let Some(oid) = repo
+    // `ls-tree` with the path after `--`, taken literally, rather than
+    // `<commit>:<path>`: a path is then never read as revision syntax or an
+    // option, whatever it contains.
+    let listing = repo
         .top_cmd()
-        .args(["rev-parse", "--verify", "-q", &format!("{commit}:{full}")])
-        .probe()?
-    else {
+        .args([
+            "--literal-pathspecs",
+            "ls-tree",
+            "-z",
+            "-l",
+            "--full-tree",
+            commit,
+            "--",
+            &full,
+        ])
+        .output()?;
+    let Some((kind, oid, size)) = find_entry(&listing, full.as_bytes()) else {
         return Err(WorkspaceError::PathNotFound {
             field: "path".to_owned(),
             path: raw.to_owned(),
         });
     };
-    let check = repo
-        .top_cmd()
-        .args(["cat-file", "--batch-check"])
-        .stdin(format!("{oid}\n").into_bytes())
-        .text()?;
-    // A submodule entry names a commit of another repository, which this
-    // object store does not hold: git reports it as missing.
-    if check.ends_with(" missing") {
-        return Err(not_file());
-    }
-    let mut f = check.split(' ');
-    let (Some(_), Some(kind), Some(size)) = (f.next(), f.next(), f.next()) else {
-        return Err(GitError::Parse {
-            command: "cat-file --batch-check".to_owned(),
-            detail: check,
-        }
-        .into());
-    };
+    // A tree is a directory; a submodule entry (`commit`) names a commit of
+    // another repository.
     if kind != "blob" {
         return Err(not_file());
     }
     let size: u64 = size.parse().map_err(|_| GitError::Parse {
-        command: "cat-file --batch-check".to_owned(),
-        detail: check.clone(),
+        command: "ls-tree -l".to_owned(),
+        detail: format!("size `{size}` of `{full}`"),
     })?;
-    let mut child = repo.top_cmd().args(["cat-file", "blob", &oid]).stream()?;
+    let mut child = repo.top_cmd().args(["cat-file", "blob", oid]).stream()?;
     let read = read_capped(&mut child, range, cap);
     // Fails when git exited unsuccessfully after the output ended, so a
     // failure part way through never passes for complete content.
@@ -78,4 +74,32 @@ pub(crate) fn read_blob(
         .into());
     }
     Ok(render(rel.as_string(), bytes, size, truncated))
+}
+
+/// The type, id and size of the entry for exactly `path` in the output of
+/// `ls-tree -z -l` (`<mode> <type> <id> <size>\t<path>`, the size padded
+/// with spaces).
+fn find_entry<'o>(listing: &'o [u8], path: &[u8]) -> Option<(&'o str, &'o str, &'o str)> {
+    listing.split(|b| *b == 0).find_map(|rec| {
+        let tab = rec.iter().position(|b| *b == b'\t')?;
+        if &rec[tab + 1..] != path {
+            return None;
+        }
+        let head = std::str::from_utf8(&rec[..tab]).ok()?;
+        let mut f = head.split(' ').filter(|s| !s.is_empty()).skip(1);
+        Some((f.next()?, f.next()?, f.next()?))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_entry;
+
+    #[test]
+    fn finds_the_exact_entry() {
+        let l = b"100644 blob aaaa      12\tab\x00040000 tree bbbb       -\tabc\0";
+        assert_eq!(find_entry(l, b"ab"), Some(("blob", "aaaa", "12")));
+        assert_eq!(find_entry(l, b"abc"), Some(("tree", "bbbb", "-")));
+        assert_eq!(find_entry(l, b"a"), None);
+    }
 }
