@@ -227,6 +227,68 @@ fn the_only_per_model_entry_names_the_row_model() {
 }
 
 #[test]
+fn one_per_model_entry_without_tokens_is_estimated_from_the_turn() {
+    let est = estimator();
+    let reported = json!({
+        "tokens": {"input": 1000000, "output": 100000},
+        "models": [{"model": "gpt-test"}]
+    });
+    // The configured model differs; the driver's entry names the model used.
+    let row = finalize_turn(&est, input(Some("claude-test-1"), None, reported));
+    let m = &row.usage.models[0];
+    assert_eq!(m.tokens, None, "the entry's tokens stay the driver's");
+    let mc = m.cost.as_ref().unwrap();
+    assert_eq!(mc.source, CostSource::Estimated);
+    assert!(close(mc.amount, 1.0 + 0.4), "{}", mc.amount);
+    let total = row.usage.cost.unwrap();
+    assert_eq!(total.source, CostSource::Estimated);
+    assert!(close(total.amount, 1.4), "{}", total.amount);
+
+    // A reported cost on the only entry is kept, not replaced.
+    let reported = json!({
+        "tokens": {"input": 1000000, "output": 0},
+        "models": [{"model": "gpt-test",
+                    "cost": {"amount": 0.25, "currency": "USD", "source": "reported"}}]
+    });
+    let row = finalize_turn(&est, input(None, None, reported));
+    assert_eq!(row.usage.cost.unwrap().source, CostSource::Reported);
+
+    // Two entries without tokens: still not available.
+    let reported = json!({
+        "tokens": {"input": 10, "output": 10},
+        "models": [{"model": "gpt-test"}, {"model": "claude-test-1"}]
+    });
+    let row = finalize_turn(&est, input(None, None, reported));
+    assert_eq!(row.usage.cost, None);
+
+    // No turn tokens: nothing to estimate from.
+    let row = finalize_turn(
+        &est,
+        input(None, None, json!({"models": [{"model": "gpt-test"}]})),
+    );
+    assert_eq!(row.usage.cost, None);
+}
+
+#[test]
+fn turn_totals_never_use_the_per_request_long_context_tier() {
+    // Bundled Claude Haiku 5.5: $0.10 / $0.50 per million at the base tier,
+    // with a higher tier for requests over 100k input tokens. A turn of
+    // several shorter requests summing to 180k is priced at the base tier.
+    let est = CostEstimator::new(Arc::new(Catalog::bundled().unwrap()));
+    let tokens = TokenUsage {
+        input: Some(180_000),
+        output: Some(2_000),
+        ..TokenUsage::default()
+    };
+    let cost = est.estimate("claude-haiku-5-5", &tokens).unwrap();
+    assert!(
+        close(cost.amount, 180_000.0 * 0.1 / 1e6 + 2_000.0 * 0.5 / 1e6),
+        "{}",
+        cost.amount
+    );
+}
+
+#[test]
 fn measured_members_come_from_the_server() {
     let mut i = input(
         None,

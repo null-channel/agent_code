@@ -194,7 +194,9 @@ impl Parser {
             .iter()
             .map(|c| (c.id.clone(), c.name.clone(), c.args.clone()))
             .collect();
-        let native = serde_json::value::to_raw_value(&assistant_value(&self.text, &triples))
+        // Built here rather than received, so it is stored in canonical
+        // form and replays with the same bytes whatever the build.
+        let native = crate::canonical::to_raw(&assistant_value(&self.text, &triples))
             .ok()
             .map(|item| NativeContent {
                 dialect: Dialect::ChatCompletions,

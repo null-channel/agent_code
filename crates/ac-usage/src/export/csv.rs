@@ -7,6 +7,14 @@
 //! a value that was not reported (never zero). Timestamps are RFC 3339 UTC;
 //! cost amounts use the shortest decimal that reads back to the same number;
 //! `models` is the per-model breakdown as JSON, empty when there is none.
+//!
+//! Formula neutralisation: a spreadsheet treats a cell that begins with
+//! `=`, `+`, `-`, `@`, tab or carriage return as a formula, and model names,
+//! ids and other text here come from agents and configuration. Such a field
+//! is written with a leading `'`, which spreadsheets take as "text" and do
+//! not display. A field that itself begins with `'` gets one too, so
+//! [`from_csv`] can drop exactly one leading `'` from every field that has
+//! one and read back the original value.
 
 use std::io::Write;
 
@@ -107,11 +115,33 @@ fn fields(r: &UsageRow) -> Result<Vec<String>> {
     ])
 }
 
+/// Characters that make a spreadsheet read a cell as a formula, plus the
+/// escape character itself.
+const NEUTRALISE: [char; 7] = ['=', '+', '-', '@', '\t', '\r', '\''];
+
+/// `field` with a leading `'` when it could be read as a formula.
+fn neutralise(field: &str) -> std::borrow::Cow<'_, str> {
+    if field.starts_with(NEUTRALISE) {
+        format!("'{field}").into()
+    } else {
+        field.into()
+    }
+}
+
+/// Reverses [`neutralise`].
+fn restore(field: String) -> String {
+    match field.strip_prefix('\'') {
+        Some(rest) => rest.to_owned(),
+        None => field,
+    }
+}
+
 fn quote(field: &str) -> String {
+    let field = neutralise(field);
     if field.contains([',', '"', '\r', '\n']) {
         format!("\"{}\"", field.replace('"', "\"\""))
     } else {
-        field.to_owned()
+        field.into_owned()
     }
 }
 
@@ -324,6 +354,7 @@ pub fn from_csv(text: &str) -> Result<Vec<UsageRow>> {
                     reason: format!("expected {} fields, found {}", COLUMNS.len(), values.len()),
                 });
             }
+            let values: Vec<String> = values.into_iter().map(restore).collect();
             row_from(&Fields {
                 line,
                 values: &values,

@@ -209,9 +209,19 @@ impl Catalog {
         self.models.get(key)
     }
 
-    /// Estimate the cost of `usage` on model `key` (`vendor/model`) at list
-    /// prices. `None` when the model is unknown, input or output tokens were
-    /// not reported, or a price needed for a non-zero count is unknown.
+    /// Estimate the cost of one request's `usage` on model `key`
+    /// (`vendor/model`) at list prices.
+    ///
+    /// Use this for the usage of a single model request. The long-context
+    /// tier ([`LongContext`]) is chosen when this one request's input
+    /// exceeds the tier's threshold, which is how providers bill it. Do not
+    /// pass usage summed over several requests (a turn's totals): the sum
+    /// can cross the threshold when no single request did, and the whole
+    /// sum would be priced at the higher tier. Use
+    /// [`Catalog::estimate_cost_summed`] for that.
+    ///
+    /// `None` when the model is unknown, input or output tokens were not
+    /// reported, or a price needed for a non-zero count is unknown.
     pub fn estimate_cost(&self, key: &str, usage: &Usage) -> Option<CostEstimate> {
         let m = self.get(key)?;
         let total_in = usage.total_input_tokens()?;
@@ -219,28 +229,50 @@ impl Catalog {
             Some(l) if total_in > l.above_input_tokens => &l.price,
             _ => m.price.as_ref()?,
         };
-        let long_writes = usage
-            .cache_write_long_tokens
-            .unwrap_or(0)
-            .min(usage.cache_write_tokens.unwrap_or(0));
-        let short_writes = usage.cache_write_tokens.unwrap_or(0) - long_writes;
-        let parts = [
-            (usage.input_tokens?, price.input),
-            (usage.output_tokens?, price.output),
-            (usage.cache_read_tokens.unwrap_or(0), price.cache_read),
-            (short_writes, price.cache_write),
-            (long_writes, price.cache_write_long),
-        ];
-        let mut usd = 0.0;
-        for (tokens, per_million) in parts {
-            if tokens == 0 {
-                continue;
-            }
-            usd += tokens as f64 * per_million? / 1_000_000.0;
-        }
-        Some(CostEstimate {
-            usd,
-            as_of: m.as_of.clone(),
-        })
+        priced(m, price, usage)
     }
+
+    /// Estimate the cost of `usage` summed over any number of requests
+    /// (for example a turn's totals) on model `key` at list prices.
+    ///
+    /// Use this when you hold only totals and not each request's usage.
+    /// The per-request long-context tier is never applied, because a sum
+    /// says nothing about whether any one request crossed its threshold;
+    /// every token is priced at the base tier. The result is therefore a
+    /// lower bound when some request did cross it. For a single request's
+    /// usage, [`Catalog::estimate_cost`] is exact and should be preferred.
+    ///
+    /// `None` in the same cases as [`Catalog::estimate_cost`], and when the
+    /// model has no base price.
+    pub fn estimate_cost_summed(&self, key: &str, usage: &Usage) -> Option<CostEstimate> {
+        let m = self.get(key)?;
+        priced(m, m.price.as_ref()?, usage)
+    }
+}
+
+/// Prices `usage` at `price`, with `m`'s date.
+fn priced(m: &CatalogModel, price: &Prices, usage: &Usage) -> Option<CostEstimate> {
+    let long_writes = usage
+        .cache_write_long_tokens
+        .unwrap_or(0)
+        .min(usage.cache_write_tokens.unwrap_or(0));
+    let short_writes = usage.cache_write_tokens.unwrap_or(0) - long_writes;
+    let parts = [
+        (usage.input_tokens?, price.input),
+        (usage.output_tokens?, price.output),
+        (usage.cache_read_tokens.unwrap_or(0), price.cache_read),
+        (short_writes, price.cache_write),
+        (long_writes, price.cache_write_long),
+    ];
+    let mut usd = 0.0;
+    for (tokens, per_million) in parts {
+        if tokens == 0 {
+            continue;
+        }
+        usd += tokens as f64 * per_million? / 1_000_000.0;
+    }
+    Some(CostEstimate {
+        usd,
+        as_of: m.as_of.clone(),
+    })
 }

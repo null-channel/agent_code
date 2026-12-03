@@ -23,6 +23,7 @@
 //! Tests use a local mock server only.
 
 pub mod anthropic;
+mod canonical;
 mod catalog;
 mod config;
 mod error;
