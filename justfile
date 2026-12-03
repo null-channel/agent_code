@@ -4,6 +4,7 @@
 #   just check-crate ac-store  one Rust crate
 #   just check-pkg client      one pnpm package (@agentcode/ prefix optional)
 #   just fmt                   format everything
+#   just build                 the release binary and the Claude driver
 #
 # just runs every recipe from the directory holding this file, so these work
 # from any subdirectory of the repository.
@@ -69,6 +70,18 @@ fmt: install
 # Install JavaScript dependencies exactly as locked.
 install:
     pnpm install --frozen-lockfile --silent
+
+# Build what a person runs: the `agentcode` binary (release) and the Claude
+# driver's JavaScript, which the server starts with Node.
+build: install
+    cargo build --release --locked -p ac-cli
+    pnpm --filter @agentcode/driver-claude run build
+    @echo "built target/release/agentcode and drivers/claude/dist/main.mjs"
+
+# The same, unoptimised, for development and the end-to-end tests.
+build-dev: install
+    cargo build --locked -p ac-cli -p ac-fixtures
+    pnpm --filter @agentcode/driver-claude run build
 
 # ---------------------------------------------------------------------------
 # Code generation. F2 PLUGS IN HERE.
