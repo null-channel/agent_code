@@ -141,6 +141,10 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       return;
     }
     const sent = draft;
+    if (sent.images.length > 0 && !canImages) {
+      setError("This agent does not accept images. Remove them to send.");
+      return;
+    }
     const input = draftBlocks(sent);
     if (input.length === 0) return;
     if (draftBytes(sent) > PROMPT_BUDGET) {
@@ -410,6 +414,6 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
 /** Removes a mentioned file: from the list, and its `@path` from the text. */
 function removeMention(d: Draft, path: string): Draft {
   const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const text = d.text.replace(new RegExp(`(^|\\s)@${escaped}(?=$|\\s)`, "g"), "$1");
+  const text = d.text.replace(new RegExp(`(^|\\s)@${escaped}(?: |(?=\\s)|$)`, "g"), "$1");
   return { ...d, text, mentions: d.mentions.filter((p) => p !== path) };
 }

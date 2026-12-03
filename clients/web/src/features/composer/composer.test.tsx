@@ -1,0 +1,318 @@
+// The composer in the whole app: the content blocks it sends (text, images, mentions,
+// commands), starting versus steering, interrupting, the Enter setting, history, drafts
+// across navigation, and a failed send that keeps everything.
+
+import { ERROR_CODES } from "@agentcode/protocol";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it } from "vitest";
+import { rpcError } from "../../test/fake-server";
+import { loadTranscript } from "../../test/fixtures";
+import { renderApp, savedServer } from "../../test/render";
+import { ScenarioServer } from "../../test/scenario-server";
+import { PROMPT_BUDGET } from "./blocks";
+import { BARE_CAPS, CAPS, openSession, resetComposerState, runningTurn } from "./test-session";
+
+beforeEach(resetComposerState);
+
+const prompt = () => screen.findByLabelText<HTMLTextAreaElement>("Prompt");
+
+function pngFile(name = "dot.png"): File {
+  // The 1x1 PNG of the recorded `image` scenario.
+  const b64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  return new File([bytes], name, { type: "image/png" });
+}
+
+describe("the composer", () => {
+  it("starts a turn with the text as typed, and keeps it in the history", async () => {
+    const s = await openSession({ handler: () => ({ turn_id: "trn_0001" }) });
+    const user = userEvent.setup();
+    const box = await prompt();
+    await user.click(box);
+    await user.keyboard("Hello there{Shift>}{Enter}{/Shift}second line");
+    expect(box.value).toBe("Hello there\nsecond line");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
+    expect(s.calls("turn/start")[0]).toEqual(
+      expect.objectContaining({
+        session_id: "ses_0001",
+        input: [{ type: "text", text: "Hello there\nsecond line" }],
+      }),
+    );
+    await waitFor(() => expect(box.value).toBe(""));
+    // Up in an empty prompt brings the last prompt back; down returns to the empty one.
+    await user.keyboard("{ArrowUp}");
+    expect(box.value).toBe("Hello there\nsecond line");
+    box.setSelectionRange(box.value.length, box.value.length);
+    await user.keyboard("{ArrowDown}");
+    expect(box.value).toBe("");
+  });
+
+  it("sends with Shift+Enter when Enter is set to make a new line, and remembers that", async () => {
+    const s = await openSession({ handler: () => ({ turn_id: "trn_0001" }) });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("checkbox", { name: "Enter sends" }));
+    expect(window.localStorage.getItem("agentcode.web.composer.enter.v1")).toBe("newline");
+    const box = await prompt();
+    await user.click(box);
+    await user.keyboard("one{Enter}two");
+    expect(box.value).toBe("one\ntwo");
+    expect(s.calls("turn/start")).toHaveLength(0);
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
+    expect(s.calls("turn/start")[0]?.input).toEqual([{ type: "text", text: "one\ntwo" }]);
+  });
+
+  it("sends an image picked from a file as the recording does", async () => {
+    const server = new ScenarioServer(loadTranscript("image"));
+    window.location.hash = `#/s/${server.session.id}`;
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
+    const user = userEvent.setup();
+    const box = await prompt();
+    await user.upload(screen.getByTestId("image-picker"), pngFile());
+    const list = await screen.findByRole("list", { name: "Attachments" });
+    expect(within(list).getByText("dot.png")).toBeTruthy();
+    expect(list.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+    await user.click(box);
+    await user.paste("script: plain\nWhat is in this picture?");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(server.received.some((r) => r.method === "turn/start")).toBe(true));
+    // The scenario server compared the params (text, then the image) with the recording.
+    expect(server.errors).toEqual([]);
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull());
+  });
+
+  it("refuses an image over the message limit and files that are not images", async () => {
+    await openSession();
+    const user = userEvent.setup({ applyAccept: false });
+    const big = pngFile("huge.png");
+    Object.defineProperty(big, "size", { value: PROMPT_BUDGET + 1 });
+    const text = new File(["hi"], "notes.txt", { type: "text/plain" });
+    await user.upload(screen.getByTestId("image-picker"), [big, text]);
+    const status = await screen.findByText(/huge\.png .* would make the prompt larger/);
+    expect(status).toBeTruthy();
+    expect(screen.getByText(/notes\.txt is not a PNG, JPEG, GIF or WebP image/)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
+  });
+
+  it("attaches a pasted screenshot, and can remove it before sending", async () => {
+    await openSession();
+    const box = await prompt();
+    fireEvent.paste(box, {
+      clipboardData: { files: [pngFile("")], getData: () => "" },
+    });
+    const list = await screen.findByRole("list", { name: "Attachments" });
+    expect(within(list).getByText("The pasted image")).toBeTruthy();
+    await userEvent.setup().click(within(list).getByRole("button", { name: /Remove/ }));
+    expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
+  });
+
+  it("offers no image button when the agent does not take images", async () => {
+    await openSession({ caps: BARE_CAPS });
+    await prompt();
+    expect(screen.queryByRole("button", { name: "Attach images" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  });
+
+  it("completes @ mentions with fs/search and sends them as file references", async () => {
+    const s = await openSession({
+      handler: (req) => {
+        if (req.method === "fs/search") {
+          return { matches: [{ path: "src/main.rs" }, { path: "src/lib.rs" }], truncated: false };
+        }
+        return { turn_id: "trn_0001" };
+      },
+    });
+    const user = userEvent.setup();
+    const box = await prompt();
+    await user.click(box);
+    await user.keyboard("Look at @mai");
+    const list = await screen.findByRole("listbox", { name: "Files" });
+    expect(s.calls("fs/search").at(-1)).toEqual({
+      kind: "files",
+      query: "mai",
+      session_id: "ses_0001",
+      limit: 20,
+    });
+    expect(
+      within(list)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["@src/main.rs", "@src/lib.rs"]);
+    await user.keyboard("{Enter}");
+    expect(box.value).toBe("Look at @src/main.rs ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const attachments = screen.getByRole("list", { name: "Attachments" });
+    expect(within(attachments).getByText("src/main.rs")).toBeTruthy();
+    await user.keyboard("please{Enter}");
+
+    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
+    expect(s.calls("turn/start")[0]?.input).toEqual([
+      { type: "text", text: "Look at @src/main.rs please" },
+      { type: "file", path: "src/main.rs" },
+    ]);
+  });
+
+  it("drops a mention whose @path was deleted from the text", async () => {
+    const s = await openSession({
+      handler: (req) =>
+        req.method === "fs/search"
+          ? { matches: [{ path: "a.txt" }], truncated: false }
+          : { turn_id: "trn_0001" },
+    });
+    const user = userEvent.setup();
+    const box = await prompt();
+    await user.click(box);
+    await user.keyboard("@a");
+    await screen.findByRole("option", { name: "@a.txt" });
+    await user.keyboard("{Tab}");
+    await user.click(screen.getByRole("button", { name: "Remove a.txt" }));
+    expect(box.value).toBe("");
+    await user.click(box);
+    await user.keyboard("just text{Enter}");
+    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
+    expect(s.calls("turn/start")[0]?.input).toEqual([{ type: "text", text: "just text" }]);
+  });
+
+  it("completes the slash commands the agent advertises, only at the start", async () => {
+    const s = await openSession({ handler: () => ({ turn_id: "trn_0001" }) });
+    const user = userEvent.setup();
+    const box = await prompt();
+    await user.click(box);
+    await user.keyboard("/co");
+    const list = await screen.findByRole("listbox", { name: "Commands" });
+    expect(within(list).getByText("/compact")).toBeTruthy();
+    expect(within(list).getByText("Pretend to compact the context.")).toBeTruthy();
+    await user.keyboard("{Tab}");
+    expect(box.value).toBe("/compact ");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
+    // Passed on as text, unchanged.
+    expect(s.calls("turn/start")[0]?.input).toEqual([{ type: "text", text: "/compact" }]);
+    // Not in the middle of a prompt.
+    await user.keyboard("see /co");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("offers no command completion when the agent advertises none", async () => {
+    await openSession({ caps: BARE_CAPS });
+    const user = userEvent.setup();
+    await user.click(await prompt());
+    await user.keyboard("/co");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("steers a running turn where the agent can be steered, and says so", async () => {
+    const s = await openSession({
+      turns: [runningTurn()],
+      handler: () => ({ turn_id: "trn_0001" }),
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByRole("button", { name: "Interrupt" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.getByText(/sending adds to the running turn/)).toBeTruthy();
+    await user.click(await prompt());
+    await user.keyboard("also update the docs");
+    await user.click(screen.getByRole("button", { name: "Steer" }));
+    await waitFor(() => expect(s.calls("turn/steer")).toHaveLength(1));
+    expect(s.calls("turn/steer")[0]).toEqual(
+      expect.objectContaining({
+        session_id: "ses_0001",
+        input: [{ type: "text", text: "also update the docs" }],
+      }),
+    );
+    expect(s.calls("turn/start")).toHaveLength(0);
+    expect(await screen.findByText("Added to the running turn.")).toBeTruthy();
+  });
+
+  it("keeps the prompt while a turn runs when the agent cannot be steered", async () => {
+    const s = await openSession({ caps: { ...CAPS, steer: false }, turns: [runningTurn()] });
+    const user = userEvent.setup();
+    await screen.findByRole("button", { name: "Interrupt" });
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    const box = await prompt();
+    await user.click(box);
+    await user.keyboard("next step{Enter}");
+    expect(box.value).toBe("next step");
+    expect(s.calls("turn/start")).toHaveLength(0);
+    expect(s.calls("turn/steer")).toHaveLength(0);
+    expect(screen.getByText(/Your prompt is kept/)).toBeTruthy();
+    // When the turn ends, Send comes back.
+    s.event("turn.completed", {
+      turn: { ...runningTurn(), status: "completed", stop_reason: "end_turn", completed_at: "x" },
+    });
+    expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
+  });
+
+  it("interrupts the running turn, and shows a failure where it happened", async () => {
+    let fail = true;
+    const s = await openSession({
+      turns: [runningTurn()],
+      handler: (req) => {
+        if (req.method === "turn/interrupt" && fail) {
+          fail = false;
+          throw rpcError(ERROR_CODES.driver_error, "the agent did not stop");
+        }
+        return { turn_id: "trn_0001" };
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Interrupt" }));
+    const alert = await within(screen.getByTestId("composer")).findByRole("alert");
+    expect(alert.textContent).toBe("Not interrupted: the agent did not stop");
+    await user.click(screen.getByRole("button", { name: "Interrupt" }));
+    await waitFor(() => expect(s.calls("turn/interrupt")).toHaveLength(2));
+    expect(s.calls("turn/interrupt")[1]).toEqual(
+      expect.objectContaining({ session_id: "ses_0001" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("keeps the text and the attachments when sending fails, with what the server said", async () => {
+    const s = await openSession({
+      handler: (req) => {
+        if (req.method === "turn/start") {
+          throw rpcError(ERROR_CODES.conflict, "a turn is already running");
+        }
+        return {};
+      },
+    });
+    const user = userEvent.setup();
+    await user.upload(screen.getByTestId("image-picker"), pngFile());
+    await screen.findByRole("list", { name: "Attachments" });
+    const box = await prompt();
+    await user.click(box);
+    await user.keyboard("describe it{Enter}");
+    const alert = await within(screen.getByTestId("composer")).findByRole("alert");
+    expect(alert.textContent).toBe("Not sent: a turn is already running");
+    expect(box.value).toBe("describe it");
+    expect(
+      within(screen.getByRole("list", { name: "Attachments" })).getByText("dot.png"),
+    ).toBeTruthy();
+    const input = s.calls("turn/start")[0]?.input as { type: string }[];
+    expect(input.map((b) => b.type)).toEqual(["text", "image"]);
+  });
+
+  it("keeps a draft per session across navigation", async () => {
+    await openSession();
+    const user = userEvent.setup();
+    await user.click(await prompt());
+    await user.keyboard("half a thought");
+    window.location.hash = "#/settings";
+    await waitFor(() => expect(screen.queryByLabelText("Prompt")).toBeNull());
+    window.location.hash = "#/s/ses_0001";
+    const box = await prompt();
+    expect(box.value).toBe("half a thought");
+  });
+
+  it("hides the composer from a connection that can only read", async () => {
+    await openSession({ scopes: ["read"] });
+    expect(await screen.findByText("This connection can only read.")).toBeTruthy();
+    expect(screen.queryByLabelText("Prompt")).toBeNull();
+  });
+});
