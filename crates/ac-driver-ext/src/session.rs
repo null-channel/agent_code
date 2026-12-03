@@ -243,7 +243,9 @@ impl Drop for ExtSession {
             return;
         }
         // Dropped without `close`: stop routing (nothing more is sent) and
-        // ask the driver to end the session without waiting.
+        // ask the driver to end the session without waiting. Events already
+        // queued for the forwarder are discarded too.
+        self.state.abandon();
         self.process.shared.unregister(&self.id);
         self.process
             .shared

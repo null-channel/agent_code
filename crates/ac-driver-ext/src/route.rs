@@ -56,6 +56,9 @@ struct StateInner {
     caps: Capabilities,
     /// Set once a `fatal` was sent (or the process died while opening).
     dead: Option<DriverError>,
+    /// Set when the session is dropped (or its open is abandoned): nothing
+    /// more is sent on its channel, even events already queued.
+    abandoned: bool,
 }
 
 impl SessionState {
@@ -75,6 +78,16 @@ impl SessionState {
     /// The error a call gets once the session is dead.
     pub(crate) fn dead(&self) -> Option<DriverError> {
         self.lock().dead.clone()
+    }
+
+    /// Stops the forwarder from sending anything more, including events
+    /// already queued.
+    pub(crate) fn abandon(&self) {
+        self.lock().abandoned = true;
+    }
+
+    fn abandoned(&self) -> bool {
+        self.lock().abandoned
     }
 
     fn mark_dead(&self, error: DriverError) -> bool {
@@ -193,7 +206,7 @@ impl Forwarder {
     }
 
     async fn send(&mut self, event: DriverEvent) {
-        if self.abandoned {
+        if self.abandoned || self.state.abandoned() {
             return;
         }
         if self.events.send(event).await.is_err() {

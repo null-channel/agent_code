@@ -278,3 +278,35 @@ async fn the_default_command_is_used_when_settings_name_none() {
     close(s).await;
     d.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_abandoned_open_leaves_nothing_behind() {
+    require_node();
+    let d = ExtDriver::with_options(ExtDriverOptions {
+        idle_timeout: Some(Duration::from_millis(200)),
+        ..options()
+    });
+    let s = settings(&[], json!({"fixture": {"open_delay_ms": 3000}}));
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    // The server gives up on the open (its future is dropped) while the
+    // driver has already sent `ready` but not answered.
+    let open = d.open(
+        common::open_params(s),
+        std::sync::Arc::new(ac_driver_api::NullHost),
+        tx,
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1000), open)
+            .await
+            .is_err()
+    );
+    // Nothing reaches the channel, and the channel closes.
+    let got = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+        .await
+        .expect("the abandoned session's channel stays open");
+    assert!(got.is_none(), "{got:?}");
+    // The session is no longer routed, so the process goes idle and stops.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(d.running_processes(), 0);
+    d.shutdown().await;
+}

@@ -11,6 +11,7 @@
 //
 // Agent settings under `fixture` (per session):
 //   ready: false        do not send a `ready` event; the host synthesises it
+//   open_delay_ms: N    answer session/open after N ms (events come first)
 //
 // Turn triggers (the text of the first text block):
 //   long        runs until interrupted (steer appends text)
@@ -279,7 +280,10 @@ function handle(msg) {
           capabilities: CAPABILITIES,
         });
       }
-      return reply(id, { capabilities: CAPABILITIES, config: configOf(s), resume_token: token });
+      const result = { capabilities: CAPABILITIES, config: configOf(s), resume_token: token };
+      const delay = Number(s.settings.fixture?.open_delay_ms ?? 0);
+      if (delay > 0) return setTimeout(() => reply(id, result), delay);
+      return reply(id, result);
     }
     case "turn/start": {
       const s = session(id, p);

@@ -8,7 +8,7 @@ use ac_driver_api::{Driver, DriverHost, DriverSession, EventSender};
 use ac_protocol::driver::methods::names;
 use ac_protocol::driver::{
     DriverDescriptor, DriverError, DriverOpenParams, DriverOpenResult, DriverProbeParams,
-    OpenParams, ProbeReport, ReadyEvent,
+    DriverSessionParams, OpenParams, ProbeReport, ReadyEvent,
 };
 use async_trait::async_trait;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -148,6 +148,17 @@ impl ExtDriver {
         }
         let state = Arc::new(SessionState::default());
         spawn_forwarder(session_id.clone(), route_rx, events, state.clone());
+        // If this future is dropped before the session is handed out (the
+        // server timed the open out), the guard unregisters the route,
+        // silences the forwarder and asks the driver to close the session,
+        // so nothing outlives the abandoned open.
+        let mut guard = OpenGuard {
+            process: &process,
+            session_id: &session_id,
+            state: &state,
+            close: true,
+            armed: true,
+        };
         let open = DriverOpenParams {
             session_id: session_id.clone(),
             open: params,
@@ -159,9 +170,10 @@ impl ExtDriver {
         let result = match r {
             Ok(r) => r,
             Err(e) => {
-                // Dropping the route ends the forwarder; what it held is
-                // discarded, so a failed open sends nothing.
-                process.shared.unregister(&session_id);
+                // The guard unregisters the route; dropping it ends the
+                // forwarder, and what it held is discarded, so a failed
+                // open sends nothing. The driver has no session to close.
+                guard.close = false;
                 return Err(e);
             }
         };
@@ -175,6 +187,8 @@ impl ExtDriver {
         if route.send(RouteMsg::Opened { ready, ack }).is_ok() {
             let _ = done.await;
         }
+        guard.armed = false;
+        drop(guard);
         Ok(Some(ExtSession::new(session_id, process, route, state)))
     }
 }
@@ -244,6 +258,36 @@ impl Driver for ExtDriver {
         Err(DriverError::Crashed {
             message: "driver process stopped while the session was opening".to_owned(),
         })
+    }
+}
+
+/// Cleans up a session whose open did not hand out an [`ExtSession`]:
+/// the open failed, or its future was dropped part way.
+struct OpenGuard<'a> {
+    process: &'a DriverProcess,
+    session_id: &'a str,
+    state: &'a SessionState,
+    /// Ask the driver to close the session (it may exist driver-side).
+    close: bool,
+    /// Cleared once the session is handed out.
+    armed: bool,
+}
+
+impl Drop for OpenGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        self.state.abandon();
+        self.process.shared.unregister(self.session_id);
+        if self.close {
+            self.process.shared.call_detached(
+                names::SESSION_CLOSE,
+                &DriverSessionParams {
+                    session_id: self.session_id.to_owned(),
+                },
+            );
+        }
     }
 }
 
