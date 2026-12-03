@@ -88,7 +88,7 @@ pub fn assemble(
     Ok(Drivers {
         registry,
         hosts: vec![ext, claude],
-        rule_enforcing: vec![DriverKind::from(NATIVE_KIND)],
+        rule_enforcing: vec![DriverKind::from(NATIVE_KIND)], // lint:allow(driver-name)
         warnings,
         claude: bridge,
     })
@@ -113,6 +113,7 @@ pub fn native_agents(files: &[AgentFile]) -> (Vec<ac_agent::AgentDefinition>, Ve
     let mut bad = Vec::new();
     for f in files {
         if f.driver.as_deref() != Some(NATIVE_KIND) {
+            // lint:allow(driver-name)
             continue;
         }
         match native_definition(f) {
