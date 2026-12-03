@@ -329,3 +329,82 @@ fn exact_rules_match_backslashes_literally() {
         Effect::Allow
     );
 }
+
+#[test]
+fn inherited_rules_hold_in_a_subagent() {
+    let root = Path::new(ROOT);
+    // The parent: a reviewer whose file denies edits except notes, and asks
+    // before pushing.
+    let parent = vec![
+        Rule::new(RuleAction::Edit, "**", Effect::Deny),
+        Rule::new(RuleAction::Edit, "notes/**", Effect::Allow),
+        Rule::new(RuleAction::Execute, "git push*", Effect::Ask),
+    ];
+    // The child: no rules, or rules that try to lift the parent's.
+    let child = vec![
+        Rule::new(RuleAction::Edit, "**", Effect::Allow),
+        Rule::new(RuleAction::Execute, "*", Effect::Allow),
+    ];
+    for own in [Vec::new(), child] {
+        let mut s = RuleSet::for_mode(&PermissionMode::AcceptEdits, root);
+        s.push_layer(Layer::Inherited, &parent, root);
+        s.push_layer(Layer::Agent, &own, root);
+        assert_eq!(
+            s.evaluate(RuleAction::Edit, "/work/proj/src/a.rs").effect,
+            Effect::Deny
+        );
+        assert_eq!(
+            s.evaluate(RuleAction::Execute, "git push origin").effect,
+            Effect::Ask
+        );
+        // The parent's allow is not a deny; accept_edits allows it anyway.
+        assert_eq!(
+            s.evaluate(RuleAction::Edit, "/work/proj/notes/n.md").effect,
+            Effect::Allow
+        );
+        assert!(!s.denies_outright(RuleAction::Edit));
+    }
+    // The parent's allow gives the child nothing its own mode refuses.
+    let mut s = RuleSet::for_mode(&PermissionMode::Plan, root);
+    s.push_layer(Layer::Inherited, &parent, root);
+    assert_eq!(
+        s.evaluate(RuleAction::Edit, "/work/proj/notes/n.md").effect,
+        Effect::Deny
+    );
+    // A person's own answer lifts an inherited ask, not an inherited deny.
+    let mut s = RuleSet::for_mode(&PermissionMode::Ask, root);
+    s.push_layer(Layer::Inherited, &parent, root);
+    s.push_layer(
+        Layer::Session,
+        &[
+            Rule::exact(RuleAction::Execute, "git push origin", Effect::Allow),
+            Rule::exact(RuleAction::Edit, "/work/proj/src/a.rs", Effect::Allow),
+        ],
+        root,
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "git push origin").effect,
+        Effect::Allow
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Edit, "/work/proj/src/a.rs").effect,
+        Effect::Deny
+    );
+    // Grandparents count too, each list on its own.
+    let mut s = RuleSet::for_mode(&PermissionMode::FullAccess, root);
+    s.push_layer(
+        Layer::Inherited,
+        &[Rule::new(RuleAction::Fetch, "*", Effect::Deny)],
+        root,
+    );
+    s.push_layer(
+        Layer::Inherited,
+        &[Rule::new(RuleAction::Fetch, "*", Effect::Allow)],
+        root,
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Fetch, "https://x.test/").effect,
+        Effect::Deny
+    );
+    assert!(s.denies_outright(RuleAction::Fetch));
+}

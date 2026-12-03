@@ -89,6 +89,9 @@ pub(crate) struct Loop {
     pub effort: Option<Effort>,
     pub system: String,
     pub agent_rules: Vec<Rule>,
+    /// The deny and ask rules of the agents that started this one (a
+    /// subagent); they stay in force whatever its own rules say.
+    pub inherited_rules: Vec<Vec<Rule>>,
     /// A permission mode the loop's agent asks for; the stricter of it and
     /// the session's applies.
     pub mode_request: Option<PermissionMode>,
@@ -154,7 +157,9 @@ impl Loop {
     }
 
     pub async fn rules(&self) -> RuleSet {
-        self.core.rule_set(&self.mode(), &self.agent_rules).await
+        self.core
+            .rule_set(&self.mode(), &self.inherited_rules, &self.agent_rules)
+            .await
     }
 
     pub fn history(&self) -> Vec<Message> {

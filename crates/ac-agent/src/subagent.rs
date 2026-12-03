@@ -4,7 +4,10 @@
 //! it is given, its definition's system prompt (plus the project's
 //! `AGENTS.md` and the environment facts), model and effort (falling back
 //! to the caller's), its own agent rules, and a permission mode no looser
-//! than the session's. Its items carry the `task` call as `parent_id`; its
+//! than the session's. The caller's deny and ask rules (and those it
+//! inherited) carry over as a layer the child's own rules cannot lift, so a
+//! subagent never runs with fewer restrictions than the agent that started
+//! it. Its items carry the `task` call as `parent_id`; its
 //! requests go to the same person; its usage counts toward the turn. The
 //! final text of its last message is the tool result.
 
@@ -21,7 +24,7 @@ use serde_json::Value;
 use crate::agent_loop::{Convo, Loop, LoopEnd};
 use crate::config::parse_effort;
 use crate::prompt::{environment_note, system_prompt};
-use crate::rules::RuleAction;
+use crate::rules::{Rule, RuleAction};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +107,7 @@ impl Loop {
                 &self.core.root,
             ),
             agent_rules: def.permissions.clone(),
+            inherited_rules: self.restrictions(),
             mode_request: def.permission_mode.clone(),
             mcp_servers: mcp,
             subagents,
@@ -135,6 +139,17 @@ impl Loop {
                 .with_outcome(ToolOutcome::Error)
             }
         }
+    }
+
+    /// The rule lists a subagent of this loop inherits: those this loop
+    /// inherited and its own agent rules. Only their deny and ask decisions
+    /// count for the subagent (see [`crate::rules::Layer::Inherited`]).
+    fn restrictions(&self) -> Vec<Vec<Rule>> {
+        let mut lists = self.inherited_rules.clone();
+        if !self.agent_rules.is_empty() {
+            lists.push(self.agent_rules.clone());
+        }
+        lists
     }
 
     async fn set_title(&self, item_id: &str, title: &str) {

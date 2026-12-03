@@ -7,13 +7,17 @@
 //! input, the calls run concurrently.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use ac_llm::{AssistantTurn, ContentBlock, ToolCall, ToolResultContent};
 use ac_protocol::driver::DriverItem;
 use ac_protocol::model::{
     ItemBody, ItemPatch, ItemStatus, PlanEntry, PlanItem, ToolContent, ToolTerminal,
 };
-use ac_tools::{ModelPart, Permission, PermissionAsk, ToolContext, ToolOutcome, ToolResult};
+use ac_tools::{
+    Action, Check, ModelPart, Permission, PermissionAsk, RuleCheck, ToolContext, ToolOutcome,
+    ToolResult,
+};
 use async_trait::async_trait;
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -21,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent_loop::{CallItems, Loop};
 use crate::core::lock;
+use crate::rules::{Effect, RuleAction, RuleSet};
 use crate::toolset::{Offered, ToolImpl, ToolSet};
 
 /// The [`ToolContext`] of one registry tool call.
@@ -41,12 +46,29 @@ impl ToolContext for CallCx<'_> {
         self.lp.permit(ask, Some(self.item_id)).await
     }
 
+    async fn rules(&self) -> Arc<dyn RuleCheck> {
+        Arc::new(Snapshot(self.lp.rules().await))
+    }
+
     fn output(&self, chunk: &str) {
         let _ = self.out.send(chunk.to_owned());
     }
 
     fn cancellation(&self) -> CancellationToken {
         self.cancel.clone()
+    }
+}
+
+/// The rules at one moment, for a tool's per-file checks.
+struct Snapshot(RuleSet);
+
+impl RuleCheck for Snapshot {
+    fn check(&self, action: Action, resource: &str) -> Check {
+        match self.0.evaluate(RuleAction::from(action), resource).effect {
+            Effect::Allow => Check::Allow,
+            Effect::Ask => Check::Ask,
+            Effect::Deny => Check::Deny,
+        }
     }
 }
 

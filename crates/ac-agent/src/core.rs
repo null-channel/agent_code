@@ -18,7 +18,7 @@ use ac_tools::mcp::{McpClient, McpSettings};
 use tokio::sync::oneshot;
 
 use crate::journal::{SessionLog, SessionStore};
-use crate::rules::{Layer, Rule, RuleSet, defaults};
+use crate::rules::{Layer, Rule, RuleSet};
 use crate::settings::{AgentDefinition, NativeSettings};
 use crate::store::{Entry, RuleStore, SessionRecord};
 
@@ -42,6 +42,8 @@ pub(crate) struct DriverInner {
     pub agents: Vec<AgentDefinition>,
     pub sessions: SessionStore,
     pub mcp_settings: McpSettings,
+    /// Directories writes to which always ask (see `rules::guard`).
+    pub protected_dirs: Vec<PathBuf>,
     models: tokio::sync::OnceCell<Vec<ModelEntry>>,
     rule_stores: tokio::sync::Mutex<HashMap<PathBuf, Arc<RuleStore>>>,
 }
@@ -53,6 +55,7 @@ impl DriverInner {
         state_dir: PathBuf,
         agents: Vec<AgentDefinition>,
         mcp_settings: McpSettings,
+        protected_dirs: Vec<PathBuf>,
     ) -> Self {
         Self {
             registry,
@@ -61,6 +64,7 @@ impl DriverInner {
             state_dir,
             agents,
             mcp_settings,
+            protected_dirs,
             models: tokio::sync::OnceCell::new(),
             rule_stores: tokio::sync::Mutex::new(HashMap::new()),
         }
@@ -227,21 +231,28 @@ impl Core {
         self.log.lock().await.take();
     }
 
-    /// The rules for a loop running in `mode` with the agent rules given.
-    pub async fn rule_set(&self, mode: &PermissionMode, agent_rules: &[Rule]) -> RuleSet {
+    /// The rules for a loop running in `mode` with the agent rules given;
+    /// `inherited` are the agent rules of each agent that started it.
+    pub async fn rule_set(
+        &self,
+        mode: &PermissionMode,
+        inherited: &[Vec<Rule>],
+        agent_rules: &[Rule],
+    ) -> RuleSet {
         let saved = self.saved.rules().await;
         let session = lock(&self.session_rules).clone();
-        RuleSet::build(
-            &self.root,
-            &[
-                (Layer::Default, &defaults(mode)),
-                (Layer::User, &self.settings.user_permissions),
-                (Layer::Project, &self.settings.project_permissions),
-                (Layer::Agent, agent_rules),
-                (Layer::Saved, &saved),
-                (Layer::Session, &session),
-            ],
-        )
+        let mut set = RuleSet::for_mode(mode, &self.root);
+        set.protect(&self.driver.protected_dirs);
+        let root = &self.root;
+        set.push_layer(Layer::User, &self.settings.user_permissions, root);
+        set.push_layer(Layer::Project, &self.settings.project_permissions, root);
+        for list in inherited {
+            set.push_layer(Layer::Inherited, list, root);
+        }
+        set.push_layer(Layer::Agent, agent_rules, root);
+        set.push_layer(Layer::Saved, &saved, root);
+        set.push_layer(Layer::Session, &session, root);
+        set
     }
 
     /// Emits a notice item (started and completed at once).
