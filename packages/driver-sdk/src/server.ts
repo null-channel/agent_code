@@ -39,6 +39,9 @@ class RpcFailure extends Error {
   }
 }
 
+/** How long shutdown and end of input wait for calls still in flight. */
+const SETTLE_MS = 5000;
+
 const SESSION_METHODS = new Set<string>([
   "turn/start",
   "turn/steer",
@@ -73,6 +76,7 @@ class DriverServer {
   private initialized = false;
   private stopping = false;
   private finish: (() => void) | undefined;
+  private readonly inflight = new Map<object, Promise<void>>();
 
   constructor(
     private readonly driver: Driver,
@@ -87,15 +91,36 @@ class DriverServer {
     const reading = (async () => {
       for await (const line of this.channel.lines) {
         if (this.stopping) break;
-        void this.handleLine(line);
+        const token = {};
+        const handled = this.handleLine(line, token);
+        this.inflight.set(token, handled);
+        void handled.finally(() => this.inflight.delete(token));
       }
     })();
     await Promise.race([stopped, reading]);
-    if (!this.stopping) await this.closeAll();
+    if (this.stopping) {
+      // Input may end while `driver/shutdown` is still being handled: wait for its answer.
+      await stopped;
+    } else {
+      await this.settle(undefined);
+      await this.closeAll();
+    }
     await this.channel.flush();
   }
 
-  private async handleLine(line: string): Promise<void> {
+  /** Waits (up to a few seconds) for the calls in flight, except `except`, to be answered. */
+  private async settle(except: object | undefined): Promise<void> {
+    const others = [...this.inflight].filter(([t]) => t !== except).map(([, p]) => p);
+    if (others.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SETTLE_MS);
+    });
+    await Promise.race([Promise.allSettled(others), limit]);
+    clearTimeout(timer);
+  }
+
+  private async handleLine(line: string, token: object): Promise<void> {
     if (line.trim() === "") return;
     if (Buffer.byteLength(line, "utf8") > MAX_MESSAGE_BYTES) {
       this.respondError(null, rpcError(ERROR_CODES.invalid_request, "message too large"));
@@ -126,7 +151,7 @@ class DriverServer {
     }
     const params = (msg.params ?? {}) as Record<string, unknown>;
     try {
-      const result = await this.dispatch(method, params);
+      const result = await this.dispatch(method, params, token);
       this.write({ jsonrpc: "2.0", id, result });
     } catch (err) {
       this.respondError(id, toErrorObject(err));
@@ -135,7 +160,11 @@ class DriverServer {
     }
   }
 
-  private async dispatch(method: string, params: Record<string, unknown>): Promise<unknown> {
+  private async dispatch(
+    method: string,
+    params: Record<string, unknown>,
+    token: object,
+  ): Promise<unknown> {
     if (method === "driver/initialize") return this.initialize(params);
     if (!isDriverMethod(method)) {
       throw new RpcFailure(rpcError(ERROR_CODES.method_not_found, `unknown method ${method}`));
@@ -146,7 +175,7 @@ class DriverServer {
       return this.driver.probe(params as unknown as DriverMethods["driver/probe"]["params"]);
     }
     if (method === "session/open") return this.open(params);
-    if (method === "driver/shutdown") return this.shutdown();
+    if (method === "driver/shutdown") return this.shutdown(token);
     if (SESSION_METHODS.has(method)) return this.sessionCall(method, params);
     throw new RpcFailure(rpcError(ERROR_CODES.method_not_found, `unknown method ${method}`));
   }
@@ -266,8 +295,9 @@ class DriverServer {
     }
   }
 
-  private async shutdown(): Promise<unknown> {
+  private async shutdown(token: object): Promise<unknown> {
     this.stopping = true;
+    await this.settle(token);
     await this.closeAll();
     await this.driver.shutdown?.();
     return {};

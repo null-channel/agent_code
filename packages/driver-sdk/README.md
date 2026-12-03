@@ -11,18 +11,16 @@ on stdin and stdout, one message per line. Types come from
 
 ## What it gives you
 
-| Export | What it does |
-|--------|--------------|
-| `Driver`, `DriverSessionHandler`, `OpenedSession` | The typed driver object. One method per protocol method. |
-| `serveDriver(driver, channel)` | The protocol loop: parses lines, dispatches, answers, sends `driver/event`. Handles `driver/initialize` (agrees on the lower protocol version) and `driver/shutdown` (closes every session, answers, resolves). |
-| `runStdioDriver(driver)` | `serveDriver` on stdin/stdout, then `process.exit`. stdout carries only protocol lines; log to stderr. |
-| `SessionEmitter` | The per-session event helper (below). |
-| `DriverError`, `unsupported`, `invalidParams`, `notFound`, `invalidState`, `crashed` | Typed errors; thrown from a method, they become the same JSON-RPC error the Rust `DriverError::to_error_object` builds. |
-| `lowerInput` and the `render*` helpers | The default lowering of `file`, `selection` and `diagnostics` blocks, matching `ac-driver-api`'s Rust rendering. |
-| `baseCapabilities()` | Capabilities with everything off, to spread from. |
-| `DriverHarness` | An in-memory host for tests: real JSON lines, no process. |
-| `checkEventSequence(events)` | The ordering rules as a checker, for tests. |
-| `createEchoDriver()` | A tiny example driver (`src/example/`). |
+- `Driver`, `DriverSessionHandler`, `OpenedSession`: The typed driver object. One method per protocol method.
+- `serveDriver(driver, channel)`: The protocol loop: parses lines, dispatches, answers, sends `driver/event`. Handles `driver/initialize` (agrees on the lower protocol version) and `driver/shutdown` (closes every session, answers, resolves).
+- `runStdioDriver(driver)`: `serveDriver` on stdin/stdout, then `process.exit`. stdout carries only protocol lines; log to stderr.
+- `SessionEmitter`: The per-session event helper (below).
+- `DriverError`, `unsupported`, `invalidParams`, `notFound`, `invalidState`, `crashed`: Typed errors; thrown from a method, they become the same JSON-RPC error the Rust `DriverError::to_error_object` builds.
+- `lowerInput` and the `render*` helpers: The default lowering of `file`, `selection` and `diagnostics` blocks, matching `ac-driver-api`'s Rust rendering.
+- `baseCapabilities()`: Capabilities with everything off, to spread from.
+- `DriverHarness`: An in-memory host for tests: real JSON lines, no process.
+- `checkEventSequence(events)`: The ordering rules as a checker, for tests.
+- `createEchoDriver()`: A tiny example driver (`src/example/`).
 
 ## The dispatcher
 
@@ -38,7 +36,8 @@ on stdin and stdout, one message per line. Types come from
   answered `unsupported` naming the capability.
 - `session/close` on an unknown or closed session is `{}`. After close the
   emitter drops everything.
-- End of input closes every open session, like `driver/shutdown`.
+- `driver/shutdown` first lets calls still in flight finish (up to 5 s), then closes
+  every session and answers. End of input does the same without an answer.
 - A message over `MAX_MESSAGE_BYTES` is refused (incoming) or dropped with a log
   line (an outgoing event).
 
@@ -81,7 +80,9 @@ const driver: Driver = {
       },
       async interrupt() {},
       async resolveRequest() {},
-      async setConfig() { return "immediate"; },
+      async setConfig() {
+        return "immediate";
+      },
       async close() {},
     },
   }),

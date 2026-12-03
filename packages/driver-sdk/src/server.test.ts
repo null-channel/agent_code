@@ -179,6 +179,28 @@ describe("serveDriver with the echo driver", () => {
     await h.disconnect();
     expect(closed).toBe(true);
   });
+
+  it("answers calls still in flight before answering shutdown", async () => {
+    const driver: Driver = {
+      ...createEchoDriver(),
+      probe: async () => {
+        await new Promise((r) => setTimeout(r, 30));
+        return { installed: true, models: [], config: [] };
+      },
+    };
+    const h = await DriverHarness.start(driver);
+    const probe = h.call("driver/probe", { agent_id: "echo" });
+    await h.shutdown();
+    expect(await probe).toMatchObject({ installed: true });
+  });
+
+  it("answers shutdown even when the input ends right after it", async () => {
+    const h = await DriverHarness.start(createEchoDriver());
+    await h.call("session/open", open("s1"));
+    const answer = h.call("driver/shutdown", {});
+    await h.disconnect();
+    expect(await answer).toEqual({});
+  });
 });
 
 function bind<T extends object>(obj: T): T {
