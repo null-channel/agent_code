@@ -1,5 +1,6 @@
 // A `Transport` for `@agentcode/client` over the shell's message bridge: one link per
-// connection, opened with `link_open` (the shell connects to the local socket or runs ssh),
+// connection, opened with `link_open` (the shell connects to the local socket, runs ssh or
+// dials a WebSocket server),
 // messages from the server arriving on a channel, messages to it sent with `link_send`.
 //
 // Sends are batched: while one `link_send` is in flight, further messages queue and go in
@@ -9,10 +10,16 @@
 import type { CloseInfo, Connector, Transport, TransportState } from "@agentcode/client";
 import { errorText, type Host } from "./host";
 
-/** What the shell connects to on the page's behalf. */
+/**
+ * What the shell connects to on the page's behalf: everything. The page has no network
+ * access of its own (its content security policy allows only the shell), and the shell
+ * reaches a WebSocket server outside the saved list only for a check (see
+ * src-tauri/src/server_check.rs).
+ */
 export type LinkTarget =
   | { readonly kind: "local" }
-  | { readonly kind: "ssh"; readonly host: string };
+  | { readonly kind: "ssh"; readonly host: string }
+  | { readonly kind: "web_socket"; readonly url: string };
 
 /** What arrives on a link's channel (see `LinkEvent` in src-tauri/src/bridge.rs). */
 export type LinkEvent =

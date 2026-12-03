@@ -38,6 +38,7 @@ tauri = { version = "2.13.0", features = ["tray-icon"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt", "sync", "time", "process", "fs", "macros", "net"] }
 tracing = "0.1.44"
+url = "2.5.9"
 
 # Notifications: the desktop's notification server over the session bus on
 # Linux (one connection and one handler for every notification), notify-rust

@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "link_close",
     "notify",
     "set_attention",
+    "open_link",
 ];
 
 fn main() {

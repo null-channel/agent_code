@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "agentcode",
         "width": 1200,
         "height": 800,
@@ -28,7 +29,20 @@
         "style-src": "'self'",
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
-        "connect-src": "ipc: ws: wss:",
+        "connect-src": "ipc:",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'",
+        "worker-src": "'none'"
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self'",
+        "img-src": "'self' data: blob:",
+        "font-src": "'self' data:",
+        "connect-src": "ipc: ws://localhost:5174",
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'",

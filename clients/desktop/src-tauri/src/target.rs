@@ -1,12 +1,15 @@
-//! What the web view may ask the shell to connect to. WebSocket servers are
-//! not here: the web view reaches them itself, as a browser does.
+//! What the web view may ask the shell to connect to: the local server, ssh
+//! destinations and WebSocket servers. The web view opens no network
+//! connection of its own (its content security policy allows only the
+//! shell); whether a WebSocket server is in the saved list is decided by
+//! `commands.rs` with [`crate::server_check`].
 
 use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::Stdio;
 
-use ac_net::{Connection, connect_command, ssh_command};
+use ac_net::{Connection, WsConnectOptions, connect_command, connect_ws, ssh_command};
 use serde::Deserialize;
 
 use crate::local::{LocalServer, create_private_dir};
@@ -22,7 +25,13 @@ pub enum Target {
     Local {},
     /// `ssh -T -- <host> agentcode connect --stdio`.
     Ssh { host: String },
+    /// A `ws://` or `wss://` server (TLS checked against the system's trust
+    /// roots).
+    WebSocket { url: String },
 }
+
+/// The longest WebSocket address accepted, as the server list's own limit.
+const MAX_URL: usize = 4096;
 
 /// Why a target could not be opened.
 #[derive(Debug, thiserror::Error)]
@@ -33,6 +42,39 @@ pub enum OpenError {
     Local(#[from] crate::local::LocalError),
     #[error("cannot run ssh to {host}: {reason}")]
     Ssh { host: String, reason: String },
+    #[error("not a usable server address: {0}")]
+    BadUrl(String),
+    #[error("{0}")]
+    WebSocket(String),
+}
+
+/// Checks a WebSocket server's address as the web app writes it
+/// (`normaliseServerUrl`): `ws` or `wss`, a host, no user name, password,
+/// query or fragment, no control characters or spaces.
+pub fn check_ws_url(url: &str) -> Result<(), OpenError> {
+    let bad = |why: &str| Err(OpenError::BadUrl(format!("{url:?}: {why}")));
+    if url.len() > MAX_URL {
+        return bad("too long");
+    }
+    if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return bad("contains spaces or control characters");
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return bad("not an address");
+    };
+    if !matches!(parsed.scheme(), "ws" | "wss") {
+        return bad("not ws:// or wss://");
+    }
+    if parsed.host_str().is_none_or(str::is_empty) {
+        return bad("no host");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return bad("carries a user name or password");
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return bad("carries a query or fragment");
+    }
+    Ok(())
 }
 
 /// Checks an ssh destination: `host`, `user@host` or an alias from
@@ -81,6 +123,12 @@ pub async fn open(
             let mut command = ssh_command(host, REMOTE_PROGRAM);
             command.stderr(open_log(ssh_log).map_err(|e| fail(e.to_string()))?);
             connect_command(command).map_err(|e| fail(e.to_string()))
+        }
+        Target::WebSocket { url } => {
+            check_ws_url(url)?;
+            connect_ws(url, &WsConnectOptions::default())
+                .await
+                .map_err(|e| OpenError::WebSocket(e.to_string()))
         }
     }
 }

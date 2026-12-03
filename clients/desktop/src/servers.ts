@@ -1,13 +1,14 @@
 // Server addresses in the desktop app. The web app keeps one URL per saved server; besides
-// `ws://` and `wss://` (reached by the page itself, as in a browser), the desktop app uses
-// two of its own:
+// `ws://` and `wss://`, the desktop app uses two of its own:
 //
-//   local://this-computer   the local server's Unix socket, through the shell; no token
-//   ssh://<destination>     `ssh <destination> agentcode connect --stdio`, through the shell
+//   local://this-computer   the local server's Unix socket; no token
+//   ssh://<destination>     `ssh <destination> agentcode connect --stdio`; no token
 //
-// `connectorFor` maps each to a transport.
+// `connectorFor` maps each to a link through the shell, WebSocket servers included: the page
+// itself may open no network connection, and the shell reaches a WebSocket server that is
+// not in the saved list only for the server dialog's check.
 
-import { type Connector, webSocketConnector } from "@agentcode/client";
+import type { Connector } from "@agentcode/client";
 import type { HostAddresses } from "@agentcode/web";
 import type { Host } from "./host";
 import { type LinkTarget, linkConnector } from "./transport";
@@ -39,8 +40,8 @@ export function sshUrl(destination: string): string | null {
   return host === null ? null : `${SSH_PREFIX}${host}`;
 }
 
-/** What the shell connects to for a saved server's URL; null for WebSocket URLs. */
-export function linkTargetFor(url: string): LinkTarget | null {
+/** What the shell connects to for a saved server's URL. */
+export function linkTargetFor(url: string): LinkTarget {
   if (url === LOCAL_URL) return { kind: "local" };
   if (url.startsWith(SSH_PREFIX)) {
     const host = checkSshDestination(url.slice(SSH_PREFIX.length));
@@ -48,12 +49,13 @@ export function linkTargetFor(url: string): LinkTarget | null {
     // connection banner shows.
     return { kind: "ssh", host: host ?? url.slice(SSH_PREFIX.length) };
   }
-  return null;
+  // A WebSocket server; anything else the shell refuses with a reason the banner shows.
+  return { kind: "web_socket", url };
 }
 
-/** Whether a URL is reached through the shell (and so needs no token). */
+/** Whether a URL is one of the desktop's own (local or ssh), which need no token. */
 export function isShellUrl(url: string): boolean {
-  return linkTargetFor(url) !== null;
+  return linkTargetFor(url).kind !== "web_socket";
 }
 
 /**
@@ -76,13 +78,18 @@ export const desktopAddresses: HostAddresses = {
   hint: `ssh://user@host or ${LOCAL_URL}`,
 };
 
-/** The web app's `connectorFor`: the shell for local and ssh, WebSocket otherwise. */
+/**
+ * The web app's `connectorFor`: every server through the shell. Before a WebSocket link,
+ * `saved` resolves once the server list the page holds has reached the shell, which gives a
+ * full link only to a server in its saved list: a server just added is connected to at once.
+ */
 export function desktopConnectorFor(
   host: Host,
-  webSocket: (url: string) => Connector = (url) => webSocketConnector(url),
+  saved: () => Promise<void> = () => Promise.resolve(),
 ): (url: string) => Connector {
   return (url) => {
     const target = linkTargetFor(url);
-    return target === null ? webSocket(url) : linkConnector(host, target);
+    const connect = linkConnector(host, target);
+    return target.kind === "web_socket" ? () => saved().then(connect) : connect;
   };
 }

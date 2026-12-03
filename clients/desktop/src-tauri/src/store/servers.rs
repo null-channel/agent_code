@@ -163,6 +163,13 @@ impl ServerStore {
         Ok(())
     }
 
+    /// Whether `url` is in the saved list, as `servers.json` holds it now
+    /// (tokens are not read).
+    pub fn lists_url(&self, url: &str) -> Result<bool, StoreError> {
+        let file: Option<ServersFile> = read_json(&self.file)?;
+        Ok(file.is_some_and(|f| f.version == VERSION && f.servers.iter().any(|s| s.url == url)))
+    }
+
     fn remember(&self, state: &ServersState) {
         let mut normal = state.clone();
         for s in &mut normal.servers {
