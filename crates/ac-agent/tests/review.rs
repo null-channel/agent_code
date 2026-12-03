@@ -240,3 +240,56 @@ async fn an_agent_file_marked_as_a_subagent_opens_and_probes() {
     s.turn("hello").await;
     s.finish().await;
 }
+
+/// A subagent started by a plan-mode subagent stays in plan mode, though
+/// the session runs in accept_edits and its own definition names no mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_subagent_keeps_its_callers_mode() {
+    let provider = FakeProvider::new(|req| {
+        let system = req.system.as_deref().unwrap_or_default();
+        let done = ends_with_results(req);
+        if system.starts_with("You help.") {
+            return if done {
+                text("tried")
+            } else {
+                call("k1", "write", json!({"path": "src/a.txt", "content": "x"}))
+            };
+        }
+        if system.starts_with("You plan.") {
+            return if done {
+                text("planned")
+            } else {
+                call(
+                    "p1",
+                    "task",
+                    json!({"agent": "helper", "prompt": "write a.txt"}),
+                )
+            };
+        }
+        if done {
+            text("done")
+        } else {
+            call("t1", "task", json!({"agent": "planner", "prompt": "plan"}))
+        }
+    });
+    let planner = AgentDefinition {
+        id: "planner".into(),
+        description: Some("Plans.".into()),
+        permission_mode: Some(PermissionMode::Plan),
+        prompt: "You plan.".into(),
+        ..helper()
+    };
+    let bed = Bed::with_agents(provider.clone(), vec![helper(), planner]);
+    let settings = json!({
+        "permission_mode": "accept_edits",
+        "limits": {"subagent_depth": 2}
+    });
+    let mut s = bed.open(settings).await;
+    let events = s.turn("go").await;
+    assert_eq!(requests_in(&events), 0);
+    assert!(
+        bed.read("src/a.txt").is_none(),
+        "the grandchild wrote in plan mode"
+    );
+    s.finish().await;
+}

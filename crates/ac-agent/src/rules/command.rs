@@ -8,10 +8,11 @@
 //! `env -S` and `watch`, and the commands of `find -exec` and `fd -x`, are
 //! read as commands too.
 //!
-//! [`risky_option`] names arguments that turn a reading command into one
-//! that writes files or runs other commands; a pattern allow such as
-//! `git diff*` does not cover them.
+//! [`risky_option`] (in [`super::risky`]) names arguments that turn a
+//! reading command into one that writes files or runs other commands; a
+//! pattern allow such as `git diff*` does not cover them.
 
+pub(crate) use super::risky::risky_option;
 use super::shell::{Simple, is_name};
 
 /// Deepest wrapper nesting followed.
@@ -68,6 +69,23 @@ pub(crate) fn opaque(cmd: &Simple) -> Option<&'static str> {
     None
 }
 
+/// True when the program a command runs cannot be told from its text: the
+/// command word holds an expansion, a substitution or a glob or brace
+/// pattern (`$(echo rm)`, `${x}rm`, `/bin/r?`, `{rm,x}`), or a wrapper or
+/// shell string (`env`, `xargs`, `bash -c`, `eval`, `find -exec`) is given
+/// such a word. No deny rule can be checked against it.
+pub(crate) fn runs_unknown(cmd: &Simple, f: &Facts) -> bool {
+    let lead = cmd.words.iter().take_while(|w| w.assign).count();
+    let Some(first) = cmd.words.get(lead) else {
+        return false;
+    };
+    if first.dynamic || first.glob {
+        return true;
+    }
+    let wraps = f.argvs.len() > 1 || !f.scripts.is_empty();
+    wraps && cmd.words[lead..].iter().any(|w| w.dynamic || w.glob)
+}
+
 /// The forms, argument lists and scripts of a command.
 pub(crate) fn facts(cmd: &Simple) -> Facts {
     let words: Vec<String> = cmd.words.iter().map(|w| w.text.clone()).collect();
@@ -78,7 +96,7 @@ pub(crate) fn facts(cmd: &Simple) -> Facts {
     f
 }
 
-fn base(word: &str) -> &str {
+pub(crate) fn base(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
@@ -125,7 +143,32 @@ fn unwrap(argv: &[String], f: &mut Facts, depth: usize) {
             }
             skip_flags(args, &[])
         }
-        "builtin" | "nohup" | "setsid" | "unbuffer" | "chronic" | "busybox" => {
+        "setsid" => skip_flags(args, &[]),
+        "chroot" => {
+            let r = skip_flags(args, &["--userspec", "--groups"]);
+            r.get(1..).unwrap_or(&[])
+        }
+        "strace" | "ltrace" => skip_flags(
+            args,
+            &[
+                "-o", "-e", "-p", "-s", "-u", "-E", "-a", "-b", "-I", "-O", "-S", "-X", "-P", "-n",
+                "-l", "-L", "-x",
+            ],
+        ),
+        "su" | "runuser" | "script" => {
+            let takes_command = |a: &String| {
+                a == "--command" || (a.starts_with('-') && !a.starts_with("--") && a.ends_with('c'))
+            };
+            if let Some(k) = args.iter().position(takes_command)
+                && let Some(s) = args.get(k + 1)
+            {
+                f.scripts.push(s.clone());
+            } else if let Some(s) = args.iter().find_map(|a| a.strip_prefix("--command=")) {
+                f.scripts.push(s.to_owned());
+            }
+            return;
+        }
+        "builtin" | "nohup" | "unbuffer" | "chronic" | "busybox" => {
             if args.first().is_some_and(|a| a == "--") {
                 &args[1..]
             } else {
@@ -171,26 +214,33 @@ fn unwrap(argv: &[String], f: &mut Facts, depth: usize) {
             r.get(1..).unwrap_or(&[])
         }
         "stdbuf" => skip_flags(args, &["-i", "-o", "-e", "--input", "--output", "--error"]),
-        "xargs" => skip_flags(
-            args,
-            &[
-                "-a",
-                "-d",
-                "-E",
-                "-I",
-                "-L",
-                "-n",
-                "-P",
-                "-s",
-                "--arg-file",
-                "--delimiter",
-                "--max-lines",
-                "--max-args",
-                "--max-procs",
-                "--max-chars",
-                "--process-slot-var",
-            ],
-        ),
+        "xargs" => {
+            let r = skip_flags(
+                args,
+                &[
+                    "-a",
+                    "-d",
+                    "-E",
+                    "-I",
+                    "-L",
+                    "-n",
+                    "-P",
+                    "-s",
+                    "--arg-file",
+                    "--delimiter",
+                    "--max-lines",
+                    "--max-args",
+                    "--max-procs",
+                    "--max-chars",
+                    "--process-slot-var",
+                ],
+            );
+            // xargs adds its input as arguments: `xargs rm` runs `rm FILE`.
+            let mut with_input = r.to_vec();
+            with_input.push("{}".to_owned());
+            unwrap(&with_input, f, depth + 1);
+            r
+        }
         "env" => match env_rest(args, f) {
             Some(r) => r,
             None => return,
@@ -261,11 +311,28 @@ fn skip_flags<'a>(args: &'a [String], with_arg: &[&str]) -> &'a [String] {
         }
         if with_arg.contains(&a.as_str()) {
             k += 2;
+        } else if !a.starts_with("--") && cluster_takes_next(a, with_arg) {
+            // `-iu root`: the last letter of the cluster takes the next word.
+            k += 2;
         } else {
             k += 1;
         }
     }
     args.get(k..).unwrap_or(&[])
+}
+
+/// For a cluster of short options (`-iu`), whether the first letter that
+/// takes a value is the last one, so the value is the next word.
+fn cluster_takes_next(a: &str, with_arg: &[&str]) -> bool {
+    for (n, c) in a.char_indices().skip(1) {
+        let takes = with_arg
+            .iter()
+            .any(|o| o.len() == 2 && o.starts_with('-') && o.ends_with(c));
+        if takes {
+            return n + c.len_utf8() == a.len();
+        }
+    }
+    false
 }
 
 /// The command `env` runs, or `None` when it runs none (or only a split
@@ -295,6 +362,32 @@ fn env_rest<'a>(args: &'a [String], f: &mut Facts) -> Option<&'a [String]> {
                 script.extend(args[k + 1..].iter().cloned());
                 f.scripts.push(script.join(" "));
                 return None;
+            }
+            s if s.starts_with("-") && !s.starts_with("--") && s.len() > 2 => {
+                // A cluster such as `-iu NAME`, `-iS 'cmd'` or `-iuNAME`.
+                let mut step = 1;
+                for (n, c) in s.char_indices().skip(1) {
+                    let rest = &s[n + c.len_utf8()..];
+                    match c {
+                        'u' | 'C' => {
+                            if rest.is_empty() {
+                                step = 2;
+                            }
+                            break;
+                        }
+                        'S' => {
+                            let mut script = Vec::new();
+                            if !rest.is_empty() {
+                                script.push(rest.to_owned());
+                            }
+                            script.extend(args[k + 1..].iter().cloned());
+                            f.scripts.push(script.join(" "));
+                            return None;
+                        }
+                        _ => {}
+                    }
+                }
+                k += step;
             }
             s if s.starts_with('-') && s != "-" => k += 1,
             "-" => k += 1,
@@ -346,164 +439,18 @@ fn find_exec(args: &[String], flags: &[&str], f: &mut Facts, depth: usize) {
                 end += 1;
             }
             if start < end {
-                unwrap(&args[start..end], f, depth + 1);
+                // `fd -x cmd` adds the path when the command names none.
+                let mut argv = args[start..end].to_vec();
+                if !argv.iter().any(|a| a.contains("{}")) {
+                    argv.push("{}".to_owned());
+                }
+                unwrap(&argv, f, depth + 1);
             }
             k = end + 1;
         } else {
             k += 1;
         }
     }
-}
-
-/// Long options that write files or run commands, for any command.
-const ANY_LONG: &[&str] = &["output", "output-file", "log-file"];
-
-/// Per command: long options (matched with GNU-style abbreviations) and
-/// short options (matched exactly or as the start of a cluster).
-const RISKY: &[(&str, &[&str], &[&str])] = &[
-    (
-        "git",
-        &[
-            "output",
-            "output-directory",
-            "no-index",
-            "ext-diff",
-            "exec",
-            "upload-pack",
-            "receive-pack",
-            "open-files-in-pager",
-            "template",
-            "config",
-            "config-env",
-            "exec-path",
-            "git-dir",
-            "work-tree",
-            "extcmd",
-            "tool",
-        ],
-        &["-O", "-x"],
-    ),
-    ("sort", &["output", "compress-program"], &["-o"]),
-    (
-        "curl",
-        &[
-            "output",
-            "remote-name",
-            "remote-name-all",
-            "config",
-            "dump-header",
-            "cookie-jar",
-            "trace",
-            "trace-ascii",
-            "stderr",
-            "libcurl",
-            "upload-file",
-            "output-dir",
-        ],
-        &["-o", "-O", "-K", "-D", "-c", "-T"],
-    ),
-    (
-        "wget",
-        &[
-            "output-document",
-            "output-file",
-            "append-output",
-            "directory-prefix",
-            "execute",
-            "input-file",
-            "config",
-        ],
-        &["-O", "-o", "-a", "-P", "-e", "-i"],
-    ),
-    (
-        "find",
-        &[],
-        &[
-            "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf",
-            "-fls",
-        ],
-    ),
-    ("fd", &["exec", "exec-batch"], &["-x", "-X"]),
-    ("rg", &["pre", "pre-glob"], &[]),
-    ("sed", &["in-place", "file"], &["-i", "-f"]),
-    (
-        "tar",
-        &[
-            "to-command",
-            "use-compress-program",
-            "checkpoint-action",
-            "info-script",
-            "new-volume-script",
-        ],
-        &["-I", "-F"],
-    ),
-    ("less", &["log-file"], &["-o", "-O"]),
-];
-
-/// An argument of `argv` that makes it write files or run commands, if
-/// any. `tee` with a file and `cp`/`mv`-style writers are not in the
-/// table: a prefix allow for them already says "write files".
-pub(crate) fn risky_option(argv: &[String]) -> Option<String> {
-    let name = argv.first().map(|w| base(w).to_lowercase())?;
-    let entry = RISKY.iter().find(|(n, _, _)| *n == name);
-    let (long, short): (&[&str], &[&str]) = match entry {
-        Some((_, l, s)) => (l, s),
-        None => (&[], &[]),
-    };
-    if name == "tee" {
-        return argv[1..]
-            .iter()
-            .find(|a| !a.starts_with('-') || a.as_str() == "-")
-            .cloned();
-    }
-    if name == "git"
-        && let Some(g) = git_global(&argv[1..])
-    {
-        return Some(g);
-    }
-    for a in &argv[1..] {
-        if a == "--" {
-            break;
-        }
-        if let Some(opt) = a.strip_prefix("--") {
-            let opt = opt.split_once('=').map_or(opt, |(o, _)| o);
-            if opt.len() >= 2 && long.iter().any(|l| l.starts_with(opt)) {
-                return Some(format!("--{opt}"));
-            }
-            if ANY_LONG.contains(&opt) {
-                return Some(format!("--{opt}"));
-            }
-            continue;
-        }
-        if a.starts_with('-') && a.len() > 1 {
-            for s in short {
-                if a == s || (s.len() == 2 && !a.starts_with("--") && a.starts_with(s)) {
-                    return Some((*s).to_owned());
-                }
-            }
-        }
-    }
-    None
-}
-
-/// `git -c name=value` before the subcommand (which can set a pager, an
-/// editor, an alias or a hook path to any command).
-fn git_global(args: &[String]) -> Option<String> {
-    let mut k = 0;
-    while let Some(a) = args.get(k) {
-        if !a.starts_with('-') {
-            return None;
-        }
-        if a == "-c" || (a.starts_with("-c") && !a.starts_with("--")) {
-            return Some("-c".to_owned());
-        }
-        k += if matches!(a.as_str(), "-C" | "--namespace") {
-            2
-        } else {
-            1
-        };
-    }
-    None
 }
 
 #[cfg(test)]

@@ -22,7 +22,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::agent_loop::{Convo, Loop, LoopEnd};
-use crate::config::parse_effort;
+use crate::config::{parse_effort, stricter};
 use crate::prompt::{environment_note, system_prompt};
 use crate::rules::{Rule, RuleAction};
 
@@ -108,7 +108,12 @@ impl Loop {
             ),
             agent_rules: def.permissions.clone(),
             inherited_rules: self.restrictions(),
-            mode_request: def.permission_mode.clone(),
+            // No looser than the caller's own mode request either (a plan
+            // mode subagent's subagent stays in plan mode).
+            mode_request: match (&self.mode_request, &def.permission_mode) {
+                (Some(mine), Some(theirs)) => Some(stricter(mine, theirs)),
+                (mine, theirs) => theirs.clone().or_else(|| mine.clone()),
+            },
             mcp_servers: mcp,
             subagents,
             parent: Some(item_id.to_owned()),

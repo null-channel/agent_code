@@ -138,3 +138,37 @@ fn path_denies_ignore_case() {
     assert_eq!(edit(&s, "/work/proj/src/a.rs"), Effect::Allow);
     assert_eq!(edit(&s, "/work/proj/SRC/a.rs"), Effect::Ask);
 }
+
+/// git takes any directory holding `HEAD`, `objects/` and `refs/` for a git
+/// directory, so in a workspace that is not a repository an agent could
+/// plant one (and its `config` with `core.fsmonitor`) without a `.git`.
+#[test]
+fn a_directory_shaped_like_a_git_directory_is_protected_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let at = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+    let mut s = RuleSet::for_mode(&PermissionMode::AcceptEdits, &root);
+    s.push_layer(Layer::User, &[], &root);
+    // Planting the shape: HEAD always asks.
+    assert_eq!(edit(&s, &at("HEAD")), Effect::Ask);
+    assert_eq!(edit(&s, &at("sub/HEAD")), Effect::Ask);
+    // Before HEAD exists, ordinary names are ordinary.
+    assert_eq!(edit(&s, &at("config")), Effect::Allow);
+    assert_eq!(edit(&s, &at("objects/x")), Effect::Allow);
+    // Once the root looks like a git directory, writes inside it ask.
+    std::fs::create_dir_all(root.join("objects")).unwrap();
+    std::fs::write(root.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    for p in ["config", "hooks/pre-commit", "src/main.rs"] {
+        assert_eq!(edit(&s, &at(p)), Effect::Ask, "{p}");
+    }
+    // Plan mode still refuses; full access still allows; reads are as usual.
+    let plan = RuleSet::for_mode(&PermissionMode::Plan, &root);
+    assert_eq!(edit(&plan, &at("config")), Effect::Deny);
+    let full = RuleSet::for_mode(&PermissionMode::FullAccess, &root);
+    assert_eq!(edit(&full, &at("config")), Effect::Allow);
+    assert_eq!(read(&s, &at("config")), Effect::Allow);
+    // A person's exact answer lifts it.
+    let saved = Rule::exact(RuleAction::Edit, &at("config"), Effect::Allow);
+    s.push_layer(Layer::Saved, &[saved], &root);
+    assert_eq!(edit(&s, &at("config")), Effect::Allow);
+}

@@ -362,6 +362,13 @@ impl P<'_> {
             return;
         }
         let target = self.word();
+        // bash itself opens `/dev/tcp/HOST/PORT`: a network connection.
+        if *op != "<<<" && *op != "<<" && *op != "<<-" {
+            let t = target.text.as_str();
+            if t.starts_with("/dev/tcp/") || t.starts_with("/dev/udp/") {
+                cur.mark("a redirection that opens a network connection");
+            }
+        }
         match *op {
             "<<" | "<<-" => self.heredocs.push(Heredoc {
                 delim: target.text.clone(),

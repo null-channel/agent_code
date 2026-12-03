@@ -4,6 +4,15 @@
 //!   case): its configuration can hold tokens and can make git run
 //!   commands (hooks, filters, `core.fsmonitor`). Reading and writing there
 //!   ask.
+//! - Writing a file named `HEAD`, or anything inside a directory that git
+//!   would take for a git directory (it holds a `HEAD` file and an
+//!   `objects` directory or a `commondir` file): git finds a repository by
+//!   that shape, not by the name `.git`, so planting `HEAD`, `config`,
+//!   `objects/` and `refs/` in a workspace that is not a repository makes
+//!   the next `git` there (an allowed `git diff`, a shell prompt) read
+//!   that `config` and run its `core.fsmonitor`. A person's own answer for
+//!   the exact path, or a user-config allow naming the path without `*`,
+//!   lifts it.
 //! - The agent's own configuration and rule files: anything under a
 //!   `.agentcode` directory (project config and agent files), the
 //!   project's `AGENTS.md` (read into the system prompt), and the
@@ -27,6 +36,8 @@ use super::{Layer, RuleAction, escape};
 pub(crate) enum Protected {
     /// Inside a git directory.
     GitDir,
+    /// A git directory's `HEAD`, or inside a directory shaped like one.
+    GitShaped,
     /// The agent's configuration, rules or instructions.
     AgentConfig,
 }
@@ -51,6 +62,9 @@ pub(crate) fn protected(
     if action != RuleAction::Edit {
         return None;
     }
+    if git_shaped(p) {
+        return Some(Protected::GitShaped);
+    }
     if names().any(|c| is_component(c, ".agentcode")) {
         return Some(Protected::AgentConfig);
     }
@@ -64,6 +78,21 @@ pub(crate) fn protected(
     None
 }
 
+/// Whether writing `p` makes or changes something git takes for a git
+/// directory: a file named `HEAD`, or a path inside a directory holding a
+/// `HEAD` file and an `objects` directory or a `commondir` file.
+fn git_shaped(p: &Path) -> bool {
+    if p.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("HEAD"))
+    {
+        return true;
+    }
+    p.ancestors().skip(1).any(|d| {
+        d.join("HEAD").is_file() && (d.join("objects").is_dir() || d.join("commondir").is_file())
+    })
+}
+
 /// Whether an allow from `layer` with pattern `resource` covers a protected
 /// path of kind `kind`.
 pub(crate) fn lifts(layer: Layer, resource: &str, kind: Protected, dirs: &[PathBuf]) -> bool {
@@ -73,6 +102,7 @@ pub(crate) fn lifts(layer: Layer, resource: &str, kind: Protected, dirs: &[PathB
     let parts = || resource.split('/');
     match kind {
         Protected::GitDir => parts().any(|c| is_component(c, ".git")),
+        Protected::GitShaped => !resource.contains('*'),
         Protected::AgentConfig => {
             parts().any(|c| is_component(c, ".agentcode"))
                 || parts().any(|c| is_component(c, "AGENTS.md"))

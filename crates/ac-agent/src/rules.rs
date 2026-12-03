@@ -68,8 +68,9 @@
 //! `command`, `sudo`, `xargs`, `nice`, `timeout`, …), with assignments in
 //! front removed and the command word also taken by its base name and in
 //! lower case, so ` rm`, `\rm`, `/bin/rm`, `env rm` and `x=1 rm` all meet
-//! `rm *`; a line the reader cannot account for asks instead of slipping
-//! past it. But any program can start any other (`python -c`, a script, a
+//! `rm *`; a line the reader cannot account for, or a command whose program
+//! is only known when bash runs it (`$(echo rm)`, `{rm,x}`, `/bin/r?`, a
+//! wrapper given an expansion), asks instead of slipping past it. But any program can start any other (`python -c`, a script, a
 //! `Makefile`), and no rule over command text sees that: a command deny
 //! does not contain an agent that may also run arbitrary commands.
 
@@ -78,6 +79,7 @@ mod compiled;
 mod exec;
 pub mod fetch;
 pub mod guard;
+mod risky;
 mod shell;
 
 use std::path::{Path, PathBuf};

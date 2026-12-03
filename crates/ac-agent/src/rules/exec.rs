@@ -100,6 +100,16 @@ impl RuleSet {
         let mut k = 0;
         while k < queue.len() {
             let facts = command::facts(&queue[k]);
+            if guard.is_none()
+                && command::runs_unknown(&queue[k], &facts)
+                && self.has_execute_guards()
+            {
+                // A deny rule cannot see what this runs: the person decides.
+                guard = Some(Decision {
+                    effect: Effect::Ask,
+                    layer: None,
+                });
+            }
             for form in &facts.forms {
                 let (d, rule) = self.evaluate_one(RuleAction::Execute, form);
                 match d.effect {
@@ -150,7 +160,7 @@ impl RuleSet {
         }
         for argv in &facts.argvs {
             if let Some(opt) = command::risky_option(argv)
-                && !rule.rule.resource.contains(opt.as_str())
+                && !spells_out(&rule.rule.resource, &opt)
             {
                 return self.without_patterns(&form);
             }
@@ -200,6 +210,19 @@ impl RuleSet {
                 && c.rule.effect != Effect::Allow
         })
     }
+}
+
+/// Whether a pattern spells out a risky argument as one of its own words
+/// (`sort -o sorted.txt *` for `-o`), so the rule's author allowed it.
+/// `--compressed` does not spell out `-c`.
+fn spells_out(pattern: &str, opt: &str) -> bool {
+    pattern.split_whitespace().any(|w| {
+        let w = w.trim_matches(|c| c == '\'' || c == '"');
+        w == opt
+            || w.strip_prefix(opt)
+                .is_some_and(|rest| rest.starts_with('='))
+            || (opt.len() == 2 && !w.starts_with("--") && w.starts_with(opt))
+    })
 }
 
 #[cfg(test)]
