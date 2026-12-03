@@ -8,7 +8,9 @@
 import { type AgentClient, isClientError, isRpcError } from "@agentcode/client";
 import type {
   AgentOrigin,
+  PermissionMode,
   Project,
+  ProjectConfigAgent,
   ProjectConfigResult,
   ProjectConfigRule,
 } from "@agentcode/protocol";
@@ -102,16 +104,57 @@ export function isStalePreview(error: unknown): boolean {
   return isRpcError(error, "conflict");
 }
 
-/** A project's permission rules, allow rules first, each group in file order. */
-export function rulesByEffect(preview: ProjectConfigResult): {
-  allow: ProjectConfigRule[];
-  other: ProjectConfigRule[];
-} {
-  const rules = preview.permission_rules ?? [];
+/** A rule with its place in its list (from 1): within a list the last rule that matches decides. */
+export interface NumberedRule {
+  readonly n: number;
+  readonly rule: ProjectConfigRule;
+}
+
+/** Rules grouped by what they decide, each group in list order. */
+export interface RuleGroups {
+  /** Rules that let an agent act without asking. */
+  readonly allow: NumberedRule[];
+  /** Rules that ask first or refuse. */
+  readonly askDeny: NumberedRule[];
+  /** Rules with an effect this client does not know: it cannot say they are harmless. */
+  readonly unknown: NumberedRule[];
+}
+
+const ASK_OR_DENY: ReadonlySet<string> = new Set(["ask", "deny"]);
+
+/** A list of rules grouped: allow, then ask and deny, then effects this client does not know. */
+export function groupRules(rules: readonly ProjectConfigRule[] | undefined): RuleGroups {
+  const numbered = (rules ?? []).map((rule, i) => ({ n: i + 1, rule }));
   return {
-    allow: rules.filter((r) => r.effect === "allow"),
-    other: rules.filter((r) => r.effect !== "allow"),
+    allow: numbered.filter((r) => r.rule.effect === "allow"),
+    askDeny: numbered.filter((r) => ASK_OR_DENY.has(r.rule.effect)),
+    unknown: numbered.filter((r) => r.rule.effect !== "allow" && !ASK_OR_DENY.has(r.rule.effect)),
   };
+}
+
+/** A project's own permission rules (its configuration file's), grouped. */
+export function rulesByEffect(preview: ProjectConfigResult): RuleGroups {
+  return groupRules(preview.permission_rules);
+}
+
+/**
+ * Whether an agent carries rules the preview cannot list: an older server says only that it
+ * has some (`permission_rules`) and gives no `rules`.
+ */
+export function hasUnlistedRules(agent: ProjectConfigAgent): boolean {
+  return agent.permission_rules === true && (agent.rules ?? []).length === 0;
+}
+
+/**
+ * What a default permission mode means for asking: `none` for full access and auto, which
+ * act without asking the person; `unknown` for a mode this client does not know; `asks`
+ * otherwise, and when the agent sets none.
+ */
+export function modeAsking(mode: PermissionMode | undefined): "asks" | "none" | "unknown" {
+  if (mode === undefined) return "asks";
+  if (mode === "full_access" || mode === "auto") return "none";
+  if (mode === "ask" || mode === "accept_edits" || mode === "plan") return "asks";
+  return "unknown";
 }
 
 /** What a preview defines, counted, for the line at the top of the trust dialog. */
@@ -120,12 +163,23 @@ export interface PreviewCounts {
   /** Command lines the server would run: agents' and MCP servers'. */
   readonly commands: number;
   readonly mcpServers: number;
+  /** Allow rules, the project's own and its agents' together: each acts without asking. */
   readonly allowRules: number;
+  /** Allow rules in the project's own table. */
+  readonly projectAllowRules: number;
+  /** Allow rules in the agents' own rules. */
+  readonly agentAllowRules: number;
+  /** Rules (the project's and its agents') with an effect this client does not know. */
+  readonly unknownEffectRules: number;
+  /** Agents whose default permission mode is full access or auto: they do not ask. */
+  readonly agentsNotAsking: number;
+  /** Agents whose default permission mode this client does not know. */
+  readonly agentsUnknownMode: number;
   /**
-   * Agents whose own definition carries permission rules (`permissions` in an agent file).
-   * `project/config` says only that they do, not which rules, so they may allow actions too.
+   * Agents that carry permission rules an older server does not list (it gives only the
+   * `permission_rules` flag), so they may allow actions too.
    */
-  readonly agentsWithRules: number;
+  readonly agentsWithUnlistedRules: number;
   readonly problems: number;
 }
 
@@ -135,14 +189,24 @@ export function previewCounts(preview: ProjectConfigResult): PreviewCounts {
   const problems =
     (preview.files ?? []).filter((f) => f.problem !== undefined).length +
     (preview.problems ?? []).length;
+  const own = rulesByEffect(preview);
+  const ofAgents = agents.map((a) => groupRules(a.rules));
+  const sum = (f: (g: RuleGroups) => number) => ofAgents.reduce((n, g) => n + f(g), 0);
+  const projectAllowRules = own.allow.length;
+  const agentAllowRules = sum((g) => g.allow.length);
   return {
     agents: agents.length,
     commands:
       agents.filter((a) => a.command !== undefined).length +
       mcp.filter((m) => m.command !== undefined).length,
     mcpServers: mcp.length,
-    allowRules: rulesByEffect(preview).allow.length,
-    agentsWithRules: agents.filter((a) => a.permission_rules === true).length,
+    allowRules: projectAllowRules + agentAllowRules,
+    projectAllowRules,
+    agentAllowRules,
+    unknownEffectRules: own.unknown.length + sum((g) => g.unknown.length),
+    agentsNotAsking: agents.filter((a) => modeAsking(a.permission_mode) === "none").length,
+    agentsUnknownMode: agents.filter((a) => modeAsking(a.permission_mode) === "unknown").length,
+    agentsWithUnlistedRules: agents.filter(hasUnlistedRules).length,
     problems,
   };
 }

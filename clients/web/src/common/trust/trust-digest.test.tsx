@@ -137,7 +137,9 @@ describe("permission rules", () => {
     await dialog.findByTestId("config-preview");
 
     const summary = dialog.getByTestId("trust-summary");
-    expect(summary.querySelector('[data-count="allow"]')?.textContent).toBe("2 allow rules");
+    expect(summary.querySelector('[data-count="allow"]')?.textContent).toBe(
+      "2 allow rules that act without asking (2 in the project's own rules, 0 in its agents' own rules)",
+    );
     expect(summary.querySelector('[data-count="agents"]')?.textContent).toBe("1 agent");
     expect(summary.querySelector('[data-count="commands"]')?.textContent).toBe("1 command");
     expect(summary.querySelector('[data-count="problems"]')?.textContent).toBe("1 problem");
@@ -180,9 +182,11 @@ describe("permission rules", () => {
     expect(dialog.getByRole("region", { name: "Permission rules" }).textContent).toContain(
       "No permission rules",
     );
-    expect(
-      dialog.getByTestId("trust-summary").querySelector('[data-count="allow"]')?.textContent,
-    ).toBe("0 allow rules");
+    const summary = dialog.getByTestId("trust-summary");
+    expect(summary.querySelector('[data-count="allow"]')?.textContent).toMatch(/^0 allow rules /);
+    expect(summary.querySelector('[data-count="not-asking"]')?.textContent).toBe(
+      "0 agents default to full access or auto and will not ask",
+    );
   });
 
   it("counts and points to agents that carry rules of their own, which it cannot list", async () => {
@@ -195,15 +199,15 @@ describe("permission rules", () => {
     const dialog = await openDialog(user);
     await dialog.findByTestId("config-preview");
     const summary = dialog.getByTestId("trust-summary");
-    expect(summary.querySelector('[data-count="allow"]')?.textContent).toBe("0 allow rules");
+    expect(summary.querySelector('[data-count="allow"]')?.textContent).toMatch(/^0 allow rules /);
     expect(summary.querySelector('[data-count="agent-rules"]')?.textContent).toBe(
-      "1 agent with rules of its own",
+      "1 agent with rules of its own that cannot be listed",
     );
     const rules = dialog.getByRole("region", { name: "Permission rules" });
     expect(rules.textContent).not.toContain("No permission rules");
-    expect(within(rules).getByTestId("trust-agent-rules").textContent).toContain(
-      "may allow actions without asking you",
-    );
+    const notice = within(rules).getByTestId("trust-agent-rules-unlisted");
+    expect(notice.textContent).toContain("may allow actions without asking you");
+    expect(notice.textContent).toContain(".agentcode/config.toml");
   });
 
   it("adds no agent-rules count when no agent carries rules", async () => {
