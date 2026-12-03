@@ -69,6 +69,7 @@ dependencies = [
  "ac-driver-api",
  "ac-protocol",
  "async-trait",
+ "nix",
  "pretty_assertions",
  "serde",
  "serde_json",

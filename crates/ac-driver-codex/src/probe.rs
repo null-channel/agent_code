@@ -3,6 +3,8 @@
 //! `open`.
 
 use ac_protocol::driver::{DriverError, ProbeReport};
+use std::time::Duration;
+
 use ac_protocol::model::Billing;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -24,6 +26,11 @@ const OPT_OUT: &[&str] = &[
     "command/exec/outputDelta",
     "process/outputDelta",
 ];
+
+/// The longest a probe takes, start to finish, and the longest any one of
+/// its calls waits (or the agent's request timeout, when shorter). A binary
+/// that does not answer makes the probe report it instead of hanging.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The most `model/list` pages read.
 const MAX_MODEL_PAGES: usize = 20;
@@ -47,11 +54,13 @@ pub const INSTALL_HINT: &str = "Codex is not installed or not on PATH. Install i
 /// How to sign in, for `not authenticated` messages.
 pub const LOGIN_HINT: &str = "Codex is not signed in. Run `codex login` in a terminal.";
 
-/// Starts an app-server and completes the handshake.
+/// Starts an app-server and completes the handshake. Calls on the
+/// connection wait up to `timeout`.
 pub async fn connect(
     launcher: &dyn Launcher,
     settings: &Settings,
     cwd: Option<String>,
+    timeout: Duration,
 ) -> Result<Connection, DriverError> {
     let mut spec = settings.launch.clone();
     spec.cwd = cwd;
@@ -63,7 +72,7 @@ pub async fn connect(
             message: e.to_string(),
         },
     })?;
-    let (rpc, inbound) = Rpc::start(pipes.stdin, pipes.stdout, settings.request_timeout);
+    let (rpc, inbound) = Rpc::start(pipes.stdin, pipes.stdout, timeout);
     let params = InitializeParams {
         client_info: ClientInfo {
             name: "agentcode".into(),
@@ -148,9 +157,31 @@ pub fn is_authenticated(account: &GetAccountResponse) -> bool {
     account.account.is_some() || !account.requires_openai_auth
 }
 
-/// The whole probe. Never fails; stops the app-server before returning.
+/// The whole probe. Never fails; stops the app-server before returning,
+/// and gives up after [`PROBE_TIMEOUT`].
 pub async fn probe(launcher: &dyn Launcher, settings: &Settings) -> ProbeReport {
-    let conn = match connect(launcher, settings, None).await {
+    let timeout = settings.request_timeout.min(PROBE_TIMEOUT);
+    // Dropping the unfinished probe drops its connection, which stops the
+    // app-server.
+    match tokio::time::timeout(PROBE_TIMEOUT, probe_inner(launcher, settings, timeout)).await {
+        Ok(report) => report,
+        Err(_) => ProbeReport {
+            installed: true,
+            message: Some(format!(
+                "Codex did not answer within {} seconds.",
+                PROBE_TIMEOUT.as_secs()
+            )),
+            ..ProbeReport::default()
+        },
+    }
+}
+
+async fn probe_inner(
+    launcher: &dyn Launcher,
+    settings: &Settings,
+    timeout: Duration,
+) -> ProbeReport {
+    let conn = match connect(launcher, settings, None, timeout).await {
         Ok(c) => c,
         Err(DriverError::NotInstalled { message }) => {
             return ProbeReport {
