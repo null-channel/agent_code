@@ -54,6 +54,10 @@ pub struct World {
     pub kills: AtomicU64,
     /// When set, launching fails with "not found".
     pub not_installed: Mutex<bool>,
+    /// Every response the driver sent to a server request, whole.
+    pub replies: Mutex<Vec<Value>>,
+    /// The stdout of the latest fake process, for [`World::inject`].
+    latest: Mutex<Option<mpsc::UnboundedSender<Option<String>>>>,
     counter: AtomicU64,
 }
 
@@ -67,6 +71,14 @@ impl World {
 
     fn next(&self) -> u64 {
         self.counter.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Sends a message from the latest fake process, outside any
+    /// transcript (for example a server request between turns).
+    pub fn inject(&self, v: Value) {
+        if let Some(tx) = self.latest.lock().unwrap().as_ref() {
+            let _ = tx.send(Some(v.to_string()));
+        }
     }
 
     /// The params of every received call of `method`.
@@ -124,6 +136,7 @@ impl Launcher for FakeLauncher {
             }
             // `None` (an `exit` step) or no senders: stdout closes.
         });
+        *self.world.latest.lock().unwrap() = Some(out_tx.clone());
         let server = Arc::new(Server {
             world: self.world.clone(),
             out: out_tx,
@@ -202,6 +215,7 @@ impl Server {
             match (method, id) {
                 (None, Some(id)) => {
                     // A response to one of our server requests.
+                    self.world.replies.lock().unwrap().push(msg.clone());
                     let id = id.as_u64().unwrap();
                     if let Some(tx) = self.pending.lock().unwrap().remove(&id) {
                         let _ = tx.send(msg.get("result").cloned().unwrap_or(Value::Null));

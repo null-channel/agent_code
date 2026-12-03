@@ -238,9 +238,17 @@ async fn notification(shared: &Shared, st: &mut State, n: Notification) -> R {
             };
             let usage = st.usage.turn_completed();
             let r = em.turn_completed(stop, usage, error).await;
-            // Requests of the turn were withdrawn by the emitter.
-            st.requests.clear();
-            st.by_codex.clear();
+            // The emitter withdrew the turn's requests. A request opened
+            // outside the turn (an MCP elicitation Codex could not tie to a
+            // turn) stays open and answerable.
+            let ids: Vec<String> = st.requests.keys().cloned().collect();
+            for id in ids {
+                if !em.is_request_open(&id).await
+                    && let Some(open) = st.requests.remove(&id)
+                {
+                    st.by_codex.remove(&open.codex_id);
+                }
+            }
             st.end_turn();
             r
         }
@@ -413,7 +421,18 @@ async fn server_request(
         liveness: Liveness::Live,
         body,
     };
-    shared.emitter.request_opened(request).await?;
+    match shared.emitter.request_opened(request).await {
+        Ok(()) => {}
+        Err(EmitError::Invalid(m)) => {
+            // Never leave Codex waiting on an answer nobody can give.
+            tracing::warn!("codex driver declined a request it could not open: {m}");
+            shared
+                .rpc
+                .respond(&codex_id, Ok(&requests::decline(&answerer)));
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    }
     st.by_codex.insert(codex_id.clone(), id.clone());
     st.requests.insert(id, OpenRequest { codex_id, answerer });
     Ok(())
