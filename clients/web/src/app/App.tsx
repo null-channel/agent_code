@@ -20,7 +20,10 @@ export interface AppOptions {
    * it was served over HTTP(S); pass null to offer none (the desktop shell does).
    */
   readonly pageServer?: { url: string; name: string } | null;
-  /** Servers to offer when this browser knows none yet (for the desktop shell). */
+  /**
+   * Servers to add to the list unless one with the same URL is already known (for the
+   * desktop shell). A known server keeps its stored token.
+   */
   readonly initialServers?: readonly Omit<SavedServer, "id">[];
   /** Opens transports; default WebSocket. Tests pass an in-memory connector. */
   readonly connectorFor?: ConnectorFor;

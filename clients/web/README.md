@@ -1,9 +1,219 @@
 # @agentcode/web
 
-Web UI, served by the server at `/` and wrapped by the desktop app. React, Vite and Tailwind are set up by A5.
+The web UI: React, Vite and Tailwind on `@agentcode/client`. Served by the server at `/`
+and wrapped by the desktop app.
 
-- Owner: work package **A5 (shell), A6 (timeline), A7 (composer and requests), A8 (review, usage, settings)** (see `docs/build-plan.md` and `AGENTS.md`).
-- Governed by: `docs/clients.md` sections 3 and 5.
-- Status: placeholder created by F1. No logic yet.
+- Owners: **A5** (the shell: everything outside `src/features/`), **A6** (`src/features/timeline`),
+  **A7** (`src/features/composer`), **A8** (`src/features/review`). See `docs/build-plan.md`.
+- Governed by: `docs/clients.md` sections 3 to 5, `docs/protocol.md`, `docs/metrics.md` section 1.
 
-Check this package with `just check-pkg @agentcode/web`.
+## Build, run, check
+
+```sh
+pnpm --filter @agentcode/web build     # -> clients/web/dist (hashed assets, relative paths)
+agentcode serve --listen 127.0.0.1:7433 --web clients/web/dist
+
+pnpm --filter @agentcode/web dev       # http://localhost:5173, proxying /ws and /healthz to
+                                       # AGENTCODE_SERVER (default http://127.0.0.1:7433)
+
+just check-pkg web                     # typecheck, Biome, Vitest, driver-name lint
+```
+
+The first load is React plus the app (about 100 kB gzipped). The Markdown renderer and
+the syntax highlighter are separate chunks, loaded when first needed. Routes live in the
+URL hash (`#/s/ses_…`), so any static file server works and nothing in a route is sent to
+a server. No telemetry, no analytics, no error reporting, no fonts or anything else from
+other hosts.
+
+## Layout
+
+```
+src/
+  main.tsx            browser entry: mount(document.getElementById("root"))
+  index.ts            exports for embedding (mount, App, createServices) and the extension types
+  styles.css          Tailwind and the colour tokens (bg, surface, raised, fg, muted, line,
+                      accent, danger, warn, ok), light and dark
+  app/                the shell (A5): frame, router, theme, connections, sidebar, session
+                      route, settings route
+  extensions/         types.ts: the extension points; registry.ts: finds the features
+  common/             shared pieces for every feature (A5); import from "../../common"
+  features/
+    timeline/         A6
+    composer/         A7 (composer and requests)
+    review/           A8 (review, usage, settings)
+  test/               test helpers: fake server, scenario server over fixtures/, renderApp
+```
+
+## Extension points
+
+A feature is a directory `src/features/<id>/` with an `index.ts` (or `index.tsx`) that
+exports `feature`:
+
+```ts
+import { defineFeature } from "../../extensions/types";
+
+export const feature = defineFeature({
+  id: "<id>",                      // must equal the directory name
+  session: { ... },                // slots, tabs and header actions in the session route
+  routes: [ ... ],                 // top-level pages
+  settings: [ ... ],               // pages under Settings
+  sidebar: [ ... ],                // entries in the sidebar
+  global: [ ... ],                 // components mounted once on every route
+});
+```
+
+The registry (`src/extensions/registry.ts`) finds every `src/features/*/index.ts(x)` at
+build time with `import.meta.glob`. Nothing is listed by hand, so **a feature never edits
+a shared file or another feature's files**. It writes only inside its own directory, and
+imports shared pieces from `src/common` and types from `src/extensions/types`. A feature
+does not import from another feature.
+
+### Who owns what
+
+| Directory                           | Owner | Must provide                                                  |
+| ----------------------------------- | ----- | ------------------------------------------------------------- |
+| `src/features/timeline`             | A6    | `session.timeline`                                            |
+| `src/features/composer`             | A7    | `session.composer` and `session.requests`                     |
+| `src/features/review`               | A8    | anything below: tabs, routes, settings pages, sidebar entries |
+| everything else under `clients/web` | A5    |                                                               |
+
+Each directory holds a **working placeholder** today, so the app is usable end to end.
+Replace the placeholder files; keep `index.ts` exporting `feature` with the slots you own
+filled. A slot filled by two features goes to its owner (`SLOT_OWNERS` in the registry),
+with a console warning.
+
+### Session slots and their props
+
+The session route (`#/s/<session id>`) mounts, top to bottom: the header (title, agent,
+status, the six usage numbers, header actions), the tab bar when any feature adds a tab,
+and on the "Conversation" tab the **timeline** (scrolls, fills the space), the
+**requests** (above the composer) and the **composer** (at the bottom).
+
+Every session component receives `SessionFeatureProps`:
+
+| Prop                 | Type                  | What                                                                                                                                                                                                                                   |
+| -------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view`               | `SessionView`         | The session's live, immutable view from the session store: `turns` with their `items`, `orphans`, `requests`, `openRequests`, `runningTurn`, `hasOlder`, `sync`, `usage`, `config`. It changes identity only when its content changes. |
+| `session`            | `Session`             | `view.session`, never null here.                                                                                                                                                                                                       |
+| `capabilities`       | `Capabilities`        | `view.capabilities`, never null here. Show and hide controls from these.                                                                                                                                                               |
+| `call`               | `AgentClient["call"]` | The typed call function: `call("turn/start", { session_id, input })`. Replies about the session update `view` by themselves.                                                                                                           |
+| `client`             | `AgentClient`         | For `client.loadOlder(sessionId)` and other non-call operations.                                                                                                                                                                       |
+| `scopes`             | `Scope[]`             | Without `operate`, hide controls that act.                                                                                                                                                                                             |
+| `serverCapabilities` | `ServerCapabilities`  | `workspace.checkpoints`, `workspace.worktrees`.                                                                                                                                                                                        |
+
+The components mount only after the session's snapshot has arrived. The frame subscribes
+and unsubscribes; a feature never calls `session/subscribe` itself.
+
+```ts
+session: {
+  timeline: Timeline,                       // ComponentType<SessionFeatureProps>
+  requests: RequestCards,
+  composer: Composer,
+  tabs: [{ id: "changes", label: "Changes", order: 10,
+           visible: (p) => p.serverCapabilities.workspace.checkpoints,
+           component: ChangesTab }],         // at #/s/<session>/changes
+  headerActions: [{ id: "fork", component: ForkButton }],   // render null to hide
+}
+```
+
+### Routes
+
+```ts
+routes: [{ path: "/usage/:day", title: "Usage", component: UsagePage }];
+```
+
+`component` receives `RouteProps`: `params` (from `:name` segments, and `*` for a trailing
+`/*`), `connection` (`ConnectionInfo | null`: `client`, `call`, `server` (the
+`initialize` result) and `scopes`; null until connected once) and `serverView` (projects,
+sessions, agents). Paths under `/s/` and `/settings` are the frame's and are refused, as
+is a path another feature already took. Link with `<Link to="/usage">` or
+`navigate("/usage")` from `src/common`.
+
+### Settings pages
+
+```ts
+settings: [{ id: "telemetry", title: "Telemetry", order: 40, component: TelemetryPage }];
+```
+
+Reached at `#/settings/<id>`. `component` receives `SettingsPageProps`: `connection`
+(null while not connected). The frame's own pages, Servers (order 0) and Appearance (10),
+come first; a feature page reusing their ids is dropped.
+
+### Sidebar entries
+
+```ts
+sidebar: [
+  { id: "usage", label: "Usage", icon: "chart", to: "/usage" }, // a link
+  { id: "probe", label: "Check agents", dialog: ProbeDialog }, // or a dialog
+];
+```
+
+A dialog component receives `SidebarDialogProps`: `close`, `connection`, `serverView`.
+Use `Dialog` from `src/common`.
+
+### Global components
+
+```ts
+global: [WaitingRequestsPopover]; // receives GlobalProps: connection, serverView, openSessionId
+```
+
+Mounted once in the frame on every route; render nothing when there is nothing to show.
+
+## Shared pieces (`src/common`)
+
+Import from `src/common/index.ts`:
+
+- Components: `Button`, `IconButton`, `Dialog`, `Menu`, `Tabs`/`TabPanel`, `Tooltip`,
+  `VirtualList` (variable row heights, follows the end, `onReachStart` for paging),
+  `TextField`, `SelectField`, `StatusBadge`/`StatusDot`, `Link`, `cx`.
+- Icons: `Icon` by name, `ToolKindIcon`, `toolKindIcon`, `toolKindLabel` (by `tool.kind`,
+  with a fallback for kinds this version does not know).
+- `Markdown`: for untrusted text (agent output). Raw HTML is dropped, only absolute
+  `http`, `https` and `mailto` links survive (`safeUrl`), links open in a new tab with
+  `noopener noreferrer`, and images are never loaded: they become links. Loaded lazily.
+- `CodeBlock`: plain text at once, highlighted (lowlight, rendered as React elements, no
+  HTML strings) when the highlighter chunk has loaded.
+- Formatting: the six usage numbers and their labels from `@agentcode/client`
+  (`formatUsage`, `usageRows`, `USAGE_LABELS`, `formatCost`, ...) and time
+  (`formatRelativeTime`, `formatDate`, `formatDateTime`, `formatClock`).
+- Hooks: `useClient`, `useConnectionStatus`, `useConnectionInfo`, `useServerView`,
+  `useSessionView(sessionId)`, `useStore(store)`, `useApp`.
+- Capabilities: `hasCapability(caps, name)` / `useCapability(caps, name)` (a boolean is
+  itself, a level is on unless `none`, a list is on unless empty), `supportsPermissionMode`,
+  `hasScope`.
+
+Nothing in the app checks an agent's or a driver's name: controls appear or hide from
+capabilities (`scripts/lint-driver-names.sh` enforces it).
+
+## Connections
+
+Servers (name, WebSocket URL, token) are kept in `localStorage` under
+`agentcode.web.servers.v1`, with one marked current. When the page was served over
+HTTP(S), the page's own origin (`ws(s)://<host>/ws`) is offered first as the server
+`page`. Adding a server takes an address (`host:port`, `http(s)://` or `ws(s)://`; `/ws`
+is added when the path is empty; credentials and query strings are refused) and a token, a
+one-time pairing code (redeemed with `auth/pair/redeem` for a token, which is stored), or
+nothing. The server is checked before it is saved. Tokens go only into `initialize`,
+never into a URL.
+
+The status is always visible: a line in the sidebar (and the top bar on phones), and a
+banner over the main area while not connected, with the reason, the countdown to the next
+attempt, and Retry (and Change token when the server refused).
+
+## Embedding (desktop)
+
+```ts
+import { mount } from "@agentcode/web";
+const unmount = mount(element, {
+  pageServer: null,
+  initialServers: [{ name: "This computer", url: "ws://127.0.0.1:7433/ws", token }],
+  clientInfo: { name: "agentcode.desktop", version, kind: "desktop" },
+});
+```
+
+## Tests
+
+Vitest with Testing Library in jsdom. Every test runs on the in-memory transport; there
+is no network and no browser. `src/test/scenario-server.ts` plays a recorded scenario
+from `fixtures/` to the whole app and checks each call (params included) against the
+recording; `src/test/fake-server.ts` scripts a server by hand.
