@@ -14,7 +14,7 @@ documents, which describe intent.
 | Agents | `ac-driver-codex`, `drivers/claude` with `ac-driver-ext`, `ac-driver-acp`, `ac-agent` with `ac-llm` and `ac-tools` | Built. See "Not verified" below. |
 | Neovim plugin | `clients/nvim` | Built. The first-class client. |
 | Web UI | `clients/web`, `packages/client` | Built. |
-| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Compiles and has unit tests; being launched and packaged now. Until that lands it has never been seen running. |
+| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 14-step automated walk (connect, project, trust, session, streamed reply, approval, revert, settings). Per-user install and uninstall scripts; see its README. Never opened on a real desktop session. |
 | User guide | `docs/guide/` | Written against the code and the real binary. |
 
 About 130,000 lines of Rust, 39,000 of TypeScript and 18,000 of Lua, tests
@@ -37,6 +37,15 @@ included.
   Project trust had its own security reviews in each round that touched it.
 
 ## Not verified
+
+- After the desktop app was merged, the full check was not re-run to the end
+  on the merged tree: the Rust suite stopped on one server test
+  (`telemetry_methods_off_on_and_preview_with_observer_counts` in
+  `crates/ac-server/tests/setup.rs`), which timed out once and then passed
+  three times in a row. It is a timing-dependent test that needs fixing. The
+  merge itself changed only `clients/desktop`.
+- In the desktop app, links in agent output do nothing when clicked (the shell
+  refuses new windows and nothing hands them to the system browser yet).
 
 - **No turn has been run against a real agent.** Codex and Claude are detected
   as installed and ready, but their drivers were tested only on hand-written
