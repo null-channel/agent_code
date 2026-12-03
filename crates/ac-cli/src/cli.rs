@@ -59,8 +59,9 @@ pub enum Command {
     Sessions(SessionsArgs),
     /// List agents.
     Agents(AgentsArgs),
-    /// List projects.
-    Projects,
+    /// List projects; trust, untrust or preview a project's own
+    /// configuration (`.agentcode/`).
+    Projects(ProjectsArgs),
     /// Usage tables and export.
     Usage(UsageArgs),
     /// Telemetry: status, enable, disable, preview, log, reset-id.
@@ -187,6 +188,44 @@ pub struct AgentsArgs {
     /// Check every agent now (install and sign-in state).
     #[arg(long)]
     pub probe: bool,
+    /// Also list the agents this project's own configuration defines, when
+    /// it is trusted: a directory in the project, or a project id.
+    #[arg(long, value_name = "DIR|ID")]
+    pub project: Option<String>,
+}
+
+/// `projects`.
+#[derive(Debug, Clone, Args)]
+pub struct ProjectsArgs {
+    /// What to do (default: list the projects).
+    #[command(subcommand)]
+    pub command: Option<ProjectsCommand>,
+}
+
+/// `projects ...`.
+#[derive(Debug, Clone, Subcommand)]
+pub enum ProjectsCommand {
+    /// Show what the project's own configuration (`.agentcode/`) defines,
+    /// ask, then trust the project so the server loads it.
+    Trust {
+        /// A directory in the project (default: the current directory). It
+        /// is added as a project when no project holds it.
+        path: Option<PathBuf>,
+        /// Trust without asking (needed when standard input is not a
+        /// terminal).
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Stop loading the project's own configuration.
+    Untrust {
+        /// A directory in the project (default: the current directory).
+        path: Option<PathBuf>,
+    },
+    /// Show what trusting the project loads, changing nothing.
+    Config {
+        /// A directory in the project (default: the current directory).
+        path: Option<PathBuf>,
+    },
 }
 
 /// How usage is grouped.

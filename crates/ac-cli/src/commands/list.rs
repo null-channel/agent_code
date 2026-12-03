@@ -1,12 +1,12 @@
-//! `sessions`, `agents`, `projects`.
+//! `sessions` and `agents` (`projects` is in [`super::projects`]).
 
 use std::time::Duration;
 
 use ac_protocol::methods::{
-    AgentList, AgentListParams, AgentProbe, AgentProbeParams, ProjectList, ProjectListParams,
-    ServerInfo, ServerInfoParams, SessionList, SessionListParams,
+    AgentList, AgentListParams, AgentProbe, AgentProbeParams, ServerInfo, ServerInfoParams,
+    SessionList, SessionListParams,
 };
-use ac_protocol::model::{AgentInfo, Availability};
+use ac_protocol::model::{AgentInfo, AgentOrigin, Availability};
 use ac_protocol::{ProjectId, Timestamp};
 
 use super::Ctx;
@@ -82,10 +82,28 @@ fn availability(a: &AgentInfo) -> String {
     }
 }
 
-/// The agent list, probing each agent first when asked.
-pub async fn agent_list(client: &ac_client::Client, probe: bool) -> CliResult<Vec<AgentInfo>> {
+/// Where an agent comes from, for a table.
+pub fn origin(a: &AgentInfo) -> String {
+    match &a.origin {
+        Some(AgentOrigin::BuiltIn) => "built in".to_owned(),
+        Some(AgentOrigin::User) => "your config".to_owned(),
+        Some(AgentOrigin::Project) => "project".to_owned(),
+        Some(AgentOrigin::Unknown(s)) => s.clone(),
+        None => "-".to_owned(),
+    }
+}
+
+/// The agent list (as `project` sees it, when given), probing each agent
+/// first when asked.
+pub async fn agent_list(
+    client: &ac_client::Client,
+    probe: bool,
+    project: Option<&ProjectId>,
+) -> CliResult<Vec<AgentInfo>> {
     let mut agents = client
-        .call::<AgentList>(AgentListParams::default())
+        .call::<AgentList>(AgentListParams {
+            project_id: project.cloned(),
+        })
         .await?
         .agents;
     if probe {
@@ -93,7 +111,7 @@ pub async fn agent_list(client: &ac_client::Client, probe: bool) -> CliResult<Ve
             let r = client
                 .call::<AgentProbe>(AgentProbeParams {
                     agent_id: a.id.clone(),
-                    project_id: None,
+                    project_id: project.cloned(),
                 })
                 .await?;
             *a = r.agent;
@@ -124,6 +142,7 @@ fn unprobed(agents: &[AgentInfo]) -> bool {
 async fn after_first_probes(
     client: &ac_client::Client,
     mut agents: Vec<AgentInfo>,
+    project: Option<&ProjectId>,
 ) -> CliResult<Vec<AgentInfo>> {
     if !unprobed(&agents) {
         return Ok(agents);
@@ -139,7 +158,9 @@ async fn after_first_probes(
     while unprobed(&agents) && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(FIRST_PROBES_POLL).await;
         agents = client
-            .call::<AgentList>(AgentListParams::default())
+            .call::<AgentList>(AgentListParams {
+                project_id: project.cloned(),
+            })
             .await?
             .agents;
     }
@@ -149,14 +170,18 @@ async fn after_first_probes(
 /// `agentcode agents`.
 pub async fn agents(ctx: &Ctx, args: AgentsArgs) -> CliResult {
     let client = ctx.client().await?;
-    let mut agents = agent_list(&client, args.probe).await?;
+    let project = match &args.project {
+        Some(v) => Some(super::projects::named(&client, v).await?.id),
+        None => None,
+    };
+    let mut agents = agent_list(&client, args.probe, project.as_ref()).await?;
     if !args.probe {
-        agents = after_first_probes(&client, agents).await?;
+        agents = after_first_probes(&client, agents, project.as_ref()).await?;
     }
     if ctx.json() {
         return print_json(&agents);
     }
-    let mut t = Table::new(["ID", "NAME", "DRIVER", "STATE", "NOTES"]);
+    let mut t = Table::new(["ID", "NAME", "DRIVER", "ORIGIN", "STATE", "NOTES"]);
     for a in &agents {
         let notes = match a.permission_rules_enforced {
             Some(false) => "permission rules not enforced by this driver",
@@ -166,31 +191,10 @@ pub async fn agents(ctx: &Ctx, args: AgentsArgs) -> CliResult {
             a.id.to_string(),
             a.name.clone(),
             a.driver.to_string(),
+            origin(a),
             availability(a),
             notes.to_owned(),
         ]);
     }
     t.print_or("No agents.")
-}
-
-/// `agentcode projects`.
-pub async fn projects(ctx: &Ctx) -> CliResult {
-    let client = ctx.client().await?;
-    let projects = client
-        .call::<ProjectList>(ProjectListParams {})
-        .await?
-        .projects;
-    if ctx.json() {
-        return print_json(&projects);
-    }
-    let mut t = Table::new(["ID", "NAME", "GIT", "ROOT"]);
-    for p in &projects {
-        t.row([
-            p.id.to_string(),
-            p.name.clone(),
-            if p.git { "yes" } else { "no" }.to_owned(),
-            p.root.clone(),
-        ]);
-    }
-    t.print_or("No projects.")
 }

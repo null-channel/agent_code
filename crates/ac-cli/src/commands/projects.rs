@@ -1,0 +1,236 @@
+//! `agentcode projects`: the list, and trusting a project's own
+//! configuration (`.agentcode/config.toml`, `.agentcode/agents/*.md`).
+//!
+//! - `projects` lists projects, with whether each is trusted and has its own
+//!   configuration.
+//! - `projects trust [PATH]` shows what trusting loads (the server reads the
+//!   files; nothing runs), asks with No as the default, then trusts.
+//!   `--yes` skips the question; without a terminal on standard input and
+//!   without `--yes` it refuses. A directory no project holds is added.
+//! - `projects untrust [PATH]` stops loading the files.
+//! - `projects config [PATH]` shows the same preview and changes nothing.
+
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
+
+use ac_client::Client;
+use ac_protocol::ProjectId;
+use ac_protocol::methods::{
+    ProjectAdd, ProjectAddParams, ProjectConfig, ProjectConfigParams, ProjectConfigResult,
+    ProjectList, ProjectListParams, ProjectTrust, ProjectTrustParams,
+};
+use ac_protocol::model::Project;
+use serde_json::json;
+
+use super::Ctx;
+use super::preview::render;
+use crate::cli::{ProjectsArgs, ProjectsCommand};
+use crate::error::{CliError, CliResult, EXIT_NEEDS_INPUT};
+use crate::output::{Table, print_json, println_out};
+
+/// `agentcode projects ...`.
+pub async fn projects(ctx: &Ctx, args: ProjectsArgs) -> CliResult {
+    match args.command {
+        None => list(ctx).await,
+        Some(ProjectsCommand::Trust { path, yes }) => trust(ctx, path, yes).await,
+        Some(ProjectsCommand::Untrust { path }) => untrust(ctx, path).await,
+        Some(ProjectsCommand::Config { path }) => config(ctx, path).await,
+    }
+}
+
+fn yes_no(b: bool) -> String {
+    if b { "yes" } else { "no" }.to_owned()
+}
+
+async fn list(ctx: &Ctx) -> CliResult {
+    let client = ctx.client().await?;
+    let projects = all(&client).await?;
+    if ctx.json() {
+        return print_json(&projects);
+    }
+    let mut t = Table::new(["ID", "NAME", "GIT", "TRUSTED", "OWN CONFIG", "ROOT"]);
+    for p in &projects {
+        t.row([
+            p.id.to_string(),
+            p.name.clone(),
+            yes_no(p.git),
+            yes_no(p.trusted),
+            yes_no(p.local_config),
+            p.root.clone(),
+        ]);
+    }
+    t.print_or("No projects.")
+}
+
+async fn all(client: &Client) -> CliResult<Vec<Project>> {
+    Ok(client
+        .call::<ProjectList>(ProjectListParams {})
+        .await?
+        .projects)
+}
+
+/// `path` (default: the current directory), resolved.
+pub fn directory(path: Option<&Path>) -> CliResult<PathBuf> {
+    let dir = match path {
+        Some(p) => p.to_path_buf(),
+        None => std::env::current_dir()?,
+    };
+    dir.canonicalize()
+        .map_err(|e| CliError::new(format!("{}: {e}", dir.display())))
+}
+
+/// The project holding `dir` (the one with the longest root), if any.
+pub async fn holding(client: &Client, dir: &Path) -> CliResult<Option<Project>> {
+    Ok(all(client)
+        .await?
+        .into_iter()
+        .filter(|p| dir.starts_with(Path::new(&p.root)))
+        .max_by_key(|p| p.root.len()))
+}
+
+/// The project holding `dir`, adding `dir` as a project when none does.
+pub async fn holding_or_added(client: &Client, dir: &Path) -> CliResult<Project> {
+    if let Some(p) = holding(client, dir).await? {
+        return Ok(p);
+    }
+    Ok(client
+        .call::<ProjectAdd>(ProjectAddParams {
+            root: dir.to_string_lossy().into_owned(),
+            name: None,
+            idempotency_key: None,
+        })
+        .await?
+        .project)
+}
+
+/// The project a `--project` value names: a project id, or a directory in
+/// a project.
+pub async fn named(client: &Client, value: &str) -> CliResult<Project> {
+    if let Ok(id) = ProjectId::parse(value)
+        && let Some(p) = all(client).await?.into_iter().find(|p| p.id == id)
+    {
+        return Ok(p);
+    }
+    let dir = directory(Some(Path::new(value)))?;
+    holding(client, &dir).await?.ok_or_else(|| no_project(&dir))
+}
+
+fn no_project(dir: &Path) -> CliError {
+    CliError::new(format!(
+        "no project holds {}; `agentcode projects trust {}` adds it (showing what it would load first)",
+        dir.display(),
+        dir.display()
+    ))
+}
+
+async fn preview(client: &Client, project: &Project) -> CliResult<ProjectConfigResult> {
+    Ok(client
+        .call::<ProjectConfig>(ProjectConfigParams {
+            project_id: project.id.clone(),
+        })
+        .await?)
+}
+
+async fn set_trusted(client: &Client, project: &Project, trusted: bool) -> CliResult<Project> {
+    Ok(client
+        .call::<ProjectTrust>(ProjectTrustParams {
+            project_id: project.id.clone(),
+            trusted,
+            idempotency_key: None,
+        })
+        .await?
+        .project)
+}
+
+async fn config(ctx: &Ctx, path: Option<PathBuf>) -> CliResult {
+    let dir = directory(path.as_deref())?;
+    let client = ctx.client().await?;
+    let project = holding(&client, &dir)
+        .await?
+        .ok_or_else(|| no_project(&dir))?;
+    let r = preview(&client, &project).await?;
+    if ctx.json() {
+        return print_json(&json!({"project": project, "config": r}));
+    }
+    println_out(&render(&project, &r))
+}
+
+const QUESTION: &str = "\nTrusting this project lets the files above define agents, the commands \
+the server runs for them, their permission rules and MCP servers, for this project. Trust stays \
+until you run `agentcode projects untrust`.\n\nTrust this project? [y/N] ";
+
+async fn ask() -> CliResult<bool> {
+    eprint!("{QUESTION}");
+    let line = tokio::task::spawn_blocking(|| {
+        let mut s = String::new();
+        std::io::stdin().read_line(&mut s).map(|_| s)
+    })
+    .await
+    .map_err(|e| CliError::new(e.to_string()))??;
+    Ok(matches!(
+        line.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
+}
+
+async fn trust(ctx: &Ctx, path: Option<PathBuf>, yes: bool) -> CliResult {
+    let dir = directory(path.as_deref())?;
+    let client = ctx.client().await?;
+    let project = holding_or_added(&client, &dir).await?;
+    let r = preview(&client, &project).await?;
+    let shown = render(&project, &r);
+    if ctx.json() {
+        if !yes && !r.trusted {
+            return Err(CliError::with_code(
+                "not trusting without --yes: --json prints no question",
+                EXIT_NEEDS_INPUT,
+            ));
+        }
+    } else {
+        println_out(&shown)?;
+    }
+    if r.trusted {
+        if ctx.json() {
+            return print_json(&json!({"project": project, "config": r, "changed": false}));
+        }
+        return println_out("\nThe project is already trusted.");
+    }
+    if !yes {
+        if !std::io::stdin().is_terminal() {
+            return Err(CliError::with_code(
+                "not trusting: there is no terminal to confirm on; read the above and run \
+                 `agentcode projects trust --yes` to trust without asking",
+                EXIT_NEEDS_INPUT,
+            ));
+        }
+        if !ask().await? {
+            return println_out("Not trusted. The project's own configuration stays ignored.");
+        }
+    }
+    let project = set_trusted(&client, &project, true).await?;
+    if ctx.json() {
+        return print_json(&json!({"project": project, "config": r, "changed": true}));
+    }
+    println_out("Trusted. The server now loads this project's own configuration.")
+}
+
+async fn untrust(ctx: &Ctx, path: Option<PathBuf>) -> CliResult {
+    let dir = directory(path.as_deref())?;
+    let client = ctx.client().await?;
+    let project = holding(&client, &dir)
+        .await?
+        .ok_or_else(|| no_project(&dir))?;
+    let changed = project.trusted;
+    let project = set_trusted(&client, &project, false).await?;
+    if ctx.json() {
+        return print_json(&json!({"project": project, "changed": changed}));
+    }
+    if changed {
+        println_out(
+            "No longer trusted. The project's own configuration is ignored; sessions on its agents \
+             finish a running turn and then stop.",
+        )
+    } else {
+        println_out("The project was not trusted; nothing changed.")
+    }
+}

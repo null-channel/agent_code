@@ -4,6 +4,7 @@
 
 pub mod built;
 pub mod listen;
+pub mod project_native;
 pub mod registry;
 mod web;
 
@@ -152,6 +153,7 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
     setup.catalog = Some(Arc::new(catalog));
     setup.rule_enforcing = drivers.rule_enforcing;
     setup.default_agents = drivers.default_agents;
+    setup.project_drivers = Some(drivers.project_drivers.clone());
     // Accept connections at once; interrupted sessions are repaired in the
     // background and wait until they are.
     setup.background_repair = true;
