@@ -1,186 +1,242 @@
-// PLACEHOLDER timeline, to be replaced by work package A6. A plain list of every held item
-// by turn: enough to use the app end to end and to show how a feature reads the session
-// view. A6 owns this directory and replaces it with item rendering by kind, streaming and
-// virtualisation (see `VirtualList` in common).
+// The timeline: a session's turns and items, in order, in the shared virtualised list.
+//
+// - Rows come from the session view through `RowBuilder`, which reuses the rows of
+//   unchanged turns and items, and each row is memoised: a streaming delta re-renders the
+//   item it grows and nothing else.
+// - The list follows the end while the person is there; scrolled up, it stays put and a
+//   control jumps back down.
+// - With older history on the server, reaching the top loads the next page, keeping the
+//   person's place.
+// - Open requests are answered on cards drawn by another feature above the composer; the
+//   timeline marks where they sit and records answered ones in place.
 
-import type { AnyItem, ContentBlock, Item, ToolContent, UnknownVariant } from "@agentcode/protocol";
-import { isKnownContentBlock, isKnownItem, isKnownToolContent } from "@agentcode/protocol";
-import { useState } from "react";
-import { CodeBlock } from "../../common/code/CodeBlock";
-import { Button } from "../../common/components/Button";
-import { ToolKindIcon, toolKindLabel } from "../../common/icons/icons";
-import { Markdown } from "../../common/markdown/Markdown";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Button, VirtualList } from "../../common";
 import type { SessionFeatureProps } from "../../extensions/types";
+import { type ListRow, type OlderState, RowView } from "./RowView";
+import { RowBuilder } from "./rows";
+import { scrollerOf, useAtEnd, useKeepPlace } from "./scroll";
+import { FullItemStore, TimelineContext, type TimelineState, ToggleStore } from "./state";
 
-export function Timeline({ view, client, session }: SessionFeatureProps) {
-  const [loading, setLoading] = useState(false);
-  const empty = view.turns.length === 0 && view.orphans.length === 0;
+const NO_TURNS: ReadonlySet<string> = new Set();
+
+/** A row's first guess at its height before it is measured, in px. */
+const ESTIMATED_ROW = 72;
+
+export function Timeline({ view, call, client, session }: SessionFeatureProps) {
+  const sessionId = session.id;
+  const [openUndone, setOpenUndone] = useState<ReadonlySet<string>>(NO_TURNS);
+  const [olderOf, setOlder] = useState<{ id: string; state: OlderState }>({
+    id: sessionId,
+    state: "idle",
+  });
+  const older = olderOf.id === sessionId ? olderOf.state : "idle";
+
+  // Per session: the row cache, opened parts, paging, items fetched in full.
+  const perSession = useMemo(
+    () => ({
+      id: sessionId,
+      builder: new RowBuilder(),
+      toggles: new ToggleStore(),
+      paging: { hasOlder: false, busy: false, failed: false, loaded: 0, checked: 0 },
+    }),
+    [sessionId],
+  );
+  const full = useMemo(() => new FullItemStore(call, sessionId), [call, sessionId]);
+
+  const rows = useMemo(
+    () => perSession.builder.build(view, openUndone),
+    [perSession, view, openUndone],
+  );
+  const list = useMemo<readonly ListRow[]>(
+    () => (view.hasOlder ? [{ type: "older", key: "older", state: older }, ...rows] : rows),
+    [view.hasOlder, older, rows],
+  );
+
+  // Paging: one page at a time; a failure waits for the person to try again.
+  const paging = perSession.paging;
+  paging.hasOlder = view.hasOlder;
+  const loadOlder = useCallback(() => {
+    const p = paging;
+    if (!p.hasOlder || p.busy) return;
+    p.busy = true;
+    p.failed = false;
+    setOlder({ id: sessionId, state: "loading" });
+    client.loadOlder(sessionId).then(
+      (more) => {
+        p.busy = false;
+        // False: nothing older after all; do not ask again by itself.
+        if (more) p.loaded += 1;
+        setOlder({ id: sessionId, state: "idle" });
+      },
+      () => {
+        p.busy = false;
+        p.failed = true;
+        setOlder({ id: sessionId, state: "failed" });
+      },
+    );
+  }, [client, sessionId, paging]);
+  const onReachStart = useCallback(() => {
+    if (!paging.failed) loadOlder();
+  }, [loadOlder, paging]);
+
+  const setUndoneOpen = useCallback((turnId: string, open: boolean) => {
+    setOpenUndone((prev) => {
+      if (prev.has(turnId) === open) return prev;
+      const next = new Set(prev);
+      if (open) next.add(turnId);
+      else next.delete(turnId);
+      return next;
+    });
+  }, []);
+
+  const state = useMemo<TimelineState>(
+    () => ({ toggles: perSession.toggles, full, setUndoneOpen, loadOlder }),
+    [perSession, full, setUndoneOpen, loadOlder],
+  );
+
+  const wrapper = useRef<HTMLDivElement>(null);
+  const hasLayout = useHasLayout(wrapper);
+  const { atEnd, atEndRef, jumpToEnd } = useAtEnd(wrapper, hasLayout);
+  const firstContent = list.find((r) => r.type !== "older")?.key;
+  useKeepPlace(wrapper, `${list[0]?.key}|${firstContent}`, atEndRef);
+
+  // After a page has arrived: when the top is still within a screen (everything fits, or
+  // the person kept scrolling up), load the next one.
+  useEffect(() => {
+    if (older !== "idle" || paging.checked === paging.loaded) return;
+    paging.checked = paging.loaded;
+    const el = scrollerOf(wrapper.current);
+    // Only with a layout: a hidden timeline does not page through all its history.
+    if (el !== null && el.clientHeight > 0 && el.scrollTop < el.clientHeight) loadOlder();
+  });
+
+  const running = view.runningTurn !== null;
+
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4" data-testid="timeline">
-      {view.hasOlder ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={loading}
-          onClick={() => {
-            setLoading(true);
-            client.loadOlder(session.id).finally(() => setLoading(false));
-          }}
-        >
-          {loading ? "Loading…" : "Load earlier"}
-        </Button>
-      ) : null}
-      {empty ? <p className="text-sm text-muted">No turns yet. Send a prompt to start.</p> : null}
-      {view.orphans.map((g) => (
-        <ol key={g.turnId} className="flex flex-col gap-3">
-          {g.items.map((item) => (
-            <ItemRow key={item.id} item={item} />
-          ))}
-        </ol>
+    <TimelineContext.Provider value={state}>
+      <div
+        ref={wrapper}
+        className="relative h-full min-h-0"
+        data-testid="timeline"
+        data-session={sessionId}
+        data-virtual={hasLayout ? "" : undefined}
+      >
+        {hasLayout ? (
+          <VirtualList
+            items={list}
+            getKey={rowKey}
+            renderItem={renderRow}
+            estimateSize={ESTIMATED_ROW}
+            follow
+            onReachStart={onReachStart}
+            overscan={8}
+            label="Conversation"
+            className="h-full pb-4"
+            initialRect={INITIAL_RECT}
+          />
+        ) : (
+          <FlatList rows={list} atEndRef={atEndRef} />
+        )}
+        {atEnd ? null : (
+          <JumpToEnd onClick={jumpToEnd}>
+            {running ? "Jump to latest (live)" : "Jump to latest"}
+          </JumpToEnd>
+        )}
+      </div>
+    </TimelineContext.Provider>
+  );
+}
+
+const INITIAL_RECT = { width: 800, height: 800 };
+
+/** Rows shown without a virtualiser: the newest ones (see `FlatList`). */
+const FLAT_LIMIT = 200;
+
+/**
+ * True once the timeline has a height. Without one (a hidden tab, a page without layout)
+ * the virtualiser has no viewport and would show no rows at all.
+ */
+function useHasLayout(wrapper: RefObject<HTMLElement | null>): boolean {
+  const [has, setHas] = useState(true);
+  useLayoutEffect(() => {
+    const el = wrapper.current;
+    if (el === null) return;
+    const check = () => setHas(el.clientHeight > 0);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [wrapper]);
+  return has;
+}
+
+/**
+ * The newest rows in a plain scrolling list, for a timeline without a height: bounded, so a
+ * long session stays cheap, and the "load earlier" row stays on top.
+ */
+function FlatList({
+  rows,
+  atEndRef,
+}: {
+  readonly rows: readonly ListRow[];
+  readonly atEndRef: RefObject<boolean>;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const shown = useMemo(() => {
+    if (rows.length <= FLAT_LIMIT) return rows;
+    const top = rows[0]?.type === "older" ? [rows[0]] : [];
+    return [...top, ...rows.slice(-FLAT_LIMIT)];
+  }, [rows]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el !== null && atEndRef.current && shown.length > 0) el.scrollTop = el.scrollHeight;
+  }, [shown, atEndRef]);
+  return (
+    <section ref={ref} aria-label="Conversation" className="h-full overflow-y-auto pb-4">
+      {shown.map((row) => (
+        <RowView key={row.key} row={row} />
       ))}
-      {view.turns.map(({ turn, items }) => (
-        <section
-          key={turn.id}
-          aria-label={`Turn ${turn.index + 1}`}
-          data-turn-status={turn.status}
-          className={turn.rewound_at ? "opacity-50" : undefined}
-        >
-          {turn.rewound_at ? <p className="mb-1 text-xs text-muted">Undone</p> : null}
-          <ol className="flex flex-col gap-3">
-            {items.map((item) => (
-              <ItemRow key={item.id} item={item} />
-            ))}
-          </ol>
-          {turn.status === "failed" || turn.status === "interrupted" ? (
-            <p className="mt-2 text-xs text-danger">Turn {turn.status}</p>
-          ) : null}
-        </section>
-      ))}
+    </section>
+  );
+}
+
+function rowKey(row: ListRow): string {
+  return row.key;
+}
+
+function renderRow(row: ListRow): ReactNode {
+  return <RowView row={row} />;
+}
+
+function JumpToEnd({
+  onClick,
+  children,
+}: {
+  readonly onClick: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="pointer-events-none absolute right-0 bottom-3 left-0 flex justify-center">
+      <Button
+        size="sm"
+        variant="secondary"
+        icon="chevronDown"
+        className="pointer-events-auto shadow-md"
+        onClick={onClick}
+      >
+        {children}
+      </Button>
     </div>
   );
-}
-
-function ItemRow({ item }: { item: AnyItem }) {
-  return (
-    <li className="min-w-0" data-item-kind={item.kind} data-item-status={item.status}>
-      {isKnownItem(item) ? (
-        <KnownItem item={item} />
-      ) : (
-        <p className="rounded border border-dashed border-line px-2 py-1 text-xs text-muted">
-          Unsupported item ({item.kind})
-        </p>
-      )}
-    </li>
-  );
-}
-
-function KnownItem({ item }: { item: Item }) {
-  switch (item.kind) {
-    case "user_message":
-      return (
-        <div className="ml-auto max-w-[85%] rounded-lg bg-raised px-3 py-2 text-sm">
-          {item.content.map((b, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: content blocks have no ids.
-            <UserBlock key={i} block={b} />
-          ))}
-        </div>
-      );
-    case "agent_message":
-      return <Markdown text={item.text} className="text-sm" />;
-    case "reasoning":
-      return (
-        <p className="border-l-2 border-line pl-3 text-xs whitespace-pre-wrap text-muted italic">
-          {item.text}
-        </p>
-      );
-    case "tool_call":
-      return (
-        <div className="rounded-md border border-line bg-surface px-3 py-2 text-sm">
-          <p className="flex items-center gap-2">
-            <ToolKindIcon kind={item.tool.kind} />
-            <span className="font-medium">{toolKindLabel(item.tool.kind)}</span>
-            <span className="min-w-0 flex-1 truncate">{item.tool.title ?? item.tool.name}</span>
-            <span className="text-xs text-muted">{item.status}</span>
-          </p>
-          {item.content.map((c, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: content blocks have no ids.
-            <ToolBlock key={i} block={c} />
-          ))}
-        </div>
-      );
-    case "plan":
-      return (
-        <ul className="rounded-md border border-line px-3 py-2 text-sm">
-          {item.entries.map((e, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: plan entries have no ids.
-            <li key={i} data-plan-status={e.status}>
-              [{e.status === "completed" ? "x" : e.status === "in_progress" ? "~" : " "}] {e.text}
-            </li>
-          ))}
-        </ul>
-      );
-    case "notice":
-      return (
-        <p
-          className={
-            item.level === "error"
-              ? "text-xs text-danger"
-              : item.level === "warning"
-                ? "text-xs text-warn"
-                : "text-xs text-muted"
-          }
-        >
-          {item.text}
-        </p>
-      );
-    default:
-      return null;
-  }
-}
-
-function UserBlock({ block }: { block: ContentBlock | UnknownVariant<"type"> }) {
-  if (!isKnownContentBlock(block)) return <p className="text-muted">[{block.type}]</p>;
-  switch (block.type) {
-    case "text":
-      return <p className="whitespace-pre-wrap">{block.text}</p>;
-    case "file":
-      return <p className="font-mono text-xs">File: {block.path}</p>;
-    case "selection":
-      return <CodeBlock code={block.text} noCopy />;
-    case "image":
-      return <p className="text-xs text-muted">[Image, {block.media_type}]</p>;
-    case "diagnostics":
-      return <p className="font-mono text-xs">Diagnostics: {block.path}</p>;
-    default:
-      return null;
-  }
-}
-
-function ToolBlock({ block }: { block: ToolContent | UnknownVariant<"type"> }) {
-  if (!isKnownToolContent(block)) return null;
-  switch (block.type) {
-    case "text":
-      return <p className="mt-1 text-xs whitespace-pre-wrap">{block.text}</p>;
-    case "diff":
-      return (
-        <div className="mt-2">
-          <p className="font-mono text-xs">
-            {block.path} +{block.added} -{block.removed}
-          </p>
-          <CodeBlock code={block.unified} language="diff" />
-        </div>
-      );
-    case "terminal":
-      return (
-        <div className="mt-2">
-          <p className="font-mono text-xs">$ {block.command}</p>
-          <CodeBlock code={block.output} noCopy />
-          {block.exit_code !== undefined && block.exit_code !== null ? (
-            <p className="text-xs text-muted">exit {block.exit_code}</p>
-          ) : null}
-        </div>
-      );
-    default:
-      return null;
-  }
 }

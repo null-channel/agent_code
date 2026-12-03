@@ -1,5 +1,6 @@
-// Feature: the timeline. Owned by work package A6. This directory holds a PLACEHOLDER that
-// A6 replaces; keep exporting `feature` with `session.timeline` filled.
+// Feature: the timeline (work package A6). Fills the session route's `timeline` slot: the
+// session's turns and items by kind, streamed in place, virtualised, paging older history
+// as the person scrolls up. See Timeline.tsx.
 
 import { defineFeature } from "../../extensions/types";
 import { Timeline } from "./Timeline";
