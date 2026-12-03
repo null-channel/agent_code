@@ -34,8 +34,10 @@ fn systemd_dir() -> CliResult<PathBuf> {
     Ok(base.join("systemd/user"))
 }
 
-/// Quotes a value for a systemd unit line.
+/// Quotes a value for a systemd unit line. `%` starts a specifier in
+/// every setting and is doubled.
 fn systemd_quote(s: &str) -> String {
+    let s = &s.replace('%', "%%");
     if s.chars()
         .any(|c| c.is_whitespace() || c == '"' || c == '\\')
     {
@@ -50,7 +52,8 @@ pub fn systemd_unit(exe: &Path, path_env: Option<&str>) -> String {
     let mut s = String::from("[Unit]\nDescription=agentcode server\n\n[Service]\n");
     s.push_str(&format!(
         "ExecStart={} serve\n",
-        systemd_quote(&exe.to_string_lossy())
+        // ExecStart also expands `$VAR`.
+        systemd_quote(&exe.to_string_lossy()).replace('$', "$$")
     ));
     if let Some(p) = path_env {
         s.push_str(&format!(
@@ -188,6 +191,12 @@ mod tests {
         );
         assert!(u.contains("Environment=PATH=/usr/bin:/bin\n"), "{u}");
         assert!(u.contains("WantedBy=default.target"));
+        let odd = systemd_unit(Path::new("/opt/100%/$HOME/agentcode"), Some("/a%b"));
+        assert!(
+            odd.contains("ExecStart=/opt/100%%/$$HOME/agentcode serve\n"),
+            "{odd}"
+        );
+        assert!(odd.contains("Environment=PATH=/a%%b\n"), "{odd}");
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //! as a project when none does), creates a session with the chosen agent,
 //! sends the prompt and prints the agent's text as it streams, or every
 //! event as a JSON line with `--json`. The exit status says how the turn
-//! ended: 0 completed, 1 failed, 130 interrupted, 3 when the agent waited
+//! ended: 0 completed, 1 failed, 130 interrupted (Ctrl-C interrupts the
+//! turn on the server and waits for it to end), 3 when the agent waited
 //! for an answer that no flag gave.
 
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use ac_protocol::model::{
 };
 use ac_protocol::sync::SessionSubscribeResult;
 use ac_protocol::{AgentId, SessionId};
+use tokio::signal::unix::SignalKind;
 
 use super::Ctx;
 use crate::cli::RunArgs;
@@ -73,6 +75,11 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
         })
         .await?;
 
+    // Ctrl-C interrupts the turn on the server (the agent would otherwise
+    // keep working after this program is gone); a second one exits now.
+    let mut sigint = tokio::signal::unix::signal(SignalKind::interrupt())?;
+    let mut interrupting = false;
+
     let mut printer = Printer::new(ctx.json());
     let mut runner = Runner {
         client: &client,
@@ -80,7 +87,26 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
         args: &args,
         stopped: None,
     };
-    while let Some(update) = sub.next().await {
+    loop {
+        let update = tokio::select! {
+            u = sub.next() => u,
+            _ = sigint.recv() => {
+                if interrupting {
+                    return Err(CliError::with_code(
+                        "stopped waiting; the turn may still be ending on the server",
+                        EXIT_INTERRUPTED,
+                    ));
+                }
+                interrupting = true;
+                eprintln!("agentcode: interrupting the turn (Ctrl-C again to stop waiting)");
+                // The turn may have just ended; its completion still comes.
+                if let Err(e) = runner.interrupt().await {
+                    eprintln!("agentcode: {}", e.message);
+                }
+                continue;
+            }
+        };
+        let Some(update) = update else { break };
         match update {
             SessionUpdate::Synced(SessionSubscribeResult::Snapshot(s)) => {
                 for r in s
@@ -123,6 +149,17 @@ struct Runner<'a> {
 }
 
 impl Runner<'_> {
+    /// Asks the server to interrupt the turn.
+    async fn interrupt(&self) -> CliResult {
+        self.client
+            .call::<TurnInterrupt>(TurnInterruptParams {
+                session_id: self.session_id.clone(),
+                idempotency_key: None,
+            })
+            .await?;
+        Ok(())
+    }
+
     /// Handles one event; the finished turn when it was the last one.
     async fn on_event(&mut self, ev: &Event, printer: &mut Printer) -> CliResult<Option<Turn>> {
         printer.event(ev)?;
@@ -153,12 +190,7 @@ impl Runner<'_> {
             }
             Decision::Stop(why) => {
                 self.stopped = Some(why);
-                self.client
-                    .call::<TurnInterrupt>(TurnInterruptParams {
-                        session_id: self.session_id.clone(),
-                        idempotency_key: None,
-                    })
-                    .await?;
+                self.interrupt().await?;
             }
         }
         Ok(())

@@ -97,10 +97,12 @@ pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
         .create(dir)
 }
 
-/// Writes a file with mode 0600 (replacing it).
+/// Writes a file with mode 0600 (replacing it). An existing file is made
+/// 0600 before anything is written to it: the mode given to `open` only
+/// applies to a file it creates.
 pub fn write_private_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         create_private_dir(parent)?;
     }
@@ -110,6 +112,7 @@ pub fn write_private_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
         .truncate(true)
         .mode(0o600)
         .open(path)?;
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     f.write_all(contents)?;
     f.sync_all()
 }
@@ -128,5 +131,18 @@ mod tests {
         assert_eq!(d.start_lock(), Path::new("/run/a/agentcode.sock.start"));
         assert_eq!(d.pid_file(), Path::new("/run/a/agentcode.sock.pid"));
         assert_eq!(d.servers_file(), Path::new("/c/servers.toml"));
+    }
+
+    #[test]
+    fn private_files_are_private_even_when_they_existed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("token");
+        std::fs::write(&f, "old").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private_file(&f, b"act_secret\n").unwrap();
+        let mode = std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "act_secret\n");
     }
 }

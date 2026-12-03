@@ -84,6 +84,46 @@ fn run_answers_permission_requests_by_policy_or_stops() {
 }
 
 #[test]
+fn ctrl_c_interrupts_the_turn_on_the_server() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let mut env = Env::new();
+    env.serve(&[]);
+    let mut child = env
+        .cmd([
+            "run",
+            "--agent",
+            "mock",
+            r#"script-json: {"steps": [{"op": "message", "text": "started"}, {"op": "sleep", "ms": 20000}, {"op": "message", "text": "too late"}]}"#,
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    out.read_line(&mut line).unwrap();
+    assert_eq!(line.trim(), "started");
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(child.id() as i32),
+        nix::sys::signal::Signal::SIGINT,
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let status = child.wait().unwrap();
+    let mut rest = String::new();
+    std::io::Read::read_to_string(&mut out, &mut rest).unwrap();
+    assert_eq!(status.code(), Some(130), "{rest}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert!(!rest.contains("too late"), "{rest}");
+
+    // The turn ended on the server too: the session is idle again.
+    let sessions = ok_json(&env.run(["--json", "sessions"]));
+    assert_eq!(sessions[0]["status"], "idle", "{sessions}");
+}
+
+#[test]
 fn listing_commands_and_usage_after_a_turn() {
     let mut env = Env::new();
     env.serve(&[]);
