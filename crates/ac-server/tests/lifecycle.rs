@@ -276,3 +276,50 @@ async fn agents_are_listed_and_probed() {
         .unwrap_err();
     assert_eq!(err.rpc().unwrap().code, ErrorCode::NOT_FOUND);
 }
+
+#[derive(Default)]
+struct Counts(std::sync::Mutex<Vec<String>>);
+
+impl ac_server::Observer for Counts {
+    fn session_started(&self, driver: &ac_protocol::DriverKind) {
+        self.0.lock().unwrap().push(format!("started:{driver}"));
+    }
+    fn turn_finished(&self, driver: &ac_protocol::DriverKind, status: &TurnStatus) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("turn:{driver}:{status}"));
+    }
+    fn client_connected(&self, kind: &ac_protocol::model::ClientKind) {
+        self.0.lock().unwrap().push(format!("client:{kind}"));
+    }
+    fn driver_crash(&self, driver: &ac_protocol::DriverKind) {
+        self.0.lock().unwrap().push(format!("crash:{driver}"));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_observer_sees_counts_by_kind() {
+    let counts = std::sync::Arc::new(Counts::default());
+    let ts = TestServer::builder()
+        .observer(counts.clone())
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &s.id, None).await;
+    run_turn(&mut c, &s.id, "hi").await;
+    run_turn(&mut c, &s.id, "script: fatal").await;
+    let seen = counts.0.lock().unwrap().clone();
+    assert_eq!(
+        seen,
+        vec![
+            "client:other",
+            "started:mock",
+            "turn:mock:completed",
+            "crash:mock",
+            "turn:mock:failed"
+        ]
+    );
+}

@@ -300,3 +300,90 @@ fn try_merge(queue: &mut VecDeque<Entry>, sid: &SessionId, e: &Event) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ac_protocol::events::ItemDeltaData;
+    use ac_protocol::model::DeltaChannel;
+    use ac_protocol::{Timestamp, TurnId};
+
+    use super::*;
+    use crate::services::NoopObserver;
+
+    fn delta(sid: &SessionId, item: &ItemId, text: &str) -> Event {
+        Event::ephemeral(
+            sid.clone(),
+            Timestamp::now(),
+            EventPayload::ItemDelta(ItemDeltaData {
+                item_id: item.clone(),
+                channel: DeltaChannel::Text,
+                text: text.to_owned(),
+            }),
+        )
+    }
+
+    #[test]
+    fn full_queues_merge_deltas_then_lose_sync() {
+        let out = Outbound::new(2, Arc::new(NoopObserver));
+        let sid = SessionId::generate();
+        let item = ItemId::generate();
+        assert_eq!(
+            out.push_session_event(&delta(&sid, &item, "a")),
+            Pushed::Queued
+        );
+        assert_eq!(
+            out.push_session_event(&delta(&sid, &item, "b")),
+            Pushed::Queued
+        );
+        // Full: merged into the newest delta for the item.
+        assert_eq!(
+            out.push_session_event(&delta(&sid, &item, "c")),
+            Pushed::Queued
+        );
+        let durable = Event::durable(
+            sid.clone(),
+            1,
+            Timestamp::now(),
+            EventPayload::TurnsRewound(ac_protocol::events::TurnsRewoundData {
+                turn_ids: vec![TurnId::generate()],
+                rewound_at: Timestamp::now(),
+            }),
+        );
+        assert_eq!(out.push_session_event(&durable), Pushed::Lost);
+        assert_eq!(
+            out.push_session_event(&delta(&sid, &item, "d")),
+            Pushed::Lost
+        );
+        let Some(Message::Notification(n)) = out.try_recv() else {
+            panic!("expected sync.lost")
+        };
+        assert_eq!(n.params.unwrap()["type"], "sync.lost");
+        assert!(out.try_recv().is_none());
+        out.reset_session(&sid);
+        assert_eq!(
+            out.push_session_event(&delta(&sid, &item, "e")),
+            Pushed::Queued
+        );
+    }
+
+    #[test]
+    fn merged_text_is_kept_in_order() {
+        let out = Outbound::new(2, Arc::new(NoopObserver));
+        let sid = SessionId::generate();
+        let (a, b) = (ItemId::generate(), ItemId::generate());
+        out.push_session_event(&delta(&sid, &a, "1"));
+        out.push_session_event(&delta(&sid, &b, "x"));
+        out.push_session_event(&delta(&sid, &a, "2"));
+        out.push_session_event(&delta(&sid, &b, "y"));
+        let texts: Vec<String> = std::iter::from_fn(|| out.try_recv())
+            .map(|m| match m {
+                Message::Notification(n) => n.params.unwrap()["data"]["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(texts, vec!["12", "xy"]);
+    }
+}

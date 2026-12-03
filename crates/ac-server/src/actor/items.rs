@@ -99,11 +99,11 @@ impl Actor {
             tracing::debug!(item = %d.item_id, "update of another kind; ignored");
             return;
         }
-        let body = d.patch.body.is_some().then(|| {
-            let mut body = item.body.clone();
-            fit::fit_body(&mut body, limits);
-            body
-        });
+        let body = d
+            .patch
+            .body
+            .is_some()
+            .then(|| fit::for_wire(item, limits).body);
         let data = ItemUpdatedData {
             item_id: item.id.clone(),
             patch: ItemPatch {

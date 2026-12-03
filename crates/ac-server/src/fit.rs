@@ -1,8 +1,12 @@
 //! Keeping items and messages under the frame limit: shortening oversized
 //! content (head and tail kept), measuring JSON, splitting deltas.
 
-use ac_protocol::model::{Item, ItemBody, ToolContent};
+use ac_protocol::framing::MAX_MESSAGE_BYTES;
+use ac_protocol::model::{ContentBlock, Item, ItemBody, ToolContent};
 use serde::Serialize;
+
+/// The largest item an event may carry, leaving room for the envelope.
+pub(crate) const MAX_ITEM_BYTES: u64 = (MAX_MESSAGE_BYTES - 64 * 1024) as u64;
 
 /// The largest text one `item.delta` carries; longer deltas are split.
 pub(crate) const MAX_DELTA_BYTES: usize = 1024 * 1024;
@@ -95,11 +99,45 @@ pub(crate) fn fit_body(body: &mut ItemBody, limits: FitLimits) {
     }
 }
 
-/// A copy of an item for sending: content fitted, image data left out.
+/// Shortens the text a person sent (only ever for sending: the stored
+/// message keeps it all).
+fn fit_user_text(body: &mut ItemBody, cap: usize) {
+    if let ItemBody::UserMessage(m) = body {
+        for block in &mut m.content {
+            match block {
+                ContentBlock::Text(t) => {
+                    shorten(&mut t.text, cap);
+                }
+                ContentBlock::Selection(t) => {
+                    shorten(&mut t.text, cap);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Shrinks an item's content until its JSON is at most `max` bytes (or
+/// nothing more can be shortened).
+pub(crate) fn fit_to(item: &mut Item, limits: FitLimits, max: u64) {
+    fit_body(&mut item.body, limits);
+    let mut l = limits;
+    while json_len(item) > max && (l.tool > 1024 || l.text > 1024) {
+        l = FitLimits {
+            tool: (l.tool / 2).max(1024),
+            text: (l.text / 2).max(1024),
+        };
+        fit_body(&mut item.body, l);
+        fit_user_text(&mut item.body, l.text);
+    }
+}
+
+/// A copy of an item for sending: image data left out, content fitted, and
+/// small enough for one message.
 pub(crate) fn for_wire(item: &Item, limits: FitLimits) -> Item {
     let mut out = item.clone();
-    fit_body(&mut out.body, limits);
     out.elide_image_data();
+    fit_to(&mut out, limits, MAX_ITEM_BYTES);
     out
 }
 

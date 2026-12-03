@@ -323,6 +323,7 @@ impl Actor {
     fn idle(&self) -> bool {
         self.turn.is_none()
             && self.requests.is_empty()
+            && self.items.is_empty()
             && self.subscribers.is_empty()
             && self
                 .driver

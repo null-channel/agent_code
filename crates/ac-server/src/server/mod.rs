@@ -169,7 +169,8 @@ impl Server {
     }
 
     /// Opens a connection for a peer. The caller pushes incoming messages
-    /// into it and sends what it yields; see [`Connection`].
+    /// into it and sends what it yields; see [`Connection`]. Must be called
+    /// inside a Tokio runtime (it spawns the connection's task).
     pub fn connect(&self, peer: PeerInfo) -> Connection {
         crate::conn::open(&self.shared, peer)
     }
