@@ -8,7 +8,8 @@ import { Revealed } from "../text/Revealed";
 
 /**
  * A value from a project's files, drawn exactly. With `copyable`, copying a selection inside
- * it copies the real characters, not the labels of the markers (for a command to paste).
+ * it copies the real characters, not the labels of the markers (for a command to paste), and
+ * a click selects all of it: a triple click would stop at the first marker.
  */
 export function Exact({
   text,
@@ -21,7 +22,7 @@ export function Exact({
 }) {
   return (
     <code
-      className={cx("font-mono text-xs break-all", className)}
+      className={cx("font-mono text-xs break-all", copyable === true && "select-all", className)}
       onCopy={copyable === true ? copyRaw : undefined}
     >
       {text === "" ? (

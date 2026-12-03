@@ -218,6 +218,51 @@ describe("leftovers", () => {
     selection.removeAllRanges();
   });
 
+  it("copies the whole command when the selection starts or ends just outside it", async () => {
+    const user = userEvent.setup();
+    const root = `/home/me/web${RLO}app 'x`;
+    startTrustApp({ scopes: ["read", "operate"], project: project({ root }) });
+    await user.click(await sidebar().findByTestId("trust-marker"));
+    const dialog = within(await screen.findByRole("dialog", { name: "Trust this project" }));
+    const note = await dialog.findByTestId("trust-no-admin");
+    const code = note.querySelector("code") as HTMLElement;
+    // A click selects all of it: a triple click would stop at the first marker.
+    expect(code.className).toContain("select-all");
+    // A selection of the whole element, from just before it to just after it, as a browser
+    // makes for an element that selects as a whole.
+    const parent = code.parentNode as Node;
+    const at = Array.from(parent.childNodes).indexOf(code);
+    const range = document.createRange();
+    range.setStart(parent, at);
+    range.setEnd(parent, at + 1);
+    const selection = window.getSelection() as Selection;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const setData = vi.fn();
+    fireEvent.copy(code, { clipboardData: { setData } });
+    expect(setData).toHaveBeenCalledWith(
+      "text/plain",
+      `agentcode projects trust '/home/me/web${RLO}app '\\''x'`,
+    );
+
+    // A selection that reaches other text is left to the browser.
+    range.setStart(note, 0);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const other = vi.fn();
+    fireEvent.copy(code, { clipboardData: { setData: other } });
+    expect(other).not.toHaveBeenCalled();
+    selection.removeAllRanges();
+  });
+
+  it("draws the project's name in the sidebar with hidden characters marked", async () => {
+    startTrustApp({ project: project({ name: `odd${RLO}dir 'x` }) });
+    const link = await sidebar().findByRole("link", { name: /odd/ });
+    expect(link.querySelector('[data-hidden-char="RLO"]')).toBeTruthy();
+    expect(link.querySelector('[data-revealed="exact"]')).toBeTruthy();
+    expect(link.textContent).not.toContain(RLO);
+  });
+
   it("shows a project agent's display name in the session header and the sidebar, marked", async () => {
     startTrustApp(
       {

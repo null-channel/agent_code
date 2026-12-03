@@ -185,6 +185,38 @@ describe("permission rules", () => {
     ).toBe("0 allow rules");
   });
 
+  it("counts and points to agents that carry rules of their own, which it cannot list", async () => {
+    const user = userEvent.setup();
+    const base = preview();
+    const withRules = preview({
+      agents: [{ ...(base.agents[0] as (typeof base.agents)[number]), permission_rules: true }],
+    });
+    startTrustApp({ previews: [withRules] });
+    const dialog = await openDialog(user);
+    await dialog.findByTestId("config-preview");
+    const summary = dialog.getByTestId("trust-summary");
+    expect(summary.querySelector('[data-count="allow"]')?.textContent).toBe("0 allow rules");
+    expect(summary.querySelector('[data-count="agent-rules"]')?.textContent).toBe(
+      "1 agent with rules of its own",
+    );
+    const rules = dialog.getByRole("region", { name: "Permission rules" });
+    expect(rules.textContent).not.toContain("No permission rules");
+    expect(within(rules).getByTestId("trust-agent-rules").textContent).toContain(
+      "may allow actions without asking you",
+    );
+  });
+
+  it("adds no agent-rules count when no agent carries rules", async () => {
+    const user = userEvent.setup();
+    startTrustApp({ previews: [RULES] });
+    const dialog = await openDialog(user);
+    await dialog.findByTestId("config-preview");
+    expect(
+      dialog.getByTestId("trust-summary").querySelector('[data-count="agent-rules"]'),
+    ).toBeNull();
+    expect(dialog.queryByTestId("trust-agent-rules")).toBeNull();
+  });
+
   it("shows them on a trusted project's page as rules in force", async () => {
     startTrustApp(
       { project: project({ trusted: true }), previews: [{ ...RULES, trusted: true }] },

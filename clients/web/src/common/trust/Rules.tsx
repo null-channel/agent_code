@@ -69,18 +69,39 @@ export function PermissionRules({
   readonly loaded?: boolean;
 }) {
   const { allow, other } = rulesByEffect(preview);
+  const withRules = previewCounts(preview).agentsWithRules;
+  const agentRules =
+    withRules > 0 ? (
+      <p
+        className="flex items-start gap-1.5 rounded-md border border-warn bg-warn/10 p-2 text-xs"
+        data-testid="trust-agent-rules"
+      >
+        <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-warn" />
+        <span>
+          {withRules === 1 ? "1 agent carries" : `${withRules} agents carry`} permission rules of
+          its own, in its definition (marked under Agents below). They are not listed here and may
+          allow actions without asking you too.
+        </span>
+      </p>
+    ) : null;
   if (allow.length === 0 && other.length === 0) {
     return (
       <section aria-label="Permission rules" className="flex flex-col gap-1">
         <h3 className="text-sm font-semibold">
           Permission rules <span className="font-normal text-muted">(0)</span>
         </h3>
-        <p className="text-xs text-muted">No permission rules.</p>
+        <p className="text-xs text-muted">
+          {withRules > 0
+            ? "The configuration file sets no permission rules."
+            : "No permission rules."}
+        </p>
+        {agentRules}
       </section>
     );
   }
   return (
     <>
+      {agentRules}
       {allow.length > 0 ? (
         <section
           aria-label="Allow rules"
@@ -137,6 +158,15 @@ export function PreviewSummary({ preview }: { readonly preview: ProjectConfigRes
     { key: "commands", text: plural(c.commands, "command"), warn: c.commands > 0 },
     { key: "mcp", text: plural(c.mcpServers, "MCP server"), warn: false },
     { key: "allow", text: plural(c.allowRules, "allow rule"), warn: c.allowRules > 0 },
+    ...(c.agentsWithRules > 0
+      ? [
+          {
+            key: "agent-rules",
+            text: `${plural(c.agentsWithRules, "agent")} with rules of ${c.agentsWithRules === 1 ? "its" : "their"} own`,
+            warn: true,
+          },
+        ]
+      : []),
     { key: "problems", text: plural(c.problems, "problem"), warn: c.problems > 0 },
   ];
   return (

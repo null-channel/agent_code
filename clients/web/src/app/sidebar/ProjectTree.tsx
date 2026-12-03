@@ -136,7 +136,8 @@ function ProjectSection({
             onClick={onNavigate}
             className="min-w-0 truncate hover:underline"
           >
-            {name}
+            {/* A project's name is its directory's: drawn with hidden characters marked. */}
+            <Revealed exact breaks text={name} />
           </Link>
         ) : (
           <span className="truncate">{name}</span>

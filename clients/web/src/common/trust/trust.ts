@@ -121,6 +121,11 @@ export interface PreviewCounts {
   readonly commands: number;
   readonly mcpServers: number;
   readonly allowRules: number;
+  /**
+   * Agents whose own definition carries permission rules (`permissions` in an agent file).
+   * `project/config` says only that they do, not which rules, so they may allow actions too.
+   */
+  readonly agentsWithRules: number;
   readonly problems: number;
 }
 
@@ -137,6 +142,7 @@ export function previewCounts(preview: ProjectConfigResult): PreviewCounts {
       mcp.filter((m) => m.command !== undefined).length,
     mcpServers: mcp.length,
     allowRules: rulesByEffect(preview).allow.length,
+    agentsWithRules: agents.filter((a) => a.permission_rules === true).length,
     problems,
   };
 }
