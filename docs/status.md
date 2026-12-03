@@ -1,0 +1,85 @@
+# Status
+
+Last updated 2026-12-03. Pre-alpha. This page says what exists, how each part
+was checked, and what is not done. It is the honest counterpart to the design
+documents, which describe intent.
+
+## What exists
+
+| Part | Where | State |
+|------|-------|-------|
+| Protocol contract | `crates/ac-protocol`, `schema/`, `packages/protocol` | Built. Reviewed independently twice before anything was built on it. |
+| Server | `crates/ac-server`, `ac-store`, `ac-net`, `ac-workspace`, `ac-usage`, `ac-telemetry` | Built. Sessions, sync, checkpoints and revert, usage, opt-in telemetry, tokens and pairing, project trust. |
+| Command-line program | `crates/ac-cli` | Built. `serve`, the stdio bridge, `run`, listings, usage, telemetry, tokens, `doctor`, project trust. |
+| Agents | `ac-driver-codex`, `drivers/claude` with `ac-driver-ext`, `ac-driver-acp`, `ac-agent` with `ac-llm` and `ac-tools` | Built. See "Not verified" below. |
+| Neovim plugin | `clients/nvim` | Built. The first-class client. |
+| Web UI | `clients/web`, `packages/client` | Built. |
+| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Compiles and has unit tests; being launched and packaged now. Until that lands it has never been seen running. |
+| User guide | `docs/guide/` | Written against the code and the real binary. |
+
+About 130,000 lines of Rust, 39,000 of TypeScript and 18,000 of Lua, tests
+included.
+
+## How it was checked
+
+- `just check` passes on the merged tree: formatting, lints with warnings
+  denied, 1,200 Rust tests, 599 TypeScript tests, and the Neovim plugin's 185
+  unit tests and 32 end-to-end tests.
+- The Neovim end-to-end tests drive the real binary from headless Neovim:
+  real plugin, real bridge, real server, with a scripted mock agent.
+- The web UI was walked through in headless Chrome against a real server at
+  desktop and phone widths.
+- Every package was reviewed by an agent that did not write it and was told to
+  break it, and review findings were fixed and re-checked.
+- Three security reviews of the merged tree found 17 problems, six of them
+  high severity. All were fixed, and each fix was attacked again by an
+  independent verifier. See [security-review-1.md](security-review-1.md).
+  Project trust had its own security reviews in each round that touched it.
+
+## Not verified
+
+- **No turn has been run against a real agent.** Codex and Claude are detected
+  as installed and ready, but their drivers were tested only on hand-written
+  transcripts of what those harnesses send. Expect mapping bugs on first use.
+  The same holds for real ACP agents and for the native loop against a real
+  model provider.
+- Linux only. Nothing has been built or run on macOS or Windows.
+- The network listener's TLS path and a real ssh hop were not exercised end to
+  end; only loopback WebSocket and a stand-in ssh were.
+- `agentcode service` (systemd, launchd) was not run against a real service
+  manager.
+- Neovim 0.11 is supported in principle; the suite ran on 0.12 only. The
+  Telescope, fzf-lua and snacks picker integrations have never run.
+
+## Known limits
+
+- Agents are not sandboxed by the operating system. What limits a running
+  agent is its permission mode and rules. Rules on commands are a guard rail,
+  not a sandbox; the guide says exactly what they do and do not cover.
+- Project trust decides whether a repository's files may define agents and
+  commands before you have looked at them. It does not protect against an
+  agent you are already running with permission to run commands.
+- Using Neovim against a remote server means running Neovim on that machine.
+- The Claude agent uses whatever your Claude Code is signed in with. Whether
+  Anthropic is content for a tool like this to be used with a subscription
+  sign-in has not been confirmed with them; the docs do not advertise it.
+- The Claude agent's driver depends on Anthropic's Agent SDK, which is under
+  Anthropic's own terms and is installed by your package manager, never
+  bundled.
+
+## Not built
+
+- The hosted relay and web service, and the telemetry receiver. They belong to
+  a separate project. With no endpoint configured, telemetry sends nothing
+  even when turned on.
+- Operating-system sandboxing of agents.
+- Editor-aware file access (a local Neovim driving a remote server).
+- Terminals in the web UI.
+- Installers and packages for distribution.
+
+## Open decisions
+
+- The name. `agentcode` is a placeholder in the binary, crate prefix, config
+  paths and npm scope.
+- Whether trust should be re-asked when a trusted project's files change
+  outside a turn. Today the next turn carries a notice instead.
