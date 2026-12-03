@@ -2,8 +2,10 @@
 //! directories and their permissions, whether a server is reachable, and
 //! each agent's install and sign-in state as its probe reports it.
 //!
-//! It never starts a server. It exits 1 when a check failed outright;
-//! warnings (an agent not installed, no server running) do not fail it.
+//! Like the other commands it starts a local server when none is running,
+//! unless `--no-start` says not to. It exits 1 when a check failed
+//! outright; warnings (an agent not installed, no server reachable) do not
+//! fail it.
 
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
@@ -228,17 +230,13 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
             ),
         }
     } else {
-        check(
-            &mut list,
-            "claude driver",
-            Level::Warn,
+        let detail = bridge.missing().unwrap_or_else(|| {
             format!(
-                "not found (looked for {}); build it with `pnpm --filter @agentcode/driver-claude run build`, \
-             or set {} or [drivers.claude] bridge",
-                bridge.main.display(),
-                claude::BRIDGE_ENV
-            ),
-        );
+                "{} appeared while checking; run doctor again",
+                bridge.main.display()
+            )
+        });
+        check(&mut list, "claude driver", Level::Warn, detail);
     }
 
     dir_check(&mut list, "config dir", &ctx.dirs.config_dir, false);
@@ -247,7 +245,9 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
         dir_check(&mut list, "socket dir", sock_dir, true);
     }
 
-    let target = remote::target::resolve(&ctx.global, &ctx.dirs, false)?;
+    // Like the other commands, start a local server when none runs (unless
+    // `--no-start`), so the agents get checked.
+    let target = remote::target::resolve(&ctx.global, &ctx.dirs, true)?;
     match remote::client(&target, &ctx.dirs).await {
         Ok(client) => {
             let version = client

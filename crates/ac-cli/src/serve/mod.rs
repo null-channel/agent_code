@@ -2,6 +2,7 @@
 //! drivers, start the server, listen, and shut down cleanly on SIGINT or
 //! SIGTERM.
 
+pub mod built;
 pub mod listen;
 pub mod registry;
 mod web;
@@ -128,6 +129,10 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
     setup.transports = transports;
     setup.catalog = Some(Arc::new(catalog));
     setup.rule_enforcing = drivers.rule_enforcing;
+    setup.default_agents = drivers.default_agents;
+    // Accept connections at once; interrupted sessions are repaired in the
+    // background and wait until they are.
+    setup.background_repair = true;
     let started = setup
         .start()
         .await

@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
+
 use common::*;
 use serde_json::Value;
 
@@ -129,9 +131,9 @@ fn listing_commands_and_usage_after_a_turn() {
     env.serve(&[]);
     ok(&env.run(["run", "--agent", "mock", "count me"]));
 
-    let agents = ok_json(&env.run(["--json", "agents"]));
+    let agents = ok_json(&env.run(["--json", "agents", "--probe"]));
     assert!(agents.as_array().unwrap().iter().any(|a| a["id"] == "mock"));
-    assert!(ok(&env.run(["agents"])).contains("mock"));
+    assert!(ok(&env.run(["agents", "--probe"])).contains("mock"));
 
     let projects = ok_json(&env.run(["--json", "projects"]));
     let projects = projects.as_array().unwrap();
@@ -271,9 +273,9 @@ fn a_token_opens_a_websocket_connection() {
 
 #[test]
 fn doctor_reports_tools_paths_server_and_agents() {
-    let mut env = Env::new();
-    // Without a server: a warning, not a failure, and none is started.
-    let out = env.run(["--json", "doctor"]);
+    let env = Env::new();
+    // Told not to start one: a warning, not a failure, and none is started.
+    let out = env.run(["--json", "--no-start", "doctor"]);
     let checks = ok_json(&out);
     let server = checks
         .as_array()
@@ -284,8 +286,10 @@ fn doctor_reports_tools_paths_server_and_agents() {
     assert_eq!(server["status"], "warn");
     assert!(!env.socket().exists());
 
-    env.serve(&[]);
+    // Otherwise it starts one, like the other commands, and checks the
+    // agents on it.
     let checks = ok_json(&env.run(["--json", "doctor"]));
+    assert!(env.server_pid().is_some(), "doctor started a server");
     let find = |name: &str| {
         checks
             .as_array()
@@ -298,8 +302,61 @@ fn doctor_reports_tools_paths_server_and_agents() {
     assert_eq!(find("git")["status"], "ok");
     assert_eq!(find("server")["status"], "ok");
     assert_eq!(find("agent mock")["status"], "ok");
-    assert_eq!(find("claude driver")["status"], "warn");
+    // The Claude driver's JavaScript is not built here: both the driver
+    // check and the agent say so and name the command that builds it.
+    let driver = find("claude driver");
+    assert_eq!(driver["status"], "warn");
+    assert!(
+        driver["detail"].as_str().unwrap().contains("`just build`"),
+        "{driver}"
+    );
+    let agent = find("agent claude");
+    assert_eq!(agent["status"], "warn");
+    let detail = agent["detail"].as_str().unwrap();
+    assert!(detail.contains("not built"), "{detail}");
+    assert!(detail.contains("`just build`"), "{detail}");
+    assert!(!detail.contains("MODULE_NOT_FOUND"), "{detail}");
+    // Only agents that can work without configuration are listed.
+    for kind in ["acp", "ext", "native"] {
+        let name = format!("agent {kind}");
+        assert!(
+            !checks
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["check"] == name),
+            "{name} listed in {checks}"
+        );
+    }
     assert_eq!(find("data dir")["status"], "ok");
     let text = ok(&env.run(["doctor"]));
     assert!(text.contains("CHECK"), "{text}");
+}
+
+#[test]
+fn agents_waits_for_the_first_probes_of_a_server_it_started() {
+    let env = Env::new();
+    // An agent whose probe takes a while: it answers nothing for a second.
+    let slow = env.bin.join("slow-agent");
+    std::fs::write(&slow, "#!/bin/sh\nexec /bin/sleep 1\n").unwrap();
+    std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        env.config.join("agentcode/config.toml"),
+        format!(
+            "[server]\ntelemetry_endpoint = \"\"\n\n[agents.slow]\ndriver = \"acp\"\ncommand = [\"{}\"]\n",
+            s(&slow)
+        ),
+    )
+    .unwrap();
+    // No server: `agents` starts one (which probes its agents) and waits
+    // for those first probes instead of listing agents unchecked.
+    let agents = ok_json(&env.run(["--json", "agents"]));
+    let list = agents.as_array().unwrap();
+    let ids: Vec<&str> = list.iter().map(|a| a["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["codex", "claude", "mock", "slow"], "{agents}");
+    for a in list {
+        assert_ne!(a["availability"], "unknown", "{a}");
+    }
+    let mock = list.iter().find(|a| a["id"] == "mock").unwrap();
+    assert_eq!(mock["availability"], "available", "{mock}");
 }

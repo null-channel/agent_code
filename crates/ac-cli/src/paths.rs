@@ -10,6 +10,9 @@ use crate::error::{CliError, CliResult};
 /// Overrides the socket path.
 pub const SOCKET_ENV: &str = "AGENTCODE_SOCKET";
 
+/// The log file a background server writes, in its data directory.
+const LOG_FILE: &str = "server.log";
+
 /// The directories and files the binary uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dirs {
@@ -53,9 +56,21 @@ impl Dirs {
         self.config_dir.join("servers.toml")
     }
 
-    /// The log a server started in the background writes.
+    /// The log a server started in the background writes, in the default
+    /// data directory. See [`Dirs::configured_log_file`].
     pub fn log_file(&self) -> PathBuf {
-        self.data_dir.join("server.log")
+        self.data_dir.join(LOG_FILE)
+    }
+
+    /// The server log in the data directory the configuration chooses
+    /// (`server.data_dir`), where the started server keeps its database
+    /// too. Falls back to [`Dirs::log_file`] when the configuration does
+    /// not load (the server will then refuse to start and say why).
+    pub fn configured_log_file(&self) -> PathBuf {
+        match ac_server::config::load(self.config_paths(), None) {
+            Ok(c) => c.paths.data_dir.join(LOG_FILE),
+            Err(_) => self.log_file(),
+        }
     }
 
     /// The lock two bridges take so only one starts a server.

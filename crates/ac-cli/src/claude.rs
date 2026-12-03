@@ -35,10 +35,28 @@ pub struct ClaudeBridge {
     pub found: bool,
 }
 
+/// The command that builds the bridge in a source checkout.
+pub const BUILD_COMMAND: &str = "just build";
+
 impl ClaudeBridge {
     /// The command the ext host runs.
     pub fn command(&self) -> Vec<String> {
         vec![self.node.clone(), self.main.to_string_lossy().into_owned()]
+    }
+
+    /// What to tell the person when the bridge's main file does not exist
+    /// (looked at now, so building it while the server runs is noticed), or
+    /// `None` when it does.
+    pub fn missing(&self) -> Option<String> {
+        if self.main.is_file() {
+            return None;
+        }
+        Some(format!(
+            "the Claude driver is not built: {} does not exist; build it with `{BUILD_COMMAND}` \
+             in the agentcode source checkout, or set {BRIDGE_ENV} or [drivers.claude] bridge \
+             to its main.mjs",
+            self.main.display()
+        ))
     }
 }
 
