@@ -153,10 +153,16 @@ export class ServerList implements ReadableStore<ServersState> {
   ) {
     const stored = this.read();
     const servers = [...stored.servers];
+    let added = false;
     for (const s of initial) {
-      if (!servers.some((x) => x.url === s.url)) servers.push(clean({ ...s, id: newId() }));
+      if (servers.some((x) => x.url === s.url)) continue;
+      servers.push(clean({ ...s, id: newId() }));
+      added = true;
     }
-    this.value = new ValueStore<ServersState>(this.settle(servers, stored.currentId));
+    const state = this.settle(servers, stored.currentId);
+    this.value = new ValueStore<ServersState>(state);
+    // Initial servers are kept at once: each later change starts from what storage holds.
+    if (added) this.write(state);
     this.listening = storage !== null && typeof window !== "undefined";
     if (this.listening) window.addEventListener("storage", this.onStorage);
   }
@@ -290,6 +296,10 @@ export class ServerList implements ReadableStore<ServersState> {
 
   private set(next: ServersState): void {
     if (!this.value.set(next)) return;
+    this.write(next);
+  }
+
+  private write(next: ServersState): void {
     if (this.storage === null) return;
     const stored: Stored = { servers: next.servers.map(clean), currentId: next.currentId };
     try {

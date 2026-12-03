@@ -38,6 +38,18 @@ describe("the server list in two tabs", () => {
     b.dispose();
   });
 
+  it("keeps the initial servers through later changes", () => {
+    const list = new ServerList(window.localStorage, null, [
+      { name: "This computer", url: "local://this-computer" },
+    ]);
+    list.add({ name: "lab", url: "ssh://lab" }, false);
+    expect(list.getSnapshot().servers.map((s) => s.url)).toEqual([
+      "local://this-computer",
+      "ssh://lab",
+    ]);
+    list.dispose();
+  });
+
   it("shows another tab's changes, keeping this tab's current server", () => {
     const storage = window.localStorage;
     const a = new ServerList(storage, null);
