@@ -33,7 +33,9 @@ Then start **agentcode** from your application launcher, or run
 
 What the install puts where (every path is listed in
 `~/.local/share/agentcode-desktop/install-manifest.txt`, and the uninstall removes exactly
-those; `AGENTCODE_PREFIX` moves the first three):
+those; `AGENTCODE_PREFIX` moves the first three). The install refuses to write over any of
+these paths that a previous install did not put there, so the uninstall never deletes a file of
+yours (a prefix of `~/.local`, whose `bin` would hold your own `agentcode`, is refused too):
 
 | Path                                                                                  | What                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -121,7 +123,9 @@ use of its own: the only connections are to the servers in the list (and ssh to 
 it). The window may call this app's ten commands and listen to events, nothing else of
 Tauri's (`src-tauri/capabilities/default.json`). The content security policy allows no
 remote content, no inline script or style, and connections only to the shell (`ipc:`) and
-WebSocket servers. Every command checks its arguments: server lists (addresses the app
+WebSocket servers. The window cannot be navigated away from the app's own page, and new
+windows are refused (`src-tauri/src/navigation.rs`); so links in agent output do nothing when
+clicked (there is no "open in your browser" yet). Every command checks its arguments: server lists (addresses the app
 reaches, no control characters, bounded sizes), settings keys, ssh destinations (no leading
 `-`, no spaces, control characters or `/`; ssh also gets `--` before it), link ids and
 message sizes.
@@ -182,7 +186,8 @@ system libraries the rest of the repository does not; `just check` does not buil
   project with its own `.agentcode/config.toml`; a session; a streamed reply; a permission
   request with a three-line command; a question; a notification while the window is in the
   background, clicked, opening its session; a diff and its revert (checked on disk); the usage
-  page; every settings page; an ssh address in the server dialog; the smallest window; and a
+  page; every settings page; an ssh address in the server dialog; the window refusing to
+  leave the app's page; the smallest window; and a
   second launch that does not ask again. Screenshots of each step go to `e2e/output/`.
   It needs Xvfb, WebKitWebDriver, dbus-daemon, ImageMagick's `import`, git and Node 22.18+;
   python3 with PyGObject and GTK 3 for the notification step. `scripts/e2e.sh --no-build
@@ -204,6 +209,9 @@ system libraries the rest of the repository does not; `just check` does not buil
   storage"; in the app they are in the credential store or the private file described above.
 - "This computer" is added back on the next start if it was removed.
 - A Debian or RPM package does not install the Claude driver (see "Other bundle formats").
+- Links in agent output (`http`, `https`, `mailto`) do nothing when clicked: the window
+  refuses new windows and navigation away from its page, and nothing opens them in your
+  browser yet. Copy the link instead.
 
 ## Swapping the shell
 

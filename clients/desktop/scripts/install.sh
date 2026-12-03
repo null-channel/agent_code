@@ -21,7 +21,8 @@
 # The Claude Agent SDK's licence does not allow it to be bundled into something this project
 # distributes, so it is installed here from the npm registry by your own package manager
 # (npm, else pnpm; AGENTCODE_PM=npm|pnpm to choose), as a dependency of the driver.
-# AGENTCODE_SKIP_CLAUDE=1 installs without the Claude driver.
+# AGENTCODE_SKIP_CLAUDE=1 installs without the Claude driver. AGENTCODE_RELEASE_DIR takes the
+# two executables from another directory (the tests use it).
 #
 # Usage: clients/desktop/scripts/install.sh
 
@@ -29,7 +30,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-release="$here/src-tauri/target/release"
+release="${AGENTCODE_RELEASE_DIR:-$here/src-tauri/target/release}"
 driver_src="$repo/drivers/claude"
 
 [[ -n "${HOME:-}" ]] || { echo "install: HOME is not set" >&2; exit 1; }
@@ -58,6 +59,26 @@ if [[ -f "$manifest" ]]; then
   echo "install: replacing the previous install"
   "$here/scripts/uninstall.sh" --quiet
 fi
+
+# Nothing this install writes may already be there (a previous install was removed just
+# above): writing over a file of yours would make the uninstall delete it. A prefix of
+# ~/.local, for example, would put the app over your own ~/.local/bin/agentcode.
+targets=(
+  "$prefix/bin/agentcode-desktop" "$prefix/bin/agentcode" "$prefix/uninstall.sh" "$manifest"
+  "$apps/$id.desktop" "$bin_link_dir/agentcode-desktop"
+)
+for size in 32x32 128x128 256x256; do targets+=("$icons/$size/apps/$id.png"); done
+[[ "$skip_claude" == 1 ]] || targets+=("$prefix/lib/agentcode")
+if [[ "$prefix/bin" -ef "$bin_link_dir" || "$prefix/bin" == "$bin_link_dir" ]]; then
+  echo "install: AGENTCODE_PREFIX/bin may not be $bin_link_dir; choose another prefix" >&2
+  exit 1
+fi
+for t in "${targets[@]}"; do
+  if [[ -e "$t" || -L "$t" ]]; then
+    echo "install: $t already exists and is not from a previous install; move it away (or set AGENTCODE_PREFIX)" >&2
+    exit 1
+  fi
+done
 
 created=()
 record() { created+=("$1 $2"); }

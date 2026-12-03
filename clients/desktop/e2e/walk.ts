@@ -302,6 +302,19 @@ step("the settings pages, the desktop one included", async () => {
   await click(inDialog("Add a server", text("Cancel", "button")));
 });
 
+step("the window stays on the app's page", async () => {
+  // A script (or a link without a target) sending the window elsewhere is refused by the
+  // shell's navigation guard. Port 9 on this machine: nothing is reached even if it loaded.
+  const origin = await s.run<string>("return location.origin");
+  await s.run("location.href = 'http://127.0.0.1:9/'");
+  await sleep(1000);
+  const now = await s.run<string>("return location.origin");
+  check(now === origin, `still on ${origin} (now ${now})`);
+  await s.waitFor(text("Connected to agentcode"), "the app, still running");
+  // A new window (a link in agent output opens in one) is refused as well.
+  check((await s.run<unknown>("return window.open('http://127.0.0.1:9/')")) === null, "no window");
+});
+
 step("the window at its smallest size (480 x 560)", async () => {
   await s.setWindowSize(480, 560);
   await s.run(`location.hash = ${JSON.stringify(sessionHash)}`);
