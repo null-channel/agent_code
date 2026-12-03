@@ -20,7 +20,7 @@ import { useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { Revealed } from "../../common/text/Revealed";
 import { useProjectAgents } from "../../common/trust/agents";
 import { OriginBadge, TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
-import { errorMessage, isTrustRefusal } from "../../common/trust/trust";
+import { errorMessage, isTrustRefusalFor } from "../../common/trust/trust";
 import { navigate, pathOf } from "../router";
 
 export interface NewSessionDialogProps {
@@ -106,7 +106,8 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
       onClose();
       navigate(pathOf("s", session.id));
     } catch (err) {
-      setError({ text: errorMessage(err), trust: isTrustRefusal(err, chosenProject) });
+      const trust = await isTrustRefusalFor(info.call, err, chosenProject, agent);
+      setError({ text: errorMessage(err), trust });
     } finally {
       setBusy(false);
     }
@@ -244,7 +245,7 @@ function AgentChoice({
                   onChange={() => onChange(a.id)}
                 />
                 <span className="min-w-0 flex-1 break-words">
-                  <Revealed exact text={a.name} />
+                  <Revealed exact breaks text={a.name} />
                   {reason !== null ? <span className="text-muted"> ({reason})</span> : null}
                 </span>
                 <OriginBadge origin={a.origin} />

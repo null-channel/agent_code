@@ -57,7 +57,7 @@ function ProjectRow({ project }: { readonly project: Project }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-col">
           <Link to={pathOf("p", project.id)} className="text-sm font-semibold hover:underline">
-            <Revealed exact text={project.name} />
+            <Revealed exact breaks text={project.name} />
           </Link>
           <Exact text={project.root} className="text-muted" />
         </div>
@@ -92,7 +92,7 @@ function ProjectAgentsLine({ projectId }: { readonly projectId: string }) {
     <ul className="flex flex-wrap gap-2" aria-label="Agents loaded from this project">
       {own.map((a) => (
         <li key={a.id} className="flex items-center gap-1 text-xs">
-          <Revealed exact text={a.name} />
+          <Revealed exact breaks text={a.name} />
           <OriginBadge origin={a.origin} />
         </li>
       ))}

@@ -5,7 +5,7 @@
 // person trusts the project (`project/trust`, admin scope), after reviewing what trusting
 // would load (`project/config`). Nothing here decides anything from a message's text.
 
-import { isClientError, isRpcError } from "@agentcode/client";
+import { type AgentClient, isClientError, isRpcError } from "@agentcode/client";
 import type { AgentOrigin, Project, ProjectConfigResult } from "@agentcode/protocol";
 
 /** Whether the project has its own configuration that is not loaded: something to trust. */
@@ -63,6 +63,28 @@ export function newIdempotencyKey(): string {
  */
 export function isTrustRefusal(error: unknown, project: Project | null | undefined): boolean {
   return isRpcError(error, "invalid_state") && needsTrust(project);
+}
+
+/**
+ * Whether a refused call that ran on `agentId` was refused because the project is not
+ * trusted: `isTrustRefusal`, and the project's own files define an agent with that id (asked
+ * with `project/config`). Other `invalid_state` refusals in such a project ("no turn is
+ * running", an agent that is no longer configured) are not about trust and are shown as they
+ * are. When the project's files cannot be read, the refusal is shown as it is.
+ */
+export async function isTrustRefusalFor(
+  call: AgentClient["call"],
+  error: unknown,
+  project: Project | null | undefined,
+  agentId: string,
+): Promise<boolean> {
+  if (project == null || !isTrustRefusal(error, project)) return false;
+  try {
+    const config = await call("project/config", { project_id: project.id });
+    return (config.agents ?? []).some((a) => a.id === agentId);
+  } catch {
+    return false;
+  }
 }
 
 /** Whether a call was refused for lack of a scope. */

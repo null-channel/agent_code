@@ -19,6 +19,7 @@ export {
   isForbidden,
   isTrusted,
   isTrustRefusal,
+  isTrustRefusalFor,
   needsTrust,
   newIdempotencyKey,
   originLabel,

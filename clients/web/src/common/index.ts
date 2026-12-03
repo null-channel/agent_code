@@ -68,6 +68,7 @@ export {
   countHidden,
   type HiddenMark,
   type RevealedPiece,
+  type RevealOptions,
   revealPieces,
   revealPlain,
   SPACE_RUN,

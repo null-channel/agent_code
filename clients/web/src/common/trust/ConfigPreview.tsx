@@ -4,8 +4,9 @@
 // server with its command or URL, with what each replaces.
 //
 // Everything here comes from files in the repository, so every value is drawn exactly:
-// in character order, hidden characters marked (`Revealed exact`). Each argument of a
-// command line is its own numbered entry, so where one ends and the next begins is plain.
+// in character order, hidden characters, line breaks and tabs marked (`Revealed exact
+// breaks`). Each argument of a command line is its own numbered entry, so where one ends and
+// the next begins is plain.
 // Nothing is folded away: the surrounding box scrolls.
 
 import type {
@@ -26,7 +27,7 @@ export function Exact({ text, className }: { readonly text: string; readonly cla
       {text === "" ? (
         <span className="text-muted italic">(empty)</span>
       ) : (
-        <Revealed exact text={text} />
+        <Revealed exact breaks text={text} />
       )}
     </code>
   );
@@ -126,7 +127,7 @@ function Problems({
           // biome-ignore lint/suspicious/noArrayIndexKey: problems have no identity beyond their place.
           <li key={i} className="flex flex-col gap-0.5 text-sm">
             <span className="break-words">
-              <Revealed exact text={p.message} />
+              <Revealed exact breaks text={p.message} />
             </span>
             {p.where.length > 0 ? (
               <span className="flex flex-wrap gap-2 text-xs text-muted">
@@ -215,7 +216,7 @@ function AgentEntry({ agent }: { readonly agent: ProjectConfigAgent }) {
         {agent.description !== undefined ? (
           <Row label="Description">
             <span className="text-xs break-words">
-              <Revealed exact text={agent.description} />
+              <Revealed exact breaks text={agent.description} />
             </span>
           </Row>
         ) : null}

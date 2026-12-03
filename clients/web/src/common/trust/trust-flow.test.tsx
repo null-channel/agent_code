@@ -179,6 +179,57 @@ describe("new-session dialog", () => {
   });
 });
 
+describe("refusals that are not about trust", () => {
+  it("shows an invalid-state refusal for an agent the project does not define as it is", async () => {
+    const user = userEvent.setup();
+    const server = startTrustApp({
+      // Untrusted, with configuration of its own; `helper` is not one of its agents.
+      handler: (req) => {
+        if (req.method === "session/create") {
+          throw rpcError(ERROR_CODES.invalid_state, "agent `helper` is no longer configured");
+        }
+        return undefined;
+      },
+    });
+    await sidebar().findByTestId("trust-marker");
+    await user.click(sidebar().getByRole("button", { name: "New session" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New session" }));
+    await dialog.findByRole("radio", { name: /Helper/ });
+    await user.click(dialog.getByRole("button", { name: "Start session" }));
+    await waitFor(() =>
+      expect(
+        dialog
+          .getAllByRole("alert")
+          .some((a) => a.textContent === "agent `helper` is no longer configured"),
+      ).toBe(true),
+    );
+    expect(dialog.queryByTestId("trust-refusal")).toBeNull();
+    expect(server.calls("project/config").length).toBeGreaterThan(0);
+  });
+
+  it("shows a refused turn on a built-in agent in an untrusted project as it is", async () => {
+    const user = userEvent.setup();
+    startTrustApp(
+      {
+        sessions: [session({ agent_id: "helper" })],
+        handler: (req) => {
+          if (req.method === "turn/start") {
+            throw rpcError(ERROR_CODES.invalid_state, "agent `helper` is no longer configured");
+          }
+          return undefined;
+        },
+      },
+      `#/s/${SESSION_ID}`,
+    );
+    await screen.findByRole("heading", { level: 1, name: "Fix the tests" });
+    const box = await screen.findByLabelText("Prompt");
+    await user.type(box, "go on");
+    await user.keyboard("{Enter}");
+    await screen.findByText(/Not sent: .*no longer configured/);
+    expect(screen.queryByTestId("trust-refusal")).toBeNull();
+  });
+});
+
 describe("trust lost while the page is open", () => {
   it("refuses a turn after trust was revoked, saying why, and offers the trust dialog", async () => {
     const user = userEvent.setup();

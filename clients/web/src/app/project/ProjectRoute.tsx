@@ -51,7 +51,7 @@ function ProjectPage({ project }: { readonly project: Project }) {
           <h1 className="flex items-center gap-2 text-lg font-semibold">
             <Icon name="folder" />
             <span className="min-w-0 break-words">
-              <Revealed exact text={project.name} />
+              <Revealed exact breaks text={project.name} />
             </span>
           </h1>
           <Exact text={project.root} className="text-muted" />
@@ -166,7 +166,7 @@ function Loaded({ project }: { readonly project: Project }) {
           <ul className="flex flex-col gap-1">
             {agents.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <Revealed exact text={a.name} />
+                <Revealed exact breaks text={a.name} />
                 <Exact text={a.id} className="text-muted" />
                 <OriginBadge origin={a.origin} />
               </li>

@@ -29,6 +29,13 @@ import {
 
 type Busy = "checking" | "trusting" | null;
 
+/**
+ * How long the confirm button stays disabled after a changed configuration replaced the one
+ * shown, so the second click of a double click (or a click made before the page changed)
+ * cannot trust a configuration the person has not seen.
+ */
+export const CHANGED_HOLD_MS = 800;
+
 export function TrustDialog({
   projectId,
   onClose,
@@ -46,7 +53,15 @@ export function TrustDialog({
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const [done, setDone] = useState(false);
+  const [holding, setHolding] = useState(false);
   const key = useRef<string | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (holdTimer.current !== null) clearTimeout(holdTimer.current);
+    },
+    [],
+  );
   const call = info?.call;
 
   useEffect(() => {
@@ -70,7 +85,7 @@ export function TrustDialog({
   const alreadyTrusted = !done && (isTrusted(project) || preview?.trusted === true);
 
   const confirm = async () => {
-    if (call === undefined || preview === null || busy !== null) return;
+    if (call === undefined || preview === null || busy !== null || holding) return;
     const shown = preview;
     setBusy("checking");
     setError(null);
@@ -82,6 +97,9 @@ export function TrustDialog({
         key.current = null;
         setPreview(again);
         setChanged(true);
+        setHolding(true);
+        if (holdTimer.current !== null) clearTimeout(holdTimer.current);
+        holdTimer.current = setTimeout(() => setHolding(false), CHANGED_HOLD_MS);
         return;
       }
       setBusy("trusting");
@@ -101,7 +119,13 @@ export function TrustDialog({
   };
 
   const canConfirm =
-    admin && preview !== null && !done && !alreadyTrusted && busy === null && info !== null;
+    admin &&
+    preview !== null &&
+    !done &&
+    !alreadyTrusted &&
+    busy === null &&
+    !holding &&
+    info !== null;
 
   return (
     <Dialog
@@ -134,7 +158,7 @@ export function TrustDialog({
         {project !== undefined ? (
           <div className="flex flex-col gap-0.5 text-sm">
             <span className="font-semibold">
-              <Revealed exact text={project.name} />
+              <Revealed exact breaks text={project.name} />
             </span>
             <Exact text={project.root} className="text-muted" />
           </div>

@@ -8,7 +8,7 @@ import { type ClipboardEvent, type DragEvent, useEffect, useId, useRef, useState
 import {
   hasCapability,
   hasScope,
-  isTrustRefusal,
+  isTrustRefusalFor,
   needsTrust,
   TrustRefusal,
   useProject,
@@ -183,8 +183,10 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       setProblems([]);
       if (steering) setNotice("Added to the running turn.");
     } catch (err) {
-      if (isTrustRefusal(err, project)) setTrustError(describeError(err));
-      else setError(`${steering ? "Not added to the turn" : "Not sent"}: ${describeError(err)}`);
+      // Only starting a turn reopens the session on its agent; steering never asks for trust.
+      if (!steering && (await isTrustRefusalFor(call, err, project, session.agent_id))) {
+        setTrustError(describeError(err));
+      } else setError(`${steering ? "Not added to the turn" : "Not sent"}: ${describeError(err)}`);
     } finally {
       setSending(false);
     }
