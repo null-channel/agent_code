@@ -1,0 +1,34 @@
+//! The WebSocket transport: one JSON-RPC message per text frame at `/ws`.
+
+mod client;
+mod pump;
+mod server;
+
+use std::time::Duration;
+
+pub use client::{WsConnectOptions, connect_ws};
+pub use server::{HEALTHZ_PATH, WS_PATH, WsListener, WsServerConfig};
+
+/// Keepalive pings on a WebSocket.
+///
+/// Every `interval` the side that set it sends a Ping. If nothing at all
+/// (data, Ping, Pong or Close) has arrived from the peer for `timeout`, the
+/// connection ends with [`crate::RecvError::KeepaliveTimeout`]. Pings from
+/// the peer are answered automatically whether or not this is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Keepalive {
+    /// Time between pings.
+    pub interval: Duration,
+    /// Silence after which the peer is considered gone.
+    pub timeout: Duration,
+}
+
+impl Default for Keepalive {
+    /// A ping every 20 seconds; gone after 60 seconds of silence.
+    fn default() -> Self {
+        Self {
+            interval: Duration::from_secs(20),
+            timeout: Duration::from_secs(60),
+        }
+    }
+}
