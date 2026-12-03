@@ -1,0 +1,63 @@
+# The desktop shell's Rust side (Tauri v2). Kept out of the root Cargo
+# workspace on purpose: it needs WebKitGTK and other system libraries that
+# the rest of the repository does not. It has its own lockfile.
+#
+#   ../scripts/check-rust.sh   fmt check, clippy, unit tests
+#   ../scripts/build-app.sh    the packaged app, with the agentcode binary beside it
+
+[package]
+name = "agentcode-desktop"
+description = "Desktop shell around the agentcode web UI: local socket bridge, ssh, server list, notifications"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.100"
+publish = false
+default-run = "agentcode-desktop"
+
+[lib]
+name = "agentcode_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "agentcode-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+ac-net = { path = "../../../crates/ac-net" }
+ac-protocol = { path = "../../../crates/ac-protocol" }
+futures = "0.3.34"
+keyring = "4.2.0"
+nix = { version = "0.32.0", default-features = false, features = ["fs"] }
+notify-rust = "4.19.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tauri = { version = "2.13.0", features = ["tray-icon"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "sync", "time", "process", "fs", "macros", "net"] }
+tracing = "0.1.44"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "process", "fs", "macros", "net", "io-util", "test-util"] }
+
+# Its own workspace, so the root workspace does not claim it.
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

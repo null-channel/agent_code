@@ -1,4 +1,34 @@
-// @agentcode/desktop: placeholder created by work package F1. Owner: A9.
+// @agentcode/desktop: the desktop shell's page. `main.tsx` is the window's entry; these
+// exports are for tests and for another shell reusing the pieces (see README).
 
-/** Package name, exported so the skeleton has something to test. */
+export { AttentionTracker, type AttentionUpdate, type Note } from "./attention";
+export {
+  type Booted,
+  type BootOptions,
+  boot,
+  OPEN_SESSION_EVENT,
+  openSession,
+  probeLocal,
+} from "./boot";
+export { type DesktopContext, type DesktopInfo, NOTIFICATIONS_KEY, Prefs } from "./context";
+export {
+  DESKTOP_FEATURE_ID,
+  DesktopReactContext,
+  desktopFeature,
+  withDesktopFeature,
+} from "./feature";
+export { errorText, type Host, type HostChannel, inTauri, tauriHost } from "./host";
+export {
+  checkSshDestination,
+  desktopConnectorFor,
+  isShellUrl,
+  LOCAL_NAME,
+  LOCAL_URL,
+  linkTargetFor,
+  sshUrl,
+} from "./servers";
+export { DesktopStorage, SERVERS_KEY, type StorageLike, type StoredServers } from "./storage";
+export { type LinkEvent, type LinkTarget, linkConnector, MAX_MESSAGE_BYTES } from "./transport";
+
+/** Package name. */
 export const packageName = "@agentcode/desktop";

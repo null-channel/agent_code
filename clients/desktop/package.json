@@ -2,7 +2,7 @@
   "name": "@agentcode/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Desktop shell around the web UI. Tauri v2 is set up by A9",
+  "description": "Desktop shell around the web UI (Tauri v2): the local server over its Unix socket, ssh servers, the server list in the app's data directory, native notifications",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -11,11 +11,32 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "lint": "biome check ."
+    "lint": "biome check .",
+    "build:web": "vite build",
+    "dev:web": "vite",
+    "check:rust": "scripts/check-rust.sh",
+    "build:app": "scripts/build-app.sh",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@agentcode/client": "workspace:*",
+    "@agentcode/protocol": "workspace:*",
+    "@agentcode/web": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@tailwindcss/vite": "4.3.5",
+    "@tauri-apps/cli": "2.13.0",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "catalog:",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "31.0.1",
+    "tailwindcss": "4.3.5",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
