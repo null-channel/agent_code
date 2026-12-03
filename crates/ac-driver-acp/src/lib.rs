@@ -36,6 +36,7 @@ mod elicit;
 mod host;
 mod probe;
 mod process;
+mod program;
 mod pump;
 mod requests;
 mod rpc;

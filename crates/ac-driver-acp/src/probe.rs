@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use ac_protocol::driver::{DriverError, DriverProbeParams, ProbeReport};
+use ac_protocol::driver::{DriverProbeParams, ProbeReport};
 use ac_protocol::jsonrpc::Message;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema as acp;
@@ -30,20 +30,20 @@ pub(crate) async fn probe(
         Ok(s) => s,
         Err(e) => return not_started(e.message().to_owned()),
     };
-    let cwd = std::env::current_dir()
-        .map(|d| d.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| "/".into());
+    // The directory the server names (a project's root), else our own.
+    let cwd = match &params.cwd {
+        Some(cwd) => cwd.clone(),
+        None => std::env::current_dir()
+            .map(|d| d.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "/".into()),
+    };
     let launch = Launch { settings, cwd };
+    // A program that could not be found or started is not installed; one
+    // that started and then failed is reported below as failing: installed,
+    // with the reason, and nothing learned from it.
     let (io, agent) = match connector.connect(&launch) {
         Ok(c) => c,
-        Err(DriverError::NotInstalled { message }) => return not_started(message),
-        Err(e) => {
-            return ProbeReport {
-                installed: true,
-                message: Some(e.message().to_owned()),
-                ..ProbeReport::default()
-            };
-        }
+        Err(e) => return not_started(e.message().to_owned()),
     };
     let (conn, mut rx, io_tasks) = rpc::start(io);
     // A small pump: deliver responses, refuse requests, ignore the rest.
@@ -78,6 +78,8 @@ pub(crate) async fn probe(
     for t in &io_tasks.tasks {
         t.abort();
     }
+    // How it ended, when it already had (read before stopping it).
+    let exited = agent.exit_status();
     agent.kill();
     match result {
         Ok(init) if init.protocol_version == ProtocolVersion::V1 => {
@@ -107,6 +109,9 @@ pub(crate) async fn probe(
         },
         Err(e) => {
             let mut message = format!("the agent did not answer `initialize`: {e}");
+            if let Some(status) = exited {
+                message.push_str(&format!(" (it exited: {status})"));
+            }
             message.push_str(&crate::shown::stderr_suffix(&io_tasks.stderr_tail()));
             ProbeReport {
                 installed: true,
