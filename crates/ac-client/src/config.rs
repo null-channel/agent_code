@@ -7,7 +7,9 @@ use ac_protocol::methods::ClientCapabilities;
 use ac_protocol::model::ClientInfo;
 
 /// How a [`crate::Client`] connects and behaves.
-#[derive(Debug, Clone)]
+///
+/// Its `Debug` output hides the token and the pairing code.
+#[derive(Clone)]
 pub struct ClientConfig {
     /// Who the client is; sent in `initialize` and used as the token name
     /// when redeeming a pairing code.
@@ -36,6 +38,29 @@ pub struct ClientConfig {
     /// and treats a ping unanswered after another interval as a lost
     /// connection. Off by default.
     pub keepalive: Option<Duration>,
+}
+
+/// What `Debug` shows in place of a secret.
+const REDACTED: &str = "<redacted>";
+
+impl std::fmt::Debug for ClientConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientConfig")
+            .field("client", &self.client)
+            .field("token", &self.token.as_ref().map(|_| REDACTED))
+            .field(
+                "pairing_code",
+                &self.pairing_code.as_ref().map(|_| REDACTED),
+            )
+            .field("capabilities", &self.capabilities)
+            .field("protocol", &self.protocol)
+            .field("call_timeout", &self.call_timeout)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("handshake_timeout", &self.handshake_timeout)
+            .field("backoff", &self.backoff)
+            .field("keepalive", &self.keepalive)
+            .finish()
+    }
 }
 
 impl ClientConfig {

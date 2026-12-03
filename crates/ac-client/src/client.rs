@@ -311,11 +311,19 @@ impl Client {
     }
 
     /// Subscribes to a session and keeps a [`SessionMirror`] of it.
+    ///
+    /// The mirror starts empty, so it needs a snapshot: `options.after_seq`
+    /// is ignored (a replay cannot apply to an empty mirror, which would
+    /// then never sync). Only `options.window` is used.
     pub async fn subscribe_mirrored(
         &self,
         session_id: SessionId,
         options: SubscribeOptions,
     ) -> Result<MirroredSession, CallError> {
+        let options = SubscribeOptions {
+            after_seq: None,
+            ..options
+        };
         let mirror = SessionMirror::new(session_id.clone());
         let sub = self.subscribe_session(session_id, options).await?;
         Ok(MirroredSession::new(sub, mirror))

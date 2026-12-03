@@ -7,7 +7,10 @@ use ac_protocol::bridge::{BridgeState, BridgeStatusParams};
 use ac_protocol::methods::{AuthTokenCreateResult, InitializeResult};
 
 /// What the handshake of one connection produced.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Its `Debug` output (and so that of [`ConnectionStatus`] and
+/// [`crate::Client`]) hides the paired token's secret.
+#[derive(Clone, PartialEq)]
 pub struct Handshake {
     /// Counts connections made by this client, starting at 1.
     pub connection: u64,
@@ -17,6 +20,18 @@ pub struct Handshake {
     /// connection that redeemed it. The client uses it for every later
     /// reconnect; the caller should store `secret` if it wants to keep it.
     pub paired: Option<AuthTokenCreateResult>,
+}
+
+impl std::fmt::Debug for Handshake {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // `AuthTokenCreateResult`'s own `Debug` prints the secret.
+        let paired = self.paired.as_ref().map(|p| &p.token);
+        f.debug_struct("Handshake")
+            .field("connection", &self.connection)
+            .field("initialize", &self.initialize)
+            .field("paired_token", &paired)
+            .finish()
+    }
 }
 
 /// The state of the client's connection.
