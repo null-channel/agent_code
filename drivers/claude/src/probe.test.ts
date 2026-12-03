@@ -6,7 +6,7 @@ import { FakeSdk, fakeInit, fakeInstall } from "./fake.js";
 import { findOnPath, parseVersion } from "./install.js";
 import { probeClaude, SIGN_IN_MESSAGE } from "./probe.js";
 import { accountState, stopReasonOf } from "./results.js";
-import { parseSettings } from "./settings.js";
+import { allowedSources, parseSettings } from "./settings.js";
 import { decodeToken, encodeToken } from "./token.js";
 import { diffBlock, toolInfo, toolResultBody } from "./tools.js";
 
@@ -51,6 +51,9 @@ describe("probe", () => {
     expect(q.options.persistSession).toBe(false);
     expect(q.options.pathToClaudeCodeExecutable).toBe("/opt/claude/bin/claude");
     expect(q.closed).toBe(true);
+    // A probe belongs to no trusted project: the user's settings only, no MCP servers.
+    expect(q.options.settingSources).toEqual(["user"]);
+    expect(q.options.strictMcpConfig).toBe(true);
     // Nothing about the account but the two derived facts reaches the report.
     expect(JSON.stringify(report)).not.toMatch(/tier-sentinel|example.invalid/);
   });
@@ -89,6 +92,15 @@ describe("settings", () => {
         setting_sources: ["project"],
       }),
     ).toEqual({ path: "/usr/bin/claude", fileCheckpointing: false, settingSources: ["project"] });
+  });
+
+  it("allows the project's sources only in a trusted project, and never widens", () => {
+    expect(allowedSources(undefined, true)).toEqual(["user", "project", "local"]);
+    expect(allowedSources(undefined, false)).toEqual(["user"]);
+    expect(allowedSources(["project", "local"], true)).toEqual(["project", "local"]);
+    expect(allowedSources(["project", "local"], false)).toEqual([]);
+    expect(allowedSources(["user", "project"], false)).toEqual(["user"]);
+    expect(allowedSources([], true)).toEqual([]);
   });
 
   it("refuses anything that carries a credential, and env", () => {

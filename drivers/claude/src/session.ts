@@ -50,7 +50,7 @@ import { AsyncQueue } from "./queue.js";
 import { RequestBroker } from "./requests.js";
 import { accountState, rateLimitInfo, stopReasonOf } from "./results.js";
 import type { ClaudeQuery, ClaudeSdk } from "./sdk.js";
-import type { ClaudeSettings } from "./settings.js";
+import { allowedSources, type ClaudeSettings } from "./settings.js";
 import { StreamMapper } from "./stream.js";
 import { encodeToken } from "./token.js";
 import { UsageTracker } from "./usage.js";
@@ -171,7 +171,13 @@ export class ClaudeSession implements DriverSessionHandler {
     if (this.config.model !== undefined && this.config.model !== "default")
       options.model = this.config.model;
     if (this.config.effort !== undefined) options.effort = this.config.effort as EffortLevel;
-    if (settings.settingSources !== undefined) options.settingSources = settings.settingSources;
+    // Always explicit: Claude's default is every source, the project's included.
+    const trusted = this.params.project_trusted === true;
+    options.settingSources = allowedSources(settings.settingSources, trusted);
+    // `.mcp.json` is not listed under any settings source and a user setting can enable all of
+    // a project's servers, so in a project nobody trusted only the servers agentcode passes
+    // start (this also leaves out the user's own Claude MCP servers there).
+    if (!trusted) options.strictMcpConfig = true;
     const mcp = mcpServers(this.params.mcp_servers ?? []);
     if (Object.keys(mcp).length > 0) options.mcpServers = mcp;
     if (start.resume) {

@@ -81,11 +81,67 @@ body).
 
 `agent_settings` for a Claude agent:
 
-| Key                  | Meaning                                                                                                  |
-| -------------------- | -------------------------------------------------------------------------------------------------------- |
-| `path`               | The `claude` program. Default: `claude` on `PATH`.                                                       |
-| `file_checkpointing` | `true` (default) lets rewind restore files too.                                                          |
-| `setting_sources`    | Which Claude settings files load: any of `"user"`, `"project"`, `"local"`. Default: all, as Claude does. |
+| Key                  | Meaning                                                                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`               | The `claude` program. Default: `claude` on `PATH`.                                                                                        |
+| `file_checkpointing` | `true` (default) lets rewind restore files too.                                                                                           |
+| `setting_sources`    | Which Claude settings files load: any of `"user"`, `"project"`, `"local"`. Default: all, as Claude does, in a trusted project; see below. |
+
+## The project's own Claude files and trust
+
+A repository can carry Claude Code configuration: `.claude/settings.json`
+with hooks (commands Claude runs by itself), permission rules, plugins and
+MCP servers to enable, `.mcp.json`, skills, slash commands and subagents
+under `.claude/`, `CLAUDE.md` instructions and `.claude/settings.local.json`.
+Opening a session in a freshly cloned repository must not run its code, so
+the bridge loads these only when a person trusts the project
+(`agentcode projects trust`). The server says so on every `session/open` in
+`project_trusted`; absent counts as not trusted. Each open (a new session, a
+resume after a restart, a reopen after trust changed) uses the value it is
+given, so a change of trust takes effect at the next open.
+
+The bridge always passes an explicit `settingSources` to the SDK (the SDK's
+default is every source). Per the Agent SDK documentation ("Use Claude Code
+features in the SDK", `settingSources`): `user` is `~/.claude/settings.json`,
+`~/.claude/CLAUDE.md`, `~/.claude/rules/` and the user's skills, commands
+and subagents; `project` is `<cwd>/.claude/settings.json` and its hooks,
+`CLAUDE.md` and `.claude/rules/` in `<cwd>` and every parent directory, and
+skills, commands and subagents up to the repository root; `local` is
+`.claude/settings.local.json` and `CLAUDE.local.md`.
+
+**Project not trusted** (`project_trusted` absent or false):
+
+- `settingSources: ["user"]`. Loaded: the person's own settings, hooks,
+  permission rules, enabled plugins, `~/.claude/CLAUDE.md`, rules, skills,
+  commands and subagents.
+- Not loaded: anything from the `project` or `local` sources. No project
+  hooks run, no project permission rules or plugins apply, and no project
+  skills, commands or subagents appear. The project's `CLAUDE.md` (and
+  `CLAUDE.md` in parent directories, `.claude/rules/` and `CLAUDE.local.md`)
+  is **not** read: Claude works without the project's instructions until it
+  is trusted.
+- `strictMcpConfig: true`. The documentation lists `.mcp.json` under no
+  settings source, and a user setting can enable every server a project's
+  `.mcp.json` declares, so where it leaves doubt the bridge takes the safe
+  side: only the MCP servers agentcode passes (`mcp_servers`) start. This
+  also leaves out MCP servers from the person's own Claude configuration,
+  plugins and claude.ai connectors in such a project.
+- An agent's `setting_sources` can narrow this further (`["project"]` gives
+  no sources at all) but never add `project` or `local`.
+
+**Project trusted**: the agent's `setting_sources`, or all three sources
+when it has none (as Claude does on its own), and Claude's usual MCP
+configuration alongside agentcode's servers.
+
+**Either way**, the SDK documents inputs no `settingSources` value controls:
+managed policy settings, `~/.claude.json`, auto memory under
+`~/.claude/projects/`, and claude.ai connectors (the last are off in an
+untrusted project through `strictMcpConfig`). All of these belong to the
+person or their organisation, not to the repository.
+
+`driver/probe` belongs to no project and runs Claude in the temporary
+directory, which any local user can write to: it always uses the user's
+settings only, with `strictMcpConfig: true`.
 
 ## Wiring (for the host)
 
