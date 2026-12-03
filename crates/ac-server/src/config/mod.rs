@@ -25,7 +25,9 @@ mod tables;
 
 pub use agent_file::{AgentFile, AgentFileError};
 pub use agents::{AgentSources, DefaultAgent, default_agents, resolve_agents};
-pub use digest::{ConfigDigest, digest_from_hex, digest_hex, project_config_digest};
+pub use digest::{
+    ConfigDigest, digest_from_hex, digest_hex, project_config_digest, project_config_stamp,
+};
 pub use file::{ConfigError, LoadedConfig, ServerSettings, load};
 pub use paths::{ConfigPaths, UsageTimeZone};
 pub use project::{ProjectConfig, ProjectFileLimits, has_project_config, read_project};

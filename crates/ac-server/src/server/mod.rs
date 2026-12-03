@@ -294,6 +294,7 @@ impl ServerBuilder {
             let task = tokio::spawn(async move {
                 if let Err(e) = crate::actor::recovery::repair(&s).await {
                     tracing::error!(error = %e, "start-up repair failed");
+                    give_up_repair(&s).await;
                 }
                 s.repair.finish();
             });
@@ -304,6 +305,9 @@ impl ServerBuilder {
                 .push(task);
         } else {
             let r = crate::actor::recovery::repair(&shared).await;
+            if r.is_err() {
+                give_up_repair(&shared).await;
+            }
             shared.repair.finish();
             r?;
         }
@@ -402,6 +406,27 @@ impl Server {
         }
         for w in waits {
             let _ = w.await;
+        }
+    }
+}
+
+/// Start-up repair failed before it checked every interrupted turn: the
+/// projects of those it did not check cannot be shown to be unchanged, so
+/// their trust is suspended (fails closed) before anything waiting on them
+/// may load their configuration.
+async fn give_up_repair(shared: &Arc<Shared>) {
+    for pid in shared.repair.unchecked_projects() {
+        tracing::warn!(project = %pid, "start-up repair did not check an interrupted turn; suspending the project's trust");
+        if let Err(e) = trust::set_trust(
+            shared,
+            &pid,
+            false,
+            ac_protocol::events::ProjectChangeReason::SuspendedUnchecked,
+            None,
+        )
+        .await
+        {
+            tracing::warn!(error = %e.message, "suspending a project's trust failed");
         }
     }
 }

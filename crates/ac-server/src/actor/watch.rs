@@ -11,6 +11,7 @@ use ac_protocol::model::{NoticeCode, NoticeItem, NoticeLevel, Project};
 use ac_protocol::{ProjectId, SessionId};
 
 use super::Actor;
+use crate::config::ConfigDigest;
 use crate::server::Shared;
 use crate::server::session_agent::{current_project, how_to_trust};
 use crate::server::trust::{Baseline, WatchGuard, set_trust};
@@ -83,12 +84,36 @@ impl Actor {
 
     /// Records the project's configuration as this session is created or
     /// first loaded, for the notice of a change made before its next turn.
+    /// A session loaded again after a restart compares with the digest
+    /// stored as its last turn ended, so a change made while the server was
+    /// stopped is not silent; one with nothing stored (created now, or
+    /// before digests were stored) starts from the files as they are.
     pub(super) async fn settle_config_baseline(&mut self) {
-        let digest = self.shared.projects.digest(&self.project.root).await;
-        self.shared
-            .projects
-            .watch()
-            .settled_if_unknown(&self.project.id, &self.sid, digest);
+        let watch = self.shared.projects.watch();
+        if watch.last_settled(&self.project.id, &self.sid).is_some() {
+            return;
+        }
+        let stored = match self
+            .shared
+            .turn_digests
+            .settled(&self.shared.db, &self.project.id, &self.sid)
+            .await
+        {
+            Ok(d) => d,
+            Err(e) => {
+                tracing::warn!(error = %e.message, "reading a session's configuration digest failed");
+                None
+            }
+        };
+        let digest = match stored {
+            Some(d) => d,
+            None => {
+                let now = self.shared.projects.digest(&self.project.root).await;
+                store_settled(&self.shared, &self.project.id, &self.sid, &now).await;
+                now
+            }
+        };
+        watch.settled_if_unknown(&self.project.id, &self.sid, digest);
     }
 
     /// Compares the project's configuration with what the turn started
@@ -101,6 +126,7 @@ impl Actor {
             .projects
             .watch()
             .settled(&self.project.id, &self.sid, now);
+        store_settled(&self.shared, &self.project.id, &self.sid, &now).await;
         self.forget_turn_digest().await;
         let baseline = baseline?;
         if !baseline.trusted || now == baseline.digest {
@@ -137,6 +163,23 @@ impl Actor {
     }
 }
 
+/// Stores a session's digest between turns (see
+/// [`crate::server::turn_digests`]); a failure is logged.
+pub(crate) async fn store_settled(
+    shared: &Arc<Shared>,
+    project: &ProjectId,
+    session: &SessionId,
+    digest: &ConfigDigest,
+) {
+    if let Err(e) = shared
+        .turn_digests
+        .settle(&shared.db, project, session, digest)
+        .await
+    {
+        tracing::warn!(error = %e.message, "storing a session's configuration digest failed");
+    }
+}
+
 /// A turn found still running after the process (or its actor) died: it
 /// could not compare its project's own configuration as it ended (an agent
 /// can stop the server to try exactly that). When the project is trusted,
@@ -162,6 +205,7 @@ pub(super) async fn suspend_after_lost_turn(
     let p = current_project(shared, project).await.ok()?;
     let now = shared.projects.digest(&p.root).await;
     shared.projects.watch().settled(&p.id, session, now);
+    store_settled(shared, &p.id, session, &now).await;
     if !p.trusted {
         return None;
     }

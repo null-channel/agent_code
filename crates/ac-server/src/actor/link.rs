@@ -148,9 +148,10 @@ pub(crate) async fn open(
     let mut agent_settings = agent.def.settings.clone();
     if shared.projects.enforces_rules(&agent.def.driver) {
         // Always set, so an agent file cannot set these layers itself.
+        // The project could not be read: the user's rules still apply.
         let (user, own) = match &project {
             Some(p) => shared.projects.rule_layers(p).await,
-            None => (Vec::new(), Vec::new()),
+            None => (shared.projects.user_rules().to_vec(), Vec::new()),
         };
         agent_settings.insert(USER_RULES_SETTING.into(), rules_json(&user));
         agent_settings.insert(PROJECT_RULES_SETTING.into(), rules_json(&own));

@@ -32,6 +32,8 @@
 //! its last turn ended (or as it was created, or as the project was last
 //! trusted), and a turn that starts in a trusted project whose files differ
 //! from that gets a notice saying so and how to see what they define now.
+//! That digest is also stored ([`super::turn_digests`]), so a change made
+//! while the server was stopped gets the notice too.
 //!
 //! The digest a turn started with is also kept in the store
 //! ([`super::turn_digests`]), so that after a crash repair can tell whether
@@ -71,8 +73,8 @@ type Between = HashMap<ProjectId, HashMap<SessionId, ConfigDigest>>;
 pub(crate) struct ConfigWatch {
     turns: Arc<Mutex<Turns>>,
     /// Each session's digest as its last turn ended (see the module
-    /// documentation). In memory: after a restart a session starts from the
-    /// files as it is first loaded.
+    /// documentation). Also stored; after a restart a session starts from
+    /// the stored digest as it is first loaded.
     between: Arc<Mutex<Between>>,
 }
 
@@ -267,6 +269,13 @@ pub(crate) async fn set_trust(
             if let Err(e) = shared.turn_digests.record(&shared.db, &sid, &digest).await {
                 tracing::warn!(error = %e.message, "recording a turn's configuration digest failed");
             }
+        }
+        if let Err(e) = shared
+            .turn_digests
+            .rebase_settled(&shared.db, &after.id, &digest)
+            .await
+        {
+            tracing::warn!(error = %e.message, "storing a project's configuration digest failed");
         }
     } else {
         shared.projects.forget(&after.id);

@@ -96,6 +96,11 @@ impl RepairGate {
         });
     }
 
+    /// The projects with interrupted turns repair has not looked at yet.
+    pub(crate) fn unchecked_projects(&self) -> Vec<ProjectId> {
+        self.tx.borrow().projects.keys().cloned().collect()
+    }
+
     /// Repair has finished or given up: nothing waits any more.
     pub(crate) fn finish(&self) {
         self.tx.send_modify(|s| {
@@ -168,7 +173,9 @@ mod tests {
         assert!(!g.tx.borrow().project_ready(&p));
         g.checked(&c);
         assert!(!g.tx.borrow().project_ready(&p));
+        assert_eq!(g.unchecked_projects(), vec![p.clone()]);
         g.checked(&b);
         g.wait_project(&p).await;
+        assert!(g.unchecked_projects().is_empty());
     }
 }

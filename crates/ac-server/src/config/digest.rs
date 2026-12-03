@@ -27,14 +27,33 @@ fn field(h: &mut Sha256, bytes: &[u8]) {
     h.update(bytes);
 }
 
+/// Which inode a path is and when it last changed, for [`project_config_stamp`].
+fn stamp(h: &mut Sha256, meta: &std::fs::Metadata) {
+    use std::os::unix::fs::MetadataExt;
+    for n in [
+        meta.dev(),
+        meta.ino(),
+        meta.ctime() as u64,
+        meta.ctime_nsec() as u64,
+        meta.mtime() as u64,
+        meta.mtime_nsec() as u64,
+    ] {
+        h.update(n.to_le_bytes());
+    }
+}
+
 /// What a path is, its resolved place and (for a regular file) its first
-/// `max + 1` bytes.
-fn entry(h: &mut Sha256, path: &Path, max: usize) {
+/// `max + 1` bytes. With `stamped`, also which inodes the path and its
+/// target are and when they last changed.
+fn entry(h: &mut Sha256, path: &Path, max: usize, stamped: bool) {
     let Ok(link) = std::fs::symlink_metadata(path) else {
         field(h, b"absent");
         return;
     };
     field(h, if link.is_symlink() { b"link" } else { b"here" });
+    if stamped {
+        stamp(h, &link);
+    }
     match std::fs::canonicalize(path) {
         Ok(c) => field(h, c.as_os_str().as_encoded_bytes()),
         Err(_) => field(h, b"unresolved"),
@@ -44,6 +63,9 @@ fn entry(h: &mut Sha256, path: &Path, max: usize) {
         field(h, b"dangling");
         return;
     };
+    if stamped {
+        stamp(h, &meta);
+    }
     if meta.is_dir() {
         field(h, b"dir");
         return;
@@ -70,6 +92,20 @@ fn entry(h: &mut Sha256, path: &Path, max: usize) {
 /// where the root, `.agentcode` and each file resolve. Synchronous: call it
 /// on a blocking thread.
 pub fn project_config_digest(root: &Path, limits: ProjectFileLimits) -> ConfigDigest {
+    digest_with(root, limits, false)
+}
+
+/// Like [`project_config_digest`], also covering which inode every path
+/// read is and when it last changed. Two equal stamps taken around a read
+/// mean nothing the read looked at was written, renamed or replaced in
+/// between, even when it was changed and changed back (which the content
+/// digest alone cannot see): `project/config` uses it so that what it shows
+/// is exactly what its digest covers.
+pub fn project_config_stamp(root: &Path, limits: ProjectFileLimits) -> ConfigDigest {
+    digest_with(root, limits, true)
+}
+
+fn digest_with(root: &Path, limits: ProjectFileLimits, stamped: bool) -> ConfigDigest {
     let mut h = Sha256::new();
     let max = limits.max_file_bytes;
     // The loader only reads inside the resolved root.
@@ -78,10 +114,10 @@ pub fn project_config_digest(root: &Path, limits: ProjectFileLimits) -> ConfigDi
         Err(_) => field(&mut h, b"no root"),
     }
     let dir = root.join(PROJECT_DIR);
-    entry(&mut h, &dir, max);
-    entry(&mut h, &dir.join(CONFIG_FILE), max);
+    entry(&mut h, &dir, max, stamped);
+    entry(&mut h, &dir.join(CONFIG_FILE), max, stamped);
     let agents = dir.join(AGENTS_DIR);
-    entry(&mut h, &agents, max);
+    entry(&mut h, &agents, max, stamped);
     let all: Vec<std::ffi::OsString> = std::fs::read_dir(&agents)
         .map(|rd| rd.filter_map(Result::ok).map(|e| e.file_name()).collect())
         .unwrap_or_default();
@@ -97,7 +133,7 @@ pub fn project_config_digest(root: &Path, limits: ProjectFileLimits) -> ConfigDi
     names.sort();
     for name in names.iter().take(limits.max_agent_files) {
         field(&mut h, name.as_bytes());
-        entry(&mut h, &agents.join(name), max);
+        entry(&mut h, &agents.join(name), max, stamped);
     }
     h.finalize().into()
 }
@@ -229,6 +265,28 @@ mod tests {
         std::fs::remove_file(&link).unwrap();
         std::os::unix::fs::symlink(dir.path().join("b"), &link).unwrap();
         assert_ne!(first, digest(&link));
+    }
+
+    /// A file changed and changed back keeps its digest but not its stamp,
+    /// and the stamp holds still while nothing is written.
+    #[test]
+    fn the_stamp_sees_a_change_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".agentcode/agents")).unwrap();
+        let a = root.join(".agentcode/agents/a.md");
+        std::fs::write(&a, "one").unwrap();
+        let limits = ProjectFileLimits::default();
+        let (d, s) = (digest(root), project_config_stamp(root, limits));
+        assert_eq!(s, project_config_stamp(root, limits));
+        // Swapped out and back by rename, as a racing process would.
+        let aside = root.join("aside");
+        std::fs::rename(&a, &aside).unwrap();
+        std::fs::write(&a, "two").unwrap();
+        std::fs::remove_file(&a).unwrap();
+        std::fs::rename(&aside, &a).unwrap();
+        assert_eq!(d, digest(root));
+        assert_ne!(s, project_config_stamp(root, limits));
     }
 
     #[test]

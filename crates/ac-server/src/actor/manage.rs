@@ -211,6 +211,14 @@ impl Actor {
             .projects
             .watch()
             .forget_session(&self.project.id, &self.sid);
+        if let Err(e) = self
+            .shared
+            .turn_digests
+            .forget_settled(&self.shared.db, &self.project.id, &self.sid)
+            .await
+        {
+            tracing::warn!(error = %e.message, "forgetting a session's configuration digest failed");
+        }
         self.requests.clear();
         self.stop = true;
         Ok(())

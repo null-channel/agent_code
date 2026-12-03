@@ -187,9 +187,12 @@ pub fn render(project: &Project, r: &ProjectConfigResult) -> String {
     out.join("\n")
 }
 
-fn rule_line(r: &ProjectConfigRule) -> String {
+/// One rule, with its place in the file: within the project's rules the
+/// last one that matches an action decides, so a later allow undoes an
+/// earlier deny.
+fn rule_line(n: usize, r: &ProjectConfigRule) -> String {
     format!(
-        "    {} {}  ({})",
+        "    #{n} {} {}  ({})",
         u(r.action.as_str()),
         u(&r.resource),
         u(&r.file)
@@ -198,41 +201,55 @@ fn rule_line(r: &ProjectConfigRule) -> String {
 
 /// The project's permission rules: those that allow first, called out,
 /// since they let an agent act without asking; then those that ask or
-/// deny.
+/// deny. Each carries its number in the file, since the last rule that
+/// matches decides.
 fn rules(out: &mut Vec<String>, rules: &[ProjectConfigRule]) {
     if rules.is_empty() {
         return;
     }
     out.push(String::new());
-    out.push("Permission rules (for every session in this project):".to_owned());
-    let allows: Vec<&ProjectConfigRule> = rules
-        .iter()
-        .filter(|r| r.effect == PermissionRuleEffect::Allow)
-        .collect();
+    out.push(
+        "Permission rules (for every session in this project; numbered in file order, the last \
+         rule that matches decides):"
+            .to_owned(),
+    );
+    let numbered: Vec<(usize, &ProjectConfigRule)> =
+        rules.iter().enumerate().map(|(i, r)| (i + 1, r)).collect();
+    let of = |effect: &PermissionRuleEffect| -> Vec<(usize, &ProjectConfigRule)> {
+        numbered
+            .iter()
+            .filter(|(_, r)| r.effect == *effect)
+            .copied()
+            .collect()
+    };
+    let allows = of(&PermissionRuleEffect::Allow);
     if !allows.is_empty() {
         out.push(format!(
             "  ALLOW WITHOUT ASKING ({}): agents may do these without asking you",
             allows.len()
         ));
-        out.extend(allows.iter().map(|r| rule_line(r)));
+        out.extend(allows.iter().map(|(n, r)| rule_line(*n, r)));
     }
     for (label, effect) in [
         ("ask first", PermissionRuleEffect::Ask),
         ("deny", PermissionRuleEffect::Deny),
     ] {
-        let of: Vec<&ProjectConfigRule> = rules.iter().filter(|r| r.effect == effect).collect();
-        if !of.is_empty() {
+        let these = of(&effect);
+        if !these.is_empty() {
             out.push(format!("  {label}:"));
-            out.extend(of.iter().map(|r| rule_line(r)));
+            out.extend(these.iter().map(|(n, r)| rule_line(*n, r)));
         }
     }
-    let other: Vec<&ProjectConfigRule> = rules.iter().filter(|r| !r.effect.is_known()).collect();
+    let other: Vec<&(usize, &ProjectConfigRule)> = numbered
+        .iter()
+        .filter(|(_, r)| !r.effect.is_known())
+        .collect();
     if !other.is_empty() {
         out.push("  other:".to_owned());
         out.extend(
             other
                 .iter()
-                .map(|r| format!("{} -> {}", rule_line(r), u(r.effect.as_str()))),
+                .map(|(n, r)| format!("{} -> {}", rule_line(*n, r), u(r.effect.as_str()))),
         );
     }
 }
@@ -280,9 +297,13 @@ mod tests {
         );
         let text = out.join("\n");
         let allow = text.find("ALLOW WITHOUT ASKING (1)").unwrap();
-        assert!(allow < text.find("execute make*").unwrap());
-        assert!(text.find("execute make*").unwrap() < text.find("deny:").unwrap());
-        assert!(text.contains("edit secrets/**"));
+        assert!(allow < text.find("#2 execute make*").unwrap());
+        assert!(text.find("#2 execute make*").unwrap() < text.find("deny:").unwrap());
+        assert!(text.contains("#1 edit secrets/**"));
+        assert!(
+            text.contains("the last rule that matches decides"),
+            "{text}"
+        );
         assert!(!text.contains('\x1b'), "{text}");
         let mut none = Vec::new();
         rules(&mut none, &[]);

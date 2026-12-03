@@ -10,10 +10,15 @@
 //! One setting, a map from session id to the digest in hexadecimal. It
 //! holds only sessions with a turn running (an entry is removed when the
 //! turn's check is done), so it stays small.
+//!
+//! A second setting keeps each session's digest as its last turn ended (or
+//! as it was created, or as its project was last trusted), by project, so
+//! that a change made while the server was stopped still gets the notice of
+//! a change between turns (see `crate::server::trust`).
 
 use std::collections::BTreeMap;
 
-use ac_protocol::{ErrorObject, SessionId};
+use ac_protocol::{ErrorObject, ProjectId, SessionId};
 use ac_store::SettingKey;
 
 use crate::config::{ConfigDigest, digest_from_hex, digest_hex};
@@ -21,6 +26,12 @@ use crate::db::Db;
 
 const TURN_CONFIG_DIGESTS: SettingKey<BTreeMap<String, String>> =
     SettingKey::new("server.turn_config_digests");
+
+/// Project id, then session id, to the digest in hexadecimal.
+type Settled = BTreeMap<String, BTreeMap<String, String>>;
+
+const SETTLED_CONFIG_DIGESTS: SettingKey<Settled> =
+    SettingKey::new("server.settled_config_digests");
 
 /// The running turns' starting digests (see the module documentation).
 #[derive(Default)]
@@ -64,6 +75,102 @@ impl TurnDigests {
     pub(crate) async fn forget(&self, db: &Db, session: &SessionId) -> Result<(), ErrorObject> {
         let k = session.to_string();
         self.update(db, move |m| m.remove(&k).is_some()).await
+    }
+
+    async fn update_settled(
+        &self,
+        db: &Db,
+        f: impl FnOnce(&mut Settled) -> bool + Send + 'static,
+    ) -> Result<(), ErrorObject> {
+        let _guard = self.lock.lock().await;
+        let mut map = db
+            .rpc(|s| async move { s.setting(SETTLED_CONFIG_DIGESTS).await })
+            .await?
+            .unwrap_or_default();
+        if f(&mut map) {
+            db.rpc(move |s| async move { s.set_setting(SETTLED_CONFIG_DIGESTS, map).await })
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Stores `session`'s digest as its last turn ended (or as it was
+    /// created).
+    pub(crate) async fn settle(
+        &self,
+        db: &Db,
+        project: &ProjectId,
+        session: &SessionId,
+        digest: &ConfigDigest,
+    ) -> Result<(), ErrorObject> {
+        let (p, k, v) = (project.to_string(), session.to_string(), digest_hex(digest));
+        self.update_settled(db, move |m| {
+            m.entry(p).or_default().insert(k, v.clone()).as_ref() != Some(&v)
+        })
+        .await
+    }
+
+    /// The project was trusted with its files as `digest`: every stored
+    /// session of it now compares with that.
+    pub(crate) async fn rebase_settled(
+        &self,
+        db: &Db,
+        project: &ProjectId,
+        digest: &ConfigDigest,
+    ) -> Result<(), ErrorObject> {
+        let (p, v) = (project.to_string(), digest_hex(digest));
+        self.update_settled(db, move |m| {
+            let mut changed = false;
+            if let Some(of) = m.get_mut(&p) {
+                for d in of.values_mut() {
+                    if *d != v {
+                        d.clone_from(&v);
+                        changed = true;
+                    }
+                }
+            }
+            changed
+        })
+        .await
+    }
+
+    /// Forgets a deleted session's stored digest.
+    pub(crate) async fn forget_settled(
+        &self,
+        db: &Db,
+        project: &ProjectId,
+        session: &SessionId,
+    ) -> Result<(), ErrorObject> {
+        let (p, k) = (project.to_string(), session.to_string());
+        self.update_settled(db, move |m| {
+            let Some(of) = m.get_mut(&p) else {
+                return false;
+            };
+            let removed = of.remove(&k).is_some();
+            if of.is_empty() {
+                m.remove(&p);
+            }
+            removed
+        })
+        .await
+    }
+
+    /// `session`'s stored digest, if one was stored.
+    pub(crate) async fn settled(
+        &self,
+        db: &Db,
+        project: &ProjectId,
+        session: &SessionId,
+    ) -> Result<Option<ConfigDigest>, ErrorObject> {
+        let _guard = self.lock.lock().await;
+        let map = db
+            .rpc(|s| async move { s.setting(SETTLED_CONFIG_DIGESTS).await })
+            .await?
+            .unwrap_or_default();
+        Ok(map
+            .get(&project.to_string())
+            .and_then(|of| of.get(&session.to_string()))
+            .and_then(|h| digest_from_hex(h)))
     }
 
     /// The digest `session`'s turn started with, if one was recorded.

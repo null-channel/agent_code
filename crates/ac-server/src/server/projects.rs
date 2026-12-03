@@ -24,7 +24,8 @@ use super::trust::ConfigWatch;
 use crate::config::project_agents::{ProjectAgent, with_project_mcp};
 use crate::config::{
     AgentDefinition, AgentFile, ConfigDigest, PermissionRule, ProjectConfig, ProjectFileLimits,
-    has_project_config, project_config_digest, read_project, resolve_project_agents,
+    has_project_config, project_config_digest, project_config_stamp, read_project,
+    resolve_project_agents,
 };
 use crate::services::{ProjectDriverContext, ProjectDrivers};
 
@@ -140,6 +141,11 @@ impl ProjectAgents {
         self.rule_enforcing.contains(kind)
     }
 
+    /// The user's permission rules.
+    pub(crate) fn user_rules(&self) -> &[PermissionRule] {
+        &self.user_rules
+    }
+
     /// The user's and the project's permission rules for a session in
     /// `project`: the project's only while it is trusted (as `project`
     /// says; pass it as stored now) and its files did not change under a
@@ -166,22 +172,36 @@ impl ProjectAgents {
     }
 
     /// Reads a project's files like [`Self::read`], with the digest of
-    /// exactly what was read: the files are digested before and after, and
-    /// read again (up to three times) while they change underneath. `None`
-    /// when they never held still.
+    /// exactly what was read. The files are stamped (content, inodes and
+    /// change times, [`project_config_stamp`]) before the digest and after
+    /// the read, and read again (up to three times) while they change
+    /// underneath: equal stamps mean nothing was written between, not even
+    /// a change undone again, which comparing digests alone would miss.
+    /// `None` when they never held still.
     pub(crate) async fn read_with_digest(
         &self,
         agents: &Agents,
         root: &str,
     ) -> Option<(ProjectRead, ConfigDigest)> {
         for _ in 0..3 {
-            let before = self.digest(root).await;
+            let before = self.stamp(root).await?;
+            let digest = self.digest(root).await;
             let read = self.read(agents, root).await;
-            if self.digest(root).await == before {
-                return Some((read, before));
+            if self.stamp(root).await? == before {
+                return Some((read, digest));
             }
         }
         None
+    }
+
+    /// [`project_config_stamp`] on a blocking thread; `None` when it
+    /// cannot be worked out.
+    async fn stamp(&self, root: &str) -> Option<ConfigDigest> {
+        let root = root.to_owned();
+        let limits = self.limits;
+        tokio::task::spawn_blocking(move || project_config_stamp(Path::new(&root), limits))
+            .await
+            .ok()
     }
 
     /// The digest of the project's own configuration files under `root`
