@@ -1,14 +1,47 @@
-//! `ac-driver-codex`: Driver for Codex through `codex app-server` over stdio.
+//! `ac-driver-codex`: the driver for OpenAI Codex, through `codex
+//! app-server` over stdio (kind `codex`).
 //!
 //! Owner: C5 (see `docs/build-plan.md` and `AGENTS.md`).
 //! Governed by: `docs/agents.md` section 5.1; `docs/architecture.md` section 8 (D8).
 //!
-//! This is a skeleton created by work package F1. It contains no logic yet.
+//! Each session spawns its own `codex app-server` and speaks its JSON-RPC
+//! (one JSON object per line, no `jsonrpc` member) on the child's stdin and
+//! stdout. The protocol types in [`wire`] are written from the schema that
+//! `codex app-server generate-json-schema` emitted for Codex CLI
+//! [`CODEX_SCHEMA_VERSION`], vendored in `schema/`.
+//!
+//! Map of the crate:
+//!
+//! - [`CodexDriver`] ([`driver`]): `probe` and `open`.
+//! - [`CodexSession`] ([`session`]): turns, steer, interrupt, requests,
+//!   config, fork, rewind, close; a pump task turns what the app-server
+//!   sends into driver events.
+//! - [`transport`]: the [`Launcher`] seam that starts the app-server, so
+//!   tests can drive the driver with a scripted fake.
+//! - [`rpc`]: the JSON-RPC connection.
+//! - [`items`], [`requests`], [`usage`], [`ratelimit`]: the mappings from
+//!   Codex's shapes to ours.
+//! - [`config`]: agent settings, permission modes, config options.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn skeleton_builds() {
-        assert_eq!(env!("CARGO_PKG_NAME"), "ac-driver-codex");
-    }
-}
+#![warn(missing_docs)]
+
+pub mod config;
+pub mod driver;
+pub mod items;
+pub mod probe;
+pub mod ratelimit;
+pub mod requests;
+pub mod rpc;
+pub mod session;
+pub mod token;
+pub mod transport;
+pub mod usage;
+pub mod wire;
+
+pub use driver::{CODEX_KIND, CodexDriver};
+pub use session::CodexSession;
+pub use transport::{LaunchError, LaunchSpec, Launcher, Pipes, ProcessLauncher};
+
+/// The Codex CLI version the vendored schema and the [`wire`] types were
+/// generated from.
+pub const CODEX_SCHEMA_VERSION: &str = "0.173.0";

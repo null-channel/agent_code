@@ -1,0 +1,6 @@
+{"comment": "HAND-WRITTEN, NOT recorded. A turn that keeps working until it is interrupted: a message in progress and a command still running."}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 1, "item": {"type": "agentMessage", "id": "msg-1", "text": ""}}}}
+{"send": {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "msg-1", "delta": "Counting"}}}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 2, "item": {"type": "commandExecution", "id": "cmd-1", "command": "seq 1 1000000", "cwd": "/w", "status": "inProgress", "commandActions": [{"type": "unknown", "command": "seq 1 1000000"}]}}}}
+{"send": {"method": "item/commandExecution/outputDelta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "cmd-1", "delta": "1\n2\n3\n"}}}
+{"await_interrupt": true}

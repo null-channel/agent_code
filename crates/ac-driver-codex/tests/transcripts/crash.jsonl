@@ -1,0 +1,4 @@
+{"comment": "HAND-WRITTEN, NOT recorded. The app-server dies in the middle of a turn: its stdout closes while a message is streaming."}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 1, "item": {"type": "agentMessage", "id": "msg-1", "text": ""}}}}
+{"send": {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "msg-1", "delta": "Half a sent"}}}
+{"exit": true}
