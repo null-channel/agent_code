@@ -318,7 +318,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop zone for images; the file picker is the keyboard path.
     <div
-      className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-3"
+      className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-3 short:gap-1.5 short:py-2"
       data-testid="composer"
       data-dragging={dragging || undefined}
       onDragOver={(e) => {

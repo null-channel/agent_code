@@ -3,6 +3,7 @@
 import type { Backoff } from "@agentcode/client";
 import type { ClientInfo } from "@agentcode/protocol";
 import { StrictMode } from "react";
+import { type ExternalLink, HostContext, type HostWording } from "../common/host";
 import { TrustProvider } from "../common/trust/context";
 import { loadRegistry, type Registry } from "../extensions/registry";
 import { Connection, type ConnectorFor } from "./connection/connection";
@@ -34,6 +35,15 @@ export interface AppOptions {
   readonly addresses?: HostAddresses;
   /** Opens transports; default WebSocket. Tests pass an in-memory connector. */
   readonly connectorFor?: ConnectorFor;
+  /**
+   * Opens a link to outside content (a link in agent output) in the embedding application's
+   * own way. Given, clicking such a link calls this and the page opens nothing itself; the
+   * desktop shell opens it in the person's default browser after its own checks. Default:
+   * a new tab without the opener.
+   */
+  readonly openLink?: (link: ExternalLink) => void;
+  /** Sentences that would be wrong in the embedding application, such as where tokens are kept. */
+  readonly wording?: HostWording;
   /** Who the app is in `initialize`; the desktop shell passes kind `desktop`. */
   readonly clientInfo?: ClientInfo;
   readonly backoff?: Partial<Backoff>;
@@ -72,7 +82,16 @@ export function createServices(options: AppOptions = {}): AppServices {
     document.documentElement,
     typeof window.matchMedia === "function" ? (q) => window.matchMedia(q) : null,
   );
-  return { servers, connection, theme, registry: options.registry ?? loadRegistry() };
+  return {
+    servers,
+    connection,
+    theme,
+    registry: options.registry ?? loadRegistry(),
+    host: {
+      ...(options.openLink !== undefined ? { openLink: options.openLink } : {}),
+      ...(options.wording !== undefined ? { wording: options.wording } : {}),
+    },
+  };
 }
 
 export function disposeServices(services: AppServices): void {
@@ -80,6 +99,8 @@ export function disposeServices(services: AppServices): void {
   services.servers.dispose();
   services.theme.dispose();
 }
+
+const NO_HOST = {};
 
 /** The app on the given services (see `createServices`, or `mount` which does both). */
 export function App({
@@ -92,11 +113,13 @@ export function App({
 }) {
   const app = (
     <AppContext.Provider value={services}>
-      <ServerFeedProvider>
-        <TrustProvider>
-          <Frame />
-        </TrustProvider>
-      </ServerFeedProvider>
+      <HostContext.Provider value={services.host ?? NO_HOST}>
+        <ServerFeedProvider>
+          <TrustProvider>
+            <Frame />
+          </TrustProvider>
+        </ServerFeedProvider>
+      </HostContext.Provider>
     </AppContext.Provider>
   );
   return strict ? <StrictMode>{app}</StrictMode> : app;

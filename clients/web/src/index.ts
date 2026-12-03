@@ -14,6 +14,12 @@ export {
 export type { AppServices } from "./app/context";
 export { mount } from "./app/mount";
 export type { ThemePreference } from "./app/theme";
+export {
+  DEFAULT_WORDING,
+  type ExternalLink,
+  type HostIntegration,
+  type HostWording,
+} from "./common/host";
 export { buildRegistry, type Registry } from "./extensions/registry";
 export * from "./extensions/types";
 

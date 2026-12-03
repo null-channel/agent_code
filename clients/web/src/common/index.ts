@@ -53,6 +53,7 @@ export {
   useCapability,
 } from "./hooks/capabilities";
 export { NOW_TICK, useNow } from "./hooks/now";
+export { useHost, useWording } from "./host";
 export {
   Icon,
   type IconName,
@@ -63,6 +64,7 @@ export {
 } from "./icons/icons";
 export { Markdown, type MarkdownProps, preloadMarkdown } from "./markdown/Markdown";
 export { EXTERNAL_LINK, safeUrl } from "./markdown/safe-url";
+export { UntrustedLink, type UntrustedLinkProps } from "./markdown/UntrustedLink";
 export { ExactText, type ExactTextProps, Revealed, useOverflows } from "./text/Revealed";
 export {
   countHidden,

@@ -7,6 +7,7 @@ import { Button } from "../../common/components/Button";
 import { Dialog } from "../../common/components/Dialog";
 import { TextField } from "../../common/components/Field";
 import { useApp } from "../../common/hooks/app";
+import { useWording } from "../../common/host";
 import { checkServer } from "./connection";
 import { PAGE_SERVER_ID, type SavedServer } from "./servers";
 
@@ -27,6 +28,7 @@ export function ServerDialog({ open, onClose, server }: ServerDialogProps) {
 
 function ServerForm({ onClose, server }: { onClose: () => void; server: SavedServer | null }) {
   const { servers, connection } = useApp();
+  const wording = useWording();
   const editing = server !== null;
   const [name, setName] = useState(server?.name ?? "");
   const [url, setUrl] = useState(server?.url ?? "");
@@ -123,7 +125,7 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
       open
       onClose={onClose}
       title={editing ? `Connect to ${server.name}` : "Add a server"}
-      description="Tokens are kept in this browser's local storage only."
+      description={wording.tokenStorage}
       footer={
         <>
           {mode === "token" ? (

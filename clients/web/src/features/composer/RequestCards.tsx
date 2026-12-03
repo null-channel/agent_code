@@ -120,9 +120,9 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
 
   return (
     <section
-      // Never taller than most of the window, so the prompt below stays in view; a long
-      // request scrolls here.
-      className="mx-auto flex max-h-[70vh] w-full max-w-3xl flex-col gap-2 overflow-y-auto px-4 py-2"
+      // Never taller than about half the window, so the conversation above and the prompt
+      // below stay in view; a long request scrolls here.
+      className="mx-auto flex max-h-[50dvh] w-full max-w-3xl flex-col gap-2 overflow-y-auto px-4 py-2"
       aria-label="Open requests"
       data-testid="request-cards"
       ref={region}

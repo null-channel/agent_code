@@ -3,6 +3,7 @@
 
 import { emptyServerView, type ServerView } from "@agentcode/client";
 import { createContext } from "react";
+import type { HostIntegration } from "../common/host";
 import type { Registry } from "../extensions/registry";
 import type { Connection } from "./connection/connection";
 import type { ServerList } from "./connection/servers";
@@ -13,6 +14,8 @@ export interface AppServices {
   readonly connection: Connection;
   readonly theme: ThemeStore;
   readonly registry: Registry;
+  /** What the embedding application took over (links, wording); absent in a browser. */
+  readonly host?: HostIntegration;
 }
 
 export const AppContext = createContext<AppServices | null>(null);

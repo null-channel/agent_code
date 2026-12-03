@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Button } from "../../common/components/Button";
 import { useApp, useStore } from "../../common/hooks/app";
+import { useWording } from "../../common/host";
 import type { SettingsPage } from "../../extensions/types";
 import { ServerDialog } from "../connection/ServerDialog";
 import { PAGE_SERVER_ID, type SavedServer } from "../connection/servers";
@@ -13,11 +14,12 @@ function ServersPage() {
   const { servers } = useApp();
   const state = useStore(servers);
   const [editing, setEditing] = useState<SavedServer | null | "new">(null);
+  const wording = useWording();
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted">
-        Servers and their tokens are kept in this browser's local storage only. Removing a server
-        forgets its token here; revoke the token on the server to stop it working everywhere.
+      <p className="text-sm text-muted" data-testid="server-storage">
+        {wording.serverStorage} Removing a server forgets its token here; revoke the token on the
+        server to stop it working everywhere.
       </p>
       <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
         {state.servers.map((s) => (

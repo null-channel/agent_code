@@ -4,7 +4,7 @@
 
 import type { UsageGroup, UsageGroupBy } from "@agentcode/protocol";
 import { useMemo, useState } from "react";
-import { Button, cx, formatDate, SelectField, TextField } from "../../../common";
+import { Button, cx, formatDate, SelectField, TextField, useWording } from "../../../common";
 import type { RouteProps } from "../../../extensions/types";
 import { connectionKey, useLoad } from "../shared/load";
 import { LoadState, Muted, TotalNotes } from "../shared/ui";
@@ -21,6 +21,7 @@ import { TurnsPanel } from "./TurnsPanel";
 import { UsageTable } from "./UsageTable";
 
 export function UsagePage({ connection, serverView }: RouteProps) {
+  const { thisClient } = useWording();
   const [groupBy, setGroupBy] = useState<UsageGroupBy>("day");
   const [preset, setPreset] = useState<PeriodPreset>("7d");
   const [from, setFrom] = useState("");
@@ -197,8 +198,8 @@ export function UsagePage({ connection, serverView }: RouteProps) {
           <TotalNotes mixed={summary.value.total.usage.billing === "mixed"} />
           {groupBy === "day" ? (
             <p className="text-xs text-muted" data-testid="server-days">
-              Days are calendar days in the server's time zone, which may differ from this
-              browser's; a day's turns are the ones the server counted for it.
+              Days are calendar days in the server's time zone, which may differ from that of{" "}
+              {thisClient}; a day's turns are the ones the server counted for it.
             </p>
           ) : null}
           {open !== null && drill !== null ? (
