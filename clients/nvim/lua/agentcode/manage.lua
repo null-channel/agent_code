@@ -9,7 +9,7 @@ local sessions = require("agentcode.sessions")
 local M = {}
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 local function title_of(summary)
@@ -43,7 +43,11 @@ function M.rename(id, title, cb)
   end
   local held = sessions.by_id[id]
   local current = held and held.state.session and held.state.session.title or ""
-  vim.ui.input({ prompt = "agentcode: title ", default = current }, apply)
+  -- The title is the server's: one line, control characters visible.
+  vim.ui.input(
+    { prompt = "agentcode: title ", default = require("agentcode.text").one_line(current) },
+    apply
+  )
 end
 
 --- Archives (or with `archived = false` unarchives) a session.

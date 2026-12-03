@@ -268,3 +268,103 @@ h.test("review: diff of a file the turn added and one it deleted", function(env)
   t.eq(lines_of(wins[2]), { "" })
   vim.cmd("tabclose")
 end)
+
+h.test("review: diff and undo of a file with CRLF line ends", function(env)
+  h.setup(env)
+  local path = env.project .. "/dos.txt"
+  local crlf = { "one\r", "two\r", "three\r", "" }
+  vim.fn.writefile(crlf, path, "b")
+  h.git(env, { "add", "dos.txt" })
+  h.git(env, { "commit", "-q", "-m", "a CRLF file" })
+  local s = h.new_session()
+  turn_changing(s, 1, function()
+    vim.fn.writefile({ "one\r", "TWO\r", "three\r", "four\r", "" }, path, "b")
+  end)
+  vim.cmd.edit(path)
+  t.eq(vim.bo.fileformat, "dos", "Neovim reads it as a dos file")
+  -- Before the turn | the working file.
+  vim.cmd("AgentCode diff")
+  h.wait(function()
+    return #diff_windows() == 2
+  end, "the diff view of the CRLF file")
+  local wins = diff_windows()
+  t.eq(lines_of(wins[1]), { "one", "two", "three" }, "the checkpoint before the turn")
+  t.eq(lines_of(wins[2]), { "one", "TWO", "three", "four" })
+  vim.cmd("tabclose")
+  -- The turn's own change: both sides from the server.
+  vim.cmd("AgentCode diff 1")
+  h.wait(function()
+    return #diff_windows() == 2
+  end, "the turn's diff view of the CRLF file")
+  wins = diff_windows()
+  t.eq(lines_of(wins[1]), { "one", "two", "three" })
+  t.eq(lines_of(wins[2]), { "one", "TWO", "three", "four" })
+  vim.cmd("tabclose")
+  t.eq(#t.notified("does not fit"), 0, "no failure to undo the diff")
+end)
+
+h.test("review: a revert that deletes files open in buffers marks the buffers", function(env)
+  h.setup(env)
+  local s = h.new_session()
+  local added = env.project .. "/added.lua"
+  local other = env.project .. "/other.lua"
+  local reviewed = false
+  api.nvim_create_autocmd("User", {
+    pattern = "AgentCodeFilesChanged",
+    once = true,
+    callback = function()
+      reviewed = true
+    end,
+  })
+  turn_changing(s, 1, function()
+    vim.fn.writefile({ "return 1" }, added)
+    vim.fn.writefile({ "return 2" }, other)
+  end)
+  h.wait(function()
+    return reviewed
+  end, "the turn's review")
+  -- One buffer with unsaved changes, one without.
+  vim.cmd.edit(other)
+  local other_buf = api.nvim_get_current_buf()
+  vim.cmd.edit(added)
+  local buf = api.nvim_get_current_buf()
+  api.nvim_buf_set_lines(buf, -1, -1, false, { "-- an unsaved note" })
+  t.eq(vim.b[buf].agentcode_changed_on_disk, nil, "not marked before the revert")
+  vim.ui.select = function(items, _, on_choice)
+    for _, item in ipairs(items) do
+      if type(item) == "table" and item.files_only == true then
+        return on_choice(item)
+      end
+    end
+  end
+  local reverted
+  require("agentcode").revert("1", function(err, result)
+    reverted = err or result
+  end)
+  h.wait(function()
+    return reverted ~= nil
+  end, "the revert")
+  t.eq(reverted.files, { "added.lua", "other.lua" })
+  t.eq(vim.fn.filereadable(added), 0, "the revert deleted the file")
+  t.eq(
+    api.nvim_buf_get_lines(buf, 0, -1, false),
+    { "return 1", "-- an unsaved note" },
+    "the unsaved text is kept"
+  )
+  t.contains(tostring(vim.b[buf].agentcode_changed_on_disk), "deleted", "the buffer is marked")
+  t.contains(
+    tostring(vim.b[other_buf].agentcode_changed_on_disk),
+    "deleted",
+    "the unmodified buffer is marked too, not silently stale"
+  )
+  t.eq(api.nvim_buf_get_lines(other_buf, 0, -1, false), { "return 2" })
+  local told = t.notified("were deleted on disk")
+  t.eq(#told, 1, "the user is told once")
+  t.contains(told[1].msg, "added.lua")
+  t.contains(told[1].msg, "other.lua")
+  -- Writing the buffer puts the file back and clears the mark.
+  api.nvim_buf_call(buf, function()
+    vim.cmd("silent write")
+  end)
+  t.eq(vim.b[buf].agentcode_changed_on_disk, nil, "writing clears the mark")
+end)

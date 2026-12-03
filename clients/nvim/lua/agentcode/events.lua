@@ -6,8 +6,9 @@
 --   AgentCodeFilesChanged   data = { session_id, turn_id, files, paths }
 --
 -- They fire for every session this editor holds, for live events (not for
--- history loaded when a session opens). A request that opened while the
--- connection was down fires once the session catches up.
+-- history loaded when a session opens). A request that opened, or a turn
+-- that started or ended, while the connection was down fires once the
+-- session catches up (in a replay or a snapshot).
 
 local M = {}
 

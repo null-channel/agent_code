@@ -45,7 +45,7 @@ local function emit(name, ...)
   for _, fn in ipairs(M.listeners[name]) do
     local ok, err = pcall(fn, ...)
     if not ok then
-      vim.notify("agentcode: " .. tostring(err), vim.log.levels.ERROR)
+      require("agentcode.text").notify(tostring(err), vim.log.levels.ERROR)
     end
   end
 end
@@ -68,7 +68,7 @@ function M.unregister(id)
 end
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 local function fail_queue(err)
@@ -93,7 +93,7 @@ local function wake(ok)
   for _, fn in ipairs(waiters) do
     local okc, err = pcall(fn, ok)
     if not okc then
-      vim.notify("agentcode: " .. tostring(err), vim.log.levels.ERROR)
+      require("agentcode.text").notify(tostring(err), vim.log.levels.ERROR)
     end
   end
 end

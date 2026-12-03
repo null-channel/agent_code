@@ -15,5 +15,7 @@ $ rm -rf build
 
 ⚑ Permission: Run `rm -rf build`
   Deletes the build directory.
+  tool: bash · execute · Run `rm -rf build`
+  command: rm -rf build
   [a] Allow once  [A] Always allow  [d] Deny  [x] dismiss  [r] choose
 

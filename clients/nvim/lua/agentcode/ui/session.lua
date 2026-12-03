@@ -17,6 +17,7 @@
 
 local config = require("agentcode.config")
 local render = require("agentcode.ui.render")
+local text = require("agentcode.text")
 local ts_key = require("agentcode.state").ts_key
 
 local api = vim.api
@@ -41,6 +42,7 @@ M.hooks = {}
 ---@field mark integer
 ---@field lines string[]
 ---@field fold integer|nil
+---@field fold_end integer|nil the line after the fold (0-based); the block's end when nil
 
 ---@class agentcode.View
 ---@field session agentcode.Session
@@ -77,6 +79,9 @@ M.window_options = {
   signcolumn = "no",
   spell = false,
   list = false,
+  -- Markdown concealing would hide characters of what the agent wrote,
+  -- such as a backslash in a command: show every character.
+  conceallevel = 0,
 }
 
 --- The window options for a window showing a session buffer.
@@ -108,6 +113,8 @@ function M.new(session)
   bo.bufhidden = "hide"
   bo.swapfile = false
   bo.undolevels = -1
+  -- The text is the server's: no modeline in it may take effect.
+  bo.modeline = false
   bo.modifiable = false
   bo.filetype = "markdown"
   local self = setmetatable({
@@ -235,27 +242,31 @@ end
 -- ---------------------------------------------------------------------------
 -- Block edits
 
---- A block's lines as the buffer can hold them. A one-line field from the
---- server (a title, a label) may hold a newline, which a buffer line cannot:
---- it becomes a space, so one bad field cannot stop every redraw.
+--- A block's lines as the buffer can hold them. Every line passes through
+--- agentcode.text.visible: a newline in a one-line field from the server (a
+--- title, a label), which a buffer line cannot hold, shows as ⏎, so one bad
+--- field cannot stop every redraw; escape sequences, other control
+--- characters and direction overrides show as visible symbols.
 local function content(block)
   local lines = block.lines
   if #lines == 0 then
     return { "" }
   end
   for i, line in ipairs(lines) do
-    if type(line) ~= "string" then
-      lines[i] = tostring(line)
-    elseif line:find("\n", 1, true) then
-      lines[i] = line:gsub("\n", " ")
-    end
+    lines[i] = text.visible(line)
   end
   return lines
 end
 
 function View:add_block(i, key, block, row)
   local mark = api.nvim_buf_set_extmark(self.buf, M.ns, row, 0, { right_gravity = false })
-  local b = { key = key, mark = mark, lines = content(block), fold = block.fold }
+  local b = {
+    key = key,
+    mark = mark,
+    lines = content(block),
+    fold = block.fold,
+    fold_end = block.fold_end,
+  }
   table.insert(self.blocks, i, b)
   self.by_key[key] = b
   self.by_mark[mark] = b
@@ -285,6 +296,7 @@ function View:update(i, block)
   local b = self.blocks[i]
   local new, old = content(block), b.lines
   b.fold = block.fold
+  b.fold_end = block.fold_end
   local p, n = 1, math.min(#old, #new)
   while p <= n and old[p] == new[p] do
     p = p + 1
@@ -372,7 +384,10 @@ function View:desired()
   local function add_request(r)
     placed[r.id] = true
     add("req:" .. r.id, function()
-      return render.request(r, { answering = session.answering[r.id] })
+      return render.request(r, {
+        answering = session.answering[r.id],
+        item = r.item_id and st:item(r.item_id) or nil,
+      })
     end)
   end
   local function add_item(item)
@@ -475,7 +490,7 @@ function View:flush()
     vim.bo[buf].modifiable = true
     pcall(self.rebuild, self, desired)
     vim.bo[buf].modifiable = false
-    vim.notify("agentcode: redraw failed: " .. tostring(err), vim.log.levels.DEBUG)
+    require("agentcode.text").notify("redraw failed: " .. tostring(err), vim.log.levels.DEBUG)
   end
 
   local count = api.nvim_buf_line_count(buf)
@@ -532,7 +547,7 @@ function M.foldexpr(lnum)
     return 0
   end
   local rel = row - start
-  if rel < b.fold or rel >= #b.lines then
+  if rel < b.fold or rel >= (b.fold_end or #b.lines) then
     return 0
   end
   if rel == b.fold then

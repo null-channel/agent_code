@@ -15,13 +15,14 @@
 local client = require("agentcode.client")
 local patch = require("agentcode.patch")
 local review = require("agentcode.ui.review")
+local text = require("agentcode.text")
 
 local api = vim.api
 
 local M = {}
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 local NOT_FOUND = -32003
@@ -33,7 +34,7 @@ function M.read_disk(path)
   if vim.fn.filereadable(path) == 0 then
     return {}
   end
-  return vim.fn.readfile(path)
+  return patch.strip_cr(vim.fn.readfile(path))
 end
 
 --- `cb(err, lines)` with a file as `fs/read` returns it at a point. The
@@ -57,7 +58,7 @@ function M.read_at(session, rel, at, cb)
     if result.truncated then
       return cb({ message = rel .. " is too large to compare here" }, nil)
     end
-    cb(nil, patch.lines(result.content))
+    cb(nil, patch.strip_cr(patch.lines(result.content)))
   end)
 end
 
@@ -153,13 +154,37 @@ function M.relative(session, buf)
   return rel
 end
 
-local function scratch(name, lines, filetype)
-  local old = vim.fn.bufnr("^" .. vim.fn.escape(name, "\\^$.*~[]") .. "$")
-  if old > 0 then
-    pcall(api.nvim_buf_delete, old, { force = true })
+--- The buffer named exactly `name`, compared as data (bufnr() would read
+--- the name as a file pattern, where `?`, `{` and `,` match other names).
+local function buffer_named(name)
+  for _, b in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_get_name(b) == name then
+      return b
+    end
   end
+  return nil
+end
+
+--- A scratch buffer's name: the path from the server shown on one line.
+local function scratch_name(prefix, rel)
+  return prefix .. text.one_line(rel)
+end
+M.scratch_name = scratch_name
+
+local function scratch(name, lines, filetype)
   local buf = api.nvim_create_buf(false, true)
-  pcall(api.nvim_buf_set_name, buf, name)
+  local ok = pcall(api.nvim_buf_set_name, buf, name)
+  if not ok then
+    -- Taken by an earlier view of the same file: replace that one.
+    local old = buffer_named(name)
+    if old and old ~= buf then
+      pcall(api.nvim_buf_delete, old, { force = true })
+    end
+    pcall(api.nvim_buf_set_name, buf, name)
+  end
+  -- The other side's text comes from the server: it may hold anything,
+  -- including a modeline, which must not take effect.
+  vim.bo[buf].modeline = false
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].buftype = "nofile"
   vim.bo[buf].bufhidden = "wipe"
@@ -177,7 +202,7 @@ end
 ---@return {tab: integer, left: integer, right: integer}
 function M.show(left, right)
   local ft = vim.filetype.match({ filename = right.path or right.like or right.name or "" })
-  vim.cmd("tabnew")
+  vim.cmd.tabnew()
   local tab = api.nvim_get_current_tabpage()
   local placeholder = api.nvim_get_current_buf()
   local right_buf
@@ -185,8 +210,7 @@ function M.show(left, right)
     right_buf = right.buf
     api.nvim_win_set_buf(0, right_buf)
   elseif right.path then
-    vim.cmd("edit " .. vim.fn.fnameescape(right.path))
-    right_buf = api.nvim_get_current_buf()
+    right_buf = M.open_file(right.path)
   else
     right_buf = scratch(right.name, right.lines, ft)
     api.nvim_win_set_buf(0, right_buf)
@@ -195,17 +219,33 @@ function M.show(left, right)
     pcall(api.nvim_buf_delete, placeholder, {})
   end
   local right_win = api.nvim_get_current_win()
-  vim.cmd("diffthis")
-  vim.cmd("leftabove vnew")
+  vim.cmd.diffthis()
+  vim.cmd.vnew({ mods = { split = "leftabove" } })
   local left_buf = scratch(left.name, left.lines, ft)
   local tmp = api.nvim_get_current_buf()
   api.nvim_win_set_buf(0, left_buf)
   if tmp ~= left_buf then
     pcall(api.nvim_buf_delete, tmp, { force = true })
   end
-  vim.cmd("diffthis")
+  vim.cmd.diffthis()
   api.nvim_set_current_win(right_win)
   return { tab = tab, left = left_buf, right = right_buf }
+end
+
+--- Shows the file at `path` in the current window, as `:edit` would, but
+--- with the path passed as data: no Ex command line is ever built from it,
+--- so a file name holding a newline, a `|` or a backtick stays a name.
+---@param path string
+---@return integer buf
+function M.open_file(path)
+  local buf = vim.fn.bufadd(path)
+  vim.bo[buf].buflisted = true
+  if not api.nvim_buf_is_loaded(buf) then
+    -- Reads the file with the usual autocommands (filetype detection).
+    vim.fn.bufload(buf)
+  end
+  api.nvim_win_set_buf(0, buf)
+  return buf
 end
 
 --- Opens a diff view. `opts.turn` for one turn's change, `opts.since_start`
@@ -236,7 +276,7 @@ function M.open(session, opts, cb)
       return fail("the current buffer is not a file")
     end
     local view = M.show({
-      name = "agentcode://disk/" .. vim.fn.fnamemodify(path, ":."),
+      name = scratch_name("agentcode://disk/", vim.fn.fnamemodify(path, ":.")),
       lines = M.read_disk(path),
     }, { buf = buf, path = path })
     return cb(nil, view)
@@ -268,7 +308,10 @@ function M.open(session, opts, cb)
   local label
 
   local function working(left_lines, tag)
-    M.show({ name = "agentcode://" .. tag .. "/" .. rel, lines = left_lines }, { path = abs })
+    M.show(
+      { name = scratch_name("agentcode://" .. tag .. "/", rel), lines = left_lines },
+      { path = abs }
+    )
     cb(nil, { rel = rel })
   end
 
@@ -309,8 +352,12 @@ function M.open(session, opts, cb)
           return fail("could not rebuild " .. rel .. " before the turn: " .. tostring(perr))
         end
         local view = M.show(
-          { name = "agentcode://" .. label .. "-before/" .. rel, lines = before },
-          { name = "agentcode://" .. label .. "-after/" .. rel, lines = after, like = rel }
+          { name = scratch_name("agentcode://" .. label .. "-before/", rel), lines = before },
+          {
+            name = scratch_name("agentcode://" .. label .. "-after/", rel),
+            lines = after,
+            like = rel,
+          }
         )
         cb(nil, view)
       end
@@ -353,9 +400,10 @@ function M.relative_path(session, path)
   if not root then
     return nil
   end
-  root = vim.fs.normalize(root)
+  local plain = { expand_env = false }
+  root = vim.fs.normalize(root, plain)
   local real = (vim.uv or vim.loop).fs_realpath(path) or path
-  for _, p in ipairs({ vim.fs.normalize(path), vim.fs.normalize(real) }) do
+  for _, p in ipairs({ vim.fs.normalize(path, plain), vim.fs.normalize(real, plain) }) do
     if p:sub(1, #root + 1) == root .. "/" then
       return p:sub(#root + 2)
     end

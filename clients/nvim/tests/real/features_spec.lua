@@ -260,12 +260,12 @@ h.test("a session title with a newline: the views and the picker still draw", fu
   h.wait(function()
     return done ~= nil and s.state.session.title == "two\nlines"
   end, "the new title")
-  t.contains(h.buffer_text(s), "# two lines")
+  t.contains(h.buffer_text(s), "# two⏎lines")
   vim.cmd("AgentCode usage")
   h.wait(function()
     return require("agentcode.ui.usage").text():find("By model", 1, true) ~= nil
   end, "the usage window")
-  t.contains(require("agentcode.ui.usage").text(), "## This session: two lines")
+  t.contains(require("agentcode.ui.usage").text(), "## This session: two⏎lines")
   local shown
   vim.ui.select = function(items, opts)
     shown = opts.format_item(items[1])
@@ -274,6 +274,6 @@ h.test("a session title with a newline: the views and the picker still draw", fu
   h.wait(function()
     return shown ~= nil
   end, "the session picker")
-  t.contains(shown, "two lines")
+  t.contains(shown, "two⏎lines")
   t.eq(#t.notified("newlines"), 0)
 end)

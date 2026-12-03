@@ -67,7 +67,7 @@ function Handle:resolve(err, session)
   for _, fn in ipairs(queue) do
     local ok, e = pcall(fn, session)
     if not ok then
-      vim.notify("agentcode: " .. tostring(e), vim.log.levels.ERROR)
+      require("agentcode.text").notify(tostring(e), vim.log.levels.ERROR)
     end
   end
 end

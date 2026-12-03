@@ -83,20 +83,57 @@ function M.select(items, opts, on_choice)
       if done then
         return
       end
-      vim.notify(
-        "agentcode: the " .. name .. " picker failed (" .. tostring(err) .. "); using vim.ui.select",
+      require("agentcode.text").notify(
+        "the " .. name .. " picker failed (" .. tostring(err) .. "); using vim.ui.select",
         vim.log.levels.DEBUG
       )
     end
   end
+  if M.is_builtin_select() then
+    M.fit_rows(opts, #items)
+  end
   vim.ui.select(items, opts, on_choice)
 end
 
---- Text on one line: control characters (newlines included) become spaces.
+--- True when vim.ui.select is Neovim's own, which prints the prompt and
+--- "N: item" lines with inputlist(), where the screen wraps long lines.
+---@return boolean
+function M.is_builtin_select()
+  local ok, info = pcall(debug.getinfo, vim.ui.select, "S")
+  return ok
+    and type(info) == "table"
+    and type(info.source) == "string"
+    and info.source:find("vim/ui.lua", 1, true) ~= nil
+end
+
+--- Cuts the prompt and each item to one screen row for inputlist(): a
+--- wrapped line would let padded server text start a row of its own, such
+--- as a fake "1: Deny" above the real choices. The cut is said in words
+--- ("… (N more characters)"); a permission's whole text is in the preview.
+---@param opts table select options, prompt and format_item already one-line
+---@param count integer number of items
+function M.fit_rows(opts, count)
+  local fit = require("agentcode.text").fit
+  local cols = math.max(vim.o.columns - 1, 1)
+  if opts.prompt then
+    opts.prompt = fit(opts.prompt, cols)
+  end
+  local format_item = opts.format_item
+  -- The built-in list writes "%d: " before each item.
+  local room = cols - #tostring(count) - 2
+  opts.format_item = function(item)
+    return fit(format_item(item), room)
+  end
+end
+
+--- Text on one line: newlines show as ⏎ and other control characters as
+--- symbols (agentcode.text.one_line), so text from the server cannot fake
+--- a line of its own, such as another numbered choice.
 ---@param text any
+---@param max integer|nil
 ---@return string
-function M.one_line(text)
-  return (tostring(text):gsub("%c", " "))
+function M.one_line(text, max)
+  return require("agentcode.text").one_line(text, max)
 end
 
 --- The text an item shows.
@@ -114,7 +151,7 @@ end
 ---@param prompt string
 ---@param cb fun(yes: boolean)
 function M.confirm(prompt, cb)
-  vim.ui.select({ "Yes", "No" }, { prompt = M.one_line(prompt) }, function(choice)
+  M.select({ "Yes", "No" }, { prompt = prompt }, function(choice)
     cb(choice == "Yes")
   end)
 end

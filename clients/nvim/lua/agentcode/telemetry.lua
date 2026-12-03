@@ -13,7 +13,7 @@ local M = {}
 M.buf = nil ---@type integer|nil
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 local function show(lines)
@@ -23,13 +23,16 @@ local function show(lines)
     vim.bo[buf].buftype = "nofile"
     vim.bo[buf].bufhidden = "hide"
     vim.bo[buf].swapfile = false
+    -- Reasons and reports come from the server: no modeline may take effect.
+    vim.bo[buf].modeline = false
     vim.bo[buf].filetype = "markdown"
     vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, silent = true })
     M.buf = buf
   end
   local clean = {}
   for _, line in ipairs(lines) do
-    vim.list_extend(clean, vim.split(tostring(line), "\n", { plain = true }))
+    local split = require("agentcode.text").lines(tostring(line))
+    vim.list_extend(clean, #split > 0 and split or { "" })
   end
   vim.bo[M.buf].modifiable = true
   api.nvim_buf_set_lines(M.buf, 0, -1, false, clean)

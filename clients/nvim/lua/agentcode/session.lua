@@ -29,7 +29,7 @@ Session.__index = Session
 M.Session = Session
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 local counter = 0
@@ -165,6 +165,7 @@ function Session:subscribe(opts, cb)
     for _, req in ipairs(self.state:open_requests()) do
       open_before[req.id] = true
     end
+    local turns_before = M.turn_marks(self.state)
     local r = self.state:apply_subscribe(result)
     if was_loaded then
       for _, req in ipairs(self.state:open_requests()) do
@@ -172,6 +173,10 @@ function Session:subscribe(opts, cb)
           self:emit("request_opened", req)
         end
       end
+      -- Turns that started or ended while the connection was down arrive
+      -- here too, not as live events: announce them the same way, so the
+      -- quickfix list, the reloads and the User events still happen.
+      self:emit_caught_up_turns(turns_before)
     end
     self:emit("change")
     self:emit("subscribed")
@@ -189,6 +194,39 @@ function Session:subscribe(opts, cb)
   end, { timeout_ms = 120000 })
   -- After the call: it may have started the bridge, a new connection.
   self.sub_conn = client.conn_id
+end
+
+--- What is known of the held turns before a resubscribe: status by turn id,
+--- and the highest turn index held.
+---@param st agentcode.State
+---@return {status: table<string, string>, max_index: integer}
+function M.turn_marks(st)
+  local marks = { status = {}, max_index = -1 }
+  for _, t in ipairs(st.turns) do
+    marks.status[t.id] = t.status or "running"
+    if type(t.index) == "number" and t.index > marks.max_index then
+      marks.max_index = t.index
+    end
+  end
+  return marks
+end
+
+--- Emits `turn.started` for turns newer than any held before, and
+--- `turn.completed` for turns that are over now but were not (or were not
+--- held) before. Older turns a snapshot brings in for the first time are
+--- history, not news, and are not announced.
+---@param before {status: table<string, string>, max_index: integer}
+function Session:emit_caught_up_turns(before)
+  for _, t in ipairs(self.state.turns) do
+    local was = before.status[t.id]
+    local new = was == nil and type(t.index) == "number" and t.index > before.max_index
+    if new then
+      self:emit("turn.started", t)
+    end
+    if (new or was == "running") and t.status ~= nil and t.status ~= "running" then
+      self:emit("turn.completed", t)
+    end
+  end
 end
 
 --- Resubscribes with the last seq seen, after a reconnect or a lost sync,

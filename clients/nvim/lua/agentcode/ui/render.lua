@@ -6,6 +6,7 @@
 -- Lines never contain newlines. Rendering is chosen from item kind, tool kind
 -- and capabilities, never from an agent's name.
 
+local card = require("agentcode.ui.card")
 local config = require("agentcode.config")
 local format = require("agentcode.format")
 local json = require("agentcode.json")
@@ -454,8 +455,12 @@ local function question_lines(lines, q, answers)
     return
   end
   for i, o in ipairs(q.options or {}) do
-    lines[#lines + 1] =
-      string.format("    %d. %s%s", i, o.label, o.description and (" — " .. o.description) or "")
+    lines[#lines + 1] = string.format(
+      "    %d. %s%s",
+      i,
+      tostring(o.label),
+      o.description and (" — " .. tostring(o.description)) or ""
+    )
   end
   if q.allow_other or #(q.options or {}) == 0 then
     lines[#lines + 1] = "    (free text" .. (q.secret and ", hidden" or "") .. ")"
@@ -463,15 +468,18 @@ local function question_lines(lines, q, answers)
 end
 
 --- Renders a request: open ones with their options and keys, others as a
---- summary.
+--- summary. An open permission shows everything it is about (see
+--- agentcode.ui.card): the description and the linked tool call's whole
+--- input, with a long body folded behind a line that says so.
 ---@param r table
----@param ctx {answering: boolean|nil}|nil
+---@param ctx {answering: boolean|nil, item: table|nil}|nil item: the linked tool call
 ---@return table block
 function M.request(r, ctx)
   ctx = ctx or {}
   local keys = config.get().keys
   local lines = {}
   local open = r.status == "open"
+  local fold, fold_end
   if r.kind == "permission" then
     local p = r.permission or {}
     local title = tostring(p.title or "Permission")
@@ -479,11 +487,15 @@ function M.request(r, ctx)
       return { lines = { string.format("⚑ %s — %s", title, resolution_text(r)) } }
     end
     lines[1] = "⚑ Permission: " .. title
-    append(lines, M.split(p.description), "  ")
+    local body, bfold, bend = card.folded(card.body(r, ctx.item))
+    if bfold then
+      fold, fold_end = #lines + bfold, #lines + bend
+    end
+    append(lines, body)
     local choices = {}
     for _, o in ipairs(p.options or {}) do
       local key = M.option_key(o.kind)
-      choices[#choices + 1] = (key and ("[" .. key .. "] ") or "") .. tostring(o.label)
+      choices[#choices + 1] = (key and ("[" .. key .. "] ") or "") .. card.option_label(o)
     end
     if keys.decline then
       choices[#choices + 1] = "[" .. keys.decline .. "] dismiss"
@@ -528,7 +540,7 @@ function M.request(r, ctx)
   if ctx.answering then
     lines[1] = lines[1] .. " (answering…)"
   end
-  return { lines = lines }
+  return { lines = lines, fold = fold, fold_end = fold_end }
 end
 
 return M

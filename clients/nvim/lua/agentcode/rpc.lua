@@ -132,7 +132,7 @@ function Rpc:drain(generation)
       else
         local ok, cb_err = pcall(self.dispatch, self, msg)
         if not ok then
-          vim.notify("agentcode: " .. tostring(cb_err), vim.log.levels.ERROR)
+          require("agentcode.text").notify(tostring(cb_err), vim.log.levels.ERROR)
         end
       end
     end

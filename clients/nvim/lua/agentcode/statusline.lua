@@ -22,8 +22,9 @@ function M.statusline(opts)
   if not ok or type(text) ~= "string" then
     return ""
   end
-  -- One line, no control characters.
-  text = text:gsub("[%c]", " ")
+  -- One line; control characters and direction overrides from the server
+  -- (an agent id, a model name) shown as visible symbols.
+  text = require("agentcode.text").one_line(text)
   local fmt = opts and opts.format or "safe"
   if fmt == "plain" then
     return text
