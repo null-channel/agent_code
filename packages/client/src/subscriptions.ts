@@ -174,7 +174,13 @@ export class SessionSubscriptions {
   private onResult(sub: SessionSub, result: SessionSubscribeResult): void {
     const applied = sub.store.applySubscribeResult(result);
     if (applied === "needs_resync" || applied === "not_synced") {
-      // A replay with a gap, or one the view cannot use: only a snapshot repairs it.
+      // A replay with a gap, or one the view cannot use: only a snapshot repairs it. When a
+      // snapshot was already asked for and still cannot be used (a result of a mode this
+      // version does not know), back off instead of asking again at once, forever.
+      if (sub.forceSnapshot) {
+        this.retryLater(sub);
+        return;
+      }
       sub.forceSnapshot = true;
       this.subscribe(sub);
       return;
@@ -200,6 +206,10 @@ export class SessionSubscriptions {
       sub.store.setError(error.code, error.message);
       return;
     }
+    this.retryLater(sub);
+  }
+
+  private retryLater(sub: SessionSub): void {
     sub.retries += 1;
     sub.phase = "retrying";
     const delay = backoffDelay(this.caller.backoff, sub.retries, this.caller.random);
@@ -214,6 +224,8 @@ export class ServerFeed {
   private generation = 0;
   private retries = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Events received while the lists load; applied again on top of them. */
+  private held: AnyEvent[] = [];
 
   constructor(private readonly caller: Caller) {}
 
@@ -240,7 +252,11 @@ export class ServerFeed {
   }
 
   handleEvent(ev: AnyEvent): void {
-    if (this.refs > 0) this.store.applyEvent(ev);
+    if (this.refs === 0) return;
+    if (this.store.getSnapshot().sync === "loading" && this.held.length < MAX_HELD) {
+      this.held.push(ev);
+    }
+    this.store.applyEvent(ev);
   }
 
   connected(): void {
@@ -253,6 +269,7 @@ export class ServerFeed {
 
   private stop(): void {
     this.generation += 1;
+    this.held = [];
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
   }
@@ -266,7 +283,9 @@ export class ServerFeed {
       (lists) => {
         if (generation !== this.generation) return;
         this.retries = 0;
-        this.store.load(lists);
+        const held = this.held;
+        this.held = [];
+        this.store.load(lists, held);
       },
       (error: unknown) => {
         if (generation !== this.generation || isConnectionLoss(error)) return;

@@ -41,8 +41,9 @@ export const USAGE_NOTES = {
   mixed: "Billing differs between the turns in this total.",
 } as const;
 
+/** A count as a bigint: negative and non-finite values (which `BigInt` throws on) count as 0. */
 function toBig(n: number): bigint {
-  return BigInt(Math.max(0, Math.trunc(n)));
+  return Number.isFinite(n) ? BigInt(Math.max(0, Math.trunc(n))) : 0n;
 }
 
 /** An integer with a comma between groups of three digits: `1,234,567`. */

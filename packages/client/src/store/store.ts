@@ -31,11 +31,23 @@ export class ValueStore<T> implements ReadableStore<T> {
     };
   };
 
-  /** Replaces the value. Returns true when it changed. */
+  /**
+   * Replaces the value. Returns true when it changed. A listener that throws does not stop
+   * the others or the caller (the client's message handling); its error is rethrown on a
+   * microtask, so it is still reported as uncaught.
+   */
   set(next: T): boolean {
     if (Object.is(next, this.value)) return false;
     this.value = next;
-    for (const listener of [...this.listeners]) listener();
+    for (const listener of [...this.listeners]) {
+      try {
+        listener();
+      } catch (error) {
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
     return true;
   }
 }

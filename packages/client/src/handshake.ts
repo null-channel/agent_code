@@ -20,7 +20,8 @@ export interface Handshake {
   readonly initialize: InitializeResult;
   /**
    * The token obtained by redeeming the pairing code, on the connection that redeemed it.
-   * The client uses it for every later reconnect; store `secret` to keep it.
+   * The client uses it for every later reconnect and hands it to `onPaired`; the connection
+   * status leaves it out, so showing or logging the status never shows the token.
    */
   readonly paired?: AuthTokenCreateResult;
 }

@@ -44,6 +44,11 @@ export class ReplayServer {
     return this.pos >= this.records.length;
   }
 
+  /** The next record to play: the request it waits for, when it waits for one. */
+  get next(): FixtureRecord | undefined {
+    return this.records[this.pos];
+  }
+
   /** Waits until the queue of requests is handled. */
   async idle(): Promise<void> {
     for (let i = 0; i < 5; i++) {

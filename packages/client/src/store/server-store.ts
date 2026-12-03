@@ -136,12 +136,19 @@ export class ServerStore implements ReadableStore<ServerView> {
     this.update((v) => (v.sync === "loading" ? v : { ...v, sync: "loading" }));
   }
 
-  /** Replaces everything with freshly listed data and marks the view synced. */
-  load(lists: {
-    projects: readonly Project[];
-    sessions: readonly SessionSummary[];
-    agents: readonly AgentInfo[];
-  }): void {
+  /**
+   * Replaces everything with freshly listed data and marks the view synced. `after` are
+   * server events that arrived while the lists were loading; they are applied again on top
+   * of the lists, since a list may have been read before the change an event reports.
+   */
+  load(
+    lists: {
+      projects: readonly Project[];
+      sessions: readonly SessionSummary[];
+      agents: readonly AgentInfo[];
+    },
+    after: readonly AnyEvent[] = [],
+  ): void {
     this.update((v) => {
       const held = new Map(v.sessions.map((s) => [s.id, s]));
       const sessions = lists.sessions.map((s) => {
@@ -152,6 +159,7 @@ export class ServerStore implements ReadableStore<ServerView> {
       const projects = share(v.projects, lists.projects);
       const agents = share(v.agents, lists.agents);
       if (projects !== v.projects || agents !== v.agents) next = { ...next, projects, agents };
+      for (const ev of after) next = applyServerEvent(next, ev);
       return next.sync === "synced" ? next : { ...next, sync: "synced" };
     });
   }

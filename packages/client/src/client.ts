@@ -45,6 +45,8 @@ export class AgentClient {
   private readonly notificationListeners = new Set<(method: string, params: unknown) => void>();
   private readonly backoff: Backoff;
   private transport: Transport | undefined;
+  /** The transport being handshaken, so `close()` can close it at once. */
+  private opening: Transport | undefined;
   private token: string | undefined;
   private pairing: { code: string; key: string } | undefined;
   private connections = 0;
@@ -100,6 +102,8 @@ export class AgentClient {
     this.stopKeepalive();
     const t = this.transport;
     this.transport = undefined;
+    this.opening?.close("closed by the client");
+    this.opening = undefined;
     this.sessions.disconnected();
     this.feed.disconnected();
     t?.close("closed by the client");
@@ -246,6 +250,7 @@ export class AgentClient {
         transport.close("closed by the client");
         return;
       }
+      this.opening = transport;
       hs = await handshake({
         transport,
         connection: this.connections + 1,
@@ -258,6 +263,7 @@ export class AgentClient {
         timeoutMs,
       });
     } catch (error) {
+      this.opening = undefined;
       transport?.close("handshake failed");
       if (this.closed) return;
       const reason = error instanceof Error ? error.message : String(error);
@@ -271,6 +277,7 @@ export class AgentClient {
       }
       return;
     }
+    this.opening = undefined;
     if (this.closed) {
       transport.close("closed by the client");
       return;
@@ -289,7 +296,9 @@ export class AgentClient {
     const connection = hs.connection;
     transport.onMessage((text) => this.receive(text));
     transport.onClose((info) => this.dropped(connection, info.reason));
-    this.statusStore.set({ state: "connected", handshake: hs });
+    // The status is for display: it never carries the token a pairing code was redeemed for.
+    const shown: Handshake = { connection: hs.connection, initialize: hs.initialize };
+    this.statusStore.set({ state: "connected", handshake: shown });
     this.stable = false;
     this.later(this.options.stableAfterMs ?? 10_000, () => {
       if (this.connections === connection && this.transport !== undefined) {
@@ -403,7 +412,10 @@ export class AgentClient {
         () => {
           waiting = false;
         },
-        () => {},
+        (error: unknown) => {
+          // An error reply is still an answer: the connection is alive.
+          if (error instanceof RpcError) waiting = false;
+        },
       );
     }, every);
   }
