@@ -23,9 +23,13 @@ impl MirroredSession {
 
     /// Waits for the next update, applies it and returns it with what
     /// applying it did. `None` once the subscription has ended.
+    ///
+    /// When the mirror cannot use a subscribe result (a replay that skips
+    /// a `seq`, or one that reaches a mirror without a snapshot), the client
+    /// is asked to resubscribe for a snapshot, which a later update brings.
     pub async fn next(&mut self) -> Option<(SessionUpdate, Applied)> {
         let update = self.sub.next().await?;
-        let applied = self.mirror.apply_update(&update);
+        let applied = self.apply(&update);
         Some((update, applied))
     }
 
@@ -34,10 +38,20 @@ impl MirroredSession {
     pub fn drain(&mut self) -> usize {
         let mut n = 0;
         while let Some(update) = self.sub.try_next() {
-            self.mirror.apply_update(&update);
+            self.apply(&update);
             n += 1;
         }
         n
+    }
+
+    fn apply(&mut self, update: &SessionUpdate) -> Applied {
+        let applied = self.mirror.apply_update(update);
+        if matches!(update, SessionUpdate::Synced(_))
+            && matches!(applied, Applied::NeedsResync | Applied::NotSynced)
+        {
+            self.sub.resync();
+        }
+        applied
     }
 
     /// The mirror.

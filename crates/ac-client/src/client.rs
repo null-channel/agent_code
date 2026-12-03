@@ -17,6 +17,7 @@ use crate::config::ClientConfig;
 use crate::error::{CallError, ConnectError};
 use crate::mirror::SessionMirror;
 use crate::mirrored::MirroredSession;
+use crate::queue::queue;
 use crate::status::{ConnectionStatus, Handshake};
 use crate::subscription::{Notifications, ServerFeed, SessionSubscription};
 use crate::transport::Connector;
@@ -49,6 +50,7 @@ struct Inner {
     status: watch::Receiver<ConnectionStatus>,
     shared: Arc<Shared>,
     call_timeout: Duration,
+    event_buffer: usize,
 }
 
 /// A connection to an agentcode server that survives disconnects.
@@ -106,7 +108,7 @@ impl Client {
             cmd_rx,
             status: status_tx,
             shared: shared.clone(),
-            state: State::default(),
+            state: State::new(config.backoff.clone()),
             connections: 0,
             config: Arc::new(config.clone()),
         };
@@ -119,6 +121,7 @@ impl Client {
                 status: status_rx,
                 shared,
                 call_timeout: config.call_timeout,
+                event_buffer: config.event_buffer,
             }),
         }
     }
@@ -281,7 +284,7 @@ impl Client {
         options: SubscribeOptions,
     ) -> Result<SessionSubscription, CallError> {
         let token = self.token();
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = queue(self.inner.event_buffer, options.after_seq);
         let (reply, reply_rx) = oneshot::channel();
         self.inner
             .cmd
@@ -332,7 +335,7 @@ impl Client {
     /// Joins the server feed (`server/subscribe`). Returns once subscribed.
     pub async fn subscribe_server(&self) -> Result<ServerFeed, CallError> {
         let token = self.token();
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = queue(self.inner.event_buffer, None);
         let (reply, reply_rx) = oneshot::channel();
         self.inner
             .cmd
@@ -353,7 +356,7 @@ impl Client {
 
     /// Every notification from now on, unfiltered.
     pub fn notifications(&self) -> Notifications {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = queue(self.inner.event_buffer, None);
         let _ = self.inner.cmd.send(Command::Notifications { tx });
         Notifications { rx }
     }

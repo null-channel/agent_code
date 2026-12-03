@@ -38,6 +38,21 @@ pub struct ClientConfig {
     /// and treats a ping unanswered after another interval as a lost
     /// connection. Off by default.
     pub keepalive: Option<Duration>,
+    /// How long sending one message may take. A transport whose peer stops
+    /// reading blocks sends; past this the connection counts as lost and
+    /// the client reconnects.
+    pub send_timeout: Duration,
+    /// How long a connection must stay up before the reconnect backoff
+    /// starts again from its first delay. A connection that drops sooner
+    /// counts as a failed attempt, so a server that accepts and then drops
+    /// at once is retried with growing delays and
+    /// [`Backoff::max_attempts`] still applies.
+    pub stable_after: Duration,
+    /// How many updates each [`crate::SessionSubscription`],
+    /// [`crate::ServerFeed`] and [`crate::Notifications`] buffers for a
+    /// consumer that has not read them yet (at least 4). What happens when
+    /// one fills is documented on each type.
+    pub event_buffer: usize,
 }
 
 /// What `Debug` shows in place of a secret.
@@ -59,13 +74,17 @@ impl std::fmt::Debug for ClientConfig {
             .field("handshake_timeout", &self.handshake_timeout)
             .field("backoff", &self.backoff)
             .field("keepalive", &self.keepalive)
+            .field("send_timeout", &self.send_timeout)
+            .field("stable_after", &self.stable_after)
+            .field("event_buffer", &self.event_buffer)
             .finish()
     }
 }
 
 impl ClientConfig {
-    /// A configuration with defaults: 30 s call timeout, 10 s connect and
-    /// handshake timeouts, the default backoff and no keepalive.
+    /// A configuration with defaults: 30 s call timeout, 10 s connect,
+    /// handshake and send timeouts, the default backoff, no keepalive, a
+    /// connection stable after 10 s, and buffers of 1024 updates.
     pub fn new(client: ClientInfo) -> Self {
         Self {
             client,
@@ -78,6 +97,9 @@ impl ClientConfig {
             handshake_timeout: Duration::from_secs(10),
             backoff: Backoff::default(),
             keepalive: None,
+            send_timeout: Duration::from_secs(10),
+            stable_after: Duration::from_secs(10),
+            event_buffer: 1024,
         }
     }
 
