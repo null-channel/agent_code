@@ -1,0 +1,431 @@
+// One Claude session: a `query()` in streaming input mode for the life of the session. A turn
+// pushes a user message into the input stream; steering pushes another while the turn runs;
+// interrupt, model, effort and permission-mode changes go through the `Query` control methods.
+// A turn ends at the `result` message that leaves none of its prompts pending.
+
+import { randomUUID } from "node:crypto";
+import {
+  crashed,
+  DriverError,
+  type DriverSessionHandler,
+  invalidState,
+  type Logger,
+  type SessionEmitter,
+} from "@agentcode/driver-sdk";
+import type {
+  Capabilities,
+  ConfigEffect,
+  ConfigValue,
+  ContentBlock,
+  DriverOpenParams,
+  McpServer,
+  Resolution,
+  SessionConfig,
+} from "@agentcode/protocol";
+import type {
+  EffortLevel,
+  McpServerConfig,
+  Options,
+  SDKMessage,
+  SDKResultMessage,
+  SDKUserMessage,
+  ModelInfo as SdkModelInfo,
+  SlashCommand as SdkSlashCommand,
+} from "@anthropic-ai/claude-agent-sdk";
+import {
+  checkConfigValue,
+  claudeCapabilities,
+  copyConfig,
+  fromSdkMode,
+  PERMISSION_MODES,
+  toSdkMode,
+} from "./config.js";
+import { forkPoint, rewindPoint } from "./history.js";
+import { toUserMessage } from "./input.js";
+import { AsyncQueue } from "./queue.js";
+import { RequestBroker } from "./requests.js";
+import { accountState, rateLimitInfo, stopReasonOf } from "./results.js";
+import type { ClaudeQuery, ClaudeSdk } from "./sdk.js";
+import type { ClaudeSettings } from "./settings.js";
+import { StreamMapper } from "./stream.js";
+import { encodeToken } from "./token.js";
+import { UsageTracker } from "./usage.js";
+import { messageOf, withTimeout } from "./util.js";
+
+/** What a session needs from the driver. */
+export interface SessionDeps {
+  sdk: ClaudeSdk;
+  /** The `claude` program to run. */
+  executable: string;
+  settings: ClaudeSettings;
+  log: Logger;
+  /** How long to wait for Claude to start. Default 60 s. */
+  startTimeoutMs?: number;
+  /** How long after an interrupt to wait for Claude's result before ending the turn. Default 15 s. */
+  interruptGraceMs?: number;
+  /** New uuids (turn ids, Claude session ids). Default `randomUUID`. */
+  newId?: () => string;
+}
+
+interface Turn {
+  id: string;
+  pending: Set<string>;
+  interrupted: boolean;
+  timer: ReturnType<typeof setTimeout> | undefined;
+}
+
+type Start = { resume: false } | { resume: true; at?: string };
+
+/** A Claude session. Create it with `ClaudeSession.open`. */
+export class ClaudeSession implements DriverSessionHandler {
+  private q: ClaudeQuery | undefined;
+  private input = new AsyncQueue<SDKUserMessage>();
+  private abort = new AbortController();
+  private generation = 0;
+  private turn: Turn | undefined;
+  private dead = false;
+  private closing = false;
+  private models: SdkModelInfo[] = [];
+  private commands: SdkSlashCommand[] = [];
+  private caps: Capabilities;
+  private usage: UsageTracker;
+  private readonly mapper: StreamMapper;
+  private readonly broker: RequestBroker;
+  private readonly newId: () => string;
+
+  private constructor(
+    private readonly params: DriverOpenParams,
+    private readonly events: SessionEmitter,
+    private readonly deps: SessionDeps,
+    private claudeSessionId: string,
+    private config: SessionConfig,
+  ) {
+    this.newId = deps.newId ?? randomUUID;
+    this.mapper = new StreamMapper(events);
+    this.broker = new RequestBroker(events, (id) => this.mapper.denied(id));
+    this.usage = new UsageTracker(true);
+    this.caps = this.capabilities();
+  }
+
+  /** Starts Claude for a new or resumed session and waits until it answers. */
+  static async open(
+    params: DriverOpenParams,
+    events: SessionEmitter,
+    deps: SessionDeps,
+    claude: { sessionId: string; resume: boolean },
+  ): Promise<{ session: ClaudeSession; capabilities: Capabilities; config: SessionConfig }> {
+    const config = copyConfig(params.config ?? {});
+    // `ask` is the fallback for a mode Claude does not enforce (agents.md section 4).
+    if (!PERMISSION_MODES.includes(config.permission_mode ?? "ask")) config.permission_mode = "ask";
+    config.permission_mode ??= "ask";
+    const session = new ClaudeSession(params, events, deps, claude.sessionId, config);
+    await session.start(claude.resume ? { resume: true } : { resume: false });
+    return { session, capabilities: session.caps, config: copyConfig(session.config) };
+  }
+
+  /** The token that reopens this session. */
+  get resumeToken(): string {
+    return encodeToken(this.claudeSessionId);
+  }
+
+  private capabilities(): Capabilities {
+    return claudeCapabilities({
+      models: this.models,
+      commands: this.commands,
+      model: this.config.model,
+      fileCheckpointing: this.deps.settings.fileCheckpointing,
+    });
+  }
+
+  private options(start: Start): Options {
+    const { settings, executable } = this.deps;
+    const options: Options = {
+      cwd: this.params.cwd,
+      pathToClaudeCodeExecutable: executable,
+      includePartialMessages: true,
+      canUseTool: this.broker.canUseTool,
+      permissionMode: toSdkMode(this.config.permission_mode ?? "ask"),
+      allowDangerouslySkipPermissions: true,
+      systemPrompt:
+        this.params.system_prompt === undefined
+          ? { type: "preset", preset: "claude_code" }
+          : { type: "preset", preset: "claude_code", append: this.params.system_prompt },
+      enableFileCheckpointing: settings.fileCheckpointing,
+      abortController: this.abort,
+    };
+    if (this.config.model !== undefined && this.config.model !== "default")
+      options.model = this.config.model;
+    if (this.config.effort !== undefined) options.effort = this.config.effort as EffortLevel;
+    if (settings.settingSources !== undefined) options.settingSources = settings.settingSources;
+    const mcp = mcpServers(this.params.mcp_servers ?? []);
+    if (Object.keys(mcp).length > 0) options.mcpServers = mcp;
+    if (start.resume) {
+      options.resume = this.claudeSessionId;
+      if (start.at !== undefined) options.resumeSessionAt = start.at;
+    } else {
+      options.sessionId = this.claudeSessionId;
+    }
+    return options;
+  }
+
+  private async start(start: Start): Promise<void> {
+    this.input = new AsyncQueue<SDKUserMessage>();
+    this.abort = new AbortController();
+    const generation = ++this.generation;
+    const q = this.deps.sdk.query({ prompt: this.input, options: this.options(start) });
+    this.q = q;
+    void this.consume(q, generation);
+    try {
+      const init = await withTimeout(q.initializationResult(), this.deps.startTimeoutMs ?? 60_000);
+      this.models = init.models;
+      this.commands = init.commands;
+      this.usage = new UsageTracker(!start.resume, accountState(init.account).billing);
+      this.caps = this.capabilities();
+    } catch (err) {
+      this.stopQuery();
+      throw new DriverError("crashed", `Claude did not start: ${messageOf(err)}`);
+    }
+  }
+
+  private async consume(q: ClaudeQuery, generation: number): Promise<void> {
+    try {
+      for await (const message of q) {
+        if (generation !== this.generation) return;
+        this.onMessage(message);
+      }
+      if (generation === this.generation) this.crash("Claude exited");
+    } catch (err) {
+      if (generation === this.generation) this.crash(`Claude stopped: ${messageOf(err)}`);
+    }
+  }
+
+  private crash(message: string): void {
+    if (this.dead || this.closing) return;
+    this.dead = true;
+    if (this.turn?.timer !== undefined) clearTimeout(this.turn.timer);
+    this.turn = undefined;
+    this.broker.abandon();
+    this.events.fatal(crashed(message));
+    this.stopQuery();
+  }
+
+  private onMessage(m: SDKMessage): void {
+    switch (m.type) {
+      case "stream_event":
+        this.mapper.streamEvent(m);
+        return;
+      case "assistant":
+        this.usage.assistant(m);
+        this.mapper.assistant(m);
+        return;
+      case "user":
+        if (!("isReplay" in m && m.isReplay === true)) this.mapper.user(m);
+        return;
+      case "result":
+        this.onResult(m);
+        return;
+      case "rate_limit_event":
+        this.events.rateLimit(rateLimitInfo(m.rate_limit_info));
+        return;
+      case "conversation_reset":
+        this.usage.reset();
+        return;
+      case "system":
+        if (m.subtype === "compact_boundary") this.mapper.compacted(m);
+        else if (m.subtype === "api_retry") this.mapper.retrying(m);
+        else if (m.subtype === "status" && m.permissionMode !== undefined)
+          this.modeChanged(m.permissionMode);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private modeChanged(sdkMode: Parameters<typeof fromSdkMode>[0]): void {
+    const mode = fromSdkMode(sdkMode);
+    if (mode === undefined || mode === this.config.permission_mode) return;
+    this.config.permission_mode = mode;
+    this.events.configChanged(copyConfig(this.config));
+  }
+
+  private onResult(r: SDKResultMessage): void {
+    this.usage.result(r);
+    const turn = this.turn;
+    if (turn === undefined) return;
+    for (const id of r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : [])) {
+      turn.pending.delete(id);
+    }
+    if (!turn.interrupted && turn.pending.size > 0 && (r.queued_turn_count ?? 0) > 0) {
+      this.events.usage(this.usage.current());
+      return;
+    }
+    const { stop, error } = stopReasonOf(r, turn.interrupted);
+    this.endTurn(stop, error);
+  }
+
+  private endTurn(stop: Parameters<SessionEmitter["completeTurn"]>[0], error?: string): void {
+    const turn = this.turn;
+    if (turn === undefined) return;
+    if (turn.timer !== undefined) clearTimeout(turn.timer);
+    this.turn = undefined;
+    this.mapper.endTurn();
+    const options: { usage: ReturnType<UsageTracker["current"]>; error?: string } = {
+      usage: this.usage.current(),
+    };
+    if (error !== undefined) options.error = error;
+    this.events.completeTurn(stop, options);
+  }
+
+  private alive(): void {
+    if (this.dead) throw crashed("Claude is no longer running");
+    if (this.closing) throw invalidState("the session is closed");
+  }
+
+  async startTurn(input: ContentBlock[]): Promise<void> {
+    this.alive();
+    if (this.turn !== undefined) throw invalidState("a turn is running");
+    const id = this.newId();
+    const message = toUserMessage(input, id);
+    this.turn = { id, pending: new Set([id]), interrupted: false, timer: undefined };
+    this.usage.startTurn();
+    this.events.startTurn(id);
+    this.input.push(message);
+  }
+
+  async steer(input: ContentBlock[]): Promise<void> {
+    this.alive();
+    const turn = this.turn;
+    if (turn === undefined) throw invalidState("no turn is running");
+    const id = this.newId();
+    const message = toUserMessage(input, id);
+    turn.pending.add(id);
+    this.input.push(message);
+  }
+
+  async interrupt(): Promise<void> {
+    const turn = this.turn;
+    if (turn === undefined || this.dead || turn.interrupted) return;
+    turn.interrupted = true;
+    this.broker.withdrawAll();
+    turn.timer = setTimeout(() => {
+      if (this.turn === turn) this.endTurn("interrupted");
+    }, this.deps.interruptGraceMs ?? 15_000);
+    turn.timer.unref?.();
+    try {
+      await this.q?.interrupt();
+    } catch (err) {
+      this.deps.log(`interrupt failed: ${messageOf(err)}`);
+    }
+  }
+
+  async resolveRequest(requestId: string, resolution: Resolution): Promise<void> {
+    this.broker.resolve(requestId, resolution);
+  }
+
+  async setConfig(key: string, value: ConfigValue): Promise<ConfigEffect> {
+    this.alive();
+    const q = this.q;
+    if (q === undefined) throw crashed("Claude is not running");
+    const v = checkConfigValue(this.caps.config, key, value);
+    try {
+      if (key === "model") {
+        await q.setModel(v === "default" ? undefined : v);
+        this.config.model = v;
+        const before = JSON.stringify(this.caps.config);
+        const efforts = this.capabilities().config.find((o) => o.key === "effort")?.choices ?? [];
+        if (
+          this.config.effort !== undefined &&
+          !efforts.some((c) => c.value === this.config.effort)
+        ) {
+          delete this.config.effort;
+        }
+        this.caps = this.capabilities();
+        if (JSON.stringify(this.caps.config) !== before) {
+          this.events.setCapabilities(this.caps);
+          this.events.configChanged(copyConfig(this.config), this.caps);
+        }
+      } else if (key === "effort") {
+        await q.applyFlagSettings({ effortLevel: v as EffortLevel });
+        this.config.effort = v;
+      } else {
+        const answer = await q.setPermissionMode(toSdkMode(v));
+        const actual = fromSdkMode(answer?.mode) ?? v;
+        this.config.permission_mode = actual;
+        if (actual !== v) this.events.configChanged(copyConfig(this.config));
+      }
+    } catch (err) {
+      if (err instanceof DriverError) throw err;
+      throw new DriverError("agent", `Claude refused the change: ${messageOf(err)}`);
+    }
+    return "immediate";
+  }
+
+  async fork(at: string | undefined): Promise<string> {
+    this.alive();
+    if (this.turn !== undefined) throw invalidState("a turn is running");
+    const upTo = await forkPoint(this.deps.sdk, this.claudeSessionId, this.params.cwd, at);
+    const options: { dir: string; upToMessageId?: string } = { dir: this.params.cwd };
+    if (upTo !== undefined) options.upToMessageId = upTo;
+    const fork = await this.deps.sdk.forkSession(this.claudeSessionId, options);
+    return encodeToken(fork.sessionId);
+  }
+
+  async rewind(to: string): Promise<void> {
+    this.alive();
+    if (this.turn !== undefined) throw invalidState("a turn is running");
+    const at = await rewindPoint(this.deps.sdk, this.claudeSessionId, this.params.cwd, to);
+    if (this.deps.settings.fileCheckpointing) {
+      const files = await this.q?.rewindFiles(to);
+      if (files !== undefined && !files.canRewind) {
+        throw new DriverError(
+          "agent",
+          `Claude cannot rewind the files: ${files.error ?? "no checkpoint"}`,
+        );
+      }
+    }
+    this.generation++;
+    this.stopQuery();
+    try {
+      await this.start({ resume: true, at });
+    } catch (err) {
+      this.crash(messageOf(err));
+      throw err;
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closing) return;
+    if (this.turn !== undefined && !this.dead) {
+      this.broker.withdrawAll();
+      this.endTurn("interrupted");
+    }
+    this.closing = true;
+    this.events.close();
+    this.stopQuery();
+  }
+
+  private stopQuery(): void {
+    this.input.close();
+    try {
+      this.q?.close();
+    } catch (err) {
+      this.deps.log(`closing Claude failed: ${messageOf(err)}`);
+    }
+    this.abort.abort();
+  }
+}
+
+/** MCP servers in the SDK's shape; transports it does not know are skipped. */
+export function mcpServers(servers: readonly McpServer[]): Record<string, McpServerConfig> {
+  const out: Record<string, McpServerConfig> = {};
+  for (const s of servers) {
+    if (s.transport === "stdio") {
+      const [command, ...args] = s.command;
+      if (command === undefined) continue;
+      out[s.name] = { type: "stdio", command, args, env: s.env };
+    } else if (s.transport === "http" || s.transport === "sse") {
+      out[s.name] = { type: s.transport, url: s.url, headers: s.headers };
+    }
+  }
+  return out;
+}
