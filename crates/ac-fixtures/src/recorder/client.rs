@@ -9,7 +9,7 @@ use ac_protocol::{ErrorObject, Message, RpcId, RpcRequest, RpcResponse};
 use ac_server::{Connection, PeerInfo};
 use serde_json::{Value, json};
 
-use super::{FixtureError, Log, SETTLE, WAIT};
+use super::{FixtureError, Log, REAL_WAIT, SETTLE, WAIT};
 use crate::format::{ClientLabel, Direction, Mark, MarkKind, MessageRecord, Record};
 
 /// A recording client: an in-process connection to the server whose
@@ -153,10 +153,20 @@ impl RecClient {
             .conn
             .as_mut()
             .ok_or_else(|| FixtureError::Closed(what.to_owned()))?;
-        let msg = tokio::time::timeout(WAIT, conn.recv())
-            .await
-            .map_err(|_| FixtureError::Timeout(what.to_owned()))?
-            .ok_or_else(|| FixtureError::Closed(what.to_owned()))?;
+        // Under the paused clock the runtime's wait can pass while work it
+        // cannot see (a store thread) is still running, so only give up once
+        // real time has passed as well.
+        let started = std::time::Instant::now();
+        let msg = loop {
+            match tokio::time::timeout(WAIT, conn.recv()).await {
+                Ok(msg) => break msg,
+                Err(_) if started.elapsed() < REAL_WAIT => {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                Err(_) => return Err(FixtureError::Timeout(what.to_owned())),
+            }
+        }
+        .ok_or_else(|| FixtureError::Closed(what.to_owned()))?;
         self.sort(msg)
     }
 

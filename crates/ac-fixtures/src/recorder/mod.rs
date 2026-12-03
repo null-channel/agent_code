@@ -28,6 +28,11 @@ use crate::{FORMAT_VERSION, Transcript};
 /// How long any wait lasts. Under the paused clock it fires only when
 /// nothing else can happen, which means the scenario is wrong.
 const WAIT: Duration = Duration::from_secs(3600);
+
+/// How long a wait must also have lasted in real time before it fails. Under
+/// the paused clock the runtime's own wait can pass while a store thread is
+/// still working.
+const REAL_WAIT: Duration = Duration::from_secs(20);
 /// How long [`RecClient::settle`] lets the server run: long enough for
 /// every pending store write and event to land, much shorter than the
 /// scripts' step pause.

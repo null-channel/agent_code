@@ -11,9 +11,16 @@ use serde_json::Value;
 
 use crate::conn::Connection;
 
-/// How long any wait lasts before [`TestError::Timeout`]. Under a paused
-/// clock this fires only when nothing else can happen.
+/// How long any wait lasts on the runtime's clock before it is looked at
+/// again. Under a paused clock this passes at once whenever the runtime has
+/// nothing to do.
 const WAIT: Duration = Duration::from_secs(3600);
+
+/// How long a wait must also have lasted in real time before
+/// [`TestError::Timeout`]. Under a paused clock the runtime's hour can pass
+/// while work it cannot see is still running (a store thread, the blocking
+/// pool), so the runtime's clock alone would fail a test on a busy machine.
+const REAL_WAIT: Duration = Duration::from_secs(20);
 
 /// Why a test client call failed.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -96,10 +103,18 @@ impl TestClient {
 
     /// Takes the next message from the server, sorting it into the buffers.
     async fn pump(&mut self, what: &str) -> Result<(), TestError> {
-        let msg = tokio::time::timeout(WAIT, self.conn.recv())
-            .await
-            .map_err(|_| TestError::Timeout(what.to_owned()))?
-            .ok_or(TestError::Closed)?;
+        let started = std::time::Instant::now();
+        let msg = loop {
+            match tokio::time::timeout(WAIT, self.conn.recv()).await {
+                Ok(msg) => break msg,
+                Err(_) if started.elapsed() < REAL_WAIT => {
+                    // Let work outside the runtime get on before waiting again.
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(_) => return Err(TestError::Timeout(what.to_owned())),
+            }
+        }
+        .ok_or(TestError::Closed)?;
         match msg {
             Message::Response(r) => self.responses.push_back(r),
             Message::Notification(n) if n.method == EVENT_METHOD => {
