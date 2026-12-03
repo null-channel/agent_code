@@ -5,7 +5,7 @@ import type { ItemStatus } from "@agentcode/protocol";
 import { useEffect, useState } from "react";
 import { cx, Icon, IconButton } from "../../common";
 
-/** Copies `text`; says so for a moment. */
+/** Copies `text`; says for a moment that it did, or that it could not. */
 export function CopyButton({
   text,
   label,
@@ -15,24 +15,28 @@ export function CopyButton({
   readonly label: string;
   readonly className?: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
+    if (result === "idle") return;
+    const t = setTimeout(() => setResult("idle"), 1500);
     return () => clearTimeout(t);
-  }, [copied]);
+  }, [result]);
   return (
     <IconButton
-      icon={copied ? "check" : "copy"}
-      label={copied ? "Copied" : label}
+      icon={result === "copied" ? "check" : result === "failed" ? "alert" : "copy"}
+      label={result === "copied" ? "Copied" : result === "failed" ? "Could not copy" : label}
       size="sm"
       className={className}
       onClick={() => {
+        // No clipboard on a page served over plain HTTP from another host.
         const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
-        if (clip === undefined) return;
+        if (clip === undefined) {
+          setResult("failed");
+          return;
+        }
         clip.writeText(text).then(
-          () => setCopied(true),
-          () => {},
+          () => setResult("copied"),
+          () => setResult("failed"),
         );
       }}
     />

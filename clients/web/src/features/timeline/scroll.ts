@@ -14,6 +14,15 @@ export function scrollerOf(wrapper: HTMLElement | null): HTMLElement | null {
   return el instanceof HTMLElement ? el : null;
 }
 
+/**
+ * False only for a list that has not scrolled yet and holds more than fits: it is at scroll
+ * position 0 because it has just mounted, before it follows the end, not because the person
+ * went to the top.
+ */
+export function topInView(el: HTMLElement, scrolled: boolean): boolean {
+  return scrolled || el.scrollHeight - el.clientHeight <= AT_END_SLACK;
+}
+
 function isAtEnd(el: HTMLElement): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight < AT_END_SLACK;
 }
@@ -29,10 +38,13 @@ export function useAtEnd(
 ): {
   readonly atEnd: boolean;
   readonly atEndRef: RefObject<boolean>;
+  /** True once the list has scrolled at all (it follows the end first, then the person). */
+  readonly scrolledRef: RefObject<boolean>;
   readonly jumpToEnd: () => void;
 } {
   const [atEnd, setAtEnd] = useState(true);
   const atEndRef = useRef(true);
+  const scrolledRef = useRef(false);
   useEffect(() => {
     void scrollerKey;
     const el = scrollerOf(wrapper.current);
@@ -46,6 +58,7 @@ export function useAtEnd(
     // content's new height is drawn.
     let frame: number | null = null;
     const onScroll = () => {
+      scrolledRef.current = true;
       update();
       if (frame !== null) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
@@ -78,7 +91,7 @@ export function useAtEnd(
     // again from the next update (and so does a page without layout).
     el.dispatchEvent(new Event("scroll"));
   }, [wrapper]);
-  return { atEnd, atEndRef, jumpToEnd };
+  return { atEnd, atEndRef, scrolledRef, jumpToEnd };
 }
 
 /**

@@ -24,7 +24,7 @@ import { Button, VirtualList } from "../../common";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { type ListRow, type OlderState, RowView } from "./RowView";
 import { RowBuilder } from "./rows";
-import { scrollerOf, useAtEnd, useKeepPlace } from "./scroll";
+import { scrollerOf, topInView, useAtEnd, useKeepPlace } from "./scroll";
 import { FullItemStore, TimelineContext, type TimelineState, ToggleStore } from "./state";
 
 const NO_TURNS: ReadonlySet<string> = new Set();
@@ -32,7 +32,16 @@ const NO_TURNS: ReadonlySet<string> = new Set();
 /** A row's first guess at its height before it is measured, in px. */
 const ESTIMATED_ROW = 72;
 
-export function Timeline({ view, call, client, session }: SessionFeatureProps) {
+/**
+ * The timeline slot. Keyed by the session: the frame keeps the slot mounted while the route
+ * moves from one session to another, and scrolling, paging and opened parts belong to one
+ * session, so the next one starts afresh, at its end.
+ */
+export function Timeline(props: SessionFeatureProps) {
+  return <SessionTimeline key={props.session.id} {...props} />;
+}
+
+function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
   const sessionId = session.id;
   const [openUndone, setOpenUndone] = useState<ReadonlySet<string>>(NO_TURNS);
   const [olderOf, setOlder] = useState<{ id: string; state: OlderState }>({
@@ -85,9 +94,34 @@ export function Timeline({ view, call, client, session }: SessionFeatureProps) {
       },
     );
   }, [client, sessionId, paging]);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const hasLayout = useHasLayout(wrapper);
+  const { atEnd, atEndRef, scrolledRef, jumpToEnd } = useAtEnd(wrapper, hasLayout);
+  // The list reports its first row as shown when it mounts, at scroll position 0, before it
+  // has followed the end. That is not the person reaching the top: wait for the first scroll
+  // and ask again then, if the first row is still mounted.
+  const deferred = useRef(false);
   const onReachStart = useCallback(() => {
-    if (!paging.failed) loadOlder();
-  }, [loadOlder, paging]);
+    if (paging.failed) return;
+    const el = scrollerOf(wrapper.current);
+    if (el !== null && !topInView(el, scrolledRef.current)) {
+      deferred.current = true;
+      return;
+    }
+    loadOlder();
+  }, [loadOlder, paging, scrolledRef]);
+  useEffect(() => {
+    void hasLayout;
+    const el = scrollerOf(wrapper.current);
+    if (el === null) return;
+    const onScroll = () => {
+      if (!deferred.current) return;
+      deferred.current = false;
+      if (el.querySelector('[data-index="0"]') !== null) onReachStart();
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [hasLayout, onReachStart]);
 
   const setUndoneOpen = useCallback((turnId: string, open: boolean) => {
     setOpenUndone((prev) => {
@@ -104,9 +138,6 @@ export function Timeline({ view, call, client, session }: SessionFeatureProps) {
     [perSession, full, setUndoneOpen, loadOlder],
   );
 
-  const wrapper = useRef<HTMLDivElement>(null);
-  const hasLayout = useHasLayout(wrapper);
-  const { atEnd, atEndRef, jumpToEnd } = useAtEnd(wrapper, hasLayout);
   const firstContent = list.find((r) => r.type !== "older")?.key;
   useKeepPlace(wrapper, `${list[0]?.key}|${firstContent}`, atEndRef);
 

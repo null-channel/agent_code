@@ -232,6 +232,28 @@ describe("tool calls", () => {
       Reflect.deleteProperty(navigator, "clipboard");
     }
   });
+
+  it("a copy that cannot happen says so instead of failing silently", async () => {
+    const writeText = vi.fn(() => Promise.reject(new Error("denied")));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      const { list } = show((t) => [agentText(t, "copy me")]);
+      const msg = row(list[0]?.id ?? "");
+      await act(async () =>
+        fireEvent.click(within(msg).getByRole("button", { name: "Copy message" })),
+      );
+      expect(within(msg).getByRole("button", { name: "Could not copy" })).toBeTruthy();
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+    // No clipboard at all (a page served over plain HTTP from another host).
+    const { list } = show((t) => [agentText(t, "no clipboard")]);
+    const msg = row(list[0]?.id ?? "");
+    await act(async () =>
+      fireEvent.click(within(msg).getByRole("button", { name: "Copy message" })),
+    );
+    expect(within(msg).getByRole("button", { name: "Could not copy" })).toBeTruthy();
+  });
 });
 
 describe("user messages", () => {
