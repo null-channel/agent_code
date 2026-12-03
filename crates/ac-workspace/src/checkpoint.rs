@@ -185,6 +185,7 @@ impl<'a> Repo<'a> {
                 "rev-parse",
                 "--verify",
                 "-q",
+                "--end-of-options",
                 &format!("{git_ref}^{{commit}}"),
             ])
             .probe()?)
@@ -197,8 +198,9 @@ impl<'a> Repo<'a> {
             Point::Before(t) => repo::turn_ref(session, t, Side::Before.as_str())?,
             Point::After(t) => repo::turn_ref(session, t, Side::After.as_str())?,
             Point::Checkpoint(id) => {
-                let hex = !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit());
-                if !hex {
+                // A full object id only: git reads a shorter run of hex
+                // digits as a ref name first, if a ref of that name exists.
+                if !is_full_object_id(id) {
                     return Err(WorkspaceError::CheckpointNotFound { point: id.clone() });
                 }
                 id.clone()
@@ -224,7 +226,12 @@ impl<'a> Repo<'a> {
         let commit = self.commit_of(session, point)?;
         Ok(self
             .top_cmd()
-            .args(["rev-parse", "--verify", &format!("{commit}^{{tree}}")])
+            .args([
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{commit}^{{tree}}"),
+            ])
             .text()?)
     }
 
@@ -249,6 +256,11 @@ impl<'a> Repo<'a> {
         self.update_refs(script)?;
         Ok(refs.len())
     }
+}
+
+/// True for a full SHA-1 or SHA-256 object id in hexadecimal.
+pub(crate) fn is_full_object_id(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// True when `git_ref` is one of this crate's hidden refs.

@@ -29,6 +29,34 @@
 //! The user's index, branch, stash and working tree are never touched by a
 //! checkpoint or a diff.
 //!
+//! # Untrusted repositories
+//!
+//! A repository may have been cloned a moment ago, or written into by an
+//! agent, so nothing in it may run a program or open a connection when this
+//! crate runs git there. Every invocation overrides, on the command line and
+//! in the environment and without changing the repository: hooks (the hooks
+//! directory, `core.hooksPath` and hooks named in configuration), the
+//! file-system monitor, every clean, smudge and process filter driver the
+//! configuration defines (listed before each command, includes followed),
+//! external diff and text conversion, editors, pagers, askpass, credential
+//! helpers, submodule recursion, automatic maintenance and signing, and it
+//! refuses every transport and lazy fetches from a promisor remote. The
+//! full list of routes, and what closes each, is in `src/harden.rs`. File
+//! names, branch names and refs are passed so that git never reads them as
+//! options or revision syntax: paths after `--` and literally, branch and
+//! base names checked with `check-ref-format`, checkpoint ids as full object
+//! ids only.
+//!
+//! What a person notices: with no filter running, a checkpoint holds every
+//! file exactly as it is on disk and a revert writes those bytes back. In a
+//! repository that uses a filter-based extension such as Git LFS or
+//! `git-crypt`, a checkpoint therefore stores the large (or decrypted) file
+//! itself rather than its pointer (or ciphertext), which takes more room in
+//! the object store, and a new session worktree has the stored form (the
+//! LFS pointer) of such files until the user runs the extension's own
+//! checkout there. Diffs never use a repository's diff drivers. Line-ending
+//! conversion and `ident`, which run no program, behave as git does them.
+//!
 //! In a directory that is not a git repository every git-backed method
 //! fails with [`WorkspaceError::CheckpointsUnavailable`], which maps to
 //! `unsupported` with `data.capability` `workspace.checkpoints`; `fs_*`
@@ -43,6 +71,8 @@ mod diff;
 mod error;
 mod fs;
 mod git;
+mod gitlink;
+mod harden;
 mod repo;
 mod revert;
 mod service;

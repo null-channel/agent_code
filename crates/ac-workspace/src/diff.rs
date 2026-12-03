@@ -1,6 +1,9 @@
 //! Diffs between two trees with `git diff-tree`, a plumbing command that
 //! ignores the user's porcelain diff settings (external diff tools, prefixes,
-//! colour).
+//! colour). Every call also says `--no-ext-diff --no-textconv`, so no diff
+//! driver a repository's attributes name can run a program. The two trees
+//! are object ids this crate obtained from git, and paths always follow
+//! `--` and are taken literally (`--literal-pathspecs`).
 
 use ac_protocol::methods::{FileChange, FileDiff};
 use ac_protocol::model::Changes;
@@ -37,7 +40,14 @@ struct NumStat {
 /// Options shared by every diff-tree call.
 fn diff_tree<'a>(repo: &Repo<'a>, renames: bool) -> Git<'a> {
     repo.cmd()
-        .args(["--literal-pathspecs", "diff-tree", "-r", "--relative"])
+        .args([
+            "--literal-pathspecs",
+            "diff-tree",
+            "-r",
+            "--relative",
+            "--no-ext-diff",
+            "--no-textconv",
+        ])
         .arg(if renames { "-M" } else { "--no-renames" })
 }
 
@@ -193,14 +203,8 @@ pub(crate) fn file_diffs(
     if raw.is_empty() {
         return Ok(Vec::new());
     }
-    let patch_git = diff_tree(repo, true).args([
-        "-p",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-color",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-    ]);
+    let patch_git =
+        diff_tree(repo, true).args(["-p", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"]);
     let patch = with_paths(patch_git, a, b, paths).output()?;
     let chunks = group_patches(&raw, split_patch(&patch));
     if stats.len() != raw.len() || chunks.len() != raw.len() {

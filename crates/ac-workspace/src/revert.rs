@@ -287,6 +287,7 @@ pub(crate) fn restore_safety(
             "rev-parse",
             "--verify",
             "-q",
+            "--end-of-options",
             &format!("{safety_ref}^{{commit}}"),
         ])
         .probe()?
