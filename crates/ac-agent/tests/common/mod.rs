@@ -298,6 +298,7 @@ impl Bed {
             },
             system_prompt: None,
             mcp_servers: Vec::new(),
+            project_trusted: false,
         }
     }
 

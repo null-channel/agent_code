@@ -1,7 +1,8 @@
 //! The system prompt and the per-session environment note.
 //!
 //! The system prompt is the stable prefix of every request (after the tool
-//! list): the agent's prompt, the project's `AGENTS.md` when present, and
+//! list): the agent's prompt, the project's `AGENTS.md` when present and
+//! the project is trusted (`OpenParams::project_trusted`), and
 //! environment facts that do not change during a session (working
 //! directory, platform, whether it is a git repository). It is built once
 //! when the session opens. Facts that change from run to run (today's date)

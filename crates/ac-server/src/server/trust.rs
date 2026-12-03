@@ -1,0 +1,184 @@
+//! Changing a project's trust, and noticing a turn that changes the
+//! project's own configuration.
+//!
+//! An agent working in a trusted project's root can write `.agentcode/`
+//! (a new agent, a new command), which the server would load on the next
+//! open: the agent would have widened its own permissions. The native agent
+//! asks before writing there; other harnesses write files by themselves.
+//! So every turn records a digest of the project's own configuration
+//! ([`crate::config::project_config_digest`]) when it starts and compares
+//! when it ends, however it ends (completed, interrupted, the driver dying,
+//! the server stopping). A turn that ran while the project was trusted and
+//! saw the files change suspends the project's trust: the flag is cleared,
+//! `project.changed` is published, and the session gets a notice saying
+//! why and how to trust the project again.
+//!
+//! While such a turn runs, a change is also caught when the project's
+//! agents are worked out ([`crate::server::projects::ProjectAgents::view`]):
+//! the changed files are not loaded, even before the turn ends.
+//!
+//! Overlapping turns: each running turn has its own baseline. Any change
+//! made while turns of several sessions run is seen by each of them (the
+//! server cannot tell which harness wrote the file): each such turn that
+//! ran while the project was trusted gets the notice when it ends, and the
+//! first to end suspends trust. Trusting the project again while turns run
+//! makes the files as they are then the baseline of every running turn in
+//! the project, so the turns that saw the earlier change do not suspend
+//! trust again for it. A person's edit between turns is no turn's change:
+//! the next turn starts from the files as they are.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use ac_protocol::events::{EventPayload, ProjectChangedData};
+use ac_protocol::model::Project;
+use ac_protocol::{ErrorObject, ProjectId, SessionId};
+
+use super::Shared;
+use super::projects::one_with_local_config;
+use crate::config::ConfigDigest;
+
+/// A running turn's view of its project's configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Baseline {
+    /// The files as the turn started (or as they were last trusted).
+    pub digest: ConfigDigest,
+    /// The project was trusted at some point while the turn ran.
+    pub trusted: bool,
+}
+
+type Turns = HashMap<ProjectId, HashMap<SessionId, Baseline>>;
+
+/// The baselines of the running turns, by project and session.
+#[derive(Clone, Default)]
+pub(crate) struct ConfigWatch {
+    turns: Arc<Mutex<Turns>>,
+}
+
+impl ConfigWatch {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Turns> {
+        self.turns.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Records a turn starting; the guard forgets it when dropped.
+    pub(crate) fn start(
+        &self,
+        project: &ProjectId,
+        session: &SessionId,
+        baseline: Baseline,
+    ) -> WatchGuard {
+        self.lock()
+            .entry(project.clone())
+            .or_default()
+            .insert(session.clone(), baseline);
+        WatchGuard {
+            watch: self.clone(),
+            project: project.clone(),
+            session: session.clone(),
+            done: false,
+        }
+    }
+
+    fn end(&self, project: &ProjectId, session: &SessionId) -> Option<Baseline> {
+        let mut turns = self.lock();
+        let of = turns.get_mut(project)?;
+        let b = of.remove(session);
+        if of.is_empty() {
+            turns.remove(project);
+        }
+        b
+    }
+
+    /// The project was trusted with its files as `digest`: that is now the
+    /// baseline of every turn running in it.
+    pub(crate) fn rebase(&self, project: &ProjectId, digest: ConfigDigest) {
+        if let Some(of) = self.lock().get_mut(project) {
+            for b in of.values_mut() {
+                *b = Baseline {
+                    digest,
+                    trusted: true,
+                };
+            }
+        }
+    }
+
+    /// True when a turn is running in the project.
+    pub(crate) fn watching(&self, project: &ProjectId) -> bool {
+        self.lock().contains_key(project)
+    }
+
+    /// True when the files, now `digest`, differ from what a turn that ran
+    /// while the project was trusted started with.
+    pub(crate) fn changed_under_turn(&self, project: &ProjectId, digest: &ConfigDigest) -> bool {
+        self.lock()
+            .get(project)
+            .is_some_and(|of| of.values().any(|b| b.trusted && b.digest != *digest))
+    }
+}
+
+/// A running turn's registration; dropping it forgets the turn.
+pub(crate) struct WatchGuard {
+    watch: ConfigWatch,
+    project: ProjectId,
+    session: SessionId,
+    done: bool,
+}
+
+impl WatchGuard {
+    /// Ends the turn's watch, returning its baseline.
+    pub(crate) fn finish(mut self) -> Option<Baseline> {
+        self.done = true;
+        self.watch.end(&self.project, &self.session)
+    }
+}
+
+impl Drop for WatchGuard {
+    fn drop(&mut self) {
+        if !self.done {
+            self.watch.end(&self.project, &self.session);
+        }
+    }
+}
+
+/// Sets or clears a project's trust: stores it, forgets the agents made
+/// for it when cleared, makes the files as they are the baseline of the
+/// turns running in it when set, and publishes `project.changed` when the
+/// flag changed. Returns the project as it is now, with `local_config`.
+pub(crate) async fn set_trust(
+    shared: &Arc<Shared>,
+    id: &ProjectId,
+    trusted: bool,
+) -> Result<Project, ErrorObject> {
+    let pid = id.clone();
+    let before = shared
+        .db
+        .rpc(move |s| async move { s.project(pid).await })
+        .await?
+        .ok_or_else(|| ErrorObject::not_found(id.as_str()))?;
+    let pid = id.clone();
+    let after = shared
+        .db
+        .rpc(move |s| async move { s.set_project_trusted(pid, trusted).await })
+        .await?;
+    if after.trusted {
+        let digest = shared.projects.digest(&after.root).await;
+        shared.projects.watch().rebase(&after.id, digest);
+    } else {
+        shared.projects.forget(&after.id);
+    }
+    let project = one_with_local_config(after).await;
+    if before.trusted != project.trusted {
+        tracing::info!(
+            project = %project.id,
+            trusted = project.trusted,
+            "project trust changed"
+        );
+        shared
+            .feed
+            .publish(EventPayload::ProjectChanged(ProjectChangedData {
+                project: project.clone(),
+                removed: false,
+            }));
+    }
+    Ok(project)
+}

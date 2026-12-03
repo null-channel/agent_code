@@ -56,7 +56,7 @@
     },
     {
       "before_initialize": false,
-      "doc": "Re-check one agent: installed, version, authenticated.",
+      "doc": "Re-check one agent: installed, version, authenticated. Probing an\nagent a project's own files define (`origin` `project`, found with\n`project_id`) starts that project's program, so it also needs the\n`operate` scope; without it the call is `forbidden`.",
       "mutating": false,
       "name": "agent/probe",
       "params": "AgentProbeParams",

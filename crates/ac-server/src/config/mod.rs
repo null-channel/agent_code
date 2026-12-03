@@ -8,10 +8,12 @@
 //!   then files, by precedence.
 //! - [`project`] and [`project_agents`]: a project's own `.agentcode/`
 //!   files, read from inside its root only, and the agents they define.
-//!   The server loads them only for a trusted project.
+//!   The server loads them only for a trusted project. [`digest`] tells
+//!   whether they changed.
 
 pub mod agent_file;
 pub mod agents;
+pub mod digest;
 pub mod file;
 pub mod paths;
 pub mod project;
@@ -20,6 +22,7 @@ mod tables;
 
 pub use agent_file::{AgentFile, AgentFileError};
 pub use agents::{AgentSources, DefaultAgent, default_agents, resolve_agents};
+pub use digest::{ConfigDigest, project_config_digest};
 pub use file::{ConfigError, LoadedConfig, ServerSettings, load};
 pub use paths::{ConfigPaths, UsageTimeZone};
 pub use project::{ProjectConfig, ProjectFileLimits, has_project_config, read_project};

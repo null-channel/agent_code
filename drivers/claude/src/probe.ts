@@ -14,7 +14,7 @@ import { INSTALL_URL, type Installation } from "./install.js";
 import { AsyncQueue } from "./queue.js";
 import { accountState } from "./results.js";
 import type { ClaudeSdk } from "./sdk.js";
-import { parseSettings } from "./settings.js";
+import { allowedSources, parseSettings } from "./settings.js";
 import { messageOf, withTimeout } from "./util.js";
 
 /** What a probe needs. */
@@ -75,8 +75,11 @@ export async function probeClaude(
       pathToClaudeCodeExecutable: executable,
       persistSession: false,
       abortController: abort,
+      // A probe belongs to no trusted project (and runs in the temporary directory, which any
+      // local user can write to): the user's own settings only, and no MCP servers.
+      settingSources: allowedSources(settings.settingSources, false),
+      strictMcpConfig: true,
     };
-    if (settings.settingSources !== undefined) options.settingSources = settings.settingSources;
     query = sdk.query({ prompt: input, options });
     const init = await withTimeout(query.initializationResult(), deps.timeoutMs ?? 30_000);
     const { authenticated, billing } = accountState(init.account);

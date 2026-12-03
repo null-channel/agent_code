@@ -9,7 +9,8 @@
 //! Module map: [`link`] (the driver session and its events), [`publish`]
 //! (commit, publish, status), [`answer`] (a command's response before the
 //! events it caused), [`turns`], [`items`] and [`events`] (driver
-//! events), [`requests`], [`manage`] (config, update, delete, reopening the
+//! events), [`watch`] (a turn changing its project's own configuration),
+//! [`requests`], [`manage`] (config, update, delete, reopening the
 //! driver), [`subscribe`] (sync), [`revert`], [`create`] (new sessions),
 //! [`fork`] (forks, with shared checkpoints), [`recovery`] (repair after a
 //! crash) and [`reload`] (after a failed commit).
@@ -29,6 +30,7 @@ mod revert;
 mod subscribe;
 mod trust;
 mod turns;
+mod watch;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -132,6 +134,8 @@ pub(crate) struct RunningTurn {
     pub waiting: Duration,
     pub tool_calls: u64,
     pub usage: Option<Usage>,
+    /// What the project's own configuration was as the turn started.
+    pub config: Option<crate::server::trust::WatchGuard>,
 }
 
 /// An open request.

@@ -14,7 +14,9 @@
 //!   the exact path, or a user-config allow naming the path without `*`,
 //!   lifts it.
 //! - The agent's own configuration and rule files: anything under a
-//!   `.agentcode` directory (project config and agent files), the
+//!   `.agentcode` directory (project config and agent files), and wherever
+//!   the session root's `.agentcode` resolves to (it may be a symbolic
+//!   link), in every session whether the project is trusted or not, the
 //!   project's `AGENTS.md` (read into the system prompt), and the
 //!   directories the driver is told to protect (the user config directory
 //!   and the driver's state directory, which holds the saved "always allow"
@@ -65,7 +67,7 @@ pub(crate) fn protected(
     if git_shaped(p) {
         return Some(Protected::GitShaped);
     }
-    if names().any(|c| is_component(c, ".agentcode")) {
+    if names().any(|c| is_component(c, ".agentcode")) || in_root_config(p, root) {
         return Some(Protected::AgentConfig);
     }
     let agents_md = p.parent() == Some(root)
@@ -76,6 +78,30 @@ pub(crate) fn protected(
         return Some(Protected::AgentConfig);
     }
     None
+}
+
+/// Whether `p` is inside the session root's own `.agentcode` directory as
+/// it resolves now. Resolved on every check, in every session, trusted
+/// project or not: when `.agentcode` is a symbolic link (made before the
+/// session opened or during it), a resolved path no longer names
+/// `.agentcode`, and the server reads the project's configuration through
+/// the link. A link whose target does not exist yet is followed the way a
+/// tool's path is ([`ac_tools::paths::resolve`]): writing into that target
+/// creates the directory the server would then read.
+fn in_root_config(p: &Path, root: &Path) -> bool {
+    if root.as_os_str().is_empty() {
+        return false;
+    }
+    let dir = root.join(".agentcode");
+    if std::fs::symlink_metadata(&dir).is_err() {
+        return false;
+    }
+    match std::fs::canonicalize(&dir) {
+        Ok(d) => p.starts_with(d),
+        // A dangling link: where writing through it would go. (A loop
+        // resolves to nothing, and no write can go through it either.)
+        Err(_) => ac_tools::paths::resolve(root, ".agentcode").is_ok_and(|r| p.starts_with(r.path)),
+    }
 }
 
 /// Whether writing `p` makes or changes something git takes for a git

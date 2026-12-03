@@ -4,7 +4,8 @@
 //   path               the `claude` program to run; default: `claude` on PATH
 //   file_checkpointing boolean, default true: lets `rewind` restore files too
 //   setting_sources    list of "user", "project", "local": which settings files Claude loads;
-//                      default: all of them, as Claude does on its own
+//                      default: all of them, as Claude does on its own, in a trusted project;
+//                      only "user" in a project nobody trusted (see `allowedSources`)
 //
 // Rule 3 of architecture.md section 11 (O1): no setting may carry a credential. A key that
 // looks like one (or a value that looks like an Anthropic key) is refused, and so is `env`:
@@ -58,6 +59,24 @@ export function parseSettings(raw: { [key: string]: unknown } | undefined): Clau
     settings.settingSources = value as SettingSource[];
   }
   return settings;
+}
+
+/** Every source Claude Code knows: what it loads when none are named. */
+export const ALL_SOURCES: readonly SettingSource[] = ["user", "project", "local"];
+
+/**
+ * The settings sources Claude may load. A project a person has not trusted (`project_trusted`
+ * absent or false in `session/open`) gets the user's own settings only: nothing from its
+ * `.claude/` directory, `CLAUDE.md` files or `.claude/settings.local.json`, so none of its hooks,
+ * permissions, plugins, skills, commands, subagents or instructions take effect. The agent's
+ * `setting_sources` may narrow that further but never widen it.
+ */
+export function allowedSources(
+  chosen: readonly SettingSource[] | undefined,
+  trusted: boolean,
+): SettingSource[] {
+  const base = chosen ?? ALL_SOURCES;
+  return trusted ? [...base] : base.filter((s) => s === "user");
 }
 
 function refuseCredentials(value: unknown, at: string): void {

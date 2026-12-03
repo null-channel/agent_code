@@ -399,6 +399,7 @@ async fn system_prompt_replaces_the_default_and_includes_agents_md() {
     bed.write("AGENTS.md", "Always use tabs.");
     let mut params = bed.params(json!({}));
     params.system_prompt = Some("You review code.".into());
+    params.project_trusted = true;
     let mut s = bed.open_with(params).await;
     assert_eq!(
         s.caps.system_prompt,
@@ -408,6 +409,19 @@ async fn system_prompt_replaces_the_default_and_includes_agents_md() {
     let sys = provider.requests()[0].system.clone().unwrap();
     assert!(sys.starts_with("You review code."));
     assert!(sys.contains("Always use tabs."));
+    s.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_untrusted_projects_agents_md_is_not_read() {
+    let provider = FakeProvider::new(|_| text("ok"));
+    let bed = Bed::new(provider.clone());
+    bed.write("AGENTS.md", "Always use tabs.");
+    let mut s = bed.open(json!({})).await;
+    s.turn("hi").await;
+    let sys = provider.requests()[0].system.clone().unwrap();
+    assert!(!sys.contains("Always use tabs."));
+    assert!(!sys.contains("AGENTS.md"));
     s.finish().await;
 }
 

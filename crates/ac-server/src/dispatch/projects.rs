@@ -109,36 +109,14 @@ pub(super) async fn project_remove(
     ok(ProjectRemoveResult {})
 }
 
-/// `project/trust`: the only way the flag changes.
+/// `project/trust`: the only way a person changes the flag (a turn that
+/// changes the project's own configuration clears it, see
+/// [`crate::server::trust`]).
 pub(super) async fn project_trust(
     ctx: &mut Ctx<'_>,
     p: ProjectTrustParams,
 ) -> Result<Reply, ErrorObject> {
-    let id = p.project_id.clone();
-    let before = ctx
-        .shared
-        .db
-        .rpc(move |s| async move { s.project(id).await })
-        .await?
-        .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
-    let (id, trusted) = (p.project_id.clone(), p.trusted);
-    let after = ctx
-        .shared
-        .db
-        .rpc(move |s| async move { s.set_project_trusted(id, trusted).await })
-        .await?;
-    if !after.trusted {
-        ctx.shared.projects.forget(&after.id);
-    }
-    let project = one_with_local_config(after).await;
-    if before.trusted != project.trusted {
-        tracing::info!(
-            project = %project.id,
-            trusted = project.trusted,
-            "project trust changed"
-        );
-        publish(ctx, &project, false);
-    }
+    let project = crate::server::trust::set_trust(ctx.shared, &p.project_id, p.trusted).await?;
     ok(ProjectTrustResult { project })
 }
 

@@ -214,7 +214,7 @@
               "type": "null"
             }
           ],
-          "description": "Look the agent up as `agent/list` with this `project_id` would: an\nagent defined by this trusted project's own files is found, and takes\nthe place of an agent with the same id. An unknown project is\n`not_found`. Absent: the built-in and user-configured agents only."
+          "description": "Look the agent up as `agent/list` with this `project_id` would: an\nagent defined by this trusted project's own files is found, and takes\nthe place of an agent with the same id. An unknown project is\n`not_found`. Absent: the built-in and user-configured agents only.\n\nProbing an agent whose `origin` is `project` starts a program the\nproject's files name, so it needs the `operate` scope as well as\n`read`; a connection without it gets `forbidden`. Probing any other\nagent needs `read` only."
         }
       },
       "required": [
@@ -1901,6 +1901,11 @@
             "$ref": "#/$defs/McpServer"
           },
           "type": "array"
+        },
+        "project_trusted": {
+          "default": false,
+          "description": "Whether a person trusts the session's project, as the server's\nproject trust stood when it opened this driver session (it fills\nthis on every open, so the next open after trust changes sees the\nnew value). Absent reads as `false`.\n\nA driver, or the harness it runs, that would load configuration,\nhooks, plugins, MCP servers or instructions from the project's own\nfiles (for example a `.claude/` or `.codex/` directory, or an\ninstructions file, in `cwd` or the project root) must not do so when\nthis is absent or `false`: those files come with the repository and\ncan make the harness run its commands. Configuration that belongs to\nthe person (in their home directory) is unaffected.",
+          "type": "boolean"
         },
         "resume": {
           "anyOf": [

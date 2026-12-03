@@ -8,6 +8,7 @@ use ac_protocol::methods::{
     AgentListParams, AgentListResult, AgentProbeParams, AgentProbeResult, ServerInfoResult,
     ServerSubscribeResult, ServerUnsubscribeResult, UsageSummaryParams, UsageTurnsParams,
 };
+use ac_protocol::model::{AgentOrigin, Scope};
 use ac_protocol::{ErrorObject, PROTOCOL_VERSION, ProjectId};
 
 use super::{Ctx, Reply, ok};
@@ -80,6 +81,11 @@ pub(super) async fn agent_probe(
         .into_iter()
         .find(|e| e.def.id == p.agent_id)
         .ok_or_else(|| ErrorObject::not_found(p.agent_id.as_str()))?;
+    // Probing a project's own agent starts a program its files name: more
+    // than the method's `read` scope allows on its own.
+    if entry.def.origin == AgentOrigin::Project && !ctx.conn.scopes.contains(&Scope::Operate) {
+        return Err(ErrorObject::forbidden(Scope::Operate));
+    }
     let timeout = ctx.shared.config.limits.probe_timeout;
     let (agent, changed) = entry.probe_for_client(ctx.shared.now(), timeout).await;
     // A project's agent is announced only to those who ask with the

@@ -33,7 +33,10 @@ impl Actor {
             Ok(Some(x)) => x,
             Ok(None) => {
                 tracing::warn!(session = %self.sid, "the session is gone from the store; stopping");
-                self.turn = None;
+                // The turn may have changed the project's own files.
+                if let Some(mut rt) = self.turn.take() {
+                    let _ = self.settle_config(rt.config.take()).await;
+                }
                 self.requests.clear();
                 self.items.clear();
                 self.stop = true;
@@ -52,10 +55,14 @@ impl Actor {
                 .any(|t| t.id == rt.turn.id && t.status == TurnStatus::Running)
         });
         if self.turn.is_some() && !running_stored {
-            self.turn = None;
+            // Dropped without a notice (nothing records the turn), but a
+            // change it made to the project's own files still suspends
+            // trust.
+            let config = self.turn.take().and_then(|mut rt| rt.config.take());
             if let Some(link) = self.driver.take() {
                 link.close(self.timeout()).await;
             }
+            let _ = self.settle_config(config).await;
             self.item_ids.clear();
         }
         self.items

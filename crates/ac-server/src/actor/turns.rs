@@ -115,6 +115,8 @@ impl Actor {
             .map(|n| ContentBlock::text(format!("[agentcode notice] {}", n.text)))
             .collect();
         driver_input.extend(input.iter().cloned());
+        // Taken before the harness can act on the turn.
+        let config = self.watch_config().await;
         let timeout = self.timeout();
         let started = match self.driver.as_mut() {
             Some(link) => timed(timeout, link.session.start_turn(driver_input)).await,
@@ -157,6 +159,7 @@ impl Actor {
             waiting: Duration::ZERO,
             tool_calls: 0,
             usage: None,
+            config: Some(config),
         });
         self.last_turn = Some(turn_id.clone());
         let mut batch = self.batch();
@@ -292,8 +295,22 @@ impl Actor {
             return;
         };
         let end = Instant::now();
+        let config_notice = self.settle_config(rt.config.take()).await;
         let now = self.shared.now();
         let mut batch = self.batch();
+        if let Some(notice) = config_notice {
+            let item = Item {
+                id: ItemId::generate(),
+                turn_id: rt.turn.id.clone(),
+                parent_id: None,
+                status: ItemStatus::Completed,
+                created_at: now,
+                completed_at: Some(now),
+                body: ItemBody::Notice(notice),
+            };
+            self.add_item_started(&mut batch, &item);
+            self.add_item_completed(&mut batch, &item);
+        }
         // Items the driver left open.
         let open: Vec<String> = self
             .items

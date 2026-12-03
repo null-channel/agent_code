@@ -138,7 +138,7 @@ async fn start(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObje
         next_index,
         last_turn,
         driver_turns,
-        bind_to: _,
+        bind_to,
     } = n;
     let ctx = WorkspaceCtx {
         project: project.clone(),
@@ -152,6 +152,27 @@ async fn start(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObje
             return Err(driver_error(&e));
         }
     };
+    // Trust may have been withdrawn while the driver opened: a driver
+    // session on the project's own agent must not outlive that.
+    if bind_to.is_some() {
+        let now = crate::server::session_agent::current_project(shared, &project.id).await;
+        let refused = match now {
+            Ok(p) if p.trusted => None,
+            Ok(p) => Some(crate::server::session_agent::not_trusted_for_create(
+                &p,
+                &agent.def.id,
+            )),
+            Err(e) => Some(e),
+        };
+        if let Some(e) = refused {
+            opened
+                .link
+                .close(shared.config.limits.driver_call_timeout)
+                .await;
+            cleanup(shared, &project, &session.workspace).await;
+            return Err(e);
+        }
+    }
     session.config = opened.ready.config.clone();
     session.capabilities = opened.capabilities.clone();
     let mut batch = SessionBatch::create(session.clone());
