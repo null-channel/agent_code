@@ -16,6 +16,7 @@ use ac_protocol::model::{Capabilities, SessionConfig};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::config::rules::{PROJECT_RULES_SETTING, USER_RULES_SETTING, rules_json};
 use crate::server::Shared;
 use crate::server::agents::AgentEntry;
 use crate::services::WorkspaceCtx;
@@ -136,15 +137,27 @@ pub(crate) async fn open(
             }
         }
     });
-    // The project's trust as stored now (the caller's copy may be older):
-    // a driver must not load the project's own harness files unless a
-    // person trusts the project.
-    let project_trusted = crate::server::session_agent::current_project(shared, &ctx.project.id)
+    // The project's trust as stored now (the caller's copy may be older),
+    // once start-up repair has settled it: a driver must not load the
+    // project's own harness files unless a person trusts the project.
+    let project = crate::server::session_agent::settled_project(shared, &ctx.project.id)
         .await
-        .is_ok_and(|p| p.trusted);
+        .ok()
+        .flatten();
+    let project_trusted = project.as_ref().is_some_and(|p| p.trusted);
+    let mut agent_settings = agent.def.settings.clone();
+    if shared.projects.enforces_rules(&agent.def.driver) {
+        // Always set, so an agent file cannot set these layers itself.
+        let (user, own) = match &project {
+            Some(p) => shared.projects.rule_layers(p).await,
+            None => (Vec::new(), Vec::new()),
+        };
+        agent_settings.insert(USER_RULES_SETTING.into(), rules_json(&user));
+        agent_settings.insert(PROJECT_RULES_SETTING.into(), rules_json(&own));
+    }
     let params = OpenParams {
         agent_id: agent.def.id.clone(),
-        agent_settings: agent.def.settings.clone(),
+        agent_settings,
         cwd: ctx.path.clone(),
         resume,
         config: config.clone(),

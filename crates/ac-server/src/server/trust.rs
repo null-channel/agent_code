@@ -24,19 +24,35 @@
 //! first to end suspends trust. Trusting the project again while turns run
 //! makes the files as they are then the baseline of every running turn in
 //! the project, so the turns that saw the earlier change do not suspend
-//! trust again for it. A person's edit between turns is no turn's change:
-//! the next turn starts from the files as they are.
+//! trust again for it.
+//!
+//! Between turns: the server cannot tell a person's edit from an agent's
+//! leftover background process, so a change made between turns is loaded
+//! and trust stays. It is not silent: each session remembers the digest as
+//! its last turn ended (or as it was created, or as the project was last
+//! trusted), and a turn that starts in a trusted project whose files differ
+//! from that gets a notice saying so and how to see what they define now.
+//!
+//! The digest a turn started with is also kept in the store
+//! ([`super::turn_digests`]), so that after a crash repair can tell whether
+//! an interrupted turn changed the files.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ac_protocol::events::{EventPayload, ProjectChangedData};
+use ac_protocol::events::{EventPayload, ProjectChangeReason, ProjectChangedData};
 use ac_protocol::model::Project;
 use ac_protocol::{ErrorObject, ProjectId, SessionId};
 
 use super::Shared;
 use super::projects::one_with_local_config;
 use crate::config::ConfigDigest;
+
+/// The message of `project/trust`'s `conflict` when the files no longer
+/// match the digest the person previewed.
+pub(crate) const CHANGED_SINCE_PREVIEW: &str = "not trusted: the project's own configuration \
+     (.agentcode/) changed since it was previewed; read it again with project/config and trust \
+     what that shows";
 
 /// A running turn's view of its project's configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,16 +64,71 @@ pub(crate) struct Baseline {
 }
 
 type Turns = HashMap<ProjectId, HashMap<SessionId, Baseline>>;
+type Between = HashMap<ProjectId, HashMap<SessionId, ConfigDigest>>;
 
 /// The baselines of the running turns, by project and session.
 #[derive(Clone, Default)]
 pub(crate) struct ConfigWatch {
     turns: Arc<Mutex<Turns>>,
+    /// Each session's digest as its last turn ended (see the module
+    /// documentation). In memory: after a restart a session starts from the
+    /// files as it is first loaded.
+    between: Arc<Mutex<Between>>,
 }
 
 impl ConfigWatch {
     fn lock(&self) -> std::sync::MutexGuard<'_, Turns> {
         self.turns.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_between(&self) -> std::sync::MutexGuard<'_, Between> {
+        self.between.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Records the digest of `session`'s project as its last turn ended
+    /// (or as it was created).
+    pub(crate) fn settled(&self, project: &ProjectId, session: &SessionId, digest: ConfigDigest) {
+        self.lock_between()
+            .entry(project.clone())
+            .or_default()
+            .insert(session.clone(), digest);
+    }
+
+    /// Like [`Self::settled`], only when nothing is recorded yet.
+    pub(crate) fn settled_if_unknown(
+        &self,
+        project: &ProjectId,
+        session: &SessionId,
+        digest: ConfigDigest,
+    ) {
+        self.lock_between()
+            .entry(project.clone())
+            .or_default()
+            .entry(session.clone())
+            .or_insert(digest);
+    }
+
+    /// The digest recorded for `session` by [`Self::settled`].
+    pub(crate) fn last_settled(
+        &self,
+        project: &ProjectId,
+        session: &SessionId,
+    ) -> Option<ConfigDigest> {
+        self.lock_between()
+            .get(project)
+            .and_then(|of| of.get(session))
+            .copied()
+    }
+
+    /// Forgets a deleted session.
+    pub(crate) fn forget_session(&self, project: &ProjectId, session: &SessionId) {
+        let mut between = self.lock_between();
+        if let Some(of) = between.get_mut(project) {
+            of.remove(session);
+            if of.is_empty() {
+                between.remove(project);
+            }
+        }
     }
 
     /// Records a turn starting; the guard forgets it when dropped.
@@ -90,16 +161,26 @@ impl ConfigWatch {
     }
 
     /// The project was trusted with its files as `digest`: that is now the
-    /// baseline of every turn running in it.
-    pub(crate) fn rebase(&self, project: &ProjectId, digest: ConfigDigest) {
+    /// baseline of every turn running in it, and what every session in it
+    /// compares with between turns. Returns the sessions with a turn
+    /// running.
+    pub(crate) fn rebase(&self, project: &ProjectId, digest: ConfigDigest) -> Vec<SessionId> {
+        if let Some(of) = self.lock_between().get_mut(project) {
+            for d in of.values_mut() {
+                *d = digest;
+            }
+        }
+        let mut running = Vec::new();
         if let Some(of) = self.lock().get_mut(project) {
-            for b in of.values_mut() {
+            for (sid, b) in of.iter_mut() {
                 *b = Baseline {
                     digest,
                     trusted: true,
                 };
+                running.push(sid.clone());
             }
         }
+        running
     }
 
     /// True when a turn is running in the project.
@@ -142,12 +223,20 @@ impl Drop for WatchGuard {
 
 /// Sets or clears a project's trust: stores it, forgets the agents made
 /// for it when cleared, makes the files as they are the baseline of the
-/// turns running in it when set, and publishes `project.changed` when the
-/// flag changed. Returns the project as it is now, with `local_config`.
+/// turns running in it when set, and publishes `project.changed` with
+/// `reason` when the flag changed. Returns the project as it is now, with
+/// `local_config`.
+///
+/// `expect`, when trusting: the digest of what the person previewed. When
+/// the files no longer match it, nothing changes and the answer is
+/// `conflict` ([`CHANGED_SINCE_PREVIEW`]); when they do, it becomes the
+/// baseline, so a change slipping in after the check still counts as one.
 pub(crate) async fn set_trust(
     shared: &Arc<Shared>,
     id: &ProjectId,
     trusted: bool,
+    reason: ProjectChangeReason,
+    expect: Option<ConfigDigest>,
 ) -> Result<Project, ErrorObject> {
     let pid = id.clone();
     let before = shared
@@ -155,14 +244,30 @@ pub(crate) async fn set_trust(
         .rpc(move |s| async move { s.project(pid).await })
         .await?
         .ok_or_else(|| ErrorObject::not_found(id.as_str()))?;
+    let approved = match expect.filter(|_| trusted) {
+        Some(want) => {
+            if shared.projects.digest(&before.root).await != want {
+                return Err(ErrorObject::conflict(CHANGED_SINCE_PREVIEW));
+            }
+            Some(want)
+        }
+        None => None,
+    };
     let pid = id.clone();
     let after = shared
         .db
         .rpc(move |s| async move { s.set_project_trusted(pid, trusted).await })
         .await?;
     if after.trusted {
-        let digest = shared.projects.digest(&after.root).await;
-        shared.projects.watch().rebase(&after.id, digest);
+        let digest = match approved {
+            Some(d) => d,
+            None => shared.projects.digest(&after.root).await,
+        };
+        for sid in shared.projects.watch().rebase(&after.id, digest) {
+            if let Err(e) = shared.turn_digests.record(&shared.db, &sid, &digest).await {
+                tracing::warn!(error = %e.message, "recording a turn's configuration digest failed");
+            }
+        }
     } else {
         shared.projects.forget(&after.id);
     }
@@ -171,6 +276,7 @@ pub(crate) async fn set_trust(
         tracing::info!(
             project = %project.id,
             trusted = project.trusted,
+            reason = %reason,
             "project trust changed"
         );
         shared
@@ -178,6 +284,7 @@ pub(crate) async fn set_trust(
             .publish(EventPayload::ProjectChanged(ProjectChangedData {
                 project: project.clone(),
                 removed: false,
+                reason: Some(reason),
             }));
     }
     Ok(project)

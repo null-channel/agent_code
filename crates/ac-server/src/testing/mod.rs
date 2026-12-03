@@ -71,6 +71,7 @@ pub struct TestServerBuilder {
     identity: Option<ServerIdentity>,
     user_mcp: BTreeMap<String, McpServer>,
     rule_enforcing: Vec<DriverKind>,
+    user_rules: Vec<crate::config::PermissionRule>,
     project_drivers: Option<Arc<dyn ProjectDrivers>>,
 }
 
@@ -162,6 +163,13 @@ impl TestServerBuilder {
     /// [`crate::ServerBuilder::rule_enforcing`]).
     pub fn rule_enforcing(mut self, kinds: Vec<DriverKind>) -> Self {
         self.rule_enforcing = kinds;
+        self
+    }
+
+    /// The user's permission rules (see
+    /// [`crate::ServerBuilder::user_rules`]).
+    pub fn user_rules(mut self, rules: Vec<crate::config::PermissionRule>) -> Self {
+        self.user_rules = rules;
         self
     }
 
@@ -276,6 +284,7 @@ impl TestServerBuilder {
         }
         b = b
             .user_mcp(self.user_mcp)
+            .user_rules(self.user_rules)
             .rule_enforcing(self.rule_enforcing);
         if let Some(d) = self.project_drivers {
             b = b.project_drivers(d);

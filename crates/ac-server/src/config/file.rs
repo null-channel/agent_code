@@ -32,12 +32,16 @@
 //!
 //! [usage]
 //! keep_after_delete = false
+//!
+//! [permissions]                     # rules for every native session
+//! rules = [{ action = "execute", resource = "git push*", effect = "deny" }]
 //! ```
 //!
 //! Every other top-level table (`providers`, `listen`, ...) is kept and
 //! handed back in [`LoadedConfig::other`] untouched. An unknown key inside
-//! `server`, `server.limits`, an `mcp` entry or `usage` is an error naming
-//! the file and the key. In an agent table, keys other than the ones above
+//! `server`, `server.limits`, an `mcp` entry, `usage` or `permissions`, and
+//! a malformed permission rule, is an error naming the file and the key
+//! (see [`super::rules`]). In an agent table, keys other than the ones above
 //! are the driver's settings, passed through without interpretation.
 //!
 //! Directories follow the XDG base directory variables: the config
@@ -56,6 +60,7 @@ use toml::Table;
 
 use super::agent_file::{self, AgentFile, AgentFileError};
 use super::paths::{ConfigPaths, UsageTimeZone};
+use super::rules::{PERMISSIONS_TABLE, PermissionRule, parse_rules};
 use super::tables::{
     McpServerConfig, OWNED, agent_table, invalid, limits, opt_str, read_file, sub_table,
 };
@@ -149,6 +154,8 @@ pub struct LoadedConfig {
     pub problems: Vec<AgentFileError>,
     /// Top-level tables this crate does not own, untouched.
     pub other: Table,
+    /// `[permissions] rules`: the user's permission rules, in file order.
+    pub permission_rules: Vec<PermissionRule>,
 }
 
 /// Loads the user's configuration: `config.toml`, then agent files. A
@@ -229,6 +236,15 @@ pub fn load(paths: ConfigPaths) -> Result<LoadedConfig, ConfigError> {
         }
     }
 
+    let mut permission_rules = Vec::new();
+    if let Some(v) = merged.get(PERMISSIONS_TABLE) {
+        let (rules, bad) = parse_rules(v);
+        if let Some(p) = bad.into_iter().next() {
+            return Err(invalid(&from(PERMISSIONS_TABLE), &p.key, p.message));
+        }
+        permission_rules = rules;
+    }
+
     let mut agent_files = Vec::new();
     let mut problems = Vec::new();
     let (files, errs) = agent_file::load_dir(&paths.agents_dir(), &mcp_servers);
@@ -247,6 +263,7 @@ pub fn load(paths: ConfigPaths) -> Result<LoadedConfig, ConfigError> {
         agent_files,
         problems,
         other,
+        permission_rules,
     })
 }
 
@@ -261,6 +278,7 @@ impl LoadedConfig {
             agent_files: Vec::new(),
             problems: Vec::new(),
             other: Table::new(),
+            permission_rules: Vec::new(),
         }
     }
 

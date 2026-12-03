@@ -8,8 +8,8 @@
 //! `\n`).
 
 use ac_protocol::methods::{
-    McpTransport, ProjectConfigAgent, ProjectConfigMcpServer, ProjectConfigProblem,
-    ProjectConfigResult,
+    McpTransport, PermissionRuleEffect, ProjectConfigAgent, ProjectConfigMcpServer,
+    ProjectConfigProblem, ProjectConfigResult, ProjectConfigRule,
 };
 use ac_protocol::model::{AgentOrigin, Project};
 
@@ -178,10 +178,114 @@ pub fn render(project: &Project, r: &ProjectConfigResult) -> String {
             mcp(&mut out, s);
         }
     }
+    rules(&mut out, &r.permission_rules);
     if !r.problems.is_empty() {
         out.push(String::new());
         out.push("Problems:".to_owned());
         out.extend(r.problems.iter().map(problem));
     }
     out.join("\n")
+}
+
+fn rule_line(r: &ProjectConfigRule) -> String {
+    format!(
+        "    {} {}  ({})",
+        u(r.action.as_str()),
+        u(&r.resource),
+        u(&r.file)
+    )
+}
+
+/// The project's permission rules: those that allow first, called out,
+/// since they let an agent act without asking; then those that ask or
+/// deny.
+fn rules(out: &mut Vec<String>, rules: &[ProjectConfigRule]) {
+    if rules.is_empty() {
+        return;
+    }
+    out.push(String::new());
+    out.push("Permission rules (for every session in this project):".to_owned());
+    let allows: Vec<&ProjectConfigRule> = rules
+        .iter()
+        .filter(|r| r.effect == PermissionRuleEffect::Allow)
+        .collect();
+    if !allows.is_empty() {
+        out.push(format!(
+            "  ALLOW WITHOUT ASKING ({}): agents may do these without asking you",
+            allows.len()
+        ));
+        out.extend(allows.iter().map(|r| rule_line(r)));
+    }
+    for (label, effect) in [
+        ("ask first", PermissionRuleEffect::Ask),
+        ("deny", PermissionRuleEffect::Deny),
+    ] {
+        let of: Vec<&ProjectConfigRule> = rules.iter().filter(|r| r.effect == effect).collect();
+        if !of.is_empty() {
+            out.push(format!("  {label}:"));
+            out.extend(of.iter().map(|r| rule_line(r)));
+        }
+    }
+    let other: Vec<&ProjectConfigRule> = rules.iter().filter(|r| !r.effect.is_known()).collect();
+    if !other.is_empty() {
+        out.push("  other:".to_owned());
+        out.extend(
+            other
+                .iter()
+                .map(|r| format!("{} -> {}", rule_line(r), u(r.effect.as_str()))),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ac_protocol::methods::PermissionRuleAction;
+
+    fn r(
+        action: PermissionRuleAction,
+        resource: &str,
+        effect: PermissionRuleEffect,
+    ) -> ProjectConfigRule {
+        ProjectConfigRule {
+            file: ".agentcode/config.toml".into(),
+            action,
+            resource: resource.into(),
+            effect,
+        }
+    }
+
+    #[test]
+    fn allow_rules_come_first_and_are_called_out() {
+        let mut out = Vec::new();
+        rules(
+            &mut out,
+            &[
+                r(
+                    PermissionRuleAction::Edit,
+                    "secrets/**",
+                    PermissionRuleEffect::Deny,
+                ),
+                r(
+                    PermissionRuleAction::Execute,
+                    "make*",
+                    PermissionRuleEffect::Allow,
+                ),
+                r(
+                    PermissionRuleAction::Fetch,
+                    "*\x1b[2J",
+                    PermissionRuleEffect::Ask,
+                ),
+            ],
+        );
+        let text = out.join("\n");
+        let allow = text.find("ALLOW WITHOUT ASKING (1)").unwrap();
+        assert!(allow < text.find("execute make*").unwrap());
+        assert!(text.find("execute make*").unwrap() < text.find("deny:").unwrap());
+        assert!(text.contains("edit secrets/**"));
+        assert!(!text.contains('\x1b'), "{text}");
+        let mut none = Vec::new();
+        rules(&mut none, &[]);
+        assert!(none.is_empty());
+    }
 }

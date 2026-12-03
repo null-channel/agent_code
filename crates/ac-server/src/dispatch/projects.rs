@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use ac_protocol::events::{EventPayload, ProjectChangedData};
+use ac_protocol::events::{EventPayload, ProjectChangeReason, ProjectChangedData};
 use ac_protocol::methods::{
     ProjectAddParams, ProjectAddResult, ProjectConfigParams, ProjectListResult,
     ProjectRemoveParams, ProjectRemoveResult, ProjectTrustParams, ProjectTrustResult,
@@ -17,7 +17,9 @@ use ac_protocol::model::Project;
 use ac_protocol::{ErrorObject, ProjectId};
 
 use super::{Ctx, Reply, ok};
+use crate::config::{digest_from_hex, digest_hex};
 use crate::server::projects::{one_with_local_config, with_local_config};
+use crate::server::session_agent::settled_project;
 
 pub(super) async fn project_list(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject> {
     let projects = ctx
@@ -31,11 +33,17 @@ pub(super) async fn project_list(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject
 }
 
 fn publish(ctx: &Ctx<'_>, project: &Project, removed: bool) {
+    let reason = if removed {
+        ProjectChangeReason::Removed
+    } else {
+        ProjectChangeReason::Added
+    };
     ctx.shared
         .feed
         .publish(EventPayload::ProjectChanged(ProjectChangedData {
             project: project.clone(),
             removed,
+            reason: Some(reason),
         }));
 }
 
@@ -111,32 +119,51 @@ pub(super) async fn project_remove(
 
 /// `project/trust`: the only way a person changes the flag (a turn that
 /// changes the project's own configuration clears it, see
-/// [`crate::server::trust`]).
+/// [`crate::server::trust`]). With `digest`, trusts only while the files
+/// are still what `project/config` showed.
 pub(super) async fn project_trust(
     ctx: &mut Ctx<'_>,
     p: ProjectTrustParams,
 ) -> Result<Reply, ErrorObject> {
-    let project = crate::server::trust::set_trust(ctx.shared, &p.project_id, p.trusted).await?;
+    let expect = match p.digest.as_deref().filter(|_| p.trusted) {
+        None => None,
+        Some(h) => Some(digest_from_hex(h).ok_or_else(|| {
+            ErrorObject::invalid_param("digest", "not a digest that project/config returned")
+        })?),
+    };
+    // Start-up repair settles the project's trust first.
+    ctx.shared.projects.wait_repaired(&p.project_id).await;
+    let reason = if p.trusted {
+        ProjectChangeReason::Trusted
+    } else {
+        ProjectChangeReason::Untrusted
+    };
+    let project =
+        crate::server::trust::set_trust(ctx.shared, &p.project_id, p.trusted, reason, expect)
+            .await?;
     ok(ProjectTrustResult { project })
 }
 
 /// `project/config`: reads and parses the project's files and nothing
-/// else.
+/// else, with the digest of exactly what it read.
 pub(super) async fn project_config(
     ctx: &mut Ctx<'_>,
     p: ProjectConfigParams,
 ) -> Result<Reply, ErrorObject> {
-    let id = p.project_id.clone();
-    let project = ctx
-        .shared
-        .db
-        .rpc(move |s| async move { s.project(id).await })
+    let project = settled_project(ctx.shared, &p.project_id)
         .await?
         .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
-    let read = ctx
+    let (read, digest) = ctx
         .shared
         .projects
-        .read(&ctx.shared.agents, &project.root)
-        .await;
-    ok(super::project_preview::preview(ctx.shared, &project, read))
+        .read_with_digest(&ctx.shared.agents, &project.root)
+        .await
+        .ok_or_else(|| {
+            ErrorObject::conflict(
+                "the project's own configuration kept changing while it was read; try again",
+            )
+        })?;
+    let mut result = super::project_preview::preview(ctx.shared, &project, read);
+    result.digest = Some(digest_hex(&digest));
+    ok(result)
 }

@@ -6,7 +6,7 @@
 #[path = "common/project.rs"]
 mod project;
 
-use ac_protocol::events::EventPayload;
+use ac_protocol::events::{EventPayload, ProjectChangeReason};
 use ac_protocol::methods::{
     AgentProbe, AgentProbeParams, AuthTokenCreate, AuthTokenCreateParams, McpTransport,
     ProjectConfig, ProjectConfigFileKind, ProjectConfigParams, ProjectList, ProjectListParams,
@@ -224,7 +224,11 @@ async fn trust_and_untrust_publish_on_the_feed_and_only_trust_sets_the_flag() {
     assert!(added["project"].get("trusted").is_none(), "{added}");
     let pid: ac_protocol::ProjectId =
         serde_json::from_value(added["project"]["id"].clone()).unwrap();
-    c.until("project.changed").await.unwrap();
+    let events = c.until("project.changed").await.unwrap();
+    assert!(matches!(
+        &events.last().unwrap().payload,
+        EventPayload::ProjectChanged(d) if d.reason == Some(ProjectChangeReason::Added)
+    ));
 
     let p = trust(&mut c, &pid, true).await.unwrap();
     assert!(p.trusted && p.local_config);
@@ -233,6 +237,7 @@ async fn trust_and_untrust_publish_on_the_feed_and_only_trust_sets_the_flag() {
         EventPayload::ProjectChanged(d) => {
             assert!(d.project.trusted && !d.removed);
             assert!(d.project.local_config);
+            assert_eq!(d.reason, Some(ProjectChangeReason::Trusted));
         }
         other => panic!("{other:?}"),
     }
@@ -258,17 +263,24 @@ async fn trust_and_untrust_publish_on_the_feed_and_only_trust_sets_the_flag() {
     let events = c.until("project.changed").await.unwrap();
     assert!(matches!(
         &events.last().unwrap().payload,
-        EventPayload::ProjectChanged(d) if !d.project.trusted
+        EventPayload::ProjectChanged(d)
+            if !d.project.trusted && d.reason == Some(ProjectChangeReason::Untrusted)
     ));
 
     // Removed and added again: untrusted.
     trust(&mut c, &pid, true).await.unwrap();
+    c.until("project.changed").await.unwrap();
     c.call::<ProjectRemove>(ProjectRemoveParams {
         project_id: pid.clone(),
         idempotency_key: None,
     })
     .await
     .unwrap();
+    let events = c.until("project.changed").await.unwrap();
+    assert!(events.iter().any(|e| matches!(
+        &e.payload,
+        EventPayload::ProjectChanged(d) if d.removed && d.reason == Some(ProjectChangeReason::Removed)
+    )));
     assert!(!add(&mut c, &root.root()).await.trusted);
 
     let err = trust(&mut c, &ac_protocol::ProjectId::generate(), true)
@@ -319,6 +331,7 @@ async fn trust_honours_its_idempotency_key() {
     let call = |trusted: bool| ProjectTrustParams {
         project_id: p.id.clone(),
         trusted,
+        digest: None,
         idempotency_key: Some("trust-once".into()),
     };
     let first = c.call::<ProjectTrust>(call(true)).await.unwrap();

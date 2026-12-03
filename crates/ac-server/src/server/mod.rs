@@ -8,6 +8,7 @@ pub(crate) mod projects;
 pub(crate) mod repair;
 pub(crate) mod session_agent;
 pub(crate) mod trust;
+pub(crate) mod turn_digests;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,7 +20,7 @@ use ac_protocol::{DriverKind, Timestamp};
 use ac_store::Store;
 
 use crate::actor::Command;
-use crate::config::{AgentDefinition, ServerConfig};
+use crate::config::{AgentDefinition, PermissionRule, ServerConfig};
 use crate::conn::registry::ConnRegistry;
 use crate::conn::{Connection, PeerInfo};
 use crate::db::Db;
@@ -58,8 +59,11 @@ pub(crate) struct Shared {
     pub pairing: crate::dispatch::pairing::PairingLimiter,
     /// Background tasks (maintenance, telemetry), stopped with the server.
     pub tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
-    /// Start-up repair's progress; sessions it may still change wait.
-    pub repair: repair::RepairGate,
+    /// Start-up repair's progress; sessions it may still change wait, and
+    /// so does loading the configuration of a project it may still change.
+    pub repair: Arc<repair::RepairGate>,
+    /// The digest each running turn's project configuration started with.
+    pub turn_digests: turn_digests::TurnDigests,
     next_conn: AtomicU64,
 }
 
@@ -106,6 +110,7 @@ pub struct ServerBuilder {
     agents: Vec<AgentDefinition>,
     user_mcp: BTreeMap<String, McpServer>,
     rule_enforcing: Vec<DriverKind>,
+    user_rules: Vec<PermissionRule>,
     project_drivers: Option<Arc<dyn ProjectDrivers>>,
     services: Services,
     config: ServerConfig,
@@ -147,8 +152,19 @@ impl ServerBuilder {
 
     /// Driver kinds that enforce an agent file's permission rules, for the
     /// agents a trusted project defines (data; nothing compares names).
+    /// Sessions on these kinds are also given the user's and a trusted
+    /// project's permission rules (`user_permissions`,
+    /// `project_permissions` in their settings).
     pub fn rule_enforcing(mut self, kinds: Vec<DriverKind>) -> Self {
         self.rule_enforcing = kinds;
+        self
+    }
+
+    /// The user's permission rules (`[permissions]` in the user's
+    /// configuration), for every session on a rule-enforcing driver
+    /// (default: none).
+    pub fn user_rules(mut self, rules: Vec<PermissionRule>) -> Self {
+        self.user_rules = rules;
         self
     }
 
@@ -240,13 +256,16 @@ impl ServerBuilder {
             .zone
             .unwrap_or(LocalZone::Fixed(self.config.usage_offset));
         let pairing = crate::dispatch::pairing::PairingLimiter::new(&self.config.limits);
+        let repair = Arc::new(repair::RepairGate::new());
         let projects = ProjectAgents::new(
             self.registry.clone(),
             self.user_mcp,
             self.rule_enforcing,
             self.project_drivers,
             (&self.config.limits).into(),
-        );
+        )
+        .with_user_rules(self.user_rules)
+        .with_repair(repair.clone());
         let feed = Feed::new(self.services.clock.clone());
         let started_at = self.services.clock.now();
         let shared = Arc::new(Shared {
@@ -266,7 +285,8 @@ impl ServerBuilder {
             memory: SessionMemory::default(),
             key_locks: KeyLocks::default(),
             started_at,
-            repair: repair::RepairGate::new(),
+            repair,
+            turn_digests: turn_digests::TurnDigests::default(),
             next_conn: AtomicU64::new(0),
         });
         if self.background_repair {
@@ -308,6 +328,7 @@ impl Server {
             agents: Vec::new(),
             user_mcp: BTreeMap::new(),
             rule_enforcing: Vec::new(),
+            user_rules: Vec::new(),
             project_drivers: None,
             services: Services::default(),
             config: ServerConfig::default(),

@@ -88,6 +88,9 @@ impl Actor {
                 "the agent never named that turn, so it cannot be rewound",
             ));
         };
+        // A rewind may restart the harness: with the project's trust as it
+        // is now, never as it was when the driver session opened.
+        self.driver_follows_trust("rewind the conversation").await?;
         self.ensure_driver().await?;
         // The files the revert is about to change, named before the driver
         // touches them (a driver that rewinds files changes them itself).

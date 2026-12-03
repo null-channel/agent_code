@@ -79,7 +79,7 @@ impl McpServerConfig {
     }
 }
 
-pub(super) const OWNED: &[&str] = &["server", "agents", "mcp", "usage"];
+pub(super) const OWNED: &[&str] = &["server", "agents", "mcp", "usage", "permissions"];
 const SERVER_KEYS: &[&str] = &[
     "name",
     "data_dir",

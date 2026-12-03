@@ -91,6 +91,9 @@ impl Actor {
                 format!("`{key}` takes a string"),
             ));
         }
+        // A configuration change may restart the harness (see revert).
+        self.driver_follows_trust("change the configuration")
+            .await?;
         self.ensure_driver().await?;
         let timeout = self.timeout();
         let effect = match self.driver.as_mut() {
@@ -204,6 +207,10 @@ impl Actor {
         if let Some(mut rt) = self.turn.take() {
             let _ = self.settle_config(rt.config.take()).await;
         }
+        self.shared
+            .projects
+            .watch()
+            .forget_session(&self.project.id, &self.sid);
         self.requests.clear();
         self.stop = true;
         Ok(())

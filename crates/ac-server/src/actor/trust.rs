@@ -69,6 +69,41 @@ impl Actor {
         Ok(false)
     }
 
+    /// Before a call that may make the driver restart its harness with the
+    /// parameters it was opened with (a rewind, a configuration change):
+    /// a driver session opened while the project was trusted, in a project
+    /// no longer trusted, is reopened first with the trust as it is now,
+    /// so the harness cannot load the project's own files again. When it
+    /// cannot be reopened without losing the conversation (the driver
+    /// cannot resume) or a turn is running, the call is refused, saying
+    /// why. `what` names the call for that message.
+    pub(super) async fn driver_follows_trust(&mut self, what: &str) -> Result<(), ErrorObject> {
+        self.check_trust(false).await?;
+        let stale = self.driver.as_ref().is_some_and(|l| l.project_trusted)
+            && !current_project(&self.shared, &self.project.id)
+                .await?
+                .trusted;
+        if !stale {
+            return Ok(());
+        }
+        if self.turn.is_none() && self.session.capabilities.resume {
+            self.reopen_driver().await?;
+            return Ok(());
+        }
+        Err(ErrorObject::invalid_state(format!(
+            "cannot {what} now: this session's agent was started while project `{name}` was \
+             trusted, the project no longer is, and the agent cannot be restarted without its \
+             files while keeping the conversation{running}; start a new turn first (it restarts \
+             the agent without them)",
+            name = self.project.name,
+            running = if self.turn.is_some() {
+                " during a turn"
+            } else {
+                ""
+            },
+        )))
+    }
+
     /// The agent a fork of this session opens on: the one its driver
     /// session was opened with, except that a session on the server's agent
     /// in a project no longer trusted forks onto the server's agent alone.
