@@ -89,13 +89,28 @@ export interface DrillDown extends Bounds {
    * `model` filter cannot select them, so the rows are filtered here.
    */
   readonly withoutModel?: true;
+  /**
+   * Only the rows the server counted for this day (`YYYY-MM-DD`). The server groups days in
+   * its own time zone, which the protocol does not give, so the bounds are found from the
+   * server first (see `serverDayBounds`) and then narrowed to the period.
+   */
+  readonly serverDay?: string;
+}
+
+/** The narrower of two periods. */
+export function intersect(a: Bounds, b: Bounds): Bounds {
+  const since = later(a.since, b.since);
+  const until = earlier(a.until, b.until);
+  return {
+    ...(since !== undefined ? { since } : {}),
+    ...(until !== undefined ? { until } : {}),
+  };
 }
 
 /**
  * The rows behind the group `key` of a summary grouped by `groupBy` over `bounds`. A day is
- * taken as the reader's local day (the server groups by its own local day; the two agree
- * when browser and server share a time zone). Null when the grouping is not one this
- * version knows how to filter.
+ * the server's day (`serverDay`), whatever the browser's time zone. Null when the grouping
+ * is not one this version knows how to filter.
  */
 export function drillDownOf(groupBy: UsageGroupBy, key: string, bounds: Bounds): DrillDown | null {
   switch (groupBy) {
@@ -107,16 +122,8 @@ export function drillDownOf(groupBy: UsageGroupBy, key: string, bounds: Bounds):
       return { ...bounds, filter: { project_id: key as ProjectId } };
     case "session":
       return { ...bounds, filter: { session_id: key as SessionId } };
-    case "day": {
-      const start = localMidnight(key);
-      if (start === null) return null;
-      const since = later(bounds.since, start.toISOString());
-      const until = earlier(bounds.until, nextDay(start).toISOString());
-      return {
-        ...(since !== undefined ? { since } : {}),
-        ...(until !== undefined ? { until } : {}),
-      };
-    }
+    case "day":
+      return /^\d{4}-\d{2}-\d{2}$/.test(key) ? { ...bounds, serverDay: key } : null;
     default:
       return null;
   }

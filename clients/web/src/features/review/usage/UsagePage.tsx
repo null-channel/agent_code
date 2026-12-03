@@ -195,6 +195,12 @@ export function UsagePage({ connection, serverView }: RouteProps) {
             </Button>
           </div>
           <TotalNotes mixed={summary.value.total.usage.billing === "mixed"} />
+          {groupBy === "day" ? (
+            <p className="text-xs text-muted" data-testid="server-days">
+              Days are calendar days in the server's time zone, which may differ from this
+              browser's; a day's turns are the ones the server counted for it.
+            </p>
+          ) : null}
           {open !== null && drill !== null ? (
             <TurnsPanel
               key={conn ?? ""}

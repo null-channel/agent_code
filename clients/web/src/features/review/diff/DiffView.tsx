@@ -4,7 +4,7 @@
 // with a button for the rest. Binary files and changes without text say so.
 
 import type { FileDiff } from "@agentcode/protocol";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   Button,
   cx,
@@ -18,6 +18,9 @@ import { type DiffLine, parseUnified } from "./parse";
 
 /** Lines shown before "Show the rest". */
 export const DIFF_LINE_LIMIT = 400;
+
+/** Lines added per step once the person asks for the whole diff. */
+export const DIFF_CHUNK = 1000;
 
 const CHANGE_LABELS: Readonly<Record<string, string>> = {
   added: "Added",
@@ -115,6 +118,48 @@ const ROW: Readonly<Record<string, string>> = {
 
 const SIGN: Readonly<Record<string, string>> = { add: "+", del: "-", context: " " };
 
+/** Where each chunk of `n` lines starts. */
+function chunkStarts(n: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < n; i += DIFF_CHUNK) out.push(i);
+  return out;
+}
+
+/**
+ * Lines `start` to `end` of a diff. Memoised: adding a chunk renders that chunk, not every
+ * line shown before it.
+ */
+const DiffRows = memo(function DiffRows({
+  lines,
+  start,
+  end,
+  highlighted,
+}: {
+  readonly lines: readonly DiffLine[];
+  readonly start: number;
+  readonly end: number;
+  readonly highlighted: Map<number, ReactNode[]> | null;
+}) {
+  const rows: ReactNode[] = [];
+  for (let i = start; i < end; i++) {
+    const l = lines[i];
+    if (l === undefined) break;
+    rows.push(
+      <tr key={i} data-line={l.kind} className={ROW[l.kind]}>
+        <td className="w-10 border-r border-line px-1 text-right text-muted select-none">
+          {l.old ?? ""}
+        </td>
+        <td className="w-10 border-r border-line px-1 text-right text-muted select-none">
+          {l.new ?? ""}
+        </td>
+        <td className="w-4 px-1 text-muted select-none">{SIGN[l.kind] ?? ""}</td>
+        <td className="pr-3 whitespace-pre">{highlighted?.get(i) ?? l.text}</td>
+      </tr>,
+    );
+  }
+  return <tbody>{rows}</tbody>;
+});
+
 function DiffTable({
   file,
   lines,
@@ -123,10 +168,19 @@ function DiffTable({
   readonly lines: readonly DiffLine[];
 }) {
   const [all, setAll] = useState(false);
+  const [limit, setLimit] = useState(DIFF_LINE_LIMIT);
+  // Shown in full: the rest is added a chunk at a time, each after the page has drawn the
+  // last, so a diff of a hundred thousand lines never blocks the page for long.
+  useEffect(() => {
+    if (!all || limit >= lines.length) return;
+    const timer = setTimeout(() => setLimit((l) => l + DIFF_CHUNK), 0);
+    return () => clearTimeout(timer);
+  }, [all, limit, lines.length]);
   const shown = useMemo(
-    () => (all || lines.length <= DIFF_LINE_LIMIT ? lines : lines.slice(0, DIFF_LINE_LIMIT)),
-    [all, lines],
+    () => (lines.length <= limit ? lines : lines.slice(0, limit)),
+    [limit, lines],
   );
+  const growing = all && shown.length < lines.length;
   const highlighted = useHighlighted(shown, languageOf(file.path));
   return (
     <div className="overflow-x-auto rounded-md border border-line bg-surface">
@@ -134,34 +188,27 @@ function DiffTable({
         aria-label={`Diff of ${file.path}`}
         className="w-full border-collapse font-mono text-[12px] leading-5"
       >
-        <tbody>
-          {shown.map((l, i) => (
-            <tr
-              // biome-ignore lint/suspicious/noArrayIndexKey: lines have no identity beyond their position.
-              key={i}
-              data-line={l.kind}
-              className={ROW[l.kind]}
-            >
-              <td className="w-10 border-r border-line px-1 text-right text-muted select-none">
-                {l.old ?? ""}
-              </td>
-              <td className="w-10 border-r border-line px-1 text-right text-muted select-none">
-                {l.new ?? ""}
-              </td>
-              <td className="w-4 px-1 text-muted select-none">{SIGN[l.kind] ?? ""}</td>
-              <td className="pr-3 whitespace-pre">{highlighted?.get(i) ?? l.text}</td>
-            </tr>
-          ))}
-        </tbody>
+        {chunkStarts(shown.length).map((start) => (
+          <DiffRows
+            key={start}
+            lines={lines}
+            start={start}
+            end={Math.min(shown.length, start + DIFF_CHUNK)}
+            highlighted={highlighted}
+          />
+        ))}
       </table>
       {shown.length < lines.length ? (
         <div className="flex items-center gap-2 border-t border-line p-2 text-xs text-muted">
-          <span>
-            Showing {formatCount(shown.length)} of {formatCount(lines.length)} lines.
+          <span role={growing ? "status" : undefined}>
+            Showing {formatCount(shown.length)} of {formatCount(lines.length)} lines
+            {growing ? "…" : "."}
           </span>
-          <Button size="sm" onClick={() => setAll(true)}>
-            Show the other {formatCount(lines.length - shown.length)} lines
-          </Button>
+          {growing ? null : (
+            <Button size="sm" onClick={() => setAll(true)}>
+              Show the other {formatCount(lines.length - shown.length)} lines
+            </Button>
+          )}
         </div>
       ) : null}
     </div>

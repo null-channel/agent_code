@@ -23,6 +23,7 @@ export {
 } from "./components/Field";
 export { Link } from "./components/Link";
 export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
+export { RelativeTime } from "./components/RelativeTime";
 export { StatusBadge, StatusDot, statusLabel } from "./components/StatusBadge";
 export { type TabItem, TabPanel, Tabs, type TabsProps } from "./components/Tabs";
 export { Tooltip, type TooltipProps } from "./components/Tooltip";
@@ -51,6 +52,7 @@ export {
   supportsPermissionMode,
   useCapability,
 } from "./hooks/capabilities";
+export { NOW_TICK, useNow } from "./hooks/now";
 export {
   Icon,
   type IconName,

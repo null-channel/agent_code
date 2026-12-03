@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { loadViews } from "../../../test/fixtures";
 import { FileList } from "../changes/FileList";
-import { DIFF_LINE_LIMIT, DiffView } from "../diff/DiffView";
+import { DIFF_CHUNK, DIFF_LINE_LIMIT, DiffView } from "../diff/DiffView";
 import { languageOf } from "../diff/language";
 import { countLines, parseUnified } from "../diff/parse";
 import { HAND_BUILT } from "./helpers";
@@ -128,7 +128,36 @@ describe("DiffView", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(DIFF_LINE_LIMIT);
     expect(screen.getByText(/Showing 400 of 551 lines/)).toBeTruthy();
     await userEvent.setup().click(screen.getByRole("button", { name: "Show the other 151 lines" }));
-    expect(within(table).getAllByRole("row")).toHaveLength(n + 1);
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(n + 1));
+  });
+
+  it("shows a huge diff in full a chunk at a time, never all in one step", async () => {
+    const n = 5 * DIFF_CHUNK + 7;
+    const body = Array.from({ length: n }, (_, i) => `+line ${i}`).join("\n");
+    const big: FileDiff = {
+      path: "huge.txt",
+      change: "added",
+      added: n,
+      removed: 0,
+      binary: false,
+      unified: `@@ -0,0 +1,${n} @@\n${body}\n`,
+    };
+    render(<DiffView file={big} />);
+    const table = screen.getByRole("table", { name: "Diff of huge.txt" });
+    const rows = () => table.querySelectorAll("tr").length;
+    // Count each step the list grows by.
+    const steps: number[] = [];
+    const observer = new MutationObserver(() => {
+      if (steps.at(-1) !== rows()) steps.push(rows());
+    });
+    observer.observe(table, { childList: true, subtree: true });
+    await userEvent.setup().click(screen.getByRole("button", { name: /Show the other/ }));
+    await waitFor(() => expect(rows()).toBe(n + 1), { timeout: 10_000 });
+    observer.disconnect();
+    for (let i = 1; i < steps.length; i++) {
+      expect((steps[i] ?? 0) - (steps[i - 1] ?? 0)).toBeLessThanOrEqual(DIFF_CHUNK);
+    }
+    expect(steps.length).toBeGreaterThan(4);
   });
 
   it("renders the diff the recorded tool_diff scenario carries", () => {

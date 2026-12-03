@@ -14,7 +14,8 @@ import {
 import type { Call } from "../../../extensions/types";
 import { ErrorLine, USAGE_ORDER, UsageCell } from "../shared/ui";
 import { download, toJson, turnRowsToCsv } from "./export";
-import type { DrillDown } from "./period";
+import { type DrillDown, intersect } from "./period";
+import { serverDayBounds } from "./server-day";
 
 /** Rows asked for per page. */
 export const TURNS_PAGE = 50;
@@ -61,11 +62,15 @@ export function TurnsPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  // What `usage/turns` is asked: the drill-down, with a server day turned into its bounds.
+  const query = useRef<Omit<DrillDown, "withoutModel" | "serverDay"> | null>(null);
+
   const fetchPage = (cursor: string | undefined, prev: readonly UsageRow[]) => {
     setBusy(true);
     setError(null);
     let live = true;
-    const { withoutModel, ...params } = drill;
+    const { withoutModel } = drill;
+    const params = query.current ?? {};
     call("usage/turns", {
       ...params,
       limit: TURNS_PAGE,
@@ -94,7 +99,34 @@ export function TurnsPanel({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures `drill`.
   useEffect(() => {
     setPage(null);
-    return fetchPage(undefined, []);
+    const { withoutModel: _w, serverDay, ...params } = drill;
+    if (serverDay === undefined) {
+      query.current = params;
+      return fetchPage(undefined, []);
+    }
+    // The server's own day: its bounds first, from the server.
+    query.current = null;
+    setBusy(true);
+    setError(null);
+    let live = true;
+    let stop: (() => void) | undefined;
+    serverDayBounds(call, serverDay, params.filter).then(
+      (day) => {
+        if (!live || current.current !== key) return;
+        const { since: _s, until: _u, ...rest } = params;
+        query.current = { ...rest, ...intersect(params, day ?? {}) };
+        stop = fetchPage(undefined, []);
+      },
+      (e: unknown) => {
+        if (!live || current.current !== key) return;
+        setError(e);
+        setBusy(false);
+      },
+    );
+    return () => {
+      live = false;
+      stop?.();
+    };
   }, [key]);
 
   const rows = page?.key === key ? page.rows : [];

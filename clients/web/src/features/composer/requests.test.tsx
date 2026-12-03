@@ -320,14 +320,26 @@ describe("request cards", () => {
     await user.click(box);
     expect(screen.queryByTestId("waiting-indicator")).toBeNull();
     s.event("request.opened", { request: permissionRequest({ turn_id: TURN_ID }) });
-    const card = await screen.findByRole("region", { name: "Permission request" });
+    let card = await screen.findByRole("region", { name: "Permission request" });
     await waitFor(() => expect(document.activeElement).toBe(card));
+    // The card is on screen: no notice on top of it.
+    expect(screen.queryByTestId("waiting-indicator")).toBeNull();
+
+    // On another tab of the session, the notice says so, and leads back to the card.
+    await user.click(screen.getByRole("tab", { name: "Changes" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Permission request" })).toBeNull(),
+    );
     const notice = await screen.findByTestId("waiting-indicator");
     expect(notice.textContent).toContain("waiting for your answer");
+    // It sits at the top of the window, clear of the prompt box at the bottom.
+    expect(notice.parentElement?.className).toContain("top-2");
+    expect(notice.parentElement?.className).not.toContain("bottom");
 
-    await user.click(box);
     await user.click(within(notice).getByRole("button", { name: "Show me" }));
+    card = await screen.findByRole("region", { name: "Permission request" });
     await waitFor(() => expect(document.activeElement).toBe(card));
+    await waitFor(() => expect(screen.queryByTestId("waiting-indicator")).toBeNull());
 
     await user.click(within(card).getByRole("button", { name: "Allow once" }));
     s.event("request.resolved", {

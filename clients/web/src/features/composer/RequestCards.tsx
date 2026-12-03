@@ -14,6 +14,7 @@ import {
   markClosed,
   markSeenOpen,
   onCardFocusRequest,
+  setCardsInView,
   takeCardFocus,
   unmarkAnswered,
   visibleRequests,
@@ -74,6 +75,32 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
     if (active === null || active === document.body) focusPrompt(session.id);
   }, [visibleKey, session.id]);
 
+  // Whether the open cards are on screen, for the waiting indicator. Without an
+  // IntersectionObserver, cards that are mounted count as seen.
+  const region = useRef<HTMLElement | null>(null);
+  const hasOpen = view.openRequests.length > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-observes when the cards mount or go.
+  useEffect(() => {
+    const el = region.current;
+    if (!hasOpen || el === null) {
+      setCardsInView(session.id, false);
+      return;
+    }
+    if (typeof IntersectionObserver === "undefined") {
+      setCardsInView(session.id, true);
+      return () => setCardsInView(session.id, false);
+    }
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry !== undefined) setCardsInView(session.id, entry.isIntersecting);
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      setCardsInView(session.id, false);
+    };
+  }, [hasOpen, session.id, visible.length > 0]);
+
   if (visible.length === 0) return null;
 
   const respond = async (request: Request, resolution: Resolution) => {
@@ -96,6 +123,7 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
       className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-2"
       aria-label="Open requests"
       data-testid="request-cards"
+      ref={region}
       onFocus={(e) => {
         const card = e.target.closest<HTMLElement>("[data-request-id]");
         const id = card?.dataset.requestId;

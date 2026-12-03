@@ -90,10 +90,36 @@ export function focusPrompt(sessionId: SessionId): void {
   prompts.get(sessionId)?.();
 }
 
+// Whether a session's open cards are on screen, so the waiting indicator stays out of the
+// way while the person can already see what is asked.
+
+const cardsInView = new Set<SessionId>();
+const viewListeners = new Set<() => void>();
+
+/** Says whether the open cards of `sessionId` are on screen now. */
+export function setCardsInView(sessionId: SessionId, inView: boolean): void {
+  if (cardsInView.has(sessionId) === inView) return;
+  if (inView) cardsInView.add(sessionId);
+  else cardsInView.delete(sessionId);
+  for (const l of viewListeners) l();
+}
+
+export function areCardsInView(sessionId: SessionId): boolean {
+  return cardsInView.has(sessionId);
+}
+
+export function onCardsInView(listener: () => void): () => void {
+  viewListeners.add(listener);
+  return () => {
+    viewListeners.delete(listener);
+  };
+}
+
 /** Forgets everything (tests). */
 export function resetRequestState(): void {
   answeredHere.clear();
   seenOpen.clear();
   closed.clear();
+  cardsInView.clear();
   pendingFocus = null;
 }
