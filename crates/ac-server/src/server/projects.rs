@@ -158,23 +158,39 @@ impl ProjectAgents {
                 project: Vec::new(),
             };
         }
-        let read = self.read(agents, &project.root).await;
         // A turn running in the project changed its files: they are not
-        // loaded (the turn suspends trust when it ends).
-        if self.watch.watching(&project.id) {
-            let now = self.digest(&project.root).await;
-            if self.watch.changed_under_turn(&project.id, &now) {
-                tracing::warn!(
-                    project = %project.id,
-                    "the project's own configuration changed during a turn; not loading it"
-                );
-                return ProjectView {
-                    global: agents.all().to_vec(),
-                    project: Vec::new(),
-                };
-            }
+        // loaded (the turn suspends trust when it ends). Checked before and
+        // after reading: what could still slip through is a change made
+        // and undone again within the read itself.
+        let servers_only = ProjectView {
+            global: agents.all().to_vec(),
+            project: Vec::new(),
+        };
+        if self.changed_under_turn(project).await {
+            return servers_only;
+        }
+        let read = self.read(agents, &project.root).await;
+        if self.changed_under_turn(project).await {
+            return servers_only;
         }
         self.build(agents, project, &read)
+    }
+
+    /// True when a turn running in the project, while it was trusted, saw
+    /// the project's own files change.
+    async fn changed_under_turn(&self, project: &Project) -> bool {
+        if !self.watch.watching(&project.id) {
+            return false;
+        }
+        let now = self.digest(&project.root).await;
+        let changed = self.watch.changed_under_turn(&project.id, &now);
+        if changed {
+            tracing::warn!(
+                project = %project.id,
+                "the project's own configuration changed during a turn; not loading it"
+            );
+        }
+        changed
     }
 
     /// Forgets the entries made for a project (after trust is withdrawn).

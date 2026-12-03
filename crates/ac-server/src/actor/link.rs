@@ -23,6 +23,10 @@ use crate::services::WorkspaceCtx;
 /// An open driver session.
 pub(crate) struct DriverLink {
     pub session: Box<dyn DriverSession>,
+    /// `project_trusted` as this driver session was opened with: the
+    /// harness may have loaded the project's own files (see
+    /// [`super::trust`]).
+    pub project_trusted: bool,
     events: mpsc::UnboundedReceiver<DriverEvent>,
     pending: VecDeque<DriverEvent>,
     forwarder: AbortOnDrop,
@@ -53,6 +57,7 @@ impl DriverLink {
             forwarder,
             events,
             pending,
+            ..
         } = self;
         if let Ok(Err(e)) = tokio::time::timeout(timeout, session.close()).await {
             tracing::warn!(error = %e, "closing a driver session failed");
@@ -73,6 +78,7 @@ impl DriverLink {
             forwarder,
             mut events,
             pending,
+            ..
         } = self;
         if let Ok(Err(e)) = tokio::time::timeout(timeout, session.close()).await {
             tracing::warn!(error = %e, "closing a driver session failed");
@@ -156,6 +162,7 @@ pub(crate) async fn open(
     let session = opened?;
     let mut link = DriverLink {
         session,
+        project_trusted,
         events: urx,
         pending: VecDeque::new(),
         forwarder,

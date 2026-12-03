@@ -85,12 +85,23 @@ pub(crate) fn protected(
 /// project or not: when `.agentcode` is a symbolic link (made before the
 /// session opened or during it), a resolved path no longer names
 /// `.agentcode`, and the server reads the project's configuration through
-/// the link.
+/// the link. A link whose target does not exist yet is followed the way a
+/// tool's path is ([`ac_tools::paths::resolve`]): writing into that target
+/// creates the directory the server would then read.
 fn in_root_config(p: &Path, root: &Path) -> bool {
     if root.as_os_str().is_empty() {
         return false;
     }
-    std::fs::canonicalize(root.join(".agentcode")).is_ok_and(|d| p.starts_with(d))
+    let dir = root.join(".agentcode");
+    if std::fs::symlink_metadata(&dir).is_err() {
+        return false;
+    }
+    match std::fs::canonicalize(&dir) {
+        Ok(d) => p.starts_with(d),
+        // A dangling link: where writing through it would go. (A loop
+        // resolves to nothing, and no write can go through it either.)
+        Err(_) => ac_tools::paths::resolve(root, ".agentcode").is_ok_and(|r| p.starts_with(r.path)),
+    }
 }
 
 /// Whether writing `p` makes or changes something git takes for a git

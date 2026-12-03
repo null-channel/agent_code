@@ -14,6 +14,10 @@
 //!   new turns after the person withdrew trust. A fork of such a session
 //!   keeps the open driver session (it holds the history being forked) but
 //!   opens the new session on the server's agent.
+//! - a session on any other agent whose driver session was opened while
+//!   the project was trusted (`project_trusted`, so the harness may have
+//!   loaded the project's own hooks, settings or MCP servers) is reopened
+//!   the same way, so it runs without them from its next turn.
 
 use ac_protocol::ErrorObject;
 
@@ -34,7 +38,11 @@ impl Actor {
             .is_bound(&self.shared.db, &self.sid)
             .await?;
         let scoped = self.agent.as_ref().is_some_and(|a| a.scope.is_some());
-        if !bound && !scoped {
+        // A driver session opened while the project was trusted may have
+        // loaded the project's own harness files (hooks, MCP servers),
+        // whatever agent it runs.
+        let opened_trusted = self.driver.as_ref().is_some_and(|l| l.project_trusted);
+        if !bound && !scoped && !opened_trusted {
             return Ok(false);
         }
         let project = current_project(&self.shared, &self.project.id).await?;

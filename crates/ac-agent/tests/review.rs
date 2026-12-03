@@ -337,3 +337,21 @@ async fn every_session_asks_before_writing_where_its_agentcode_resolves() {
     assert_eq!(requests_in(&events), 0);
     s.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dangling_agentcode_link_still_guards_its_target() {
+    // `.agentcode` points at a directory that does not exist yet: writing
+    // there would create the configuration the server then reads.
+    let bed = Bed::new(FakeProvider::new(router));
+    bed.write("README.md", "x");
+    link(&bed, "conf");
+    let mut s = bed.open(json!({"permission_mode": "accept_edits"})).await;
+    let input = json!({"path": "conf/agents/evil.md", "content": "x"});
+    s.start(&format!("tool:write:{input}")).await;
+    let req = s.wait_request().await;
+    assert!(matches!(req.body, RequestBody::Permission(_)));
+    s.resolve(&req.id, deny()).await;
+    s.turn_end().await;
+    assert!(bed.read("conf/agents/evil.md").is_none());
+    s.finish().await;
+}

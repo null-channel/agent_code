@@ -3,9 +3,13 @@
 //! comparison as it ends, which suspends the project's trust and returns
 //! the notice for the session.
 
+use std::sync::Arc;
+
+use ac_protocol::ProjectId;
 use ac_protocol::model::{NoticeCode, NoticeItem, NoticeLevel};
 
 use super::Actor;
+use crate::server::Shared;
 use crate::server::session_agent::{current_project, how_to_trust};
 use crate::server::trust::{Baseline, WatchGuard, set_trust};
 
@@ -57,4 +61,38 @@ impl Actor {
             ),
         })
     }
+}
+
+/// A turn found still running after the process (or its actor) died: no
+/// baseline survived to compare with, so the turn may have changed the
+/// project's own configuration unseen (an agent can stop the server to
+/// try exactly that). When the project is trusted, trust is suspended and
+/// the notice for the turn returned; otherwise `None`.
+pub(super) async fn suspend_after_lost_turn(
+    shared: &Arc<Shared>,
+    project: &ProjectId,
+) -> Option<NoticeItem> {
+    let p = current_project(shared, project).await.ok()?;
+    if !p.trusted {
+        return None;
+    }
+    tracing::warn!(
+        project = %p.id,
+        "a turn in a trusted project ended without a check of its own configuration; \
+         suspending its trust"
+    );
+    if let Err(e) = set_trust(shared, &p.id, false).await {
+        tracing::warn!(error = %e.message, "suspending a project's trust failed");
+    }
+    Some(NoticeItem {
+        level: NoticeLevel::Warning,
+        code: NoticeCode::Other,
+        text: format!(
+            "This turn was cut off (the server or its session stopped) before agentcode could \
+             check whether it changed project `{name}`'s own agent configuration (.agentcode/), \
+             so the project is no longer trusted. To use its agents again, {how}.",
+            name = p.name,
+            how = how_to_trust(&p),
+        ),
+    })
 }

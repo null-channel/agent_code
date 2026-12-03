@@ -74,21 +74,21 @@ pub fn project_config_digest(root: &Path, limits: ProjectFileLimits) -> ConfigDi
     entry(&mut h, &dir.join(CONFIG_FILE), max);
     let agents = dir.join(AGENTS_DIR);
     entry(&mut h, &agents, max);
-    let mut names: Vec<std::ffi::OsString> = std::fs::read_dir(&agents)
-        .map(|rd| {
-            rd.filter_map(Result::ok)
-                .map(|e| e.file_name())
-                .filter(|n| {
-                    let n = n.to_string_lossy();
-                    n.ends_with(".md") && !n.starts_with('.')
-                })
-                .collect()
-        })
+    let all: Vec<std::ffi::OsString> = std::fs::read_dir(&agents)
+        .map(|rd| rd.filter_map(Result::ok).map(|e| e.file_name()).collect())
         .unwrap_or_default();
+    // The files the loader reads, chosen as it chooses them (see
+    // `project::agent_paths`): a UTF-8 name with the extension `md`, not
+    // hidden, the first `max_agent_files` by name.
+    let mut names: Vec<String> = all
+        .iter()
+        .filter(|n| Path::new(n).extension().is_some_and(|x| x == "md"))
+        .filter_map(|n| n.to_str().map(str::to_owned))
+        .filter(|n| !n.starts_with('.') && n != ".md")
+        .collect();
     names.sort();
-    field(&mut h, &(names.len() as u64).to_le_bytes());
     for name in names.iter().take(limits.max_agent_files) {
-        field(&mut h, name.as_encoded_bytes());
+        field(&mut h, name.as_bytes());
         entry(&mut h, &agents.join(name), max);
     }
     h.finalize().into()
@@ -124,6 +124,29 @@ mod tests {
         assert_eq!(before, digest(root));
         std::fs::write(root.join(".agentcode/config.toml"), "[mcp]\n").unwrap();
         assert_ne!(before, digest(root));
+    }
+
+    /// Names the loader skips must not shift which files are digested:
+    /// with `max_agent_files` names that are not UTF-8 sorting first, the
+    /// loader still reads `z.md`, so an edit to it must count.
+    #[test]
+    fn names_the_loader_skips_do_not_hide_a_file_it_reads() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let agents = root.join(".agentcode/agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        let limits = ProjectFileLimits {
+            max_agent_files: 2,
+            ..ProjectFileLimits::default()
+        };
+        for b in [b"\x01\xff.md".as_slice(), b"\x02\xff.md".as_slice()] {
+            std::fs::write(agents.join(std::ffi::OsStr::from_bytes(b)), "x").unwrap();
+        }
+        std::fs::write(agents.join("z.md"), "one").unwrap();
+        let before = project_config_digest(root, limits);
+        std::fs::write(agents.join("z.md"), "two").unwrap();
+        assert_ne!(before, project_config_digest(root, limits));
     }
 
     #[test]

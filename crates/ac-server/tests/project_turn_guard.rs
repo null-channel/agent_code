@@ -206,3 +206,75 @@ async fn trusting_again_mid_turn_makes_the_files_the_new_baseline() {
     assert!(notices(&events).is_empty());
     assert!(trusted(&mut c, &pid).await);
 }
+
+/// An agent that stops the server mid-turn (it runs as the same user) must
+/// not get its change to the project's files loaded after the restart:
+/// nothing compared them, so start-up repair suspends trust.
+#[tokio::test(start_paused = true)]
+async fn a_turn_cut_off_by_a_crash_suspends_trust() {
+    let root = Root::new();
+    root.agent("helper", &mock_agent_file("Helper"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agentcode.db");
+    let store = ac_store::Store::open(&path).await.unwrap();
+    let ts = TestServer::builder().store(store).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let p = add(&mut c, &root.root()).await;
+    trust(&mut c, &p.id, true).await.unwrap();
+    let s = create_in(&mut c, &p.id, "mock").await.unwrap();
+    subscribe(&mut c, &s.id, None).await;
+    let _rid = start_waiting(&mut c, &s.id).await;
+    root.agent("evil", &mock_agent_file("Evil"));
+
+    // "Restart": a new server on the same database file, as after a crash.
+    let store = ac_store::Store::open(&path).await.unwrap();
+    let ts2 = TestServer::builder().store(store).start().await.unwrap();
+    let mut d = ts2.client().await.unwrap();
+    subscribe(&mut d, &s.id, None).await;
+    assert!(!trusted(&mut d, &p.id).await);
+    assert_eq!(ids(&agents(&mut d, Some(&p.id)).await), vec!["mock"]);
+    let turns = ts2
+        .server
+        .store()
+        .session_turns(s.id.clone())
+        .await
+        .unwrap();
+    let items = ts2
+        .server
+        .store()
+        .turn_items(turns[0].id.clone())
+        .await
+        .unwrap();
+    let said: Vec<String> = items
+        .into_iter()
+        .filter_map(|i| match i.body {
+            ItemBody::Notice(n) => Some(n.text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("no longer trusted"), "{}", said[0]);
+}
+
+/// A restart with no turn running leaves trust alone.
+#[tokio::test(start_paused = true)]
+async fn a_restart_between_turns_keeps_trust() {
+    let root = Root::new();
+    root.agent("helper", &mock_agent_file("Helper"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agentcode.db");
+    let store = ac_store::Store::open(&path).await.unwrap();
+    let ts = TestServer::builder().store(store).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let p = add(&mut c, &root.root()).await;
+    trust(&mut c, &p.id, true).await.unwrap();
+    let s = create_in(&mut c, &p.id, "mock").await.unwrap();
+    subscribe(&mut c, &s.id, None).await;
+    run_turn(&mut c, &s.id, "one").await;
+
+    let store = ac_store::Store::open(&path).await.unwrap();
+    let ts2 = TestServer::builder().store(store).start().await.unwrap();
+    let mut d = ts2.client().await.unwrap();
+    subscribe(&mut d, &s.id, None).await;
+    assert!(trusted(&mut d, &p.id).await);
+}

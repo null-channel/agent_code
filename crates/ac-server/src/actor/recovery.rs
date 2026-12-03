@@ -22,17 +22,19 @@
 use std::sync::Arc;
 
 use ac_protocol::events::{
-    EventPayload, ItemCompletedData, RequestResolvedData, SessionChangedData, TurnCompletedData,
+    EventPayload, ItemCompletedData, ItemStartedData, RequestResolvedData, SessionChangedData,
+    TurnCompletedData,
 };
 use ac_protocol::methods::{SessionListParams, UsagePurpose, UsageRow};
 use ac_protocol::model::{
-    Item, ItemStatus, Liveness, Request, RequestStatus, Session, SessionPatch, SessionStatus,
-    SessionSummary, StopReason, Turn, TurnStatus,
+    Item, ItemBody, ItemStatus, Liveness, NoticeItem, Request, RequestStatus, Session,
+    SessionPatch, SessionStatus, SessionSummary, StopReason, Turn, TurnStatus,
 };
-use ac_protocol::{DriverKind, SessionId, Timestamp};
+use ac_protocol::{DriverKind, ItemId, SessionId, Timestamp};
 use ac_store::{SessionBatch, UsageTotals};
 
 use super::Actor;
+use super::watch::suspend_after_lost_turn;
 use crate::error::ServerError;
 use crate::fit::{self, FitLimits};
 use crate::server::Shared;
@@ -77,6 +79,7 @@ fn repair_batch(
     items: Vec<Item>,
     requests: Vec<Request>,
     still_waiting: bool,
+    notice: Option<NoticeItem>,
 ) -> Option<SessionBatch> {
     let status = repaired_status(session, still_waiting);
     if running.is_empty() && items.is_empty() && requests.is_empty() && status == session.status {
@@ -110,6 +113,28 @@ fn repair_batch(
     let mut totals = UsageTotals::new();
     if let Some(epoch) = Timestamp::from_unix_millis(0) {
         totals.add(&session.usage, epoch);
+    }
+    // Said in the first running turn (see `watch::suspend_after_lost_turn`).
+    if let (Some(notice), Some(t)) = (notice, running.first()) {
+        let item = Item {
+            id: ItemId::generate(),
+            turn_id: t.id.clone(),
+            parent_id: None,
+            status: ItemStatus::Completed,
+            created_at: now,
+            completed_at: Some(now),
+            body: ItemBody::Notice(notice),
+        };
+        batch.put_item(item.clone());
+        let wire = fit::for_wire(&item, limits);
+        batch.append_event_at(
+            now,
+            EventPayload::ItemStarted(ItemStartedData { item: wire.clone() }),
+        );
+        batch.append_event_at(
+            now,
+            EventPayload::ItemCompleted(ItemCompletedData { item: wire }),
+        );
     }
     for mut t in running {
         t.status = TurnStatus::Failed;
@@ -172,8 +197,20 @@ async fn repair_session(shared: &Arc<Shared>, sid: SessionId) -> Result<(), ac_s
         .filter(|t| t.status == TurnStatus::Running)
         .collect();
     let (keep, expire) = split_requests(open, |r| ids.requests.contains_key(&r.id));
-    let Some(batch) = repair_batch(shared, &session, running, items, expire, !keep.is_empty())
-    else {
+    let notice = if running.is_empty() {
+        None
+    } else {
+        suspend_after_lost_turn(shared, &session.project_id).await
+    };
+    let Some(batch) = repair_batch(
+        shared,
+        &session,
+        running,
+        items,
+        expire,
+        !keep.is_empty(),
+        notice,
+    ) else {
         return Ok(());
     };
     let before = session.status.clone();
@@ -291,6 +328,10 @@ impl Actor {
         self.request_ids
             .retain(|_, rid| self.requests.contains_key(rid));
         let waiting = !self.requests.is_empty();
+        let notice = suspend_after_lost_turn(&self.shared, &self.session.project_id).await;
+        if notice.is_some() {
+            self.project.trusted = false;
+        }
         if let Some(batch) = repair_batch(
             &self.shared,
             &self.session,
@@ -298,6 +339,7 @@ impl Actor {
             items,
             requests,
             waiting,
+            notice,
         ) {
             self.commit_logged(batch).await;
         }

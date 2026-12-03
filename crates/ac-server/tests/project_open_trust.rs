@@ -206,3 +206,30 @@ async fn probing_a_projects_own_agent_needs_the_operate_scope() {
     let mut op = token_client(&ts, &mut admin, vec![Scope::Read, Scope::Operate]).await;
     probe(&mut op, "helper", &p.id).await.unwrap();
 }
+
+/// A session on a server agent opened while the project was trusted (its
+/// harness may have loaded the project's own hooks or MCP servers) runs
+/// its next turn on a driver session opened without trust once trust is
+/// withdrawn.
+#[tokio::test(start_paused = true)]
+async fn withdrawing_trust_reopens_a_driver_opened_with_it() {
+    let root = Root::new();
+    let rec = Recorder::new("rec");
+    let ts = TestServer::builder()
+        .driver("rec", rec.clone())
+        .agent(AgentDefinition::new("u", "rec", "User agent"))
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let p = add(&mut c, &root.root()).await;
+    trust(&mut c, &p.id, true).await.unwrap();
+    let s = create_in(&mut c, &p.id, "u").await.unwrap();
+    common::subscribe(&mut c, &s.id, None).await;
+    common::run_turn(&mut c, &s.id, "one").await;
+    trust(&mut c, &p.id, false).await.unwrap();
+    common::run_turn(&mut c, &s.id, "two").await;
+    common::run_turn(&mut c, &s.id, "three").await;
+    let flags: Vec<bool> = rec.opened().iter().map(|o| o.project_trusted).collect();
+    assert_eq!(flags, vec![true, false]);
+}
