@@ -26,7 +26,7 @@ export function useProject(projectId: string | null | undefined): Project | unde
 export function lostText(how: "here" | "elsewhere"): string {
   return how === "here"
     ? "Trust in this project was revoked. Its own configuration is no longer loaded."
-    : "This project stopped being trusted while this page was open: trust was revoked elsewhere, or the server withdrew it because the project's configuration changed. Its own configuration is no longer loaded.";
+    : "This project stopped being trusted while this page was open (revoked elsewhere, or withdrawn by the server after its configuration changed). Its configuration is no longer loaded.";
 }
 
 /**

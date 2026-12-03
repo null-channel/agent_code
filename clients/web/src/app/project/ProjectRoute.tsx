@@ -86,10 +86,12 @@ export function ProjectTrust({ project }: { readonly project: Project }) {
     return (
       <section aria-label="Trust" className="flex flex-col gap-3" data-testid="project-trust">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="flex flex-1 items-center gap-1.5 text-sm">
-            <Icon name="shield" className="text-ok" />
-            Trusted: the server loads this project's own configuration (<code>.agentcode/</code>)
-            for its sessions.
+          <p className="flex min-w-60 flex-1 items-start gap-1.5 text-sm">
+            <Icon name="shield" className="mt-0.5 shrink-0 text-ok" />
+            <span>
+              Trusted: the server loads this project's own configuration (<code>.agentcode/</code>)
+              for its sessions.
+            </span>
           </p>
           <RevokeTrustButton project={project} />
         </div>
@@ -106,7 +108,7 @@ export function ProjectTrust({ project }: { readonly project: Project }) {
       ) : null}
       {needsTrust(project) ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="flex-1 text-sm">
+          <p className="min-w-60 flex-1 text-sm">
             Not trusted: this project has its own configuration (<code>.agentcode/</code>), which
             the server ignores until you trust the project.
           </p>
@@ -184,7 +186,7 @@ function Loaded({ project }: { readonly project: Project }) {
             Loading…
           </p>
         ) : (
-          <ConfigPreview preview={preview} />
+          <ConfigPreview preview={preview} loaded />
         )}
       </section>
     </div>

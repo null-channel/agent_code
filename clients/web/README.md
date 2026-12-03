@@ -129,7 +129,7 @@ routes: [{ path: "/usage/:day", title: "Usage", component: UsagePage }];
 `component` receives `RouteProps`: `params` (from `:name` segments, and `*` for a trailing
 `/*`), `connection` (`ConnectionInfo | null`: `client`, `call`, `server` (the
 `initialize` result) and `scopes`; null until connected once) and `serverView` (projects,
-sessions, agents). Paths under `/s/` and `/settings` are the frame's and are refused, as
+sessions, agents). Paths under `/s/`, `/p/` (a project's page) and `/settings` are the frame's and are refused, as
 is a path another feature already took. Link with `<Link to="/usage">` or
 `navigate("/usage")` from `src/common`.
 
@@ -182,6 +182,15 @@ Import from `src/common/index.ts`:
   drawn left to right in character order, with its line count) show control characters,
   bidirectional controls, zero-width characters and long runs of spaces as named markers
   (`revealPieces`, `countHidden`, `revealPlain`). Use them for anything a person approves.
+- Trusting a project (`src/common/trust`): `TrustProvider` (mounted by the app) and
+  `useTrust()` to open the trust dialog (`openTrust(projectId)`) and to read which projects
+  stopped being trusted while the page was open; `TrustBanner`, `TrustMarker`,
+  `OriginBadge`, `TrustRefusal` (in place of an `invalid_state` error while the project
+  needs trust, `isTrustRefusal`), `RevokeTrustButton`, `ConfigPreview` (a
+  `project/config` answer, every value drawn exactly) and `useProjectAgents(projectId)`
+  (`agent/list` as the project sees it). The dialog never opens by itself; its confirm
+  fetches the preview again and refuses if it changed, then calls `project/trust` with an
+  idempotency key.
 - Icons: `Icon` by name, `ToolKindIcon`, `toolKindIcon`, `toolKindLabel` (by `tool.kind`,
   with a fallback for kinds this version does not know).
 - `Markdown`: for untrusted text (agent output). Raw HTML is dropped, only absolute

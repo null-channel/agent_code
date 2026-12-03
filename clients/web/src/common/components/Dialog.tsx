@@ -18,6 +18,8 @@ export interface DialogProps {
   /** Buttons at the bottom, right-aligned. */
   readonly footer?: ReactNode;
   readonly className?: string;
+  /** A wider panel from `sm` up, for long content such as a configuration to review. */
+  readonly wide?: boolean;
 }
 
 /** Open dialogs, oldest first; only the last one answers keys. */
@@ -34,6 +36,7 @@ export function Dialog({
   children,
   footer,
   className,
+  wide,
 }: DialogProps) {
   const titleId = useId();
   const descId = useId();
@@ -96,7 +99,8 @@ export function Dialog({
         aria-describedby={description !== undefined ? descId : undefined}
         tabIndex={-1}
         className={cx(
-          "relative z-10 flex max-h-[90dvh] w-full flex-col rounded-t-xl border border-line bg-surface shadow-xl outline-none sm:max-w-lg sm:rounded-xl",
+          "relative z-10 flex max-h-[90dvh] w-full flex-col rounded-t-xl border border-line bg-surface shadow-xl outline-none sm:rounded-xl",
+          wide === true ? "sm:max-w-2xl" : "sm:max-w-lg",
           className,
         )}
       >

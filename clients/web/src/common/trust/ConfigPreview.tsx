@@ -97,7 +97,13 @@ export function problemsOf(preview: ProjectConfigResult): { message: string; whe
   return out;
 }
 
-function Problems({ preview }: { readonly preview: ProjectConfigResult }) {
+function Problems({
+  preview,
+  loaded,
+}: {
+  readonly preview: ProjectConfigResult;
+  readonly loaded: boolean;
+}) {
   const list = problemsOf(preview);
   if (list.length === 0) return null;
   return (
@@ -108,7 +114,8 @@ function Problems({ preview }: { readonly preview: ProjectConfigResult }) {
     >
       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-warn">
         <Icon name="alert" size={16} />
-        {list.length === 1 ? "1 problem" : `${list.length} problems`}: read before trusting
+        {list.length === 1 ? "1 problem" : `${list.length} problems`}
+        {loaded ? "" : ": read before trusting"}
       </h3>
       <p className="text-xs">
         Some of these are settings that change what runs without being shown as a command line
@@ -298,13 +305,20 @@ function Section({
 }
 
 /** The whole preview. Values of variables and headers are never sent; only their names are shown. */
-export function ConfigPreview({ preview }: { readonly preview: ProjectConfigResult }) {
+export function ConfigPreview({
+  preview,
+  loaded = false,
+}: {
+  readonly preview: ProjectConfigResult;
+  /** Shown as what a trusted project loads, not as what trusting would load. */
+  readonly loaded?: boolean;
+}) {
   const files = preview.files ?? [];
   const agents = preview.agents ?? [];
   const mcp = preview.mcp_servers ?? [];
   return (
     <div className="flex flex-col gap-4" data-testid="config-preview">
-      <Problems preview={preview} />
+      <Problems preview={preview} loaded={loaded} />
       <Section title="Files" count={files.length} empty="No configuration files.">
         <ul className="flex flex-col gap-1">
           {files.map((f) => (

@@ -109,7 +109,7 @@ export function TrustDialog({
       onClose={onClose}
       title="Trust this project"
       description="Review what trusting it would load."
-      className="sm:max-w-2xl"
+      wide
       footer={
         <>
           <Button onClick={onClose}>{done || alreadyTrusted ? "Close" : "Cancel"}</Button>
