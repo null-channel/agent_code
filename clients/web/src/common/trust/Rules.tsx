@@ -45,7 +45,7 @@ function RuleEntry({ rule }: { readonly rule: ProjectConfigRule }) {
         <Exact text={rule.action} className="font-semibold" />
         {words !== undefined ? <span className="text-xs text-muted">({words})</span> : null}
       </div>
-      <dl className="grid grid-cols-1 gap-0.5 sm:grid-cols-[6rem_1fr] sm:gap-x-2">
+      <dl className="grid grid-cols-1 items-baseline gap-0.5 sm:grid-cols-[6rem_1fr] sm:gap-x-2">
         <dt className="text-xs text-muted">Resource</dt>
         <dd className="min-w-0">
           <Exact text={rule.resource} />

@@ -12,6 +12,7 @@ import { Link } from "../../common/components/Link";
 import { RelativeTime } from "../../common/components/RelativeTime";
 import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
 import { Icon } from "../../common/icons/icons";
+import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustMarker } from "../../common/trust/TrustBanner";
 import { pathOf } from "../router";
@@ -205,7 +206,7 @@ function SessionLink({
       <span className="min-w-0 flex-1">
         <span className="block truncate">{title}</span>
         <span className="block truncate text-xs text-muted">
-          {agentName} · <RelativeTime ts={session.updated_at} />
+          <Revealed exact breaks text={agentName} /> · <RelativeTime ts={session.updated_at} />
         </span>
       </span>
       <span className="sr-only">{statusLabel(session.status)}</span>

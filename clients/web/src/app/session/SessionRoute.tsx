@@ -10,6 +10,7 @@ import { StatusBadge } from "../../common/components/StatusBadge";
 import { TabPanel, Tabs } from "../../common/components/Tabs";
 import { useApp, useConnectionInfo, useServerView, useSessionView } from "../../common/hooks/app";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
+import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustBanner } from "../../common/trust/TrustBanner";
 import type { SessionFeatureProps } from "../../extensions/types";
@@ -106,7 +107,8 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
         </div>
         <p className="text-xs text-muted">
           <span data-testid="session-agent">
-            {agentNames.get(session.agent_id) ?? session.agent_id}
+            {/* A project's agent is named by its files: drawn with hidden characters marked. */}
+            <Revealed exact breaks text={agentNames.get(session.agent_id) ?? session.agent_id} />
           </span>
           {session.config.model !== undefined && session.config.model !== null
             ? ` · ${session.config.model}`

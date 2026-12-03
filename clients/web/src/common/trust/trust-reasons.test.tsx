@@ -218,26 +218,30 @@ describe("leftovers", () => {
     selection.removeAllRanges();
   });
 
-  it("shows a project agent's display name in the session header and the sidebar", async () => {
+  it("shows a project agent's display name in the session header and the sidebar, marked", async () => {
     startTrustApp(
       {
         project: project({ trusted: true }),
         agents: [agent("helper", "Helper", { origin: "built_in" })],
         projectAgents: [
           agent("helper", "Helper", { origin: "built_in" }),
-          agent("reviewer", "Project Reviewer", { origin: "project" }),
+          agent("reviewer", `Project Reviewer${RLO}gpj.exe`, { origin: "project" }),
         ],
         sessions: [session({ agent_id: "reviewer" })],
       },
       `#/s/${SESSION_ID}`,
     );
     await screen.findByRole("heading", { level: 1, name: "Fix the tests" });
-    await waitFor(() =>
-      expect(screen.getByTestId("session-agent").textContent).toBe("Project Reviewer"),
-    );
+    // The name comes from the project's files: hidden characters are marked, never drawn.
+    const header = screen.getByTestId("session-agent");
+    await waitFor(() => expect(header.textContent).toContain("Project Reviewer"));
+    expect(header.querySelector('[data-hidden-char="RLO"]')).toBeTruthy();
+    expect(header.textContent).not.toContain(RLO);
     const link = sidebar()
       .getByRole("navigation", { name: "Projects and sessions" })
       .querySelector(`[data-session-id="${SESSION_ID}"]`) as HTMLElement;
     await waitFor(() => expect(link.textContent).toContain("Project Reviewer"));
+    expect(link.querySelector('[data-hidden-char="RLO"]')).toBeTruthy();
+    expect(link.textContent).not.toContain(RLO);
   });
 });

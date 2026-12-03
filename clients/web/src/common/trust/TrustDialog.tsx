@@ -67,6 +67,16 @@ export function TrustDialog({
     [],
   );
   const call = info?.call;
+  // When the configuration changed, the notice saying so is brought into view: the person
+  // may have scrolled to the end before confirming.
+  const changedNotice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    void preview;
+    const el = changedNotice.current;
+    if (changed && el !== null && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "nearest" });
+    }
+  }, [changed, preview]);
 
   useEffect(() => {
     if (call === undefined) return;
@@ -214,8 +224,9 @@ export function TrustDialog({
         ) : null}
         {changed ? (
           <p
+            ref={changedNotice}
             role="alert"
-            className="rounded-md border-2 border-warn bg-warn/10 p-2 text-sm"
+            className="scroll-mt-3 rounded-md border-2 border-warn bg-warn/10 p-2 text-sm"
             data-testid="trust-changed"
           >
             The project's configuration changed since it was shown here, so nothing was trusted.
