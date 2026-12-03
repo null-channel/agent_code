@@ -9,7 +9,7 @@
 
 import { type ReadableStore, ValueStore } from "@agentcode/client";
 import type { ExternalLink } from "@agentcode/web";
-import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { errorText, type Host } from "./host";
 
 /** Why the shell wants the address shown first (`Reason` in src-tauri/src/external.rs). */
@@ -95,6 +95,14 @@ const REASONS: Record<LinkReason, string> = {
     "Its host name has characters outside plain ASCII, which can imitate another name. It is shown as the browser will receive it.",
 };
 
+/**
+ * How long the Open button stays disabled after an address is shown. The dialog appears
+ * where the person's pointer may already be: without this, the second click of a double
+ * click on a link (placed by the agent's text under where Open appears) would open the
+ * address unread.
+ */
+export const ARM_DELAY_MS = 500;
+
 const button =
   "rounded-md border border-line bg-surface px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
 
@@ -107,6 +115,14 @@ export function LinkConfirm({ opener }: { readonly opener: LinkOpener }) {
   useEffect(() => {
     if (shown) cancel.current?.focus();
   }, [shown]);
+  // Armed again for every address shown.
+  const showing = prompt.kind === "confirm" ? prompt.url : null;
+  const [armed, setArmed] = useState<string | null>(null);
+  useEffect(() => {
+    if (showing === null) return;
+    const timer = setTimeout(() => setArmed(showing), ARM_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [showing]);
   if (prompt.kind === "none") return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -160,8 +176,10 @@ export function LinkConfirm({ opener }: { readonly opener: LinkOpener }) {
               <button
                 type="button"
                 className={button}
-                disabled={prompt.busy}
-                onClick={() => opener.confirm()}
+                disabled={prompt.busy || armed !== prompt.url}
+                onClick={() => {
+                  if (armed === prompt.url) opener.confirm();
+                }}
               >
                 Open
               </button>

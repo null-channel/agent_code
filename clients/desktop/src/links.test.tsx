@@ -6,7 +6,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DesktopInfo } from "./context";
-import { LinkConfirm, LinkOpener, type LinkOutcome } from "./links";
+import { ARM_DELAY_MS, LinkConfirm, LinkOpener, type LinkOutcome } from "./links";
 import { desktop, INFO, start, stop } from "./test/desktop";
 import { FakeHost } from "./test/fake-host";
 import { desktopWording, tokenPlace } from "./wording";
@@ -22,6 +22,13 @@ function shell(answer: (args: Record<string, unknown>) => LinkOutcome | Promise<
 }
 
 const evil = "https://xn--pple-43d.example/login";
+
+/** The dialog's Open button, once it may be pressed. */
+async function armedOpen(dialog: HTMLElement): Promise<HTMLButtonElement> {
+  const open = within(dialog).getByRole("button", { name: "Open" }) as HTMLButtonElement;
+  await waitFor(() => expect(open.disabled).toBe(false), { timeout: ARM_DELAY_MS * 4 });
+  return open;
+}
 
 describe("opening a link", () => {
   it("opens an address whose text is itself at once, with no dialog", async () => {
@@ -55,9 +62,27 @@ describe("opening a link", () => {
     expect(dialog.textContent).toContain("outside plain ASCII");
     // Cancel has the focus: Enter does not open it.
     expect(document.activeElement?.textContent).toBe("Cancel");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    fireEvent.click(await armedOpen(dialog));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(host.callsOf("open_link")[1]).toEqual({ url: evil, text: "", confirmed: true });
+  });
+
+  it("ignores a click on Open that comes with the dialog (a double click on the link)", async () => {
+    const { host, opener } = shell((a) =>
+      a.confirmed === true
+        ? { kind: "opened", url: a.url as string }
+        : { kind: "confirm", url: evil, host: "xn--pple-43d.example", reasons: ["text_differs"] },
+    );
+    opener.open({ url: evil, text: "the docs" });
+    const dialog = await screen.findByRole("dialog");
+    const open = within(dialog).getByRole("button", { name: "Open" }) as HTMLButtonElement;
+    expect(open.disabled).toBe(true);
+    fireEvent.click(open);
+    expect(host.callsOf("open_link").filter((a) => a.confirmed === true)).toHaveLength(0);
+    // A moment later it is the person's choice.
+    fireEvent.click(await armedOpen(dialog));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(host.callsOf("open_link").filter((a) => a.confirmed === true)).toHaveLength(1);
   });
 
   it("opens nothing when the person cancels or presses Escape", async () => {
@@ -99,7 +124,7 @@ describe("opening a link", () => {
     opener.open({ url: "mailto:a@b.example", text: "write to us" });
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("mail program");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    fireEvent.click(await armedOpen(dialog));
     await waitFor(() =>
       expect(within(dialog).getByRole("alert").textContent).toContain("xdg-open"),
     );

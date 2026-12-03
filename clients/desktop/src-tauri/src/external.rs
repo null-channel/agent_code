@@ -9,7 +9,11 @@
 //! - no control characters, spaces, or invisible and direction-changing
 //!   characters anywhere in it, and no user name or password in it;
 //! - a `mailto:` may carry only `subject`, `body`, `cc`, `bcc` and `to`
-//!   (some mail programs attach a local file for `attach=`);
+//!   (some mail programs attach a local file for `attach=`), no fragment, no
+//!   encoded `?`, `&`, `#` or control character in its addresses (some mail
+//!   programs decode before splitting), and no line break outside `body`;
+//! - visible text with a backslash never counts as naming the address (the
+//!   parser reads it as `/`);
 //! - the address is opened in its canonical form (the WHATWG URL
 //!   serialisation: a non-ASCII host in punycode, other non-ASCII
 //!   percent-encoded), and when that differs from the link's visible text,
@@ -51,6 +55,8 @@ pub enum LinkError {
     Credentials,
     #[error("a mailto address may not carry {0:?}")]
     MailtoKey(String),
+    #[error("the mailto address hides a query, a fragment or control characters")]
+    MailtoHidden,
     #[error("the address to open is not the one that was shown")]
     NotShown,
     #[error("could not start the program that opens links: {0}")]
@@ -94,6 +100,17 @@ fn invisible(c: char) -> bool {
         | '\u{FEFF}')
 }
 
+/// The bytes `%XX` escapes in `s` stand for.
+fn encoded_bytes(s: &str) -> impl Iterator<Item = u8> + '_ {
+    s.as_bytes().windows(3).filter_map(|w| {
+        if w[0] != b'%' {
+            return None;
+        }
+        let hex = std::str::from_utf8(&w[1..]).ok()?;
+        u8::from_str_radix(hex, 16).ok()
+    })
+}
+
 /// The canonical form of `raw`, or why it is refused.
 fn parse(raw: &str) -> Result<Url, LinkError> {
     if raw.len() > MAX_LINK {
@@ -119,9 +136,22 @@ fn parse(raw: &str) -> Result<Url, LinkError> {
             if url.path().is_empty() && url.query().is_none() {
                 return Err(LinkError::NoHost);
             }
-            for (key, _) in url.query_pairs() {
-                if !MAILTO_KEYS.contains(&key.to_ascii_lowercase().as_str()) {
+            // Some mail programs decode the whole address before splitting
+            // it: an encoded `?`, `&` or `#` in the addresses could start a
+            // query (`attach=`) the check above never saw.
+            if url.fragment().is_some()
+                || encoded_bytes(url.path()).any(|b| b"?&#".contains(&b) || b.is_ascii_control())
+            {
+                return Err(LinkError::MailtoHidden);
+            }
+            for (key, value) in url.query_pairs() {
+                let lower = key.to_ascii_lowercase();
+                if !MAILTO_KEYS.contains(&lower.as_str()) {
                     return Err(LinkError::MailtoKey(key.into_owned()));
+                }
+                // A line break outside the body could add a header.
+                if lower != "body" && value.chars().any(char::is_control) {
+                    return Err(LinkError::MailtoHidden);
                 }
             }
         }
@@ -147,7 +177,9 @@ fn non_ascii_host(url: &Url, raw: &str) -> bool {
 /// itself, an e-mail address for a mailto link, or `www.…` for `http://www.…`.
 fn text_names(text: &str, url: &Url) -> bool {
     let text = text.trim();
-    if text.is_empty() {
+    // A backslash reads as anything but the slash the parser makes of it
+    // (`https://evil.example\@good.example` is evil.example).
+    if text.is_empty() || text.contains('\\') {
         return false;
     }
     let mut forms = vec![text.to_owned()];

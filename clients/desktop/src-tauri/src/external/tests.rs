@@ -220,3 +220,59 @@ fn the_outcome_is_what_the_page_reads() {
         serde_json::json!({ "kind": "opened", "url": "https://a.example/" })
     );
 }
+
+#[test]
+fn a_mailto_cannot_hide_a_query_a_fragment_or_a_header() {
+    for url in [
+        // Decoded before splitting by some mail programs: `?attach=` appears.
+        "mailto:a@b.example%3Fattach=/etc/passwd",
+        "mailto:a@b.example%3fattach=/etc/passwd",
+        "mailto:a@b.example%26attach=/etc/passwd",
+        "mailto:a@b.example%23x",
+        "mailto:a@b.example%0Abcc:evil@x.example",
+        "mailto:a@b.example#attach=/etc/passwd",
+        // A line break in a header field adds a header.
+        "mailto:a@b.example?subject=hi%0D%0ABcc:%20evil@x.example",
+        "mailto:a@b.example?cc=c@d.example%0Aattach:/etc/passwd",
+    ] {
+        let r = Recorder::default();
+        assert_eq!(
+            open_link(&r, url, url, false).unwrap_err(),
+            LinkError::MailtoHidden,
+            "{url}"
+        );
+        assert!(open_link(&r, url, url, true).is_err(), "{url}");
+        assert!(opened(&r).is_empty(), "{url}");
+    }
+    // An encoded key is still a key, and a line break in the body is fine.
+    assert_eq!(
+        check("mailto:a@b.example?%61ttach=/etc/passwd", "").unwrap_err(),
+        LinkError::MailtoKey("attach".into())
+    );
+    let r = Recorder::default();
+    let url = "mailto:a@b.example?subject=hi&body=line%0Aline";
+    assert!(matches!(
+        open_link(&r, url, url, false).unwrap(),
+        Outcome::Opened { .. }
+    ));
+}
+
+#[test]
+fn a_backslash_in_the_text_is_never_taken_as_naming_the_address() {
+    // The parser reads `\` as `/`: the host is evil.example, the text reads
+    // as if it were good.example.
+    let r = Recorder::default();
+    let out = open_link(
+        &r,
+        "https://evil.example/@good.example",
+        "https://evil.example\\@good.example",
+        false,
+    )
+    .unwrap();
+    let Outcome::Confirm { checked } = out else {
+        panic!("not asked: {out:?}");
+    };
+    assert_eq!(checked.url, "https://evil.example/@good.example");
+    assert_eq!(checked.reasons, vec![Reason::TextDiffers]);
+    assert!(opened(&r).is_empty());
+}

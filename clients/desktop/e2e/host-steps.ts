@@ -89,6 +89,8 @@ export async function linksOpenInTheBrowser(w: Walk): Promise<void> {
     "the reason is given",
   );
   await w.shot("link-confirm-punycode");
+  // Open is disabled for a moment after the dialog appears (no double click through it).
+  await s.waitFor(`${dialog}//button[normalize-space()='Open' and not(@disabled)]`, "Open armed");
   await w.click(`${dialog}${text("Open", "button")}`);
   await s.waitGone(dialog);
   for (let i = 0; i < 50 && opened(sb).length < 2; i++) await sleep(100);
