@@ -421,8 +421,14 @@ replace, all permission modes except `auto`.
 
 ## 9. Agent files
 
-Markdown with frontmatter. Looked up in `<project>/.agentcode/agents/` and
-`~/.config/agentcode/agents/`. The file name is the agent id.
+Markdown with frontmatter, in `~/.config/agentcode/agents/`. The file name is
+the agent id.
+
+Agent files and configuration inside a project (`<project>/.agentcode/`) are
+designed for but not loaded yet: the loader exists and is tested, and nothing
+calls it with a project. A repository someone has just cloned could otherwise
+define agents, commands and permission rules for them, so loading waits for a
+way to mark a project as trusted.
 
 ```markdown
 ---

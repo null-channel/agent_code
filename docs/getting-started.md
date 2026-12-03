@@ -87,10 +87,15 @@ is not running. There is nothing else to launch.
 
 | What | Where |
 |------|-------|
-| Config | `~/.config/agentcode/config.toml`, and `.agentcode/config.toml` in a project |
-| Your agents | `~/.config/agentcode/agents/*.md`, and `.agentcode/agents/*.md` in a project |
+| Config | `~/.config/agentcode/config.toml` |
+| Your agents | `~/.config/agentcode/agents/*.md` |
 | Data (database, logs, worktrees) | `~/.local/share/agentcode/` |
 | Socket | `$XDG_RUNTIME_DIR/agentcode/agentcode.sock` |
+
+Configuration and agent files inside a project (`.agentcode/`) are not read
+yet. A repository you have just cloned could otherwise define agents and
+commands for you, so loading them waits for a way to mark a project as
+trusted.
 
 The server keeps running after Neovim exits. Stop it with
 `pkill -f "agentcode serve"`, or run it under systemd with
