@@ -176,7 +176,16 @@ impl ServerBuilder {
     /// in the middle of a turn when the process last stopped, and returns
     /// the running server.
     pub async fn start(self) -> Result<Server, ServerError> {
-        let agents = Agents::new(self.agents, &self.registry)?;
+        let agents = match Agents::new(self.agents, &self.registry) {
+            Ok(a) => a,
+            Err(e) => {
+                // A dropped JoinHandle would leave its task running.
+                for t in &self.tasks {
+                    t.abort();
+                }
+                return Err(e);
+            }
+        };
         let zone = self
             .zone
             .unwrap_or(LocalZone::Fixed(self.config.usage_offset));

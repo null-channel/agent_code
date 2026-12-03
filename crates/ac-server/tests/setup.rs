@@ -227,3 +227,23 @@ async fn telemetry_methods_off_on_and_preview_with_observer_counts() {
     assert_eq!(p["turns_completed"]["other"], 0, "{p}");
     assert_eq!(p["sessions_started"]["other"], 0, "{p}");
 }
+
+#[tokio::test]
+async fn a_server_that_fails_to_start_stops_the_tasks_it_was_given() {
+    let store = ac_store::Store::open_in_memory().await.unwrap();
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    // A task that would run forever, holding `tx`.
+    let task = tokio::spawn(async move {
+        let _tx = tx;
+        std::future::pending::<()>().await;
+    });
+    let r = ac_server::Server::builder(store, DriverRegistry::new())
+        .agent(ac_server::AgentDefinition::new("a", "missing", "A"))
+        .task(task)
+        .start()
+        .await;
+    assert!(r.is_err());
+    // The task was aborted, so its sender is gone.
+    let gone = tokio::time::timeout(Duration::from_secs(5), rx).await;
+    assert!(matches!(gone, Ok(Err(_))), "{gone:?}");
+}

@@ -47,18 +47,29 @@ impl PairingLimiter {
         }
     }
 
-    /// True when no more attempts are allowed now.
-    pub(crate) fn blocked(&self) -> bool {
+    /// Takes one attempt from the window, or returns `None` when none is
+    /// left. The check and the count are one step, so connections that
+    /// redeem at the same moment cannot all slip past the limit while their
+    /// codes are being looked up. Give a successful attempt back with
+    /// [`PairingLimiter::succeeded`]; a failed one stays counted.
+    pub(crate) fn begin(&self) -> Option<Instant> {
         let mut q = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         self.prune(&mut q);
-        q.len() >= self.max
+        if q.len() >= self.max {
+            return None;
+        }
+        let at = Instant::now();
+        q.push_back(at);
+        Some(at)
     }
 
-    /// Counts a failed attempt.
-    pub(crate) fn failed(&self) {
+    /// Gives back an attempt taken by [`PairingLimiter::begin`] that
+    /// succeeded: only failures count against the limit.
+    pub(crate) fn succeeded(&self, at: Instant) {
         let mut q = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        self.prune(&mut q);
-        q.push_back(Instant::now());
+        if let Some(i) = q.iter().position(|t| *t == at) {
+            q.remove(i);
+        }
     }
 }
 
@@ -241,7 +252,7 @@ pub(super) async fn pair_redeem(
     ctx: &mut Ctx<'_>,
     p: AuthPairRedeemParams,
 ) -> Result<Reply, ErrorObject> {
-    if ctx.shared.pairing.blocked() {
+    let Some(attempt) = ctx.shared.pairing.begin() else {
         ctx.conn.pair_failures += 1;
         if ctx.conn.pair_failures >= ctx.shared.config.limits.pairing_attempts {
             ctx.conn.close = true;
@@ -249,9 +260,15 @@ pub(super) async fn pair_redeem(
         return Err(ErrorObject::unauthenticated(
             "too many failed pairing attempts; try again later",
         ));
-    }
+    };
     let now = ctx.shared.now();
-    let secret = secrets::token_secret()?;
+    let secret = match secrets::token_secret() {
+        Ok(s) => s,
+        Err(e) => {
+            ctx.shared.pairing.succeeded(attempt);
+            return Err(e);
+        }
+    };
     let new = NewToken {
         id: TokenId::generate(),
         secret_hash: SecretHash::of(&secret),
@@ -265,11 +282,18 @@ pub(super) async fn pair_redeem(
         .shared
         .db
         .rpc(move |s| async move { s.redeem_pairing_code(hash, now, new).await })
-        .await?;
+        .await;
     match outcome {
-        Redeem::Redeemed(token) => ok(AuthTokenCreateResult { token, secret }),
-        Redeem::Unknown | Redeem::Expired => {
-            ctx.shared.pairing.failed();
+        Ok(Redeem::Redeemed(token)) => {
+            ctx.shared.pairing.succeeded(attempt);
+            ok(AuthTokenCreateResult { token, secret })
+        }
+        Err(e) => {
+            // The store failed; the code was not judged.
+            ctx.shared.pairing.succeeded(attempt);
+            Err(e)
+        }
+        Ok(Redeem::Unknown | Redeem::Expired) => {
             ctx.conn.pair_failures += 1;
             if ctx.conn.pair_failures >= ctx.shared.config.limits.pairing_attempts {
                 ctx.conn.close = true;
@@ -278,5 +302,32 @@ pub(super) async fn pair_redeem(
                 "unknown or expired pairing code",
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attempts_are_counted_when_they_begin() {
+        let limits = Limits {
+            pairing_attempts_global: 3,
+            ..Limits::default()
+        };
+        let l = PairingLimiter::new(&limits);
+        // Three attempts in flight at once use up the window before any of
+        // them has been judged.
+        let a = l.begin().expect("first");
+        let _b = l.begin().expect("second");
+        let _c = l.begin().expect("third");
+        assert!(
+            l.begin().is_none(),
+            "a fourth concurrent attempt is refused"
+        );
+        // A success gives its attempt back; failures stay counted.
+        l.succeeded(a);
+        assert!(l.begin().is_some());
+        assert!(l.begin().is_none());
     }
 }

@@ -56,7 +56,7 @@ pub(crate) async fn run_once(shared: &Arc<Shared>) {
         .await;
     match pruned {
         Ok((events, keys, tokens, codes, valid)) => {
-            let closed = shared.conns.close_invalid(now, &valid);
+            let closed = close_invalid(shared, now, &valid).await;
             tracing::debug!(
                 events,
                 keys,
@@ -67,5 +67,30 @@ pub(crate) async fn run_once(shared: &Arc<Shared>) {
             );
         }
         Err(e) => tracing::warn!(error = %e, "store maintenance failed"),
+    }
+}
+
+/// Closes connections whose token expired or was revoked. A connection
+/// found with a token missing from `valid` is checked again against a list
+/// read afterwards: its token may have been created (by pairing, say) after
+/// `valid` was read.
+async fn close_invalid(
+    shared: &Arc<Shared>,
+    now: Timestamp,
+    valid: &[ac_protocol::TokenId],
+) -> usize {
+    let suspects = shared.conns.invalid(now, valid);
+    if suspects.is_empty() {
+        return 0;
+    }
+    match shared.db.run(|s| async move { s.tokens().await }).await {
+        Ok(fresh) => {
+            let fresh: Vec<_> = fresh.into_iter().map(|t| t.id).collect();
+            shared.conns.close_invalid(&suspects, now, &fresh)
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "reading tokens failed; no connection closed");
+            0
+        }
     }
 }

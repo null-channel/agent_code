@@ -48,11 +48,35 @@ impl ConnRegistry {
         }
     }
 
-    /// Closes every connection whose token expired before `now` or is not
-    /// in `valid` (revoked). Returns how many were closed.
-    pub(crate) fn close_invalid(&self, now: Timestamp, valid: &[TokenId]) -> usize {
+    /// The connections whose token expired by `now` or is not in `valid`
+    /// (revoked).
+    pub(crate) fn invalid(&self, now: Timestamp, valid: &[TokenId]) -> Vec<ConnectionId> {
+        self.lock()
+            .iter()
+            .filter(|(_, e)| !e.outbound.is_closed())
+            .filter(|(_, e)| {
+                e.token
+                    .as_ref()
+                    .is_some_and(|t| e.expires_at.is_some_and(|x| x <= now) || !valid.contains(t))
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Closes those of `ids` whose token is still invalid against `valid`,
+    /// a token list read after `ids` were found (so a token created and
+    /// used meanwhile is not mistaken for a revoked one). Returns how many
+    /// were closed.
+    pub(crate) fn close_invalid(
+        &self,
+        ids: &[ConnectionId],
+        now: Timestamp,
+        valid: &[TokenId],
+    ) -> usize {
+        let map = self.lock();
         let mut n = 0;
-        for e in self.lock().values() {
+        for id in ids {
+            let Some(e) = map.get(id) else { continue };
             let Some(token) = &e.token else { continue };
             let expired = e.expires_at.is_some_and(|x| x <= now);
             if (expired || !valid.contains(token)) && !e.outbound.is_closed() {
@@ -75,5 +99,31 @@ impl ConnRegistry {
                 e.outbound.close();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::NoopObserver;
+
+    #[test]
+    fn a_token_created_after_the_first_list_is_not_taken_for_revoked() {
+        let reg = ConnRegistry::default();
+        let now = Timestamp::now();
+        let (fresh, revoked) = (TokenId::generate(), TokenId::generate());
+        let a = Outbound::new(8, Arc::new(NoopObserver));
+        let b = Outbound::new(8, Arc::new(NoopObserver));
+        reg.add(1, a.clone());
+        reg.add(2, b.clone());
+        reg.set_token(1, fresh.clone(), None);
+        reg.set_token(2, revoked, None);
+        // The first list was read before `fresh` existed.
+        let suspects = reg.invalid(now, &[]);
+        assert_eq!(suspects.len(), 2);
+        // The second list has it.
+        assert_eq!(reg.close_invalid(&suspects, now, &[fresh]), 1);
+        assert!(!a.is_closed());
+        assert!(b.is_closed());
     }
 }

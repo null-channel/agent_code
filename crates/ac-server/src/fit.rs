@@ -196,33 +196,80 @@ pub(crate) fn fit_request_body(body: &mut RequestBody, cap: usize) {
 pub(crate) const DIFF_OMITTED: &str =
     "[diff omitted: the result is too large; ask for this path alone]\n";
 
-/// Bounds a `workspace/diff` result to about `cap` bytes, file by file: the
-/// file that crosses the bound is shortened, later files keep their path
-/// and counts but not their text.
+/// The bytes a string takes inside a JSON string literal (without the
+/// quotes), as `serde_json` escapes it: quote, backslash and control
+/// characters take more than one byte.
+fn escaped_char_len(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\u{08}' | '\u{0c}' | '\n' | '\r' | '\t' => 2,
+        c if (c as u32) < 0x20 => 6,
+        c => c.len_utf8(),
+    }
+}
+
+/// [`escaped_char_len`] summed over a string.
+pub(crate) fn escaped_len(s: &str) -> usize {
+    s.chars().map(escaped_char_len).sum()
+}
+
+/// The longest prefix of `s`, cut at a character boundary, whose escaped
+/// JSON form is at most `cap` bytes.
+fn escaped_prefix(s: &str, cap: usize) -> usize {
+    let mut used = 0;
+    for (i, c) in s.char_indices() {
+        used += escaped_char_len(c);
+        if used > cap {
+            return i;
+        }
+    }
+    s.len()
+}
+
+/// Bounds a `workspace/diff` result to about `cap` bytes of JSON, file by
+/// file: the file that crosses the bound is shortened, later files keep
+/// their path and counts but not their text. Sizes are measured escaped, so
+/// text full of quotes or control characters cannot grow past the bound
+/// when encoded.
 pub(crate) fn fit_diffs(files: &mut [FileDiff], cap: usize) {
     let mut used: usize = 0;
     for f in files.iter_mut() {
         let room = cap.saturating_sub(used);
-        if f.unified.len() > room {
-            if room > 1024 {
-                shorten(&mut f.unified, room);
-            } else {
-                f.unified = DIFF_OMITTED.to_owned();
+        if escaped_len(&f.unified) > room {
+            let mut fitted = None;
+            let mut c = room;
+            while c > 1024 {
+                let mut s = f.unified.clone();
+                shorten(&mut s, c);
+                if escaped_len(&s) <= room {
+                    fitted = Some(s);
+                    break;
+                }
+                c /= 2;
             }
+            f.unified = fitted.unwrap_or_else(|| DIFF_OMITTED.to_owned());
         }
-        used = used.saturating_add(f.unified.len() + f.path.len() + 128);
+        used = used.saturating_add(escaped_len(&f.unified) + escaped_len(&f.path) + 128);
     }
 }
 
 /// Bounds `fs/read` content to `cap` bytes, marking it `truncated`. Base64
-/// content is cut on a 4-byte boundary, text on a character boundary.
+/// content is cut on a 4-byte boundary, text on a character boundary and so
+/// that its escaped JSON form is at most `cap` bytes too.
 pub(crate) fn fit_read(r: &mut FsReadResult, cap: usize) {
-    if r.content.len() <= cap {
-        return;
-    }
     let cut = match r.encoding {
-        FsEncoding::Base64 => cap - cap % 4,
-        _ => floor_boundary(&r.content, cap),
+        FsEncoding::Base64 => {
+            if r.content.len() <= cap {
+                return;
+            }
+            cap - cap % 4
+        }
+        _ => {
+            let cut = escaped_prefix(&r.content, cap);
+            if cut == r.content.len() {
+                return;
+            }
+            cut
+        }
     };
     r.content.truncate(cut);
     r.truncated = true;
@@ -271,5 +318,49 @@ mod tests {
         let parts = split_text(&text, 3);
         assert_eq!(parts.concat(), text);
         assert!(parts.iter().all(|p| p.len() <= 3));
+    }
+
+    fn read_result(content: String) -> FsReadResult {
+        FsReadResult {
+            path: "a".to_owned(),
+            size: content.len() as u64,
+            content,
+            encoding: FsEncoding::Utf8,
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn read_is_bounded_after_json_escaping() {
+        // Control characters take six bytes each once escaped.
+        let mut r = read_result("\u{1}".repeat(10_000));
+        fit_read(&mut r, 4096);
+        assert!(r.truncated);
+        assert!(json_len(&r.content) <= 4096 + 2, "{}", json_len(&r.content));
+        let mut r = read_result("\"".repeat(10_000));
+        fit_read(&mut r, 4096);
+        assert!(json_len(&r.content) <= 4096 + 2);
+        let mut small = read_result("short".to_owned());
+        fit_read(&mut small, 4096);
+        assert!(!small.truncated);
+    }
+
+    #[test]
+    fn diffs_are_bounded_after_json_escaping() {
+        let file = |p: &str| FileDiff {
+            path: p.to_owned(),
+            old_path: None,
+            change: ac_protocol::methods::FileChange::Modified,
+            unified: "+\u{1}\u{2}\"\n".repeat(5_000),
+            added: 5_000,
+            removed: 0,
+            binary: false,
+        };
+        let mut files = vec![file("a"), file("b"), file("c")];
+        fit_diffs(&mut files, 16 * 1024);
+        let total: u64 = files.iter().map(|f| json_len(&f.unified)).sum();
+        assert!(total <= 16 * 1024 + 3 * 256, "{total}");
+        assert_eq!(files[2].unified, DIFF_OMITTED);
+        assert_eq!(files[2].added, 5_000);
     }
 }
