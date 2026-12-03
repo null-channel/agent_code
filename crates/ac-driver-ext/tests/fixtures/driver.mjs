@@ -8,6 +8,8 @@
 //   --protocol=N        answer driver/initialize with protocol N
 //   --exit-at-start     exit with status 7 before reading anything
 //   --ignore-shutdown   answer driver/shutdown but do not exit
+//   --grandchild=DIR    start `sleep 300` sharing this process's stdout and
+//                       write both pids to DIR/harness and DIR/grandchild
 //
 // Agent settings under `fixture` (per session):
 //   ready: false        do not send a `ready` event; the host synthesises it
@@ -24,8 +26,13 @@
 //   stray       sends an event for a session that does not exist, then
 //               runs a plain turn
 //   fatal       answers, then sends `fatal` for this session
+//   unknown     sends an event of a type no host knows, then runs a plain
+//               turn
 //   anything else: a plain turn that writes one message and ends.
 
+import { spawn } from "node:child_process";
+import { renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
@@ -38,6 +45,19 @@ const value = (name) => {
 if (flag("exit-at-start")) {
   process.stderr.write("fixture: exiting at start\n");
   process.exit(7);
+}
+
+const grandchildDir = value("grandchild");
+if (grandchildDir !== undefined) {
+  // Same process group, and it holds our stdout open.
+  const child = spawn("sleep", ["300"], { stdio: ["ignore", "inherit", "ignore"] });
+  const put = (name, pid) => {
+    writeFileSync(join(grandchildDir, `${name}.tmp`), `${pid}\n`);
+    renameSync(join(grandchildDir, `${name}.tmp`), join(grandchildDir, name));
+  };
+  put("grandchild", child.pid);
+  put("harness", process.pid);
+  child.unref();
 }
 
 const PROTOCOL = Number(value("protocol") ?? 1);
@@ -226,6 +246,9 @@ function startTurn(id, sid, s, input) {
       return;
     case "stray":
       emit("no-such-session", { type: "turn_started", turn_id: "stray" });
+      break;
+    case "unknown":
+      emit(sid, { type: "from_a_later_version", detail: { anything: [1, 2, 3] } });
       break;
     default:
       break;

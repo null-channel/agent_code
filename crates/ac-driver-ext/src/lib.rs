@@ -27,11 +27,19 @@
 //! - Each method returns only after the events the driver wrote before its
 //!   answer are on the session's channel, so `turn_started` precedes the
 //!   return of `start_turn` and nothing follows the return of `close`.
-//! - A process that exits, stops answering (any call past its timeout),
-//!   writes a malformed or oversized line, or closes its output is dead:
+//! - The process is the leader of a process group of its own. Whenever it
+//!   stops (it exits, is shut down, is given up on, or its last handle is
+//!   dropped), the whole group is stopped: `SIGTERM`, then `SIGKILL` after a
+//!   grace period, so nothing it started is left behind.
+//! - A process that exits (noticed from its exit, even while something it
+//!   started still holds its output), stops answering (any call past its
+//!   timeout), writes a malformed or oversized line, or closes its output
+//!   is dead:
 //!   every live session gets exactly one `fatal` (code `crashed`), pending
 //!   and later calls return `crashed`, and the next `open` starts a fresh
 //!   process. Restarting sessions on it is the server's job (resume tokens).
+//! - A `driver/event` of a type this host does not know is skipped (logged
+//!   at debug level); it is not a protocol error.
 //! - The driver's stderr is logged line by line under the
 //!   `ac_driver_ext::stderr` target and never interpreted. Environment
 //!   values are never logged.
@@ -42,6 +50,7 @@
 #![warn(missing_docs)]
 
 mod driver;
+mod group;
 mod lines;
 mod options;
 mod process;

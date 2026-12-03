@@ -122,6 +122,25 @@ async fn the_environment_is_the_servers_plus_the_settings() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn events_of_an_unknown_type_are_skipped() {
+    let d = driver();
+    let mut s = open(&d, settings(&[], json!({}))).await;
+    let pid = ready_pid(&s.next().await);
+    s.start("unknown").await.unwrap();
+    s.until(turn_completed).await;
+    // Not forwarded, and not a protocol error: no fatal, the session and
+    // its process carry on.
+    assert!(!s.events.iter().any(|e| !e.is_known()), "{:?}", s.events);
+    assert_eq!(s.fatal_count(), 0);
+    plain_turn(&mut s).await;
+    close(s).await;
+    let mut again = open(&d, settings(&[], json!({}))).await;
+    assert_eq!(ready_pid(&again.next().await), pid);
+    close(again).await;
+    d.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn events_for_unknown_sessions_are_dropped() {
     let d = driver();
     let mut s = open(&d, settings(&[], json!({}))).await;
