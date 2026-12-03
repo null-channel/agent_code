@@ -14,6 +14,22 @@ config directory is an agent you wrote.
 Sessions are routed by agent id, not by driver. Two agents can share a driver,
 for example two Claude agents using different API keys.
 
+Without any configuration, two agents exist: `claude` and `codex`. A `native`
+agent appears once a model provider and a default model are configured:
+
+```toml
+# ~/.config/agentcode/config.toml
+[providers.anthropic]
+kind = "anthropic"
+api_key = { env = "ANTHROPIC_API_KEY" }
+
+[drivers.native]
+model = "anthropic/claude-opus-5-5"
+```
+
+ACP agents and out-of-process drivers have no default agent; each exists only
+when a config table or an agent file defines it.
+
 ## 2. The driver interface
 
 Defined in `crates/ac-driver-api`. Sketch:

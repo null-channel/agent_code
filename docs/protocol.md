@@ -36,7 +36,11 @@ The stdio bridge (`agentcode connect --stdio`) adds one notification of its
 own, `bridge/status {state}`, with state `connecting`, `connected` or
 `disconnected`. It is not part of the server protocol; it tells an editor when
 to resubscribe. After a reconnect the bridge replays the editor's `initialize`
-(with its token) itself, so the editor only has to resubscribe.
+(with its token) itself, so the editor only has to resubscribe. A request sent
+while the bridge is disconnected fails at once with error `-32000`. If the
+server refuses the replayed `initialize` for a reason that will not heal (a
+bad or expired token, a protocol mismatch), the bridge reports `disconnected`
+with that reason and stops retrying.
 
 ## 3. Connection lifecycle
 

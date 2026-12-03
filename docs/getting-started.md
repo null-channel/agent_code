@@ -1,9 +1,11 @@
 # Getting started
 
 Status: pre-alpha. The Neovim plugin, the server and the command-line program
-work end to end against the scripted mock agent, and the Codex and Claude
-agents are detected as installed and ready. No turn has been run against a
-real agent yet, so expect rough edges on the first one.
+work end to end against the scripted mock agent, with an automated suite that
+drives the real binary from headless Neovim. The Codex and Claude agents are
+detected as installed and ready, but no turn has been run against a real agent
+yet, so expect rough edges on the first one. The fuller guide is in
+[guide/](guide/).
 
 ## What you need
 
@@ -77,8 +79,9 @@ is not running. There is nothing else to launch.
 - **Claude** runs the Claude Code you installed and uses whatever it is signed
   in with. agentcode has no Claude login and never reads Claude Code's
   credentials.
-- **Native agents** call model APIs directly and need a provider in
-  `~/.config/agentcode/config.toml`; see [agents.md](agents.md).
+- **Native agents** call model APIs directly and need a provider and a default
+  model in `~/.config/agentcode/config.toml`; see section 1 of
+  [agents.md](agents.md) for the four lines it takes.
 
 ## Where things live
 
