@@ -8,6 +8,18 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ac-llm = { path = "../ac-llm" }
+ac-protocol = { path = "../ac-protocol" }
+ac-store = { path = "../ac-store" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# `local-offset` lets `LocalZone::detect` read the machine's UTC offset.
+time = { workspace = true, features = ["local-offset"] }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true
