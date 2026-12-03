@@ -8,7 +8,7 @@ import { Dialog } from "../../common/components/Dialog";
 import { TextField } from "../../common/components/Field";
 import { useApp } from "../../common/hooks/app";
 import { checkServer } from "./connection";
-import { normaliseServerUrl, PAGE_SERVER_ID, type SavedServer } from "./servers";
+import { PAGE_SERVER_ID, type SavedServer } from "./servers";
 
 type AuthMode = "token" | "pairing" | "none";
 
@@ -30,7 +30,11 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
   const editing = server !== null;
   const [name, setName] = useState(server?.name ?? "");
   const [url, setUrl] = useState(server?.url ?? "");
-  const [mode, setMode] = useState<AuthMode>("token");
+  const [chosenMode, setMode] = useState<AuthMode>("token");
+  // An address the embedding application reaches itself needs no token.
+  const typed = servers.normalise(url);
+  const tokenless = typed !== null && !servers.needsToken(typed);
+  const mode: AuthMode = tokenless ? "none" : chosenMode;
   const [token, setToken] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +47,7 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
   const keptToken = mode === "token" && token.trim() === "" ? server?.token : undefined;
 
   const save = (wsUrl: string, newToken: string | undefined, serverName: string | undefined) => {
-    const finalName = name.trim() || serverName || new URL(wsUrl).host;
+    const finalName = name.trim() || serverName || hostOf(wsUrl);
     if (server !== null) {
       servers.update(server.id, { name: finalName, url: wsUrl, token: newToken });
       servers.setCurrent(server.id);
@@ -56,10 +60,10 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
   };
 
   const parse = (): string | null => {
-    const wsUrl = normaliseServerUrl(url);
+    const wsUrl = servers.normalise(url);
     setUrlError(
       wsUrl === null
-        ? "Enter a ws://, wss://, http:// or https:// address, without a token."
+        ? `Enter a ws://, wss://, http:// or https:// address, without a token${servers.addressHint !== undefined ? `, or ${servers.addressHint}` : ""}.`
         : null,
     );
     return wsUrl;
@@ -143,6 +147,7 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           error={urlError}
+          hint={servers.addressHint !== undefined ? `Also: ${servers.addressHint}` : undefined}
           disabled={server?.id === PAGE_SERVER_ID}
           autoComplete="url"
           inputMode="url"
@@ -155,7 +160,12 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <fieldset className="flex flex-col gap-1.5">
+        {tokenless ? (
+          <p className="text-sm text-muted" data-testid="server-tokenless">
+            This server is reached by the application itself and needs no token.
+          </p>
+        ) : null}
+        <fieldset className="flex flex-col gap-1.5" hidden={tokenless}>
           <legend className="mb-1 text-sm font-medium">Sign in with</legend>
           <div className="flex flex-wrap gap-4 text-sm">
             {(
@@ -170,7 +180,7 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
                   type="radio"
                   name="auth-mode"
                   value={value}
-                  checked={mode === value}
+                  checked={chosenMode === value}
                   onChange={() => setMode(value)}
                 />
                 {label}
@@ -216,4 +226,13 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/** A name for a server from its address: the host, or the address itself. */
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host || address;
+  } catch {
+    return address;
+  }
 }

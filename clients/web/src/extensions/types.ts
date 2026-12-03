@@ -120,6 +120,11 @@ export interface SettingsPage {
   readonly title: string;
   /** Lower comes first. Built-in pages use 0 to 20. Default 100. */
   readonly order?: number;
+  /**
+   * Shown only when this returns true, for example only with the `admin` scope. Default:
+   * always. A page left out is not listed, and its address says it is not available.
+   */
+  readonly visible?: (props: SettingsPageProps) => boolean;
   readonly component: ComponentType<SettingsPageProps>;
 }
 

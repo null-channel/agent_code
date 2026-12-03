@@ -5,8 +5,14 @@
 
 import type { FileDiff } from "@agentcode/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Button, cx, formatCount, HIGHLIGHT_LIMIT } from "../../../common";
-import { loadHighlighter, renderHast } from "../../../common/code/highlight";
+import {
+  Button,
+  cx,
+  formatCount,
+  HIGHLIGHT_LIMIT,
+  loadHighlighter,
+  renderHast,
+} from "../../../common";
 import { languageOf } from "./language";
 import { type DiffLine, parseUnified } from "./parse";
 

@@ -1,10 +1,44 @@
 // A virtualised list of rows with measured, variable heights (on @tanstack/react-virtual).
-// Only the rows near the viewport mount. Built for the timeline: it can follow the end of
-// the list while new rows arrive, and asks for older rows when scrolled to the top.
+// Only the rows near the viewport mount. Built for conversations:
+//
+// - it can follow the end while new rows arrive or the last row grows, and says whether it
+//   is at the end (`onAtEndChange`); `handleRef.current.scrollToEnd()` goes there;
+// - rows added or removed above what the person reads keep their place: the list anchors on
+//   the row at the top of the viewport, by its measured position, not an estimate;
+// - it asks for older rows when its first row comes into view (`onReachStart`);
+// - measurements are kept across updates: they are rebuilt only when the rows' keys change,
+//   so a row that grows (a streamed reply) costs that row, not the whole list;
+// - without a height (a hidden tab, a page without layout) it shows the newest rows as a
+//   plain bounded list instead of nothing.
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type ReactNode, useEffect, useRef } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { cx } from "./cx";
+
+/** How close to the end still counts as at the end, in px. */
+export const AT_END_SLACK = 48;
+
+/** Rows shown as a plain list when the viewport has no height. */
+export const FLAT_LIMIT = 200;
+
+/** What a list's owner can ask of it. */
+export interface VirtualListHandle {
+  /** Scrolls to the end; the list follows the end again (with `follow`). */
+  scrollToEnd(): void;
+  /** Whether the list is scrolled to its end (within `AT_END_SLACK`). */
+  isAtEnd(): boolean;
+  /** The scrolling element, once mounted. */
+  readonly element: HTMLElement | null;
+}
 
 export interface VirtualListProps<T> {
   readonly items: readonly T[];
@@ -17,6 +51,10 @@ export interface VirtualListProps<T> {
   readonly follow?: boolean;
   /** Called when the first row comes into view (for paging older rows). */
   readonly onReachStart?: () => void;
+  /** Called when the list reaches or leaves its end (after a scroll, or rows changing). */
+  readonly onAtEndChange?: (atEnd: boolean) => void;
+  /** Receives the list's handle: `scrollToEnd()`, `isAtEnd()`, `element`. */
+  readonly handleRef?: Ref<VirtualListHandle>;
   /** Rows rendered beyond the viewport on each side. Default 6. */
   readonly overscan?: number;
   /** The viewport's accessible name. */
@@ -27,6 +65,53 @@ export interface VirtualListProps<T> {
    * rows. (In jsdom, which has no layout, tests also stub `clientHeight`.)
    */
   readonly initialRect?: { readonly width: number; readonly height: number };
+  /** Rows shown when the viewport has no height: the newest this many. Default 200. */
+  readonly flatLimit?: number;
+  /** Leading rows kept in that plain list anyway (a "load earlier" row). Default 0. */
+  readonly pinnedStart?: number;
+}
+
+function distanceFromEnd(el: HTMLElement): number {
+  return el.scrollHeight - el.scrollTop - el.clientHeight;
+}
+
+/**
+ * The key function handed to the virtualiser: the same function for as long as the keys
+ * are the same, so the measurements are not rebuilt on every update.
+ */
+export function useStableKeys<T>(
+  items: readonly T[],
+  getKey: (item: T, index: number) => string,
+): (index: number) => string {
+  const held = useRef<{ keys: string[]; fn: (index: number) => string } | null>(null);
+  const keys = items.map((item, i) => getKey(item, i));
+  const prev = held.current;
+  if (
+    prev !== null &&
+    prev.keys.length === keys.length &&
+    prev.keys.every((k, i) => k === keys[i])
+  ) {
+    return prev.fn;
+  }
+  const fn = (index: number) => keys[index] ?? String(index);
+  held.current = { keys, fn };
+  return fn;
+}
+
+/** True while the element has a height; false for a hidden or layout-less viewport. */
+function useHasHeight(ref: { readonly current: HTMLElement | null }): boolean {
+  const [has, setHas] = useState(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const check = () => setHas(el.clientHeight > 0);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return has;
 }
 
 export function VirtualList<T>({
@@ -36,45 +121,174 @@ export function VirtualList<T>({
   estimateSize = 64,
   follow = false,
   onReachStart,
+  onAtEndChange,
+  handleRef,
   overscan = 6,
   label,
   className,
   initialRect,
+  flatLimit = FLAT_LIMIT,
+  pinnedStart = 0,
 }: VirtualListProps<T>) {
   const scroller = useRef<HTMLElement>(null);
+  const hasHeight = useHasHeight(scroller);
   const atEnd = useRef(true);
+  const reported = useRef<boolean | null>(null);
+  const report = useRef(onAtEndChange);
+  report.current = onAtEndChange;
+
+  const getItemKey = useStableKeys(items, getKey);
+  const estimate = useCallback(() => estimateSize, [estimateSize]);
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scroller.current,
-    estimateSize: () => estimateSize,
-    getItemKey: (i) => getKey(items[i] as T, i),
+    estimateSize: estimate,
+    getItemKey,
     overscan,
+    enabled: hasHeight,
     ...(initialRect !== undefined ? { initialRect: { ...initialRect } } : {}),
   });
-  const rows = virtualizer.getVirtualItems();
+
+  // Keeping the place: after each update, the measured rows at the top of the viewport and
+  // where they sit on screen. When the keys change (rows added or removed above), the first
+  // of them still present is put back where it was.
+  const anchors = useRef<{ keysOf: (i: number) => string; rows: [string, number][] } | null>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el === null || !hasHeight) {
+      anchors.current = null;
+      return;
+    }
+    const held = anchors.current;
+    if (held !== null && held.keysOf !== getItemKey && !(follow && atEnd.current)) {
+      const index = new Map<string, number>();
+      for (let i = 0; i < items.length; i++) index.set(getItemKey(i), i);
+      for (const [key, offset] of held.rows) {
+        const i = index.get(key);
+        const row = i === undefined ? undefined : virtualizer.measurementsCache[i];
+        if (row === undefined) continue;
+        const target = Math.max(0, row.start - offset);
+        if (Math.abs(target - el.scrollTop) >= 1) {
+          el.scrollTop = target;
+          // Tell the virtualiser at once (a browser also fires its own event later).
+          el.dispatchEvent(new Event("scroll"));
+        }
+        break;
+      }
+    }
+    capture();
+  });
+
+  /** Notes the measured rows at the top of the viewport and where they sit. */
+  function capture() {
+    const el = scroller.current;
+    if (el === null || !hasHeight) return;
+    const cache = virtualizer.measurementsCache;
+    const top = el.scrollTop;
+    // The first row ending below the top (rows are in order).
+    let lo = 0;
+    let hi = cache.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((cache[mid]?.end ?? 0) <= top) lo = mid + 1;
+      else hi = mid;
+    }
+    const rows: [string, number][] = [];
+    for (let i = lo; i < cache.length && rows.length < 8; i++) {
+      const r = cache[i];
+      if (r === undefined || r.start >= top + el.clientHeight) break;
+      // Only measured rows: an estimate would move once measured.
+      if (virtualizer.itemSizeCache.has(r.key)) rows.push([String(r.key), r.start - top]);
+    }
+    anchors.current = { keysOf: getItemKey, rows };
+  }
+
+  const setAtEnd = useCallback((now: boolean) => {
+    atEnd.current = now;
+    if (reported.current !== now) {
+      reported.current = now;
+      report.current?.(now);
+    }
+  }, []);
+
+  const scrollToEnd = useCallback(() => {
+    const el = scroller.current;
+    if (el === null) return;
+    setAtEnd(true);
+    el.scrollTop = el.scrollHeight;
+    // Browsers fire `scroll` for the change; say so at once, so the virtualiser renders the
+    // last rows from the next update.
+    el.dispatchEvent(new Event("scroll"));
+  }, [setAtEnd]);
+
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      scrollToEnd,
+      isAtEnd: () => atEnd.current,
+      get element() {
+        return scroller.current;
+      },
+    }),
+    [scrollToEnd],
+  );
+
+  const rows = hasHeight ? virtualizer.getVirtualItems() : [];
   const total = virtualizer.getTotalSize();
 
-  const firstIndex = rows[0]?.index;
+  const firstIndex = hasHeight ? rows[0]?.index : undefined;
   useEffect(() => {
     if (firstIndex === 0 && items.length > 0) onReachStart?.();
   }, [firstIndex, items.length, onReachStart]);
 
-  useEffect(() => {
-    if (follow && atEnd.current && items.length > 0 && total > 0) {
-      virtualizer.scrollToIndex(items.length - 1, { align: "end" });
+  // Following: stay at the end while there, as rows arrive and grow.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!follow || !atEnd.current || el === null || items.length === 0) return;
+    if (hasHeight) {
+      if (total > 0 && distanceFromEnd(el) > 1) {
+        virtualizer.scrollToIndex(items.length - 1, { align: "end" });
+      }
+    } else {
+      el.scrollTop = el.scrollHeight;
     }
-  }, [follow, items.length, total, virtualizer]);
+  }, [follow, items, total, hasHeight, virtualizer]);
 
-  return (
-    <section
-      ref={scroller}
-      aria-label={label}
-      className={cx("relative overflow-y-auto", className)}
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-      }}
-    >
+  // After each update: the list can reach the end without a scroll of its own (everything
+  // fits, or it followed before the content's height caught up). Leaving the end is a
+  // scroll, seen below.
+  useEffect(() => {
+    const el = scroller.current;
+    if (el === null) return;
+    if (!atEnd.current && distanceFromEnd(el) < AT_END_SLACK) setAtEnd(true);
+    else if (reported.current === null) setAtEnd(atEnd.current);
+  });
+
+  const onScroll = () => {
+    const el = scroller.current;
+    if (el === null) return;
+    setAtEnd(distanceFromEnd(el) < AT_END_SLACK);
+    capture();
+  };
+
+  let body: ReactNode;
+  if (!hasHeight) {
+    // No viewport to virtualise against: the newest rows, plainly, and the pinned ones.
+    const start = Math.max(pinnedStart, items.length - flatLimit);
+    const shown: number[] = [];
+    for (let i = 0; i < Math.min(pinnedStart, items.length); i++) shown.push(i);
+    for (let i = start; i < items.length; i++) shown.push(i);
+    body = (
+      <div data-flat="">
+        {shown.map((i) => (
+          <div key={getItemKey(i)} data-index={i}>
+            {renderItem(items[i] as T, i)}
+          </div>
+        ))}
+      </div>
+    );
+  } else {
+    body = (
       <div style={{ height: total, position: "relative", width: "100%" }}>
         {rows.map((row) => (
           <div
@@ -93,6 +307,18 @@ export function VirtualList<T>({
           </div>
         ))}
       </div>
+    );
+  }
+
+  return (
+    <section
+      ref={scroller}
+      aria-label={label}
+      className={cx("relative overflow-y-auto", className)}
+      data-virtual={hasHeight ? "" : undefined}
+      onScroll={onScroll}
+    >
+      {body}
     </section>
   );
 }

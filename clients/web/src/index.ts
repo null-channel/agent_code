@@ -4,6 +4,7 @@
 export { App, type AppOptions, createServices, disposeServices } from "./app/App";
 export type { ConnectorFor } from "./app/connection/connection";
 export {
+  type HostAddresses,
   normaliseServerUrl,
   PAGE_SERVER_ID,
   pageServer,

@@ -5,7 +5,7 @@ import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { Link } from "../../common/components/Link";
 import { useApp, useConnectionInfo } from "../../common/hooks/app";
-import type { SettingsPage } from "../../extensions/types";
+import type { ConnectionInfo, SettingsPage } from "../../extensions/types";
 import { pathOf } from "../router";
 import { BUILTIN_SETTINGS } from "./builtin";
 
@@ -17,11 +17,25 @@ export function settingsPages(feature: readonly SettingsPage[]): SettingsPage[] 
   );
 }
 
+/** Whether a page is shown for this connection; a page whose check throws is left out. */
+export function isVisible(page: SettingsPage, connection: ConnectionInfo | null): boolean {
+  if (page.visible === undefined) return true;
+  try {
+    return page.visible({ connection });
+  } catch {
+    return false;
+  }
+}
+
 export function SettingsRoute({ page }: { readonly page: string | undefined }) {
   const { registry } = useApp();
   const connection = useConnectionInfo();
-  const pages = useMemo(() => settingsPages(registry.settings), [registry.settings]);
-  const current = pages.find((p) => p.id === page) ?? pages[0];
+  const all = useMemo(() => settingsPages(registry.settings), [registry.settings]);
+  const pages = all.filter((p) => isVisible(p, connection));
+  // A page that exists but is left out here says so, instead of showing another page.
+  const leftOut =
+    page !== undefined && !pages.some((p) => p.id === page) && all.find((p) => p.id === page);
+  const current = leftOut ? undefined : (pages.find((p) => p.id === page) ?? pages[0]);
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
       <nav
@@ -51,6 +65,12 @@ export function SettingsRoute({ page }: { readonly page: string | undefined }) {
               <current.component connection={connection} />
             </ErrorBoundary>
           </>
+        ) : leftOut ? (
+          <p className="text-sm text-muted" data-testid="settings-left-out">
+            {connection === null
+              ? `The "${leftOut.title}" page needs a connection.`
+              : `The "${leftOut.title}" page is not available with this connection.`}
+          </p>
         ) : null}
       </section>
     </div>

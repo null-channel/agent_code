@@ -2,9 +2,7 @@
 // speak, and the licence.
 
 import { PROTOCOL_VERSION } from "@agentcode/protocol";
-// CONTRACT: the web UI's version is the shell's constant; `src/common` does not re-export it.
-import { APP_VERSION } from "../../../app/version";
-import { formatDateTime } from "../../../common";
+import { APP_VERSION, formatDateTime } from "../../../common";
 import type { SettingsPageProps } from "../../../extensions/types";
 import { connectionKey, useLoad } from "../shared/load";
 import { LoadState } from "../shared/ui";

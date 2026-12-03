@@ -34,7 +34,11 @@ function ServersPage() {
               <p className="truncate font-mono text-xs text-muted">{s.url}</p>
               <p className="text-xs text-muted">
                 {s.id === PAGE_SERVER_ID ? "Served this page · " : ""}
-                {s.token !== undefined ? "Token saved" : "No token"}
+                {!servers.needsToken(s.url)
+                  ? "No token needed"
+                  : s.token !== undefined
+                    ? "Token saved"
+                    : "No token"}
               </p>
             </div>
             {s.id !== state.currentId ? (
@@ -42,9 +46,11 @@ function ServersPage() {
                 Use
               </Button>
             ) : null}
-            <Button size="sm" onClick={() => setEditing(s)}>
-              {s.token !== undefined ? "Change token" : "Sign in"}
-            </Button>
+            {servers.needsToken(s.url) ? (
+              <Button size="sm" onClick={() => setEditing(s)}>
+                {s.token !== undefined ? "Change token" : "Sign in"}
+              </Button>
+            ) : null}
             <Button size="sm" variant="ghost" onClick={() => servers.remove(s.id)}>
               {s.id === PAGE_SERVER_ID ? "Forget token" : "Remove"}
             </Button>

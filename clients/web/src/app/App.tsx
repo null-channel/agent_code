@@ -5,7 +5,7 @@ import type { ClientInfo } from "@agentcode/protocol";
 import { StrictMode } from "react";
 import { loadRegistry, type Registry } from "../extensions/registry";
 import { Connection, type ConnectorFor } from "./connection/connection";
-import { pageServer, type SavedServer, ServerList } from "./connection/servers";
+import { type HostAddresses, pageServer, type SavedServer, ServerList } from "./connection/servers";
 import { AppContext, type AppServices } from "./context";
 import { Frame } from "./frame/Frame";
 import { ServerFeedProvider } from "./frame/ServerFeed";
@@ -25,6 +25,12 @@ export interface AppOptions {
    * desktop shell). A known server keeps its stored token.
    */
   readonly initialServers?: readonly Omit<SavedServer, "id">[];
+  /**
+   * The embedding application's own server addresses (the desktop shell's `local://` and
+   * `ssh://`): how typed text becomes one, and which need no token. Its `connectorFor` opens
+   * them.
+   */
+  readonly addresses?: HostAddresses;
   /** Opens transports; default WebSocket. Tests pass an in-memory connector. */
   readonly connectorFor?: ConnectorFor;
   /** Who the app is in `initialize`; the desktop shell passes kind `desktop`. */
@@ -47,7 +53,12 @@ function defaultStorage(): Storage | null {
 export function createServices(options: AppOptions = {}): AppServices {
   const storage = options.storage === undefined ? defaultStorage() : options.storage;
   const page = options.pageServer === undefined ? pageServer(window.location) : options.pageServer;
-  const servers = new ServerList(storage, page, options.initialServers ?? []);
+  const servers = new ServerList(
+    storage,
+    page,
+    options.initialServers ?? [],
+    options.addresses ?? {},
+  );
   const connection = new Connection({
     servers,
     ...(options.connectorFor !== undefined ? { connectorFor: options.connectorFor } : {}),
@@ -65,6 +76,7 @@ export function createServices(options: AppOptions = {}): AppServices {
 
 export function disposeServices(services: AppServices): void {
   services.connection.dispose();
+  services.servers.dispose();
   services.theme.dispose();
 }
 

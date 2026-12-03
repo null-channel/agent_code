@@ -10,21 +10,12 @@
 // - Open requests are answered on cards drawn by another feature above the composer; the
 //   timeline marks where they sit and records answered ones in place.
 
-import {
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { Button, VirtualList } from "../../common";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, VirtualList, type VirtualListHandle } from "../../common";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { type ListRow, type OlderState, RowView } from "./RowView";
 import { RowBuilder } from "./rows";
-import { scrollerOf, topInView, useAtEnd, useKeepPlace } from "./scroll";
+import { scrollerOf, topInView } from "./scroll";
 import { FullItemStore, TimelineContext, type TimelineState, ToggleStore } from "./state";
 
 const NO_TURNS: ReadonlySet<string> = new Set();
@@ -95,8 +86,10 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
     );
   }, [client, sessionId, paging]);
   const wrapper = useRef<HTMLDivElement>(null);
-  const hasLayout = useHasLayout(wrapper);
-  const { atEnd, atEndRef, scrolledRef, jumpToEnd } = useAtEnd(wrapper, hasLayout);
+  const list$ = useRef<VirtualListHandle>(null);
+  const [atEnd, setAtEnd] = useState(true);
+  // True once the list has scrolled at all (it follows the end first, then the person).
+  const scrolledRef = useRef(false);
   // The list reports its first row as shown when it mounts, at scroll position 0, before it
   // has followed the end. That is not the person reaching the top: wait for the first scroll
   // and ask again then, if the first row is still mounted.
@@ -109,19 +102,19 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
       return;
     }
     loadOlder();
-  }, [loadOlder, paging, scrolledRef]);
+  }, [loadOlder, paging]);
   useEffect(() => {
-    void hasLayout;
     const el = scrollerOf(wrapper.current);
     if (el === null) return;
     const onScroll = () => {
+      scrolledRef.current = true;
       if (!deferred.current) return;
       deferred.current = false;
       if (el.querySelector('[data-index="0"]') !== null) onReachStart();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
-  }, [hasLayout, onReachStart]);
+  }, [onReachStart]);
 
   const setUndoneOpen = useCallback((turnId: string, open: boolean) => {
     setOpenUndone((prev) => {
@@ -137,9 +130,6 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
     () => ({ toggles: perSession.toggles, full, setUndoneOpen, loadOlder }),
     [perSession, full, setUndoneOpen, loadOlder],
   );
-
-  const firstContent = list.find((r) => r.type !== "older")?.key;
-  useKeepPlace(wrapper, `${list[0]?.key}|${firstContent}`, atEndRef);
 
   // After a page has arrived: when the top is still within a screen (everything fits, or
   // the person kept scrolling up), load the next one.
@@ -160,26 +150,24 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
         className="relative h-full min-h-0"
         data-testid="timeline"
         data-session={sessionId}
-        data-virtual={hasLayout ? "" : undefined}
       >
-        {hasLayout ? (
-          <VirtualList
-            items={list}
-            getKey={rowKey}
-            renderItem={renderRow}
-            estimateSize={ESTIMATED_ROW}
-            follow
-            onReachStart={onReachStart}
-            overscan={8}
-            label="Conversation"
-            className="h-full pb-4"
-            initialRect={INITIAL_RECT}
-          />
-        ) : (
-          <FlatList rows={list} atEndRef={atEndRef} />
-        )}
+        <VirtualList
+          items={list}
+          getKey={rowKey}
+          renderItem={renderRow}
+          estimateSize={ESTIMATED_ROW}
+          follow
+          onReachStart={onReachStart}
+          onAtEndChange={setAtEnd}
+          handleRef={list$}
+          overscan={8}
+          label="Conversation"
+          className="h-full pb-4"
+          initialRect={INITIAL_RECT}
+          pinnedStart={view.hasOlder ? 1 : 0}
+        />
         {atEnd ? null : (
-          <JumpToEnd onClick={jumpToEnd}>
+          <JumpToEnd onClick={() => list$.current?.scrollToEnd()}>
             {running ? "Jump to latest (live)" : "Jump to latest"}
           </JumpToEnd>
         )}
@@ -189,58 +177,6 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
 }
 
 const INITIAL_RECT = { width: 800, height: 800 };
-
-/** Rows shown without a virtualiser: the newest ones (see `FlatList`). */
-const FLAT_LIMIT = 200;
-
-/**
- * True once the timeline has a height. Without one (a hidden tab, a page without layout)
- * the virtualiser has no viewport and would show no rows at all.
- */
-function useHasLayout(wrapper: RefObject<HTMLElement | null>): boolean {
-  const [has, setHas] = useState(true);
-  useLayoutEffect(() => {
-    const el = wrapper.current;
-    if (el === null) return;
-    const check = () => setHas(el.clientHeight > 0);
-    check();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(check);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [wrapper]);
-  return has;
-}
-
-/**
- * The newest rows in a plain scrolling list, for a timeline without a height: bounded, so a
- * long session stays cheap, and the "load earlier" row stays on top.
- */
-function FlatList({
-  rows,
-  atEndRef,
-}: {
-  readonly rows: readonly ListRow[];
-  readonly atEndRef: RefObject<boolean>;
-}) {
-  const ref = useRef<HTMLElement>(null);
-  const shown = useMemo(() => {
-    if (rows.length <= FLAT_LIMIT) return rows;
-    const top = rows[0]?.type === "older" ? [rows[0]] : [];
-    return [...top, ...rows.slice(-FLAT_LIMIT)];
-  }, [rows]);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el !== null && atEndRef.current && shown.length > 0) el.scrollTop = el.scrollHeight;
-  }, [shown, atEndRef]);
-  return (
-    <section ref={ref} aria-label="Conversation" className="h-full overflow-y-auto pb-4">
-      {shown.map((row) => (
-        <RowView key={row.key} row={row} />
-      ))}
-    </section>
-  );
-}
 
 function rowKey(row: ListRow): string {
   return row.key;
