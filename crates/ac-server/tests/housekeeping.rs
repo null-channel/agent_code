@@ -158,8 +158,11 @@ async fn failed_pairing_attempts_are_limited_across_connections() {
         .unwrap_err();
     assert_eq!(code(&e), ErrorCode::UNAUTHENTICATED);
     assert!(e.rpc().unwrap().message.contains("too many"));
-    // Once the window has passed, the right code works.
+    // Once the window has passed, the right code works (on a new
+    // connection: an unauthenticated one does not wait that long).
     tokio::time::sleep(Duration::from_secs(61)).await;
+    c.closed().await.unwrap();
+    let mut c = ts.raw_client(PeerInfo::network(None));
     let got = c.call::<AuthPairRedeem>(redeem(pair.code)).await.unwrap();
     assert!(!got.secret.is_empty());
 }

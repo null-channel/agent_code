@@ -50,7 +50,7 @@ pub(super) async fn agent_probe(
         .get(&p.agent_id)
         .ok_or_else(|| ErrorObject::not_found(p.agent_id.as_str()))?;
     let timeout = ctx.shared.config.limits.probe_timeout;
-    let (agent, changed) = entry.probe(ctx.shared.now(), timeout).await;
+    let (agent, changed) = entry.probe_for_client(ctx.shared.now(), timeout).await;
     if changed {
         ctx.shared
             .feed

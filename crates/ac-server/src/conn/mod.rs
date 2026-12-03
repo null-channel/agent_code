@@ -13,8 +13,12 @@
 //! authentication, a revoked token, a peer that stopped reading). After a
 //! server-side close, [`ConnectionRx::recv`] still yields what was queued
 //! (for example the error explaining why), then `None`.
+//!
+//! A peer that is not trusted local is held to small limits until its
+//! `initialize` succeeds; see [`preauth`].
 
 pub(crate) mod outbound;
+pub(crate) mod preauth;
 pub(crate) mod registry;
 
 use std::collections::HashSet;
@@ -25,11 +29,13 @@ use ac_protocol::model::{ClientInfo, Scope};
 use ac_protocol::{ErrorObject, Message, RpcId, RpcResponse, SessionId, TokenId};
 use serde_json::Value;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 use crate::actor::Command;
 use crate::hub::ConnectionId;
 use crate::server::Shared;
 use outbound::Outbound;
+use preauth::AuthFlag;
 
 /// What the transport knows about the peer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -79,6 +85,8 @@ pub(crate) struct ConnState {
     pub pair_failures: u32,
     /// Set by a handler to close the connection after its response.
     pub close: bool,
+    /// Set with `initialized`; lifts the limits on unauthenticated peers.
+    pub authenticated: AuthFlag,
 }
 
 /// One client connection: push messages in with [`Connection::send`], take
@@ -95,6 +103,7 @@ pub struct ConnectionTx {
     id: ConnectionId,
     inbound: mpsc::Sender<Message>,
     outbound: Arc<Outbound>,
+    authenticated: AuthFlag,
 }
 
 /// The outgoing half of a [`Connection`]. Dropping it closes the
@@ -158,11 +167,49 @@ impl ConnectionTx {
     /// Pushes one incoming message. Requests are handled in order; responses
     /// and notifications from the peer are ignored. Waits while the inbound
     /// queue is full.
+    ///
+    /// Until the peer has authenticated (a peer that is not trusted local),
+    /// a message over 64 KiB, or one more while two are waiting, is
+    /// answered with `unauthenticated` and closes the connection.
     pub async fn send(&self, msg: Message) -> Result<(), ConnectionClosed> {
+        self.send_measured(msg, None).await
+    }
+
+    /// [`Self::send`], with the encoded length when the caller knows it.
+    async fn send_measured(
+        &self,
+        msg: Message,
+        len: Option<usize>,
+    ) -> Result<(), ConnectionClosed> {
         if self.outbound.is_closed() {
             return Err(ConnectionClosed);
         }
+        if !self.authenticated.is_set() {
+            let queued = self.inbound.max_capacity() - self.inbound.capacity();
+            if queued >= preauth::QUEUE {
+                return self.refuse(None, "too many messages before `initialize`");
+            }
+            let large =
+                len.map_or_else(|| preauth::too_large(&msg), |n| n > preauth::MESSAGE_BYTES);
+            if large {
+                let id = match &msg {
+                    Message::Request(r) => Some(r.id.clone()),
+                    _ => None,
+                };
+                return self.refuse(id, "message too large before `initialize`");
+            }
+        }
         self.inbound.send(msg).await.map_err(|_| ConnectionClosed)
+    }
+
+    /// Answers with `unauthenticated` and closes the connection.
+    fn refuse(&self, id: Option<RpcId>, message: &str) -> Result<(), ConnectionClosed> {
+        self.outbound.push_response(RpcResponse::error(
+            id,
+            ErrorObject::unauthenticated(message),
+        ));
+        self.outbound.close();
+        Err(ConnectionClosed)
     }
 
     /// Pushes a JSON value. A value that is not a JSON-RPC message is
@@ -179,8 +226,14 @@ impl ConnectionTx {
     /// without its newline. Malformed input is answered with `parse_error`
     /// or `invalid_request` at once; empty lines are ignored.
     pub async fn send_line(&self, line: &[u8]) -> Result<(), ConnectionClosed> {
+        // Checked before decoding: an unauthenticated peer's long line is
+        // never parsed.
+        let len = line.strip_suffix(b"\n").unwrap_or(line).len();
+        if !self.authenticated.is_set() && len > preauth::MESSAGE_BYTES {
+            return self.refuse(None, "message too large before `initialize`");
+        }
         match decode_line(line) {
-            Ok(m) => self.send(m).await,
+            Ok(m) => self.send_measured(m, Some(len)).await,
             Err(FrameError::Empty) => Ok(()),
             Err(FrameError::Json(e)) => self.reject(
                 None,
@@ -252,6 +305,7 @@ pub(crate) fn open(shared: &Arc<Shared>, peer: PeerInfo) -> Connection {
     let limits = &shared.config.limits;
     let outbound = Outbound::new(limits.outbound_queue, shared.services.observer.clone());
     let (in_tx, in_rx) = mpsc::channel(limits.inbound_queue.max(1));
+    let authenticated = AuthFlag::new(peer.trusted_local);
     shared.conns.add(id, outbound.clone());
     let state = ConnState {
         id,
@@ -264,6 +318,7 @@ pub(crate) fn open(shared: &Arc<Shared>, peer: PeerInfo) -> Connection {
         sessions: HashSet::new(),
         pair_failures: 0,
         close: false,
+        authenticated: authenticated.clone(),
     };
     tokio::spawn(run(shared.clone(), state, in_rx, outbound.clone()));
     Connection {
@@ -271,8 +326,16 @@ pub(crate) fn open(shared: &Arc<Shared>, peer: PeerInfo) -> Connection {
             id,
             inbound: in_tx,
             outbound: outbound.clone(),
+            authenticated,
         },
         rx: ConnectionRx { id, outbound },
+    }
+}
+
+async fn sleep_until(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
     }
 }
 
@@ -282,10 +345,21 @@ async fn run(
     mut inbound: mpsc::Receiver<Message>,
     out: Arc<Outbound>,
 ) {
+    // A peer that must authenticate has to do so in time.
+    let deadline = (!state.peer.trusted_local)
+        .then(|| Instant::now() + shared.config.limits.initialize_timeout);
     loop {
+        let waiting = deadline.filter(|_| !state.initialized);
         let msg = tokio::select! {
             m = inbound.recv() => m,
             () = out.closed() => None,
+            () = sleep_until(waiting), if waiting.is_some() => {
+                out.push_response(RpcResponse::error(
+                    None,
+                    ErrorObject::unauthenticated("`initialize` did not complete in time"),
+                ));
+                None
+            }
         };
         let Some(msg) = msg else { break };
         if let Message::Request(req) = msg {

@@ -11,11 +11,20 @@ use ac_protocol::{AgentId, Timestamp};
 use crate::config::AgentDefinition;
 use crate::error::ServerError;
 
+/// A client's `agent/probe` (read scope) within this long of the last
+/// finished probe gets that probe's result instead of starting another:
+/// a probe starts the agent's program, so a read-only token must not be
+/// able to start them without bound.
+pub(crate) const PROBE_COOLDOWN: Duration = Duration::from_secs(5);
+
 /// One agent with its driver.
 pub(crate) struct AgentEntry {
     pub def: AgentDefinition,
     pub driver: Arc<dyn Driver>,
     probe: Mutex<Option<(ProbeReport, Timestamp)>>,
+    /// Held while probing, so probes of one agent never overlap; holds
+    /// when the last one finished.
+    probing: tokio::sync::Mutex<Option<tokio::time::Instant>>,
 }
 
 impl AgentEntry {
@@ -69,6 +78,29 @@ impl AgentEntry {
     /// A probe that takes longer than `timeout` reports the agent as not
     /// installed, saying it timed out.
     pub(crate) async fn probe(&self, now: Timestamp, timeout: Duration) -> (AgentInfo, bool) {
+        let mut last = self.probing.lock().await;
+        let result = self.probe_now(now, timeout).await;
+        *last = Some(tokio::time::Instant::now());
+        result
+    }
+
+    /// [`Self::probe`] for a client: joins a probe in progress, and within
+    /// [`PROBE_COOLDOWN`] of the last one returns its result unchanged.
+    pub(crate) async fn probe_for_client(
+        &self,
+        now: Timestamp,
+        timeout: Duration,
+    ) -> (AgentInfo, bool) {
+        let mut last = self.probing.lock().await;
+        if last.is_some_and(|t| t.elapsed() < PROBE_COOLDOWN) {
+            return (self.info(), false);
+        }
+        let result = self.probe_now(now, timeout).await;
+        *last = Some(tokio::time::Instant::now());
+        result
+    }
+
+    async fn probe_now(&self, now: Timestamp, timeout: Duration) -> (AgentInfo, bool) {
         let before = self.info();
         let params = DriverProbeParams {
             agent_id: self.def.id.clone(),
@@ -123,6 +155,7 @@ impl Agents {
                 def,
                 driver,
                 probe: Mutex::new(None),
+                probing: tokio::sync::Mutex::new(None),
             }));
         }
         Ok(Self { list })

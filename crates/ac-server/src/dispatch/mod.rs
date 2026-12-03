@@ -5,13 +5,17 @@
 //! `auth/pair/redeem`); the params parse into a typed [`ClientCall`]
 //! (unknown methods are `method_not_found`); the connection holds the
 //! method's scope, by exact membership; a mutating call with an
-//! `idempotency_key` goes through [`idempotency`]. Then one exhaustive
+//! `idempotency_key` goes through [`idempotency`] (only once the connection
+//! is initialized: nothing an unauthenticated peer sends is stored on its
+//! say-so, and a key longer than [`idempotency::MAX_KEY_BYTES`] is
+//! `invalid_params` before the store is touched). Then one exhaustive
 //! `match` on the call runs its handler, so a method added to the protocol
 //! does not compile until it is handled here.
 
 pub(crate) mod auth;
 pub(crate) mod idempotency;
 mod info;
+pub(crate) mod pairing;
 mod sessions;
 mod sync;
 mod workspace;
@@ -123,7 +127,23 @@ pub(crate) async fn handle(
         out,
         id: id.clone(),
     };
-    let outcome = match (info.mutating, call.idempotency_key().map(str::to_owned)) {
+    let key = call.idempotency_key().map(str::to_owned);
+    if let Some(k) = &key
+        && k.len() > idempotency::MAX_KEY_BYTES
+    {
+        out.push_response(RpcResponse::error(
+            Some(id),
+            ErrorObject::invalid_param(
+                "idempotency_key",
+                format!("longer than {} bytes", idempotency::MAX_KEY_BYTES),
+            ),
+        ));
+        return;
+    }
+    // Before `initialize` (`auth/pair/redeem`) the key is ignored: records
+    // would let a peer without a token grow the database, and a pairing
+    // code works once anyway.
+    let outcome = match (info.mutating && ctx.conn.initialized, key) {
         (true, Some(key)) => idempotency::run_keyed(&mut ctx, key, raw, call).await,
         _ => run(&mut ctx, call).await,
     };

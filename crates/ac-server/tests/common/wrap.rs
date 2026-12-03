@@ -43,6 +43,8 @@ pub struct Hooks {
     pub items_after_ready: AtomicUsize,
     /// `probe` never answers.
     pub hang_probe: AtomicBool,
+    /// Probes started.
+    pub probes: AtomicUsize,
     /// The next `open` fails.
     pub fail_next_open: AtomicBool,
     /// Wakes every open session's event forwarder, which then drops the
@@ -89,6 +91,7 @@ impl Driver for Wrap {
     }
 
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
+        self.hooks.probes.fetch_add(1, Ordering::SeqCst);
         if self.hooks.hang_probe.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;
         }

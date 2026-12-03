@@ -43,7 +43,7 @@ pub(crate) struct Shared {
     /// `usage/summary` and `usage/turns`, with days in the local zone.
     pub usage: ac_usage::UsageQueries,
     /// Failed pairing redemptions across every connection.
-    pub pairing: crate::dispatch::auth::PairingLimiter,
+    pub pairing: crate::dispatch::pairing::PairingLimiter,
     /// Background tasks (maintenance, telemetry), stopped with the server.
     pub tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     /// Start-up repair's progress; sessions it may still change wait.
@@ -203,7 +203,7 @@ impl ServerBuilder {
         let zone = self
             .zone
             .unwrap_or(LocalZone::Fixed(self.config.usage_offset));
-        let pairing = crate::dispatch::auth::PairingLimiter::new(&self.config.limits);
+        let pairing = crate::dispatch::pairing::PairingLimiter::new(&self.config.limits);
         let feed = Feed::new(self.services.clock.clone());
         let started_at = self.services.clock.now();
         let shared = Arc::new(Shared {

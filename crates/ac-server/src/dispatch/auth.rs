@@ -9,69 +9,12 @@ use ac_protocol::model::{Scope, TokenInfo};
 use ac_protocol::{ErrorObject, PROTOCOL_VERSION, Timestamp, TokenId};
 use ac_store::{NewToken, PairingGrant, Redeem, SecretHash, TokenCheck};
 
-use std::collections::VecDeque;
-use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
-
-use tokio::time::Instant;
-
+use super::pairing::source_of;
 use super::{Ctx, Reply, ok};
-use crate::config::Limits;
 use crate::secrets;
 
-/// Failed pairing redemptions across every connection: at most `max` in
-/// any `window`; past that, redemptions are refused without looking at the
-/// code until the window has moved on.
-pub(crate) struct PairingLimiter {
-    max: usize,
-    window: Duration,
-    failures: Mutex<VecDeque<Instant>>,
-}
-
-impl PairingLimiter {
-    pub(crate) fn new(limits: &Limits) -> Self {
-        Self {
-            max: usize::try_from(limits.pairing_attempts_global.max(1)).unwrap_or(usize::MAX),
-            window: limits.pairing_window,
-            failures: Mutex::new(VecDeque::new()),
-        }
-    }
-
-    fn prune(&self, q: &mut VecDeque<Instant>) {
-        let now = Instant::now();
-        while q
-            .front()
-            .is_some_and(|t| now.duration_since(*t) >= self.window)
-        {
-            q.pop_front();
-        }
-    }
-
-    /// Takes one attempt from the window, or returns `None` when none is
-    /// left. The check and the count are one step, so connections that
-    /// redeem at the same moment cannot all slip past the limit while their
-    /// codes are being looked up. Give a successful attempt back with
-    /// [`PairingLimiter::succeeded`]; a failed one stays counted.
-    pub(crate) fn begin(&self) -> Option<Instant> {
-        let mut q = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        self.prune(&mut q);
-        if q.len() >= self.max {
-            return None;
-        }
-        let at = Instant::now();
-        q.push_back(at);
-        Some(at)
-    }
-
-    /// Gives back an attempt taken by [`PairingLimiter::begin`] that
-    /// succeeded: only failures count against the limit.
-    pub(crate) fn succeeded(&self, at: Instant) {
-        let mut q = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(i) = q.iter().position(|t| *t == at) {
-            q.remove(i);
-        }
-    }
-}
+/// The longest client name kept for a paired token's name, in characters.
+const MAX_CLIENT_NAME_CHARS: usize = 100;
 
 fn all_scopes() -> Vec<Scope> {
     vec![Scope::Read, Scope::Operate, Scope::Admin]
@@ -125,6 +68,7 @@ pub(super) async fn initialize(
         }
     };
     ctx.conn.initialized = true;
+    ctx.conn.authenticated.set();
     ctx.conn.scopes.clone_from(&scopes);
     let observer = &ctx.shared.services.observer;
     observer.client_connected(&p.client.kind);
@@ -252,7 +196,7 @@ pub(super) async fn pair_redeem(
     ctx: &mut Ctx<'_>,
     p: AuthPairRedeemParams,
 ) -> Result<Reply, ErrorObject> {
-    let Some(attempt) = ctx.shared.pairing.begin() else {
+    let Ok(attempt) = ctx.shared.pairing.begin(&source_of(&ctx.conn.peer)) else {
         ctx.conn.pair_failures += 1;
         if ctx.conn.pair_failures >= ctx.shared.config.limits.pairing_attempts {
             ctx.conn.close = true;
@@ -275,6 +219,7 @@ pub(super) async fn pair_redeem(
         fallback_name: p
             .client_name
             .filter(|n| !n.trim().is_empty())
+            .map(|n| n.chars().take(MAX_CLIENT_NAME_CHARS).collect())
             .unwrap_or_else(|| "paired client".to_owned()),
     };
     let hash = SecretHash::of(&secrets::normalize_code(&p.code));
@@ -302,32 +247,5 @@ pub(super) async fn pair_redeem(
                 "unknown or expired pairing code",
             ))
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn attempts_are_counted_when_they_begin() {
-        let limits = Limits {
-            pairing_attempts_global: 3,
-            ..Limits::default()
-        };
-        let l = PairingLimiter::new(&limits);
-        // Three attempts in flight at once use up the window before any of
-        // them has been judged.
-        let a = l.begin().expect("first");
-        let _b = l.begin().expect("second");
-        let _c = l.begin().expect("third");
-        assert!(
-            l.begin().is_none(),
-            "a fourth concurrent attempt is refused"
-        );
-        // A success gives its attempt back; failures stay counted.
-        l.succeeded(a);
-        assert!(l.begin().is_some());
-        assert!(l.begin().is_none());
     }
 }
