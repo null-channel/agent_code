@@ -134,6 +134,17 @@ impl Shared {
     }
 
     fn route_event(&self, p: DriverEventParams) {
+        // Events are an open union: a type newer than this host is skipped,
+        // not treated as a broken driver.
+        if !p.event.is_known() {
+            tracing::debug!(
+                driver = %self.label,
+                session = %p.session_id,
+                event = p.event.tag(),
+                "event of an unknown type skipped"
+            );
+            return;
+        }
         let g = self.lock();
         match g.sessions.get(&p.session_id) {
             Some(route) => {

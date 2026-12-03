@@ -1,8 +1,10 @@
 //! One driver process: spawning, the `driver/initialize` handshake, its
 //! reader, writer and supervisor tasks, and graceful shutdown.
 //!
-//! [`DriverProcess`] is the handle sessions and the pool hold. When the last
-//! handle is dropped the child is killed. Calls and message dispatch live in
+//! [`DriverProcess`] is the handle sessions and the pool hold. The child is
+//! the leader of a process group of its own; when the last handle is
+//! dropped, the process dies, or the host gives up on it, the whole group is
+//! stopped ([`crate::group`]). Calls and message dispatch live in
 //! [`crate::rpc`].
 
 use std::collections::HashMap;
@@ -18,6 +20,7 @@ use tokio::io::{AsyncRead, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
+use crate::group::Group;
 use crate::lines::LineReader;
 use crate::options::{ExtDriverOptions, LaunchSpec};
 use crate::route::{RouteMsg, RouteTx};
@@ -219,8 +222,12 @@ impl DriverProcess {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
         let mut child = cmd.spawn().map_err(|e| spawn_error(&spec.program, &e))?;
         let pid = child.id();
+        // From here on, an early return drops the group, which kills it.
+        let group = Group::new(pid);
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -252,7 +259,7 @@ impl DriverProcess {
             shared.clone(),
         ));
         tokio::spawn(stderr_loop(stderr, label.clone(), pid));
-        tokio::spawn(supervise(child, shared.clone(), guard_rx, exited_tx));
+        tokio::spawn(supervise(child, group, shared.clone(), guard_rx, exited_tx));
 
         let init = DriverInitializeParams {
             protocol: DRIVER_PROTOCOL_VERSION,
@@ -343,10 +350,14 @@ async fn stderr_loop<R: AsyncRead + Unpin>(stderr: R, label: String, pid: Option
     }
 }
 
-/// Waits for the child to exit, or kills it when asked or when the last
-/// handle is dropped.
+/// Waits for the child to exit, or for the host to give up on it (a
+/// failure, the shutdown grace expiring, or the last handle dropped). Then
+/// stops the whole process group: what the driver started is stopped with
+/// it, even when the driver itself exited. `exited` is set once nothing of
+/// the group is left.
 async fn supervise(
     mut child: Child,
+    mut group: Group,
     shared: Arc<Shared>,
     guard: oneshot::Receiver<()>,
     exited: watch::Sender<bool>,
@@ -359,15 +370,11 @@ async fn supervise(
             };
             shared.fail(reason);
         }
-        () = shared.kill.notified() => {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
-        }
+        () = shared.kill.notified() => {}
         _ = guard => {
             shared.fail("driver process released".to_owned());
-            let _ = child.start_kill();
-            let _ = child.wait().await;
         }
     }
+    group.stop(&mut child).await;
     let _ = exited.send(true);
 }

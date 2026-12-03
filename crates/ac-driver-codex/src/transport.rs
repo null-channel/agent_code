@@ -1,19 +1,24 @@
 //! The seam between the driver and the `codex app-server` process.
 //!
 //! [`Launcher`] starts one app-server and hands back its pipes. The real
-//! one, [`ProcessLauncher`], spawns the child with `kill_on_drop`; tests
+//! one, [`ProcessLauncher`], starts the child in a process group of its own
+//! and stops the whole group when the guard is dropped; tests
 //! plug in a launcher whose "process" is a scripted fake speaking over
 //! in-memory pipes.
 
 use std::collections::BTreeMap;
-use std::process::Stdio;
 
 use async_trait::async_trait;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
+
+use crate::process;
 
 /// What to start.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// `Debug` shows the names of the added environment variables, never their
+/// values.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct LaunchSpec {
     /// The program, found on `PATH` when not a path.
     pub program: String,
@@ -23,6 +28,17 @@ pub struct LaunchSpec {
     pub env: BTreeMap<String, String>,
     /// Working directory. The server's when absent.
     pub cwd: Option<String>,
+}
+
+impl std::fmt::Debug for LaunchSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LaunchSpec")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("env", &self.env.keys().collect::<Vec<_>>())
+            .field("cwd", &self.cwd)
+            .finish()
+    }
 }
 
 /// A running app-server: its stdin, its stdout, and a guard whose drop
@@ -65,40 +81,29 @@ pub trait Launcher: Send + Sync + 'static {
     async fn launch(&self, spec: &LaunchSpec) -> Result<Pipes, LaunchError>;
 }
 
-/// Spawns the real `codex app-server`. Its stderr is drained into
-/// `tracing` at debug level.
+/// Spawns the real `codex app-server` as the leader of a process group of
+/// its own. Its stdout ends shortly after it exits,
+/// even while a child of it still holds the pipe; dropping the guard stops
+/// the whole group. Its stderr is drained into `tracing` at debug level.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ProcessLauncher;
-
-struct ChildGuard(#[allow(dead_code, reason = "held for kill_on_drop")] Child);
 
 #[async_trait]
 impl Launcher for ProcessLauncher {
     async fn launch(&self, spec: &LaunchSpec) -> Result<Pipes, LaunchError> {
         let mut cmd = Command::new(&spec.program);
-        cmd.args(&spec.args)
-            .envs(&spec.env)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+        cmd.args(&spec.args).envs(&spec.env);
         if let Some(cwd) = &spec.cwd {
             cmd.current_dir(cwd);
         }
-        let mut child = cmd.spawn().map_err(|e| match e.kind() {
+        let spawned = process::spawn(cmd).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => LaunchError::NotFound(spec.program.clone()),
             _ => LaunchError::Failed {
                 program: spec.program.clone(),
                 message: e.to_string(),
             },
         })?;
-        let fail = |what: &str| LaunchError::Failed {
-            program: spec.program.clone(),
-            message: format!("no {what} pipe"),
-        };
-        let stdin = child.stdin.take().ok_or_else(|| fail("stdin"))?;
-        let stdout = child.stdout.take().ok_or_else(|| fail("stdout"))?;
-        if let Some(stderr) = child.stderr.take() {
+        if let Some(stderr) = spawned.stderr {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
@@ -107,9 +112,9 @@ impl Launcher for ProcessLauncher {
             });
         }
         Ok(Pipes {
-            stdin: Box::new(stdin),
-            stdout: Box::new(stdout),
-            guard: Box::new(ChildGuard(child)),
+            stdin: Box::new(spawned.stdin),
+            stdout: Box::new(spawned.stdout),
+            guard: Box::new(spawned.control),
         })
     }
 }

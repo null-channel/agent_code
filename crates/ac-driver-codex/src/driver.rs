@@ -81,8 +81,13 @@ impl Driver for CodexDriver {
             .as_ref()
             .map(SessionToken::decode)
             .transpose()?;
-        let conn =
-            probe::connect(self.launcher.as_ref(), &settings, Some(params.cwd.clone())).await?;
+        let conn = probe::connect(
+            self.launcher.as_ref(),
+            &settings,
+            Some(params.cwd.clone()),
+            settings.request_timeout,
+        )
+        .await?;
         let account = probe::read_account(&conn.rpc).await;
         if let Some(a) = &account
             && !probe::is_authenticated(a)

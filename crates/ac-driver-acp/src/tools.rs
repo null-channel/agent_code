@@ -271,7 +271,9 @@ pub(crate) async fn apply_output(inner: &Inner, terminal: &str, out: TerminalOut
             return true;
         };
         let old = std::mem::replace(&mut info.output, out.output);
-        let output_changed = old != info.output;
+        let truncated_changed = info.truncated != out.truncated;
+        info.truncated = out.truncated;
+        let output_changed = old != info.output || truncated_changed;
         let exit_changed = out.exit.is_some() && !info.exited;
         if let Some(e) = &out.exit {
             info.exited = true;
@@ -291,7 +293,7 @@ pub(crate) async fn apply_output(inner: &Inner, terminal: &str, out: TerminalOut
                     .last()
                     .map(String::as_str)
                     == Some(terminal);
-                if !exit_changed && is_last && new.starts_with(&old) {
+                if !exit_changed && !truncated_changed && is_last && new.starts_with(&old) {
                     Some((ts.item_id.clone(), Some(new[old.len()..].to_owned()), None))
                 } else {
                     Some((ts.item_id.clone(), None, Some(body(&st, ts))))

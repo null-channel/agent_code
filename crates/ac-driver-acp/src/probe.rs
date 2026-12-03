@@ -106,11 +106,8 @@ pub(crate) async fn probe(
             ..ProbeReport::default()
         },
         Err(e) => {
-            let tail = io_tasks.stderr_tail();
             let mut message = format!("the agent did not answer `initialize`: {e}");
-            if !tail.is_empty() {
-                message.push_str(&format!("; stderr: {tail}"));
-            }
+            message.push_str(&crate::shown::stderr_suffix(&io_tasks.stderr_tail()));
             ProbeReport {
                 installed: true,
                 message: Some(message),

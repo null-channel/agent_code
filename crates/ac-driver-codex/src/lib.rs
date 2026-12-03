@@ -18,6 +18,7 @@
 //!   sends into driver events.
 //! - [`transport`]: the [`Launcher`] seam that starts the app-server, so
 //!   tests can drive the driver with a scripted fake.
+//! - `process`: the app-server's process group, its exit, and stopping it.
 //! - [`rpc`]: the JSON-RPC connection.
 //! - [`items`], [`requests`], [`usage`], [`ratelimit`]: the mappings from
 //!   Codex's shapes to ours.
@@ -29,6 +30,7 @@ pub mod config;
 pub mod driver;
 pub mod items;
 pub mod probe;
+mod process;
 pub mod ratelimit;
 pub mod requests;
 pub mod rpc;

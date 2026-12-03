@@ -20,6 +20,8 @@ pub(crate) struct TermInfo {
     pub cwd: Option<String>,
     /// The output seen so far.
     pub output: String,
+    /// The host cut the output to its byte limit.
+    pub truncated: bool,
     /// The exit code, once it exited with one.
     pub exit_code: Option<i32>,
     /// It exited (by code or signal).
@@ -120,7 +122,7 @@ pub(crate) fn tool_content(
                         cwd: info.cwd.clone(),
                         output: info.output.clone(),
                         exit_code: info.exit_code,
-                        truncated: false,
+                        truncated: info.truncated,
                     },
                     None => ToolTerminal {
                         command: format!("terminal {id}"),
@@ -250,12 +252,17 @@ pub(crate) fn prompt(
                         capability: "images".into(),
                     });
                 }
-                if let Some(data) = &i.data {
-                    out.push(acp::ContentBlock::Image(acp::ImageContent::new(
-                        data.clone(),
-                        i.media_type.clone(),
-                    )));
-                }
+                // An image without its bytes (left out of a stored item)
+                // cannot be sent; refuse it rather than drop it unseen.
+                let Some(data) = &i.data else {
+                    return Err(DriverError::InvalidParams {
+                        message: "an image in the input has no data; send the image itself".into(),
+                    });
+                };
+                out.push(acp::ContentBlock::Image(acp::ImageContent::new(
+                    data.clone(),
+                    i.media_type.clone(),
+                )));
             }
             other => tracing::debug!("skipping an input block of type `{}`", other.tag()),
         }
@@ -370,5 +377,41 @@ mod tests {
         assert!(prompt(&input, "/w", false).is_err());
         let v = serde_json::to_value(prompt(&input, "/w", true).unwrap()).unwrap();
         assert_eq!(v[0]["mimeType"], "image/png");
+    }
+
+    #[test]
+    fn an_image_without_data_is_refused_not_dropped() {
+        let input = vec![
+            ContentBlock::text("look"),
+            ContentBlock::Image(ac_protocol::model::ImageBlock {
+                media_type: "image/png".into(),
+                data: None,
+                size: Some(10),
+            }),
+        ];
+        let err = prompt(&input, "/w", true).unwrap_err();
+        assert!(matches!(err, DriverError::InvalidParams { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn terminal_content_carries_the_truncated_flag() {
+        let mut terminals = HashMap::new();
+        terminals.insert(
+            "t1".to_owned(),
+            TermInfo {
+                command: "yes".into(),
+                output: "y\ny\n".into(),
+                truncated: true,
+                ..TermInfo::default()
+            },
+        );
+        let content = vec![acp::ToolCallContent::Terminal(acp::Terminal::new("t1"))];
+        match tool_content(&content, &terminals).as_slice() {
+            [ToolContent::Terminal(t)] => {
+                assert!(t.truncated);
+                assert_eq!(t.output, "y\ny\n");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }
