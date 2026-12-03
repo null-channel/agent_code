@@ -63,7 +63,7 @@ export {
 } from "./icons/icons";
 export { Markdown, type MarkdownProps, preloadMarkdown } from "./markdown/Markdown";
 export { EXTERNAL_LINK, safeUrl } from "./markdown/safe-url";
-export { ExactText, type ExactTextProps, Revealed } from "./text/Revealed";
+export { ExactText, type ExactTextProps, Revealed, useOverflows } from "./text/Revealed";
 export {
   countHidden,
   type HiddenMark,

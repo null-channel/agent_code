@@ -4,8 +4,8 @@
 // neutral) and a note for the agent, sent with a denial.
 
 import type { AnyItem, PermissionOption, PermissionPrompt } from "@agentcode/protocol";
-import { useId, useState } from "react";
-import { Button, type ButtonProps, inputClass, Revealed } from "../../common";
+import { useId, useRef, useState } from "react";
+import { Button, type ButtonProps, inputClass, Revealed, useOverflows } from "../../common";
 import { ToolCallDetail } from "./ToolCallDetail";
 
 type Style = { variant: NonNullable<ButtonProps["variant"]>; className?: string; hint?: string };
@@ -53,19 +53,31 @@ export function PermissionBody({
   const [showNote, setShowNote] = useState(note !== "");
   const options = Array.isArray(prompt.options) ? prompt.options : [];
   const canDeny = options.some((o) => isDenial(o.kind));
+  const description = useRef<HTMLParagraphElement>(null);
+  const descriptionScrolls = useOverflows(description, prompt.description);
   return (
     <>
       <p className="text-sm font-medium break-words whitespace-pre-wrap" data-request-title="">
-        <Revealed text={prompt.title} />
+        <Revealed text={prompt.title} exact />
       </p>
       {prompt.description !== undefined && prompt.description !== "" ? (
         // Plain text, not Markdown: what is approved is shown as it is, nothing folded away.
-        <p
-          className="max-h-60 overflow-y-auto text-sm break-words whitespace-pre-wrap text-muted"
-          data-request-description=""
-        >
-          <Revealed text={prompt.description} />
-        </p>
+        <div className="flex flex-col gap-0.5">
+          <p
+            ref={description}
+            className="max-h-60 overflow-y-auto text-sm break-words whitespace-pre-wrap text-muted"
+            data-request-description=""
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls; the keyboard must reach it.
+            tabIndex={0}
+          >
+            <Revealed text={prompt.description} exact />
+          </p>
+          {descriptionScrolls ? (
+            <p className="text-xs font-medium text-muted" data-scroll-hint="">
+              (scroll the description to see all of it)
+            </p>
+          ) : null}
+        </div>
       ) : null}
       <ToolCallDetail item={item} promptTitle={prompt.title} />
       <fieldset className="flex flex-wrap gap-2">
@@ -83,7 +95,7 @@ export function PermissionBody({
               disabled={disabled}
               onClick={() => onChoose(o)}
             >
-              <Revealed text={o.label} />
+              <Revealed text={o.label} exact />
             </Button>
           );
         })}

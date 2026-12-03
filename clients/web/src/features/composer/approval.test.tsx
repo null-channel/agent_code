@@ -197,6 +197,63 @@ describe("permission cards show everything", () => {
     const button = card.querySelector('[data-option-kind="allow_once"]');
     expect(button?.querySelector("[data-hidden-char]")?.textContent).toContain("ZWSP");
   });
+
+  it("draws the title, description, tool and paths in character order, even with right-to-left letters", async () => {
+    // With no bidi control at all, right-to-left letters reorder the neutrals between them:
+    // `cat א > ב` would be drawn as `cat ב < א` and `/srv/אב/גד/x` as `/srv/גד/אב/x`.
+    const aleph = u(0x5d0);
+    const bet = u(0x5d1);
+    const path = `/srv/${aleph}${bet}/${bet}${aleph}/x.txt`;
+    const card = await openCard(
+      call(
+        { kind: "edit", name: `edit${aleph}`, title: `Edit ${path}` },
+        {
+          locations: [{ path }],
+          content: [
+            {
+              type: "diff",
+              path,
+              unified: "@@ -1 +1 @@\n-a\n+b",
+              added: 1,
+              removed: 1,
+              truncated: false,
+            },
+          ],
+        },
+      ),
+      permissionRequest({
+        permission: {
+          title: `Run \`cat ${aleph} > ${bet}\``,
+          description: `cat ${aleph} > ${bet}`,
+          options: [{ id: "allow", kind: "allow_once", label: "Allow once" }],
+        },
+      }),
+    );
+    const exact = (el: Element | null | undefined) =>
+      el?.querySelector('[data-revealed="exact"]')?.className ?? "";
+    expect(exact(card.querySelector("[data-request-title]"))).toContain("isolate-override");
+    expect(exact(card.querySelector("[data-request-description]"))).toContain("isolate-override");
+    expect(exact(card.querySelector("[data-tool-name]"))).toContain("isolate-override");
+    expect(exact(within(card).getByRole("list", { name: "Files" }))).toContain("isolate-override");
+    expect(exact(card.querySelector("[data-request-diff]"))).toContain("isolate-override");
+    // Nothing in the card is drawn with the reordering kind.
+    expect(card.querySelectorAll('[data-revealed=""]')).toHaveLength(0);
+  });
+
+  it("says so when the request is linked to something other than a tool call", async () => {
+    const message = {
+      id: "itm_0002",
+      turn_id: TURN_ID,
+      kind: "agent_message",
+      status: "in_progress",
+      created_at: TS,
+      text: "hello",
+    } as unknown as Item;
+    const card = await openCard(message);
+    expect(within(card).getByTestId("request-tool-missing").textContent).toContain(
+      "not linked to a tool call",
+    );
+  });
 });
 
 describe("question cards show hidden characters", () => {
@@ -252,6 +309,14 @@ describe("revealing hidden characters", () => {
       countHidden(`${u(0x61c)}${u(0x200e)}${u(0x200f)}${u(0xfeff)}${u(0xad)}${u(0x3164)}`),
     ).toBe(6);
     expect(revealPlain(`a\nb${u(0x202e)}`)).toBe(`a${u(0x23ce)}b${u(0x27e8)}RLO${u(0x27e9)}`);
+  });
+
+  it("counts runs of tabs, no-break and wide spaces as well as plain spaces", () => {
+    const labels = (t: string) => revealPieces(t).map((p) => (typeof p === "string" ? p : p.label));
+    expect(labels(`a${"\t".repeat(12)}b`)).toEqual(["a", "12 blanks", "b"]);
+    expect(labels(`a${`${u(0xa0)}${u(0x3000)}`.repeat(6)}b`)).toEqual(["a", "12 blanks", "b"]);
+    // One short of the run is left alone; tabs on their own are kept.
+    expect(countHidden(`a${" ".repeat(11)}b\t\tc`)).toBe(0);
   });
 
   it("fields and hosts", () => {

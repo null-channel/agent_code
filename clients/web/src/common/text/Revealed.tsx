@@ -3,7 +3,15 @@
 // that shows every line, numbered, wrapped instead of cut off at the edge, drawn strictly
 // left to right in the order the characters are in, with a line saying how much there is.
 
-import { Fragment, type ReactNode, useMemo } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { cx } from "../components/cx";
 import { countHidden, type HiddenMark, revealPieces } from "./reveal";
 
@@ -35,20 +43,56 @@ function piecesOf(text: string): ReactNode[] {
 /**
  * Inline text with its hidden characters shown as markers. Wrapped in a left-to-right
  * isolate, so text around it cannot reorder it and it cannot reorder the text around it.
+ *
+ * With `exact`, the text is also drawn strictly left to right in character order
+ * (`isolate-override`), for what a person approves: a command, a path, a request's title
+ * and description. Without it, right-to-left letters still reorder the neutral characters
+ * between them even with no bidirectional control in sight: `cat א > ב` would be drawn as
+ * `cat ב < א` and `/srv/אב/גד/x` as `/srv/גד/אב/x`. Prose (a question) is left readable.
  */
 export function Revealed({
   text,
+  exact,
   className,
 }: {
   readonly text: string;
+  readonly exact?: boolean;
   readonly className?: string;
 }) {
   const nodes = useMemo(() => piecesOf(text), [text]);
   return (
-    <bdi dir="ltr" className={cx("[unicode-bidi:isolate]", className)} data-revealed="">
+    <bdi
+      dir="ltr"
+      className={cx(
+        exact === true ? "[unicode-bidi:isolate-override]" : "[unicode-bidi:isolate]",
+        className,
+      )}
+      data-revealed={exact === true ? "exact" : ""}
+    >
       {nodes}
     </bdi>
   );
+}
+
+/**
+ * Whether the element's content is taller than the element (it scrolls), measured after
+ * each change of `content` and whenever the element is resized. A scrolling box whose
+ * scrollbar the platform hides (phones, overlay scrollbars) must say that it scrolls.
+ */
+export function useOverflows(ref: RefObject<HTMLElement | null>, content: unknown): boolean {
+  const [over, setOver] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when the content changes.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const check = () => setOver(el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, content]);
+  return over;
 }
 
 /** Lines above this are drawn as one block instead of a row each (still all of them). */
@@ -91,6 +135,9 @@ export function ExactText({
   const lines = useMemo(() => text.split("\n"), [text]);
   const hidden = useMemo(() => countHidden(text), [text]);
   const many = lines.length > ROW_LIMIT;
+  const box = useRef<HTMLElement>(null);
+  // Long wrapped lines can need scrolling too, with few line breaks.
+  const overflows = useOverflows(box, text);
   const facts = [
     `${lines.length} ${lines.length === 1 ? "line" : "lines"}`,
     `${text.length} ${text.length === 1 ? "character" : "characters"}`,
@@ -99,7 +146,11 @@ export function ExactText({
     <div className={cx("flex flex-col gap-1", className)} data-exact-text="">
       <p className="flex flex-wrap gap-x-2 text-xs text-muted" data-exact-facts="">
         <span>{facts.join(", ")}</span>
-        {lines.length > 12 ? <span>(scroll to see every line)</span> : null}
+        {lines.length > 12 || overflows ? (
+          <span className="font-medium" data-scroll-hint="">
+            (scroll the box to see all of it)
+          </span>
+        ) : null}
         {hidden > 0 ? (
           <span className="font-medium text-warn" data-hidden-count={hidden}>
             {hidden === 1
@@ -109,6 +160,7 @@ export function ExactText({
         ) : null}
       </p>
       <section
+        ref={box}
         aria-label={label}
         className={cx(
           "overflow-y-auto rounded-md border border-line bg-raised font-mono text-xs leading-5",

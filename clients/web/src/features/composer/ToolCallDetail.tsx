@@ -78,7 +78,16 @@ export function ToolCallDetail({
       </p>
     );
   }
-  if (!isKnownItem(item) || item.kind !== "tool_call") return null;
+  if (!isKnownItem(item) || item.kind !== "tool_call") {
+    // A request linked to something other than a tool call: nothing more can be shown, and
+    // the person must know that only the request's own text is there.
+    return (
+      <p className="text-xs text-warn" data-testid="request-tool-missing">
+        This request is not linked to a tool call, so only the request's own text above can be
+        shown.
+      </p>
+    );
+  }
   const tool = item.tool;
   const commands = new Set<string>();
   for (const c of item.content) {
@@ -97,11 +106,11 @@ export function ToolCallDetail({
         <ToolKindIcon kind={tool.kind} size={14} />
         <span>{toolKindLabel(tool.kind)}</span>
         <span className="font-mono text-fg" data-tool-name="">
-          <Revealed text={tool.name} />
+          <Revealed text={tool.name} exact />
         </span>
         {title !== null ? (
           <span className="min-w-0 break-words text-fg">
-            · <Revealed text={title} />
+            · <Revealed text={title} exact />
           </span>
         ) : null}
       </p>
@@ -110,7 +119,7 @@ export function ToolCallDetail({
           {item.locations.map((l, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: locations have no ids.
             <li key={i} className="break-all">
-              <Revealed text={l.path} />
+              <Revealed text={l.path} exact />
               {typeof l.line === "number" ? `:${l.line}` : ""}
             </li>
           ))}
@@ -144,7 +153,7 @@ function FieldDetail({ field }: { readonly field: InputField }) {
     <div className="flex flex-col gap-0.5" data-input-field={field.key}>
       {field.key !== "" ? (
         <p className="font-mono text-xs text-muted">
-          <Revealed text={field.key} />
+          <Revealed text={field.key} exact />
         </p>
       ) : null}
       <ExactText text={field.text} label={field.key === "" ? "Input" : `Input ${field.key}`} />
@@ -181,7 +190,7 @@ function ContentDetail({ block }: { readonly block: ToolContent | UnknownVariant
                 {" "}
                 in{" "}
                 <span className="font-mono text-fg">
-                  <Revealed text={block.cwd} />
+                  <Revealed text={block.cwd} exact />
                 </span>
               </>
             ) : null}
@@ -196,7 +205,7 @@ function ContentDetail({ block }: { readonly block: ToolContent | UnknownVariant
           <p className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-medium text-muted">Changes</span>
             <span className="min-w-0 font-mono break-all">
-              <Revealed text={block.path} />
+              <Revealed text={block.path} exact />
             </span>
             <span className="font-mono text-ok">+{block.added}</span>
             <span className="font-mono text-danger">-{block.removed}</span>

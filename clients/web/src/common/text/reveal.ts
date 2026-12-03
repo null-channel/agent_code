@@ -1,8 +1,9 @@
 // Characters that make text look different from what it is, found and named so that anything
 // a person is asked to approve can show them: control characters (ESC, CR, NUL, ...),
 // bidirectional controls that reorder what is drawn (RLO, LRI, ...), zero-width and other
-// invisible characters, and long runs of spaces that push the rest of a line out of sight.
-// Newlines and tabs are kept: they are shown as what they are.
+// invisible characters, and long runs of blank characters (spaces, tabs, no-break and other
+// wide spaces) that push the rest of a line out of sight. Newlines, and tabs outside such a
+// run, are kept: they are shown as what they are.
 
 /** One character (or run of spaces) that is shown as a marker instead of as itself. */
 export interface HiddenMark {
@@ -17,8 +18,16 @@ export interface HiddenMark {
 /** Text cut into plain pieces and markers, in order. */
 export type RevealedPiece = string | HiddenMark;
 
-/** Runs of at least this many spaces are shown as one marker saying how many. */
+/** Runs of at least this many blank characters are shown as one marker saying how many. */
 export const SPACE_RUN = 12;
+
+/**
+ * Characters drawn as blank space: the space, the tab and every other horizontal space
+ * separator (no-break, en, em, thin, ideographic, ...). A run of them, in any mix, can push
+ * what follows out of sight as well as plain spaces can.
+ */
+const BLANK = "[ \\t\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000]";
+const BLANK_ONE = new RegExp(`^${BLANK}$`, "u");
 
 const NAMES: ReadonlyMap<number, readonly [string, string]> = new Map<
   number,
@@ -59,11 +68,12 @@ const NAMES: ReadonlyMap<number, readonly [string, string]> = new Map<
   [0xfeff, ["BOM", "zero-width no-break space"]],
 ]);
 
-// Control (Cc) and format (Cf) characters, line and paragraph separators, every character
-// Unicode says is ignored when drawn (zero-width, variation selectors, tags, fillers), the
-// braille blank, and runs of spaces.
+// Runs of blank characters (first, so that a run starting with a tab is one marker),
+// control (Cc) and format (Cf) characters, line and paragraph separators, every character
+// Unicode says is ignored when drawn (zero-width, variation selectors, tags, fillers) and
+// the braille blank.
 const HIDDEN = new RegExp(
-  `[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800]| {${SPACE_RUN},}`,
+  `${BLANK}{${SPACE_RUN},}|[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800]`,
   "gu",
 );
 
@@ -72,8 +82,14 @@ function hex(code: number): string {
 }
 
 function markOf(raw: string): HiddenMark | null {
-  if (raw.length >= SPACE_RUN && raw[0] === " ") {
-    return { raw, label: `${raw.length} spaces`, title: `${raw.length} spaces in a row` };
+  if (raw.length >= SPACE_RUN && BLANK_ONE.test(raw[0] ?? "")) {
+    const n = [...raw].length;
+    if (/^ +$/.test(raw)) return { raw, label: `${n} spaces`, title: `${n} spaces in a row` };
+    return {
+      raw,
+      label: `${n} blanks`,
+      title: `${n} blank characters in a row (spaces, tabs, no-break or other wide spaces)`,
+    };
   }
   const code = raw.codePointAt(0) ?? 0;
   if (code === 0x0a || code === 0x09) return null;

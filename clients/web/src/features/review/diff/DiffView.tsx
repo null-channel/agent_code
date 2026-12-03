@@ -181,7 +181,9 @@ function DiffTable({
     [limit, lines],
   );
   const growing = all && shown.length < lines.length;
-  const highlighted = useHighlighted(shown, languageOf(file.path));
+  // Once the whole diff is asked for, it is highlighted once, whole: highlighting what is
+  // shown would highlight every line again (and re-render every chunk) at each chunk.
+  const highlighted = useHighlighted(all ? lines : shown, languageOf(file.path));
   return (
     <div className="overflow-x-auto rounded-md border border-line bg-surface">
       <table
