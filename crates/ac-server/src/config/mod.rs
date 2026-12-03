@@ -113,12 +113,22 @@ pub struct Limits {
     pub pairing_ttl_max: Duration,
     /// Failed pairing redemptions a connection may make before it is closed.
     pub pairing_attempts: u32,
-    /// Failed pairing redemptions allowed across all connections within
-    /// [`Limits::pairing_window`]; further attempts are refused until the
-    /// window has passed.
+    /// Failed pairing redemptions one source (an IP address, an IPv6 /64)
+    /// may make within [`Limits::pairing_window`]; its further attempts are
+    /// refused, without looking at the code, until the window has moved
+    /// on. Trusted local peers are one source of their own.
+    pub pairing_attempts_source: u32,
+    /// Failed pairing redemptions across all sources within
+    /// [`Limits::pairing_window`]. Past it, only a source with no failure
+    /// in the window may try (once), so one peer's failures cannot stop
+    /// pairing for everyone while brute force stays bounded: at most this
+    /// many guesses plus one per distinct source per window.
     pub pairing_attempts_global: u32,
-    /// The window [`Limits::pairing_attempts_global`] counts in.
+    /// The window the pairing limits count in.
     pub pairing_window: Duration,
+    /// How long a peer that must authenticate (not trusted local) has to
+    /// complete `initialize` after connecting; it is closed otherwise.
+    pub initialize_timeout: Duration,
     /// The longest an agent probe may take; a slower one reports the agent
     /// as not installed, saying it timed out.
     pub probe_timeout: Duration,
@@ -161,8 +171,10 @@ impl Default for Limits {
             pairing_ttl: Duration::from_secs(300),
             pairing_ttl_max: Duration::from_secs(3600),
             pairing_attempts: 5,
+            pairing_attempts_source: 10,
             pairing_attempts_global: 20,
             pairing_window: Duration::from_secs(60),
+            initialize_timeout: Duration::from_secs(10),
             probe_timeout: Duration::from_secs(30),
             actor_queue: 256,
             held_events: 1024,

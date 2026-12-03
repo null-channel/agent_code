@@ -3,6 +3,7 @@
 //! handshake.
 
 use std::future::Future as _;
+use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,7 +14,7 @@ use ac_protocol::framing::{FrameError, MAX_MESSAGE_BYTES};
 use ac_protocol::jsonrpc::Message;
 use futures::{Sink, SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, Interval, MissedTickBehavior};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -21,6 +22,7 @@ use tokio_tungstenite::tungstenite::{self, Message as WsMessage};
 use tokio_util::sync::PollSender;
 
 use super::Keepalive;
+use super::gate::Gate;
 use crate::connection::{Connection, WrittenTracker};
 use crate::error::{RecvError, SendError};
 use crate::line::id_of;
@@ -48,18 +50,20 @@ struct Settings {
     keepalive: Option<Keepalive>,
     send_timeout: Duration,
     written: watch::Sender<u64>,
+    gate: Option<Arc<Gate>>,
 }
 
 /// Starts the pump for `ws` and returns the connection that talks to it.
 ///
-/// `slot` (a place under the server's connection cap) is held until the
-/// pump ends.
+/// `gate` (server side only) holds the connection's place in the
+/// listener's pools until the pump ends, and the limits that apply until
+/// the peer authenticates.
 pub(crate) fn spawn_connection<S>(
     ws: WebSocketStream<S>,
     peer: PeerInfo,
     keepalive: Option<Keepalive>,
     send_timeout: Duration,
-    slot: Option<OwnedSemaphorePermit>,
+    gate: Option<Arc<Gate>>,
 ) -> Connection
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -72,17 +76,16 @@ where
         keepalive,
         send_timeout,
         written: written_tx,
+        gate: gate.clone(),
     };
-    tokio::spawn(async move {
-        pump(ws, settings, in_tx, out_rx, done_tx).await;
-        drop(slot);
-    });
+    tokio::spawn(pump(ws, settings, in_tx, out_rx, done_tx));
     let incoming = futures::stream::poll_fn(move |cx| in_rx.poll_recv(cx));
     let queued = Arc::new(AtomicU64::new(0));
     let outgoing = WsSink {
         tx: PollSender::new(out_tx),
         done: Some(done_rx),
         queued: Arc::clone(&queued),
+        gate,
     };
     Connection::new(peer, Box::pin(incoming), Box::pin(outgoing))
         .with_written_tracker(WrittenTracker::new(queued, written_rx))
@@ -132,6 +135,14 @@ async fn tick(ticker: &mut Option<Interval>) {
         Some(t) => {
             t.tick().await;
         }
+        None => std::future::pending().await,
+    }
+}
+
+/// Resolves when the gate says the connection must close.
+async fn closed(gate: Option<&Arc<Gate>>) {
+    match gate {
+        Some(g) => g.closed().cancelled().await,
         None => std::future::pending().await,
     }
 }
@@ -211,7 +222,12 @@ async fn pump<S>(
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    if let Some(error) = run(ws, settings, &in_tx, out_rx, done).await {
+    let gate = settings.gate.clone();
+    let fatal = run(ws, settings, &in_tx, out_rx, done).await;
+    if let Some(gate) = gate {
+        gate.release();
+    }
+    if let Some(error) = fatal {
         // Fails at once if the reader is gone.
         let _ = in_tx.send(Err(error)).await;
     }
@@ -237,6 +253,7 @@ where
         keepalive,
         send_timeout,
         written,
+        gate,
     } = settings;
     let limit = SendLimit::new(send_timeout, keepalive);
     let (mut sink, mut stream) = ws.split();
@@ -259,6 +276,8 @@ where
         // While closing, never wait for the reader: the user may be waiting
         // for the close to finish before reading.
         let readable = permit.is_some() || reader_gone || closing.is_some();
+        // Unauthenticated: the handshake deadline and eviction apply.
+        let unauthenticated = gate.as_ref().filter(|g| !g.is_open() && closing.is_none());
         tokio::select! {
             out = out_rx.recv(), if closing.is_none() => match out {
                 Some(text) => {
@@ -283,7 +302,13 @@ where
                 last_seen = Instant::now();
                 let item = match frame {
                     None => break None,
-                    Some(Ok(WsMessage::Text(text))) => decode_text(text.as_str()),
+                    Some(Ok(WsMessage::Text(text))) => {
+                        let item = decode_text(text.as_str());
+                        if let (Some(g), Ok(m)) = (&gate, &item) {
+                            g.received(m);
+                        }
+                        item
+                    }
                     Some(Ok(WsMessage::Binary(_))) => Err(RecvError::BinaryFrame),
                     Some(Ok(WsMessage::Close(_))) => {
                         // tungstenite queues the reply; keep reading until
@@ -295,6 +320,9 @@ where
                     Some(Err(
                         tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed,
                     )) => break None,
+                    Some(Err(_)) if gate.as_ref().is_some_and(|g| g.exhausted()) => {
+                        break gate.as_ref().map(|g| RecvError::TooLarge { max: g.limit() });
+                    }
                     Some(Err(e)) => break closing.is_none().then(|| map_ws_error(e)),
                 };
                 match permit.take() {
@@ -319,6 +347,20 @@ where
                 }
             },
             () = sleep_until(closing) => break None,
+            () = sleep_until(unauthenticated.map(|g| g.deadline())), if unauthenticated.is_some() => {
+                if gate.as_ref().is_some_and(|g| !g.is_open()) {
+                    break Some(RecvError::Io(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "the peer did not authenticate in time",
+                    )));
+                }
+            },
+            () = closed(gate.as_ref()) => {
+                break Some(RecvError::Io(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    "closed to make room for other connections",
+                )));
+            },
         }
     };
     drop(permit);
@@ -340,6 +382,8 @@ struct WsSink {
     done: Option<oneshot::Receiver<()>>,
     /// Messages handed to the pump so far.
     queued: Arc<AtomicU64>,
+    /// Server side: watches for the answer to `initialize`.
+    gate: Option<Arc<Gate>>,
 }
 
 impl Sink<Message> for WsSink {
@@ -356,6 +400,12 @@ impl Sink<Message> for WsSink {
                 len: text.len(),
                 max: MAX_MESSAGE_BYTES,
             });
+        }
+        if let Some(gate) = &self.gate
+            && !gate.sending(&item)
+        {
+            self.tx.close();
+            return Err(SendError::Closed);
         }
         self.tx.send_item(text).map_err(|_| SendError::Closed)?;
         self.queued.fetch_add(1, Ordering::SeqCst);

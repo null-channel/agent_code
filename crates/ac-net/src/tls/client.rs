@@ -54,6 +54,14 @@ impl ClientTls {
 }
 
 impl TlsClientOptions {
+    /// Whether anything here departs from the defaults (a pin, an extra
+    /// CA, no system roots): a sign the caller meant to use TLS.
+    pub fn expects_tls(&self) -> bool {
+        self.pinned_fingerprint.is_some()
+            || self.extra_ca_file.is_some()
+            || self.roots != TrustRoots::System
+    }
+
     pub(crate) fn build(&self) -> Result<ClientTls, TlsError> {
         let provider = provider();
         let builder = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))

@@ -76,6 +76,15 @@ pub async fn connect_ws(url: &str, options: &WsConnectOptions) -> Result<Connect
     let port = parsed
         .port_or_known_default()
         .ok_or_else(|| invalid(url, "no port"))?;
+    if !secure && options.tls.expects_tls() {
+        // The certificate settings show TLS was meant; going ahead would
+        // send the token in plaintext without checking anything.
+        return Err(invalid(
+            url,
+            "a certificate fingerprint, CA file or trust setting is given but the URL is \
+             ws:// (plaintext); use wss://",
+        ));
+    }
 
     let attempt = async {
         let tcp = match &host {

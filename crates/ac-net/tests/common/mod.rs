@@ -5,8 +5,11 @@ use std::time::Duration;
 
 use ac_net::{Connection, RecvError};
 use ac_protocol::framing::MAX_MESSAGE_BYTES;
-use ac_protocol::{Message, RpcId, RpcNotification, RpcRequest};
+use ac_protocol::{Message, RpcId, RpcNotification, RpcRequest, RpcResponse};
+use futures::{SinkExt, StreamExt};
 use serde_json::json;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 /// A small request.
 pub fn request(id: i64, method: &str) -> Message {
@@ -77,4 +80,41 @@ pub fn standard_messages() -> Vec<Message> {
         multibyte(200_000),
         max_message(),
     ]
+}
+
+/// A successful answer to `request`.
+pub fn ok_response(request: &Message) -> Message {
+    let Message::Request(r) = request else {
+        panic!("not a request: {request:?}");
+    };
+    RpcResponse::success(r.id.clone(), json!({})).into()
+}
+
+/// What a server does for a peer that authenticates: the client sends
+/// `initialize`, the server answers it with a result. A WebSocket server
+/// lifts its limits on unauthenticated peers at that answer.
+pub async fn authenticate(client: &mut Connection, server: &mut Connection) {
+    client.send(request(0, "initialize")).await.unwrap();
+    let init = next_ok(server).await;
+    assert_eq!(init.method(), Some("initialize"));
+    server.send(ok_response(&init)).await.unwrap();
+    assert!(matches!(next_ok(client).await, Message::Response(_)));
+}
+
+/// [`authenticate`] from a raw tungstenite client.
+pub async fn raw_authenticate<S>(raw: &mut WebSocketStream<S>, server: &mut Connection)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let text = serde_json::to_string(&request(0, "initialize")).unwrap();
+    raw.send(WsMessage::text(text)).await.unwrap();
+    let init = next_ok(server).await;
+    server.send(ok_response(&init)).await.unwrap();
+    loop {
+        match raw.next().await {
+            Some(Ok(WsMessage::Text(_))) => break,
+            Some(Ok(_)) => {}
+            other => panic!("expected the answer, got {other:?}"),
+        }
+    }
 }

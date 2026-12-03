@@ -11,6 +11,9 @@
 //! Concurrent calls with one key are serialised by a per-key lock, so two
 //! identical calls racing on two connections act once.
 //!
+//! Keys are at most [`MAX_KEY_BYTES`] long, and calls made before
+//! `initialize` are never recorded (see [`super`]).
+//!
 //! Exceptions: an `internal_error` is not remembered, so a retry may
 //! succeed. Results that carry a secret (`auth/token/create`,
 //! `auth/pair/start`, `auth/pair/redeem`) are remembered without it, because
@@ -26,6 +29,10 @@ use ac_store::{Idempotency, Recorded};
 use serde_json::{Value, json};
 
 use super::{Ctx, Reply, run};
+
+/// The longest `idempotency_key` accepted. Clients use 128-bit random
+/// keys (32 hex digits or a UUID).
+pub(crate) const MAX_KEY_BYTES: usize = 128;
 
 /// Per-key async locks.
 #[derive(Default)]
