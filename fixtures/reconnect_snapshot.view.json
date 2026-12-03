@@ -12,9 +12,9 @@
           "orphan_items": [],
           "requests": [
             {
-              "created_at": "2026-01-01T00:00:26.000Z",
+              "created_at": "2026-01-01T00:00:22.000Z",
               "id": "req_0001",
-              "item_id": "itm_0004",
+              "item_id": "itm_0003",
               "kind": "permission",
               "liveness": "live",
               "permission": {
@@ -219,15 +219,15 @@
             {
               "items": [
                 {
-                  "completed_at": "2026-01-01T00:00:21.000Z",
+                  "completed_at": "2026-01-01T00:00:20.000Z",
                   "content": [
                     {
                       "text": "script: permission\nClean the build directory",
                       "type": "text"
                     }
                   ],
-                  "created_at": "2026-01-01T00:00:20.000Z",
-                  "id": "itm_0003",
+                  "created_at": "2026-01-01T00:00:19.000Z",
+                  "id": "itm_0004",
                   "kind": "user_message",
                   "status": "completed",
                   "turn_id": "trn_0002"
@@ -241,8 +241,8 @@
                       "type": "terminal"
                     }
                   ],
-                  "created_at": "2026-01-01T00:00:25.000Z",
-                  "id": "itm_0004",
+                  "created_at": "2026-01-01T00:00:21.000Z",
+                  "id": "itm_0003",
                   "kind": "tool_call",
                   "locations": [],
                   "status": "in_progress",
@@ -297,9 +297,9 @@
         "orphan_items": [],
         "requests": [
           {
-            "created_at": "2026-01-01T00:00:26.000Z",
+            "created_at": "2026-01-01T00:00:22.000Z",
             "id": "req_0001",
-            "item_id": "itm_0004",
+            "item_id": "itm_0003",
             "kind": "permission",
             "liveness": "live",
             "permission": {
@@ -327,7 +327,7 @@
               "option_id": "allow",
               "type": "option"
             },
-            "resolved_at": "2026-01-01T00:00:27.000Z",
+            "resolved_at": "2026-01-01T00:00:23.000Z",
             "resolved_by": {
               "client": "agentcode.nvim",
               "kind": "editor"
@@ -513,21 +513,21 @@
           {
             "items": [
               {
-                "completed_at": "2026-01-01T00:00:21.000Z",
+                "completed_at": "2026-01-01T00:00:20.000Z",
                 "content": [
                   {
                     "text": "script: permission\nClean the build directory",
                     "type": "text"
                   }
                 ],
-                "created_at": "2026-01-01T00:00:20.000Z",
-                "id": "itm_0003",
+                "created_at": "2026-01-01T00:00:19.000Z",
+                "id": "itm_0004",
                 "kind": "user_message",
                 "status": "completed",
                 "turn_id": "trn_0002"
               },
               {
-                "completed_at": "2026-01-01T00:00:32.000Z",
+                "completed_at": "2026-01-01T00:00:28.000Z",
                 "content": [
                   {
                     "command": "rm -rf build",
@@ -537,8 +537,8 @@
                     "type": "terminal"
                   }
                 ],
-                "created_at": "2026-01-01T00:00:25.000Z",
-                "id": "itm_0004",
+                "created_at": "2026-01-01T00:00:21.000Z",
+                "id": "itm_0003",
                 "kind": "tool_call",
                 "locations": [],
                 "status": "completed",
@@ -550,8 +550,8 @@
                 "turn_id": "trn_0002"
               },
               {
-                "completed_at": "2026-01-01T00:00:39.000Z",
-                "created_at": "2026-01-01T00:00:34.000Z",
+                "completed_at": "2026-01-01T00:00:35.000Z",
+                "created_at": "2026-01-01T00:00:30.000Z",
                 "id": "itm_0005",
                 "kind": "agent_message",
                 "status": "completed",
@@ -560,7 +560,7 @@
               }
             ],
             "turn": {
-              "completed_at": "2026-01-01T00:00:41.000Z",
+              "completed_at": "2026-01-01T00:00:37.000Z",
               "id": "trn_0002",
               "index": 1,
               "model": "mock-small",

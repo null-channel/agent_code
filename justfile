@@ -31,10 +31,11 @@ check-ts: install
     pnpm -r run lint
     pnpm -r run test
 
-# Neovim plugin: StyLua format check and a headless load of the plugin.
+# Neovim plugin: StyLua format check, a headless load, and the plugin's own test suite.
 check-nvim: install
     pnpm exec stylua --config-path clients/nvim/stylua.toml --check clients/nvim scripts/nvim-smoke.lua
     nvim --headless -u NONE -l scripts/nvim-smoke.lua clients/nvim
+    clients/nvim/scripts/test
 
 # One Rust crate, for example `just check-crate ac-store`.
 check-crate name:

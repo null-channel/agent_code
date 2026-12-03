@@ -316,7 +316,8 @@ describe("session store: replies", () => {
     const after = runTranscript(t, true);
     expect(after.finals.get(key("a", SID))).toEqual(expected?.final);
 
-    // Move the request/respond reply to right after its request.
+    // Whatever order the transcript recorded, build both: the reply directly
+    // after its request, and the reply after the event it caused.
     const records = t.records.slice();
     const reqIndex = records.findIndex(
       (r) =>
@@ -331,15 +332,34 @@ describe("session store: replies", () => {
         r.client === req.client &&
         r.message.id === req.message.id,
     );
-    expect(replyIndex).toBeGreaterThan(reqIndex + 1);
-    const [reply] = records.splice(replyIndex, 1);
-    records.splice(reqIndex + 1, 0, reply as MessageRecord);
-    const before = runTranscript({ header: t.header, records }, true);
-    expect(before.finals.get(key("a", SID))).toEqual(expected?.final);
+    expect(replyIndex).toBeGreaterThan(reqIndex);
+    const reply = records[replyIndex] as MessageRecord;
+    const rest = records.filter((_, i) => i !== replyIndex);
+    const resolvedIndex = rest.findIndex(
+      (r, i) =>
+        i > reqIndex &&
+        r.type === "message" &&
+        r.dir === "to_client" &&
+        r.client === req.client &&
+        r.message.method === "event" &&
+        (r.message as { params?: { type?: string } }).params?.type === "request.resolved",
+    );
+    expect(resolvedIndex).toBeGreaterThan(reqIndex);
+    const replyFirst = rest.slice();
+    replyFirst.splice(reqIndex + 1, 0, reply);
+    const replyLast = rest.slice();
+    replyLast.splice(resolvedIndex + 1, 0, reply);
+    for (const order of [replyFirst, replyLast]) {
+      const ordered = runTranscript({ header: t.header, records: order }, true);
+      expect(ordered.finals.get(key("a", SID))).toEqual(expected?.final);
+    }
 
     // The early reply resolved the request before its event arrived.
     const store = new SessionStore(SID);
-    const run = runTranscript({ header: t.header, records: records.slice(0, reqIndex + 2) }, true);
+    const run = runTranscript(
+      { header: t.header, records: replyFirst.slice(0, reqIndex + 2) },
+      true,
+    );
     const view = (run.stores.get(key("a", SID)) as SessionStore).getSnapshot();
     expect(view.openRequests).toEqual([]);
     expect(store.applyReply("request/respond", { request: { id: "req_x" } })).toBe("unchanged");
