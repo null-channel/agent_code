@@ -151,7 +151,7 @@ exactly what its scopes list.
 | Scope | Allows |
 |-------|--------|
 | `read` | Listing and reading: sessions, projects, agents, diffs, usage. |
-| `operate` | Working: creating sessions, starting and interrupting turns, answering requests, reverting. |
+| `operate` | Working: creating sessions, starting and interrupting turns, answering requests, reverting. Checking a trusted project's own agents (`agentcode agents --project ... --probe`), which starts their programs, needs it as well as `read`. |
 | `admin` | Managing: tokens, pairing codes, the telemetry setting, trusting or untrusting a project ([chapter 10](10-project-trust.md)). |
 
 `token create` gives `read` and `operate` unless you name scopes with

@@ -166,7 +166,9 @@ agents. `--project` takes a directory inside a project, or a project id, and
 lists the agents as that project sees them: a trusted project's agents are
 added, and replace any of yours with the same id ([chapter 10](10-project-trust.md)).
 
-The state is `available`, `not installed`, `not signed in`, `error`, or
+The state is `available`, `not installed`, `not signed in`, `failing` (the
+check found a problem, for example the program started but never answered),
+or
 `not checked`, followed by the agent's own message when it is not available.
 The server checks its own agents when it starts (a project's agents only
 when asked); `--probe` checks them again now, which is
@@ -203,13 +205,15 @@ current directory):
 
 - `config` prints what trusting the project would load: its files, each
   agent with the command line it would run, each MCP server, what each
-  replaces, and a list of problems. It changes nothing. It needs a project
+  replaces, the project's permission rules (those that allow without asking
+  first), and a list of problems. It changes nothing. It needs a project
   that already holds `PATH`.
 - `trust` prints the same, asks `Trust this project? [y/N]`, and trusts the
   project on `y`. A directory no project holds is added first. `--yes` (`-y`)
   trusts without asking; without a terminal on standard input and without
-  `--yes` it refuses with exit status 3. It refuses, too, if the files
-  changed between showing them and your answer. It needs the `admin` scope.
+  `--yes` it refuses with exit status 3. It trusts exactly what it printed:
+  if any of the files changed after the preview was read, the server
+  refuses and nothing changes. It needs the `admin` scope.
 - `untrust` stops loading the project's own configuration. It needs the
   `admin` scope.
 

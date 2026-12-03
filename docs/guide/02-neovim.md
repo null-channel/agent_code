@@ -220,6 +220,25 @@ lists them per agent.
 The server keeps the session when you quit Neovim. Open it again later with
 `:AgentCode sessions`.
 
+## A project's own configuration
+
+A repository can carry agents, MCP servers and permission rules of its own
+in `.agentcode/`, which the server ignores until you trust the project
+([chapter 10](10-project-trust.md)). When the panel opens in such a project
+the plugin says so once, and the panel header shows
+`project config not trusted (:AgentCode project)`. It never asks by itself.
+
+| Command | Does |
+|---------|------|
+| `:AgentCode project` | Shows whether the project is trusted and everything trusting it would load. Asks nothing. |
+| `:AgentCode trust` | Shows the same and asks, No by default. After a yes it checks that what it showed has not changed before trusting. |
+| `:AgentCode untrust` | Asks, then stops trusting the project. |
+
+A trusted project's agents appear in the agent pickers marked `[project]`.
+The window does not list the project's `[permissions]` rules; read those
+with `agentcode projects config` before trusting a project that has them.
+`:help agentcode-trust` describes the window in full.
+
 ## Trying it with the scripted agent
 
 To try the plugin without a real agent, start Neovim with the mock driver in

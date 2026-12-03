@@ -11,7 +11,7 @@ configure model providers for the native agent, or change where things live.
 | `~/.config/agentcode/config.toml` | The server's configuration (this chapter). |
 | `~/.config/agentcode/agents/*.md` | Agent files ([chapter 5](05-agents.md)). |
 | `~/.config/agentcode/servers.toml` | Named remote servers, for clients ([chapter 7](07-remote.md)). It must be readable by you alone (mode 0600). |
-| `<project>/.agentcode/config.toml` | A project's own agents and MCP servers. Read only for a project you trust ([chapter 10](10-project-trust.md)). |
+| `<project>/.agentcode/config.toml` | A project's own agents, MCP servers and permission rules. Read only for a project you trust ([chapter 10](10-project-trust.md)). |
 | `<project>/.agentcode/agents/*.md` | A project's own agent files. Read only for a project you trust. |
 
 `~/.config` is `$XDG_CONFIG_HOME` when that is set to an absolute path.
@@ -24,11 +24,12 @@ A project's own files are never merged into your configuration. They are
 ignored until you trust the project with `agentcode projects trust`. For a
 trusted project the server reads them again whenever it works out that
 project's agents, so changes there apply without a restart, and only to
-sessions in that project. They may set `[agents.<id>]` and `[mcp.<name>]`
-tables and nothing else; a `[server]`, `[providers]`, `[drivers]` or any
-other table in them is ignored and reported. A mistake in a project's file
-never stops the server: the file is skipped and `agentcode projects config`
-says why. [Chapter 10](10-project-trust.md) covers all of this.
+sessions in that project. They may set `[agents.<id>]`, `[mcp.<name>]` and
+`[permissions]` tables and nothing else; a `[server]`, `[providers]`,
+`[drivers]` or any other table in them is ignored and reported. A mistake in
+a project's file never stops the server: the file (or the one table, agent
+or rule) is skipped and `agentcode projects config` says why.
+[Chapter 10](10-project-trust.md) covers all of this.
 
 A mistake in your own `config.toml` stops the server from starting, with a
 message naming the file and the key:
@@ -41,8 +42,8 @@ agentcode: /home/you/.config/agentcode/config.toml: `server.usage_time_zone`: `E
 When the server was being started in the background by a command, that
 command shows the same message, taken from the server's log.
 
-Unknown keys are errors in `[server]`, `[server.limits]`, `[usage]` and the
-`[mcp.*]` tables. Top-level tables agentcode does not use are ignored without
+Unknown keys are errors in `[server]`, `[server.limits]`, `[usage]`,
+`[permissions]` and the `[mcp.*]` tables. Top-level tables agentcode does not use are ignored without
 a warning, so check the spelling of table names (`[providers]`, not
 `[provider]`).
 
@@ -170,6 +171,32 @@ A trusted project's `.agentcode/config.toml` may define `[mcp.<name>]`
 tables too. They reach only sessions in that project, and a project server
 with the same name as one of yours replaces yours there
 ([chapter 10](10-project-trust.md)).
+
+## `[permissions]`
+
+Permission rules for the native agent: what it may do without asking, what
+it must ask about, and what it is refused.
+
+```toml
+[permissions]
+rules = [
+  { action = "execute", resource = "git diff*", effect = "allow" },
+  { action = "execute", resource = "git push*", effect = "deny" },
+  { action = "fetch",   resource = "https://docs.rs/*", effect = "allow" },
+]
+```
+
+| Key | Meaning |
+|-----|---------|
+| `rules` | A list of rules, each `{ action, resource, effect }` and nothing else. `action` is `read`, `edit`, `execute`, `fetch`, `mcp` or `task`; `resource` a pattern; `effect` `allow`, `ask` or `deny`. |
+
+Your rules apply to every native session, in every project. A `deny` among
+them cannot be overridden by an agent file. A malformed rule stops the server
+from starting, naming the rule. A trusted project's `.agentcode/config.toml`
+may carry the same table; its rules apply to that project's sessions and are
+checked after yours. Codex, Claude and ACP agents are not given these rules.
+[Chapter 5](05-agents.md#permission-rules) explains how rules are matched and
+in which order, with a complete example of this file and of a project's.
 
 ## `[providers.<name>]`
 

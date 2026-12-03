@@ -93,7 +93,7 @@ config dir     ok      /home/you/.config/agentcode (not created yet)
 data dir       ok      /home/you/.local/share/agentcode (not created yet)
 socket dir     ok      /run/user/1000/agentcode (not created yet)
 server         ok      the local server at /run/user/1000/agentcode/agentcode.sock is reachable (version 0.1.0)
-agent codex    ok      Codex (codex): installed and ready, version 0.144.4
+agent codex    ok      Codex (codex): available, version 0.144.4
 agent claude   warn    Claude (claude): not installed; Claude is not installed: no `claude` program on PATH. Install it as described at https://code.claude.com/docs/en/setup, or set `path` in the agent's settings.
 ```
 

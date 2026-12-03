@@ -11,7 +11,7 @@ Two facts explain many problems:
   `~/.config/agentcode/agents/`, or anything about an agent's installation,
   restart the server, or at least run `agentcode agents --probe`. (A trusted
   project's own `.agentcode/` files are the exception: they are read again
-  as they change.)
+  as they change. Your `[permissions]` rules are not: restart for those.)
 - **The server runs with the environment of whatever started it.** A server
   started by Neovim has Neovim's `PATH` and variables; one started by systemd
   has the `PATH` saved at `agentcode service install` and little else.
@@ -192,6 +192,72 @@ the command it suggests. The second comes from a network token without the
 `admin` scope: run the command on the server's machine, or with a token that
 has it.
 
+It also refuses when the files changed after it showed them:
+
+```
+agentcode: not trusting: the project's own configuration changed after it was shown; run `agentcode projects trust /home/you/code/proj` again to see it as it is now
+```
+
+Something (you, an editor saving, a `git pull`, a running agent) wrote to
+`.agentcode/` between the preview and your answer. Nothing was trusted. Run
+the command again and read the preview as it is now. In Neovim
+(`:AgentCode trust`) and the web UI the same happens: nothing is trusted and
+the new state is shown for you to review.
+
+## A project stopped being trusted by itself
+
+`agentcode projects` shows `TRUSTED` `no` for a project you trusted, its
+agents are gone, and the session shows a warning such as:
+
+```
+This turn changed project `proj`'s own agent configuration (.agentcode/), so the project is no longer trusted and the changed files are not loaded. To use them, review what it loads with `agentcode projects config /home/you/code/proj` and trust it with `agentcode projects trust /home/you/code/proj` (project/trust).
+```
+
+The server withdrew trust because the project's own configuration changed
+while a turn was running (or a turn was cut off before the server could
+check). This is deliberate: an agent that can write `.agentcode/` could
+otherwise give itself new commands or rules. It happens even when you made
+the edit yourself during the turn, since the server cannot tell who did.
+Review what the files define now with `agentcode projects config` and trust
+the project again if you are content
+([chapter 10](10-project-trust.md#when-the-configuration-changes-while-you-work)).
+
+A warning that the configuration `changed since this session's previous
+turn` is different: trust stays, and the changed files are loaded. It tells
+you to look at them.
+
+## The server will not start after adding permission rules
+
+```
+agentcode: /home/you/.config/agentcode/config.toml: `permissions.rules[0]`: rule 1 ({ action = "execute", effect = "forbid", resource = "rm *" }): unknown effect `forbid` (allow, ask or deny)
+```
+
+A rule in your own `[permissions]` table cannot be read, and a mistake in
+your `config.toml` stops the server. The message names the rule by its place
+(`rules[0]` is the first, `rule 1`) and says what is wrong. A rule takes
+exactly `action` (`read`, `edit`, `execute`, `fetch`, `mcp`, `task`),
+`resource` (a valid glob) and `effect` (`allow`, `ask`, `deny`)
+([chapter 5](05-agents.md#rules-in-configuration-files)). The same mistake
+in a project's file does not stop the server: that rule is left out and
+listed under `Problems` by `agentcode projects config`.
+
+## The native agent does not follow a rule
+
+- Rules in `config.toml` files and agent files apply only to the native
+  agent. Codex, Claude and ACP agents follow their own permission modes and
+  configuration.
+- A project's rules apply only while the project is trusted.
+- Your own rules are read when the server starts; restart it after editing
+  them. Any rule is read when a session's agent starts, so a session already
+  running keeps the rules it started with.
+- The last matching rule decides. A trusted project's `allow` comes after
+  your rules, and an agent file's rules after both; only a `deny` of yours
+  or of the project's that is the last of those to match cannot be
+  overridden ([chapter 5](05-agents.md#the-order-rules-are-checked-in)).
+- Writes to `.git`, `.agentcode`, `AGENTS.md` and your configuration ask in
+  every mode but `full_access`, whatever an agent file or a project allows
+  ([chapter 5](05-agents.md#paths-that-always-ask)).
+
 ## A session stopped after its project was untrusted
 
 ```
@@ -260,11 +326,11 @@ agentcode: invalid params: no model: set `model` (provider/model) in the agent s
 
 Add `model: provider/model` to the file's front matter.
 
-`agentcode doctor` may show such an agent as ready but add a note, even when
+`agentcode doctor` may show such an agent as available but add a note, even when
 the file has a `model`:
 
 ```
-agent tidy     ok      Tidy (native): installed and ready, version 0.1.0; no default model: set `model` in the agent settings
+agent tidy     ok      Tidy (native): available, version 0.1.0; no default model: set `model` in the agent settings
 ```
 
 The note can be ignored: sessions use the file's model.
