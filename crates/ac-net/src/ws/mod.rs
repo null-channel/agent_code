@@ -1,13 +1,19 @@
 //! The WebSocket transport: one JSON-RPC message per text frame at `/ws`.
 
+mod admission;
 mod client;
+mod gate;
 mod pump;
 mod server;
 
 use std::time::Duration;
 
 pub use client::{WsConnectOptions, connect_ws};
-pub use server::{DEFAULT_MAX_CONNECTIONS, HEALTHZ_PATH, WS_PATH, WsListener, WsServerConfig};
+pub use server::{
+    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_UNAUTHENTICATED,
+    DEFAULT_MAX_UNAUTHENTICATED_PER_SOURCE, DEFAULT_UNAUTHENTICATED_BYTES, HEALTHZ_PATH, WS_PATH,
+    WsListener, WsServerConfig,
+};
 
 /// The default limit on how long one outgoing frame may wait for the peer
 /// to take it ([`WsServerConfig::send_timeout`],

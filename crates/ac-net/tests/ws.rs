@@ -1,5 +1,6 @@
 //! WebSocket transport: round trips, /healthz and fallback, Origin policy,
-//! bind policy, TLS and pinning, framing errors, keepalive, close.
+//! bind policy, TLS and pinning, framing errors, keepalive, close. The
+//! limits on unauthenticated peers are in `ws_preauth.rs`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -31,13 +32,16 @@ fn plain_url(listener: &WsListener) -> String {
     format!("ws://{}", listener.local_addr())
 }
 
+/// Connects and authenticates (see [`authenticate`]).
 async fn connect(
     listener: &mut WsListener,
     url: &str,
     options: &WsConnectOptions,
 ) -> (Connection, Connection) {
     let (client, server) = tokio::join!(connect_ws(url, options), listener.accept());
-    (server.unwrap(), client.unwrap())
+    let (mut server, mut client) = (server.unwrap(), client.unwrap());
+    authenticate(&mut client, &mut server).await;
+    (server, client)
 }
 
 /// A raw HTTP/1.1 GET; returns the whole response.
@@ -309,6 +313,7 @@ async fn oversize_messages_are_refused_both_ways() {
     let (raw, server) = tokio::join!(raw_client(addr), listener.accept());
     let mut raw = raw;
     let mut server = server.unwrap();
+    raw_authenticate(&mut raw, &mut server).await;
     let text = serde_json::to_string(&oversize_message()).unwrap();
     let _ = raw.send(WsMessage::text(text)).await;
     match next(&mut server).await {
@@ -658,7 +663,8 @@ async fn upgrade_is_refused_when_the_accept_queue_is_full() {
     round_trip(&mut late, &mut server, &[request(1, "late")]).await;
 }
 
-/// No more than `max_connections` connections are served at once; a slot
+/// No more than `max_connections` authenticated connections are served at
+/// once: one more that authenticates is closed instead of answered. A slot
 /// frees when a WebSocket ends.
 #[tokio::test]
 async fn connection_cap_is_enforced() {
@@ -673,10 +679,16 @@ async fn connection_cap_is_enforced() {
     };
     let (server_a, mut client_a) = connect(&mut listener, &url, &quiet).await;
     let (mut server_b, mut client_b) = connect(&mut listener, &url, &quiet).await;
+    let (third, server) = tokio::join!(connect_ws(&url, &quiet), listener.accept());
+    let (mut third, mut server) = (third.unwrap(), server.unwrap());
+    third.send(request(0, "initialize")).await.unwrap();
+    let init = next_ok(&mut server).await;
+    let answer = server.send(ok_response(&init)).await;
     assert!(
-        connect_ws(&url, &quiet).await.is_err(),
-        "a third connection was served"
+        matches!(answer, Err(SendError::Closed)),
+        "a third connection was served: {answer:?}"
     );
+    assert!(next(&mut third).await.is_none_or(|r| r.is_err()));
     // The two connections still work.
     round_trip(&mut client_b, &mut server_b, &[request(1, "alive")]).await;
 
@@ -686,13 +698,17 @@ async fn connection_cap_is_enforced() {
     drop(client_a);
     let mut admitted = None;
     for _ in 0..100 {
-        if let Ok(conn) = connect_ws(&url, &quiet).await {
-            admitted = Some(conn);
+        let (client, server) = tokio::join!(connect_ws(&url, &quiet), listener.accept());
+        let (mut client, mut server) = (client.unwrap(), server.unwrap());
+        client.send(request(0, "initialize")).await.unwrap();
+        let init = next_ok(&mut server).await;
+        if server.send(ok_response(&init)).await.is_ok() {
+            next_ok(&mut client).await;
+            admitted = Some((client, server));
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let mut client_c = admitted.expect("the freed slot was never reused");
-    let mut server_c = listener.accept().await.unwrap();
+    let (mut client_c, mut server_c) = admitted.expect("the freed slot was never reused");
     round_trip(&mut client_c, &mut server_c, &[request(2, "third")]).await;
 }

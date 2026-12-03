@@ -7,7 +7,10 @@
 //!
 //! This crate moves messages. It does not interpret methods, check tokens or
 //! know about sessions: the server reads [`PeerInfo`] and decides what a
-//! connection must prove.
+//! connection must prove. The one exception is the WebSocket listener's
+//! limits on unauthenticated peers: it watches for the server's successful
+//! answer to `initialize` to know when to lift them (see
+//! [`WsServerConfig::unauthenticated_bytes`]).
 //!
 //! Every transport produces the same [`Connection`]: a [`futures::Stream`] of
 //! incoming [`Message`]s with typed [`RecvError`]s and a [`futures::Sink`]
@@ -60,6 +63,7 @@ pub use tls::{
 };
 pub use unix::{UnixListener, connect_unix};
 pub use ws::{
-    DEFAULT_MAX_CONNECTIONS, DEFAULT_SEND_TIMEOUT, HEALTHZ_PATH, Keepalive, WS_PATH,
-    WsConnectOptions, WsListener, WsServerConfig, connect_ws,
+    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_UNAUTHENTICATED,
+    DEFAULT_MAX_UNAUTHENTICATED_PER_SOURCE, DEFAULT_SEND_TIMEOUT, DEFAULT_UNAUTHENTICATED_BYTES,
+    HEALTHZ_PATH, Keepalive, WS_PATH, WsConnectOptions, WsListener, WsServerConfig, connect_ws,
 };

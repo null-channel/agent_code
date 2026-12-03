@@ -1,5 +1,10 @@
 //! The WebSocket listener: `/ws` upgrades, `/healthz`, a fallback service
 //! for everything else, the Origin allowlist, TLS and the bind policy.
+//!
+//! Connections are admitted to two pools (see [`super::admission`]):
+//! unauthenticated ones (every TCP connection until its WebSocket's
+//! `initialize` succeeds, plain HTTP included) and authenticated ones. An
+//! unauthenticated WebSocket is held to small limits ([`super::gate`]).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -17,12 +22,14 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::sync::{Mutex, mpsc};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
+use super::admission::{Admission, Pending};
+use super::gate::{Gate, Metered};
 use super::pump::{spawn_connection, ws_config};
 use super::{DEFAULT_SEND_TIMEOUT, Keepalive};
 use crate::connection::Connection;
@@ -45,11 +52,32 @@ const ACCEPT_QUEUE: usize = 32;
 /// The default for [`WsServerConfig::max_connections`].
 pub const DEFAULT_MAX_CONNECTIONS: usize = 256;
 
+/// The default for [`WsServerConfig::max_unauthenticated`].
+pub const DEFAULT_MAX_UNAUTHENTICATED: usize = 64;
+
+/// The default for [`WsServerConfig::max_unauthenticated_per_source`].
+pub const DEFAULT_MAX_UNAUTHENTICATED_PER_SOURCE: usize = 16;
+
+/// The default for [`WsServerConfig::handshake_timeout`].
+pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The default for [`WsServerConfig::unauthenticated_bytes`]: room for an
+/// `auth/pair/redeem` and an `initialize` many times over.
+pub const DEFAULT_UNAUTHENTICATED_BYTES: usize = 64 * 1024;
+
 /// The longest a client may take to finish the TLS handshake.
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The longest a client may take to send its request headers.
 const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a plain HTTP connection (one that does not upgrade) is served
+/// before it is asked to close; it then has [`HTTP_GRACE`] to finish the
+/// response in progress. A browser opens a new one when it needs to.
+const HTTP_LIFETIME: Duration = Duration::from_secs(60);
+
+/// See [`HTTP_LIFETIME`].
+const HTTP_GRACE: Duration = Duration::from_secs(15);
 
 /// How a [`WsListener`] serves.
 #[derive(Debug, Clone)]
@@ -68,11 +96,34 @@ pub struct WsServerConfig {
     /// Serves every path other than `/ws` and `/healthz` (the web UI).
     /// `None` answers 404.
     pub fallback: Option<Router>,
-    /// The most TCP connections served at once, counting both plain HTTP
-    /// connections and upgraded WebSockets until they end. A connection
-    /// over the cap is closed as soon as it is accepted. Zero is raised to
-    /// one. Default [`DEFAULT_MAX_CONNECTIONS`].
+    /// The most authenticated WebSockets served at once: those whose
+    /// `initialize` succeeded. A connection that authenticates when they
+    /// are all taken is closed instead of being answered. Unauthenticated
+    /// connections never count here. Zero is raised to one. Default
+    /// [`DEFAULT_MAX_CONNECTIONS`].
     pub max_connections: usize,
+    /// The most unauthenticated connections at once: every TCP connection
+    /// from the moment it is accepted (TLS handshake, plain HTTP requests,
+    /// a WebSocket before its `initialize` succeeds). When they are all
+    /// taken, a new connection closes the oldest one of the source holding
+    /// the most rather than being refused. Zero is raised to one. Default
+    /// [`DEFAULT_MAX_UNAUTHENTICATED`].
+    pub max_unauthenticated: usize,
+    /// The most unauthenticated connections one source address (an IPv6
+    /// /64) may hold; a new one closes that source's oldest. Loopback peers
+    /// share one address and are limited only by
+    /// [`Self::max_unauthenticated`]. Default
+    /// [`DEFAULT_MAX_UNAUTHENTICATED_PER_SOURCE`].
+    pub max_unauthenticated_per_source: usize,
+    /// How long after its TCP connection was accepted a WebSocket must
+    /// have completed `initialize`; it is closed otherwise. Default
+    /// [`DEFAULT_HANDSHAKE_TIMEOUT`].
+    pub handshake_timeout: Duration,
+    /// How many bytes an unauthenticated WebSocket may send in total,
+    /// frames and headers included. A peer that sends more is closed with
+    /// [`crate::RecvError::TooLarge`]. Default
+    /// [`DEFAULT_UNAUTHENTICATED_BYTES`].
+    pub unauthenticated_bytes: usize,
     /// The longest one outgoing frame (a message, a ping or the Close
     /// frame) may wait for the peer to take it, whether or not keepalive is
     /// on. A peer that stops reading ends the connection after this long
@@ -83,7 +134,7 @@ pub struct WsServerConfig {
 
 impl WsServerConfig {
     /// Plaintext, the default Origin policy, default keepalive, send
-    /// timeout and connection cap, no fallback.
+    /// timeout, connection caps and handshake limits, no fallback.
     pub fn new(addr: SocketAddr) -> Self {
         Self {
             addr,
@@ -93,6 +144,10 @@ impl WsServerConfig {
             keepalive: Some(Keepalive::default()),
             fallback: None,
             max_connections: DEFAULT_MAX_CONNECTIONS,
+            max_unauthenticated: DEFAULT_MAX_UNAUTHENTICATED,
+            max_unauthenticated_per_source: DEFAULT_MAX_UNAUTHENTICATED_PER_SOURCE,
+            handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
+            unauthenticated_bytes: DEFAULT_UNAUTHENTICATED_BYTES,
             send_timeout: DEFAULT_SEND_TIMEOUT,
         }
     }
@@ -113,6 +168,8 @@ struct AppState {
     origins: Arc<OriginPolicy>,
     keepalive: Option<Keepalive>,
     send_timeout: Duration,
+    handshake_timeout: Duration,
+    unauthenticated_bytes: usize,
     conns: mpsc::Sender<Connection>,
 }
 
@@ -121,9 +178,10 @@ struct AppState {
 struct ConnMeta {
     remote: SocketAddr,
     tls: bool,
-    /// This TCP connection's place under the connection cap. An upgrade
-    /// takes it so that it lives as long as the WebSocket.
-    slot: Arc<Mutex<Option<OwnedSemaphorePermit>>>,
+    /// This TCP connection's place in the unauthenticated pool. An
+    /// upgrade takes it so that it lives as long as the WebSocket (until
+    /// it authenticates).
+    slot: Arc<Mutex<Option<Pending>>>,
 }
 
 impl WsListener {
@@ -141,6 +199,8 @@ impl WsListener {
             origins: Arc::new(config.origins),
             keepalive: config.keepalive,
             send_timeout: config.send_timeout,
+            handshake_timeout: config.handshake_timeout,
+            unauthenticated_bytes: config.unauthenticated_bytes,
             conns: tx,
         };
         let mut router = Router::new()
@@ -152,8 +212,12 @@ impl WsListener {
         }
         let tls = config.tls.is_some();
         let acceptor = config.tls.map(|t| t.acceptor());
-        let slots = Arc::new(Semaphore::new(config.max_connections.max(1)));
-        let task = tokio::spawn(accept_loop(listener, acceptor, router, slots));
+        let admission = Admission::new(
+            config.max_unauthenticated,
+            config.max_unauthenticated_per_source,
+            config.max_connections,
+        );
+        let task = tokio::spawn(accept_loop(listener, acceptor, router, admission));
         Ok(Self {
             local_addr,
             tls,
@@ -189,7 +253,7 @@ async fn accept_loop(
     listener: TcpListener,
     acceptor: Option<tokio_rustls::TlsAcceptor>,
     router: Router,
-    slots: Arc<Semaphore>,
+    admission: Arc<Admission>,
 ) {
     loop {
         let (tcp, remote) = match listener.accept().await {
@@ -201,11 +265,8 @@ async fn accept_loop(
                 continue;
             }
         };
-        let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
-            tracing::warn!(%remote, "connection limit reached; closing new connection");
-            drop(tcp);
-            continue;
-        };
+        let slot = admission.admit(remote);
+        let evicted = slot.evicted();
         let _ = tcp.set_nodelay(true);
         let meta = ConnMeta {
             remote,
@@ -215,14 +276,28 @@ async fn accept_loop(
         let service = router.clone().layer(Extension(meta));
         let acceptor = acceptor.clone();
         tokio::spawn(async move {
-            match acceptor {
-                None => serve_http(tcp, service).await,
-                Some(acceptor) => {
-                    match tokio::time::timeout(TLS_HANDSHAKE_TIMEOUT, acceptor.accept(tcp)).await {
-                        Ok(Ok(stream)) => serve_http(stream, service).await,
-                        Ok(Err(error)) => tracing::debug!(%remote, %error, "TLS handshake failed"),
-                        Err(_) => tracing::debug!(%remote, "TLS handshake timed out"),
+            let serve = async {
+                match acceptor {
+                    None => serve_http(tcp, service).await,
+                    Some(acceptor) => {
+                        match tokio::time::timeout(TLS_HANDSHAKE_TIMEOUT, acceptor.accept(tcp))
+                            .await
+                        {
+                            Ok(Ok(stream)) => serve_http(stream, service).await,
+                            Ok(Err(error)) => {
+                                tracing::debug!(%remote, %error, "TLS handshake failed");
+                            }
+                            Err(_) => tracing::debug!(%remote, "TLS handshake timed out"),
+                        }
                     }
+                }
+            };
+            // Closed to make room: drop the connection in whatever phase
+            // (an upgraded WebSocket watches the same signal).
+            tokio::select! {
+                () = serve => {}
+                () = evicted.cancelled() => {
+                    tracing::debug!(%remote, "closed an unauthenticated connection to make room");
                 }
             }
         });
@@ -233,12 +308,24 @@ async fn serve_http<I>(io: I, service: Router)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let result = hyper::server::conn::http1::Builder::new()
+    let conn = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(HEADER_TIMEOUT)
         .serve_connection(TokioIo::new(io), TowerToHyperService::new(service))
-        .with_upgrades()
-        .await;
+        .with_upgrades();
+    tokio::pin!(conn);
+    // An upgrade ends this future at once; a connection that stays plain
+    // HTTP is asked to close after its lifetime, then dropped.
+    let result = match tokio::time::timeout(HTTP_LIFETIME, conn.as_mut()).await {
+        Ok(r) => r,
+        Err(_) => {
+            conn.as_mut().graceful_shutdown();
+            match tokio::time::timeout(HTTP_GRACE, conn.as_mut()).await {
+                Ok(r) => r,
+                Err(_) => return,
+            }
+        }
+    };
     if let Err(error) = result {
         tracing::debug!(%error, "HTTP connection ended with an error");
     }
@@ -317,7 +404,10 @@ async fn upgrade(
         tracing::warn!(remote = %meta.remote, "accept queue full; refusing WebSocket upgrade");
         return reject(StatusCode::SERVICE_UNAVAILABLE, "server busy");
     };
-    let slot = meta.slot.lock().await.take();
+    let Some(slot) = meta.slot.lock().await.take() else {
+        return reject(StatusCode::SERVICE_UNAVAILABLE, "server busy");
+    };
+    let gate = Gate::new(slot, state.unauthenticated_bytes, state.handshake_timeout);
     let on_upgrade = hyper::upgrade::on(&mut request);
 
     let mut peer = PeerInfo::new(TransportKind::WebSocket);
@@ -333,12 +423,12 @@ async fn upgrade(
             }
         };
         let ws = WebSocketStream::from_raw_socket(
-            TokioIo::new(upgraded),
+            Metered::new(TokioIo::new(upgraded), Arc::clone(&gate)),
             Role::Server,
             Some(ws_config()),
         )
         .await;
-        let conn = spawn_connection(ws, peer, state.keepalive, state.send_timeout, slot);
+        let conn = spawn_connection(ws, peer, state.keepalive, state.send_timeout, Some(gate));
         // If the listener is gone the connection is dropped, which closes it.
         queued.send(conn);
     });
