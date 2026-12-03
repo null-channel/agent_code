@@ -37,7 +37,13 @@ on stdin and stdout, one message per line. Types come from
 - `session/close` on an unknown or closed session is `{}`. After close the
   emitter drops everything.
 - `driver/shutdown` first lets calls still in flight finish (up to 5 s), then closes
-  every session and answers. End of input does the same without an answer.
+  every session, then calls the driver's `shutdown`, and answers. End of input does
+  the same without an answer. A `session/open` still running then is closed as soon
+  as it completes and answers `invalid_state`; closing waits for it.
+- An event larger than the message limit is dropped on the wire, so
+  `requestOpened` refuses a request over `MAX_EVENT_PAYLOAD_BYTES`. `shortenText`
+  and `fitJson` fit text and JSON to a byte budget, keeping head and tail and
+  saying in the text how much is left out.
 - A message over `MAX_MESSAGE_BYTES` is refused (incoming) or dropped with a log
   line (an outgoing event).
 
