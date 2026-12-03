@@ -111,6 +111,12 @@ class LinkTransport implements Transport {
         (error: unknown) => {
           this.queue = [];
           this.emitClose({ by: "remote", reason: errorText(error) });
+          // The shell may still hold the link (a refused message leaves it open): close it,
+          // or the server keeps a connection nobody reads.
+          if (this.id === id) {
+            this.id = null;
+            this.host.invoke("link_close", { id }).catch(() => {});
+          }
         },
       )
       .finally(() => {

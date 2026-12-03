@@ -75,6 +75,7 @@ function SshServers({ ctx }: { readonly ctx: DesktopContext }) {
             placeholder="user@devbox"
             onChange={(e) => setDestination(e.target.value)}
             aria-invalid={error !== null}
+            aria-describedby={error !== null ? "desktop-ssh-error" : undefined}
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-muted">
@@ -86,7 +87,7 @@ function SshServers({ ctx }: { readonly ctx: DesktopContext }) {
         </button>
       </form>
       {error !== null ? (
-        <p role="alert" className="text-sm text-danger">
+        <p id="desktop-ssh-error" role="alert" className="text-sm text-danger">
           {error}
         </p>
       ) : null}

@@ -137,6 +137,25 @@ describe("link transport", () => {
     expect(closes[0]?.reason).toBe("the connection is closed");
   });
 
+  it("a refused message closes the shell's link too, so the server is not left connected", async () => {
+    const { host, links, bridge } = setup();
+    const t = await linkConnector(host, { kind: "local" })();
+    const link = links[0] as FakeLink;
+    const serverClosed: unknown[] = [];
+    link.server.onClose((i) => serverClosed.push(i));
+    const closes: { by: string; reason: string }[] = [];
+    t.onClose((i) => closes.push(i));
+    t.send("[1, 2]"); // not a JSON-RPC object: the shell refuses the batch
+    await waitFor(() => closes.length === 1 && serverClosed.length === 1);
+    expect(closes[0]?.reason).toBe("not a JSON-RPC message");
+    expect(host.callsOf("link_close")).toEqual([{ id: link.id }]);
+    expect(bridge.open.size).toBe(0);
+    // Closing the transport afterwards does not close the link a second time.
+    t.close();
+    await settle();
+    expect(host.callsOf("link_close")).toHaveLength(1);
+  });
+
   it("a target that cannot be reached rejects the connect with the shell's reason", async () => {
     const host = new FakeHost();
     host.on("link_open", () => {

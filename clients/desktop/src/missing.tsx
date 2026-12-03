@@ -43,8 +43,11 @@ export function MissingBinary({
         </ul>
         <p className="mt-1 text-sm">then restart the app.</p>
         <p className="mt-2 text-xs text-muted">
-          An app started from the desktop may not see the PATH your shell sets up; a program in{" "}
-          <code className="font-mono">/usr/local/bin</code> is found either way.
+          An app started from the desktop may not see the PATH your shell sets up (on macOS it sees
+          only the system directories, and <code className="font-mono">cargo install</code> puts the
+          program in <code className="font-mono">~/.cargo/bin</code>). If{" "}
+          <code className="font-mono">agentcode</code> works in a terminal but is not found here,
+          start the app from that terminal, or link the program into one of the places listed above.
         </p>
       </div>
       <p className="text-sm text-muted">The local server: {reason}</p>
