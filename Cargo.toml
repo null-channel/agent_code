@@ -82,6 +82,13 @@ subtle = "2.6.1"
 # CLI.
 clap = { version = "4.6.10", features = ["derive"] }
 
+# Child processes: process groups and signals without unsafe code.
+nix = "0.32.0"
+process-wrap = "11.0.0"
+
+# Operating-system randomness for secrets.
+getrandom = "0.4.3"
+
 # Tests.
 insta = "1.49.0"
 pretty_assertions = "1.4.1"

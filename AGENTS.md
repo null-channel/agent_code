@@ -121,8 +121,11 @@ your report. The TypeScript tool versions come from the `catalog:` in
    memory. For Codex, ACP and the Agent SDK, use the pinned versions and the
    documentation links in agents.md.
 10. Everything here is Apache-2.0. Manifests say so, and a dependency must
-    have a licence that can ship under it: MIT, BSD, ISC, Apache-2.0, Zlib,
-    Unicode, or MPL-2.0 used as a library. No GPL, AGPL, LGPL or SSPL code.
+    have a licence that can ship under it: MIT, MIT-0, BSD, 0BSD, ISC,
+    Apache-2.0, Zlib, Unicode, Unlicense, or MPL-2.0 used as a library. No
+    GPL, AGPL, LGPL or SSPL code. One exception: the Claude driver depends on
+    `@anthropic-ai/claude-agent-sdk`, which is under Anthropic's own terms; it
+    stays an ordinary npm dependency and is never vendored or bundled.
 11. No hosted-service code in this repository: no telemetry receiver, no
     relay.
 12. The Claude bridge follows the six rules in architecture.md, section 11,
@@ -145,6 +148,22 @@ How the tooling enforces some of these:
   `#![allow(clippy::unwrap_used, clippy::expect_used)]` at the top of the file.
 - `unsafe` code is forbidden workspace-wide. If you believe you need it, say
   so in your report instead.
+
+Two things that pass in your own crate and then fail in the full build:
+
+- **Never rely on JSON object key order.** When the whole workspace is built
+  together, `serde_json` keeps keys in insertion order; when one crate is
+  built alone it sorts them. `just check-crate` runs the second, `just check`
+  the first. Wherever order matters (a hash or digest, a snapshot, a generated
+  file, anything a cache keys on), sort the keys yourself, and make sure your
+  tests pass both ways.
+- **Cargo features are unified across the workspace.** A feature another crate
+  turns on for a shared dependency is on for you too in the full build. Do not
+  write code or tests that only work with a dependency's default features.
+
+To stop a child process, stop its whole process group: a harness or a shell
+starts children of its own, and killing only the process you spawned leaves
+them running. `nix` and `process-wrap` are pinned in the workspace for this.
 
 ## Commands
 

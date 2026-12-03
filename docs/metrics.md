@@ -126,17 +126,19 @@ The same four are in desktop settings and in `:AgentCode telemetry`.
   "day": "2026-11-29",
   "version": "0.1.0",
   "os": "linux", "arch": "x86_64",
-  "clients": {"editor": 1, "desktop": 1, "web": 0, "cli": 0},
-  "sessions_started": {"claude": 3, "codex": 5, "acp": 0, "native": 2, "ext": 0},
-  "turns_completed":  {"claude": 21, "codex": 40, "acp": 0, "native": 9, "ext": 0},
-  "turns_failed":     {"claude": 0, "codex": 1, "acp": 0, "native": 0, "ext": 0},
+  "clients": {"editor": 1, "desktop": 1, "web": 0, "cli": 0, "other": 0},
+  "sessions_started": {"claude": 3, "codex": 5, "acp": 0, "native": 2, "ext": 0, "other": 0},
+  "turns_completed":  {"claude": 21, "codex": 40, "acp": 0, "native": 9, "ext": 0, "other": 0},
+  "turns_failed":     {"claude": 0, "codex": 1, "acp": 0, "native": 0, "ext": 0, "other": 0},
   "features": {"worktree_sessions": 2, "reverts": 1, "forks": 0, "remote_clients": 0},
   "errors": {"driver_crash": 0, "sync_lost": 2, "db_busy": 0}
 }
 ```
 
-Counts are keyed by driver kind only. Names of custom agents, ACP commands,
-models from custom providers and MCP servers are never included.
+Counts are keyed by the built-in driver kinds only. Anything else, such as a
+driver kind someone added, is counted under `other`, so a custom name can
+never appear. Names of custom agents, ACP commands, models from custom
+providers and MCP servers are never included.
 
 ### 2.4 What it can never contain
 
@@ -150,9 +152,9 @@ This is enforced by construction, not by review:
 - A test walks the struct's generated JSON Schema and fails if any field is a
   free-form string. Strings are allowed only as closed enums or one of three
   fixed formats: install id, date, version.
-- `docs/telemetry-fields.md` is generated from the struct's doc comments and
-  checked for drift in CI, so the public list of fields cannot fall behind the
-  code.
+- `crates/ac-telemetry/telemetry-fields.md` is generated from the struct's doc
+  comments, and a test fails when it is stale, so the public list of fields
+  cannot fall behind the code.
 - The collector has no access to session content. It reads counters that
   other crates increment through a narrow `Counter` enum.
 
