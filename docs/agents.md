@@ -447,6 +447,21 @@ person trusts the project:
   number and size.
 - When trust is revoked, the project's agents disappear at once. A session
   created on one can finish a running turn and then cannot start another.
+- Trust also covers the harness's own project files: a driver is told whether
+  the session's project is trusted, and the Claude driver loads only your
+  user-level Claude Code settings in an untrusted project (no project hooks,
+  permissions, MCP servers or `CLAUDE.md`).
+- If a turn changes the project's own configuration, the server suspends the
+  project's trust and says so in the session. The changed files are not
+  loaded until you review them and trust the project again.
+
+What trust does not do: it is not a sandbox. It decides whether a repository's
+files may define agents and commands before you have looked at them. An agent
+you are already running with permission to run commands acts as you: it could
+edit your own configuration, or run `agentcode projects trust` itself. A
+process an agent leaves running can change files after its turn has ended,
+which the server cannot tell from you editing them. The limits on a running
+agent are its permission mode and rules, not project trust.
 
 ```markdown
 ---

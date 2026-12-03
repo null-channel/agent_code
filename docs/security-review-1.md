@@ -29,6 +29,11 @@ seven branches are merged.
 | SEC-C-3 escape sequences in terminal output | closed | |
 | SEC-C-4 newline faking a choice list | closed | |
 
+Since this review, a project's own configuration (`.agentcode/`) is loaded
+once a person trusts the project; statements below that it is never loaded
+describe the tree as it was reviewed. That feature had its own security
+reviews, recorded in the commits that added it.
+
 Not yet reviewed: the desktop shell, the native agent loop end to end against
 a real model provider, and anything on macOS (case-insensitive file systems
 matter for the protected-directory checks).
