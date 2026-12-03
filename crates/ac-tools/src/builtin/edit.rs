@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::diff::{diff_block, unified_text};
 use super::parse;
-use crate::context::{Action, ToolContext};
+use crate::context::{Action, Check, ToolContext};
 use crate::paths::resolve_and_permit;
 use crate::result::ToolResult;
 use crate::tool::{Tool, ToolSpec};
@@ -75,6 +75,18 @@ impl Tool for EditTool {
             Err(r) => return r,
         };
         let display = resolved.display.as_str();
+        // Editing reads the file: its matches and the diff the model gets
+        // reveal content, so the read rules apply too.
+        let readable = cx
+            .rules()
+            .await
+            .check(Action::Read, &resolved.path.to_string_lossy());
+        if readable == Check::Deny {
+            return ToolResult::error(format!(
+                "Permission denied: the read rules do not allow reading {display}, which \
+                 editing needs. Replace the whole file with `write` if writing it is allowed."
+            ));
+        }
         match tokio::fs::metadata(&resolved.path).await {
             Ok(m) if !m.is_file() => {
                 return ToolResult::error(format!("{display} is not a regular file."));
@@ -114,10 +126,16 @@ impl Tool for EditTool {
             .find(input.old_string.as_str())
             .map(|at| old[..at].matches('\n').count() as u32 + 1);
         let block = diff_block(display, &old, &new);
-        let model = format!(
-            "Edited {display}: replaced {count} occurrence{}.\n{}",
-            if count == 1 { "" } else { "s" },
+        // A file the rules would ask before reading: the model gets no
+        // surrounding lines.
+        let shown = if readable == Check::Allow {
             unified_text(&block)
+        } else {
+            ""
+        };
+        let model = format!(
+            "Edited {display}: replaced {count} occurrence{}.\n{shown}",
+            if count == 1 { "" } else { "s" },
         );
         ToolResult::new(vec![block], model).with_location(display, line)
     }

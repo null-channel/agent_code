@@ -12,8 +12,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::glob::{show, walker};
 use super::parse;
-use crate::context::{Action, ToolContext};
-use crate::paths::resolve_and_permit;
+use crate::context::ToolContext;
+use crate::paths::Visible;
 use crate::result::ToolResult;
 use crate::tool::{Tool, ToolSpec};
 
@@ -57,6 +57,8 @@ struct Search {
     max: usize,
     max_file_bytes: u64,
     max_line_chars: usize,
+    /// The read rules, applied to every file.
+    visible: Visible,
 }
 
 #[async_trait]
@@ -67,8 +69,9 @@ impl Tool for GrepTool {
             description: "Search file contents with a regular expression (Rust regex syntax). \
                           Searches `path` (a directory or one file; default: the workspace \
                           root), skipping files excluded by .gitignore and .ignore and binary \
-                          files. Returns `path:line:text` for each matching line, or only \
-                          the file paths with `files_only`."
+                          files, and files the read permission rules do not let it read. \
+                          Returns `path:line:text` for each matching line, or only the file \
+                          paths with `files_only`."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -112,7 +115,7 @@ impl Tool for GrepTool {
             Err(e) => return ToolResult::error(format!("Invalid include glob: {e}")),
         };
         let target_in = input.path.as_deref().unwrap_or(".");
-        let target = match resolve_and_permit(cx, Action::Read, target_in, "Search").await {
+        let (target, visible) = match Visible::permit_root(cx, target_in, "Search").await {
             Ok(r) => r,
             Err(r) => return r,
         };
@@ -130,6 +133,7 @@ impl Tool for GrepTool {
             max: input.max_matches.unwrap_or(self.default_max_matches),
             max_file_bytes: self.max_file_bytes,
             max_line_chars: self.max_line_chars,
+            visible,
         };
         let cancel = cx.cancellation();
         let path = target.path.clone();
@@ -172,6 +176,9 @@ fn run_search(
         if let Some(m) = &s.include
             && !path.file_name().is_some_and(|n| m.is_match(n))
         {
+            continue;
+        }
+        if !s.visible.shows(path) {
             continue;
         }
         if entry.metadata().map(|m| m.len()).unwrap_or(0) > s.max_file_bytes {

@@ -527,3 +527,74 @@ async fn grep_outside_workspace_is_refused() {
     assert!(r.is_error());
     assert!(r.model_text().contains("outside the workspace"));
 }
+
+// ---- read rules per file (security review SEC-B-4) ----
+
+fn with_secrets() -> TestCx {
+    let mut cx = TestCx::new();
+    cx.read_denied = vec!["secrets".to_owned()];
+    cx.write("secrets/prod.key", "PROD_SECRET=hunter2\n");
+    cx.write("src/main.rs", "// SECRET handling\n");
+    cx
+}
+
+#[tokio::test]
+async fn grep_skips_files_the_read_rules_deny() {
+    let cx = with_secrets();
+    for input in [
+        json!({"pattern": "SECRET"}),
+        json!({"pattern": "."}),
+        json!({"pattern": ".", "files_only": true}),
+        json!({"pattern": "hunter2", "path": "."}),
+    ] {
+        let r = run(&cx, "grep", input.clone()).await;
+        let t = r.model_text();
+        assert!(
+            !t.contains("PROD_SECRET") && !t.contains("prod.key"),
+            "{input}: {t}"
+        );
+    }
+    let t = run(&cx, "grep", json!({"pattern": "SECRET"}))
+        .await
+        .model_text();
+    assert!(t.contains("src/main.rs:1:"), "{t}");
+    // Naming the file or its directory is the read itself: denied.
+    let r = run(&cx, "grep", json!({"pattern": ".", "path": "secrets"})).await;
+    assert!(r.is_error());
+}
+
+#[tokio::test]
+async fn glob_skips_files_the_read_rules_deny() {
+    let cx = with_secrets();
+    let t = run(&cx, "glob", json!({"pattern": "**/*"}))
+        .await
+        .model_text();
+    assert!(!t.contains("prod.key"), "{t}");
+    assert!(t.contains("src/main.rs"), "{t}");
+}
+
+#[tokio::test]
+async fn edit_needs_the_read_rules_too() {
+    let cx = with_secrets();
+    let input = json!({"path": "secrets/prod.key", "old_string": "PROD", "new_string": "X"});
+    let r = run(&cx, "edit", input).await;
+    assert!(r.is_error());
+    assert!(!r.model_text().contains("hunter2"), "{}", r.model_text());
+    assert_eq!(cx.read("secrets/prod.key"), "PROD_SECRET=hunter2\n");
+}
+
+#[tokio::test]
+async fn search_skips_git_directories_in_any_case() {
+    let cx = TestCx::new();
+    cx.write(".GIT/config", "token=abc\n");
+    cx.write(".git/config", "token=abc\n");
+    cx.write("a.txt", "token=abc\n");
+    let t = run(&cx, "grep", json!({"pattern": "token"}))
+        .await
+        .model_text();
+    assert_eq!(t.trim(), "a.txt:1:token=abc");
+    let t = run(&cx, "glob", json!({"pattern": "**/*"}))
+        .await
+        .model_text();
+    assert_eq!(t.trim(), "a.txt");
+}

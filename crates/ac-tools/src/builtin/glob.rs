@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::parse;
-use crate::context::{Action, ToolContext};
-use crate::paths::resolve_and_permit;
+use crate::context::ToolContext;
+use crate::paths::Visible;
 use crate::result::ToolResult;
 use crate::tool::{Tool, ToolSpec};
 
@@ -43,7 +43,7 @@ pub(super) fn walker(dir: &Path) -> ignore::WalkBuilder {
         .require_git(false)
         .follow_links(false)
         .sort_by_file_name(|a, b| a.cmp(b))
-        .filter_entry(|e| e.file_name() != ".git");
+        .filter_entry(|e| !e.file_name().eq_ignore_ascii_case(".git"));
     b
 }
 
@@ -63,7 +63,8 @@ impl Tool for GlobTool {
             description: format!(
                 "Find files whose path matches a glob pattern such as `**/*.rs` or \
                  `src/**/mod.rs`, relative to `path` (default: the workspace root). Files \
-                 excluded by .gitignore and .ignore are skipped. Returns at most {} paths, \
+                 excluded by .gitignore and .ignore, and files the read permission rules \
+                 do not let it read, are skipped. Returns at most {} paths, \
                  sorted.",
                 self.max_results
             ),
@@ -94,7 +95,7 @@ impl Tool for GlobTool {
             Err(r) => return r,
         };
         let dir_in = input.path.as_deref().unwrap_or(".");
-        let dir = match resolve_and_permit(cx, Action::Read, dir_in, "Search").await {
+        let (dir, visible) = match Visible::permit_root(cx, dir_in, "Search").await {
             Ok(r) => r,
             Err(r) => return r,
         };
@@ -116,7 +117,7 @@ impl Tool for GlobTool {
         let max = self.max_results;
         let search_dir = dir.path.clone();
         let found = tokio::task::spawn_blocking(move || {
-            collect(&search_dir, &matcher, max, &cancel).map(|(paths, more)| {
+            collect(&search_dir, &matcher, &visible, max, &cancel).map(|(paths, more)| {
                 let shown: Vec<String> = paths.iter().map(|p| show(&root, p)).collect();
                 (shown, more)
             })
@@ -144,6 +145,7 @@ impl Tool for GlobTool {
 fn collect(
     dir: &Path,
     matcher: &globset::GlobMatcher,
+    visible: &Visible,
     max: usize,
     cancel: &CancellationToken,
 ) -> Option<(Vec<PathBuf>, bool)> {
@@ -160,7 +162,7 @@ fn collect(
         let Ok(rel) = entry.path().strip_prefix(dir) else {
             continue;
         };
-        if matcher.is_match(rel) {
+        if matcher.is_match(rel) && visible.shows(entry.path()) {
             if out.len() >= max {
                 more = true;
                 break;

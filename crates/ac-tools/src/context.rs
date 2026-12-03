@@ -7,6 +7,7 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
@@ -60,6 +61,10 @@ pub struct PermissionAsk {
     /// is [`Permission::Allow`]; a rule engine should not allow these by
     /// default.
     pub outside_workspace: bool,
+    /// For `fetch`: true when the URL's host is, or resolves to, a
+    /// loopback, link-local, private-range or cloud metadata address. A rule
+    /// engine should refuse such a fetch unless a rule names that host.
+    pub private_network: bool,
     /// A one-line description for a person, for example
     /// ``Run `cargo test` ``.
     pub title: String,
@@ -90,6 +95,25 @@ impl Permission {
     }
 }
 
+/// What the rules say about an action without asking anyone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    /// Allowed without asking.
+    Allow,
+    /// A person would be asked.
+    Ask,
+    /// Refused.
+    Deny,
+}
+
+/// A non-interactive view of the rules, for tools that touch many
+/// resources in one call (search and listing check every file).
+pub trait RuleCheck: Send + Sync {
+    /// The decision for `action` on `resource` (an absolute path for
+    /// `read` and `edit`), without asking anyone.
+    fn check(&self, action: Action, resource: &str) -> Check;
+}
+
 /// What a tool can use while it runs. One per tool call.
 #[async_trait]
 pub trait ToolContext: Send + Sync {
@@ -98,6 +122,10 @@ pub trait ToolContext: Send + Sync {
 
     /// Ask whether the tool may take an action. May wait for a person.
     async fn permit(&self, ask: PermissionAsk) -> Permission;
+
+    /// The rules as they stand now, to check many resources without asking
+    /// (see [`RuleCheck`]).
+    async fn rules(&self) -> Arc<dyn RuleCheck>;
 
     /// Stream a chunk of output while the tool runs (for a `terminal` block,
     /// the `output` delta channel). The final result carries the full,

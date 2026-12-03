@@ -44,7 +44,7 @@ pub mod shorten;
 mod tool;
 mod validate;
 
-pub use context::{Action, Permission, PermissionAsk, ToolContext};
+pub use context::{Action, Check, Permission, PermissionAsk, RuleCheck, ToolContext};
 pub use error::{McpError, RegistryError};
 pub use registry::ToolRegistry;
 pub use result::{ModelPart, OutputLimits, ToolOutcome, ToolResult};

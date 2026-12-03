@@ -6,8 +6,9 @@
 //! and refuse a path outside the workspace unless the answer is allow.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
-use crate::context::{Action, Permission, PermissionAsk, ToolContext};
+use crate::context::{Action, Check, Permission, PermissionAsk, RuleCheck, ToolContext};
 use crate::result::ToolResult;
 
 /// A path after resolution.
@@ -135,6 +136,7 @@ pub async fn resolve_and_permit(
         action,
         resource: resolved.path.to_string_lossy().into_owned(),
         outside_workspace: resolved.outside,
+        private_network: false,
         title: format!("{verb} {}", resolved.display),
     };
     match cx.permit(ask).await {
@@ -156,6 +158,55 @@ fn denied(resolved: &ResolvedPath, reason: Option<String>) -> ToolResult {
         msg.push_str(&format!(" Reason: {r}"));
     }
     ToolResult::error(msg)
+}
+
+/// Which files a search or listing may reveal (names or contents): every
+/// file is checked against the read rules on its own. A file the rules deny
+/// is never shown. A file the rules would ask about is shown only when the
+/// search root itself was one the rules asked about and a person allowed;
+/// otherwise only files the rules allow without asking are shown.
+#[derive(Clone)]
+pub struct Visible {
+    rules: Arc<dyn RuleCheck>,
+    approved_root: bool,
+}
+
+impl std::fmt::Debug for Visible {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Visible")
+            .field("approved_root", &self.approved_root)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Visible {
+    /// Resolves the search root, asks permission to read it, and returns it
+    /// with the per-file filter.
+    pub async fn permit_root(
+        cx: &dyn ToolContext,
+        input: &str,
+        verb: &str,
+    ) -> Result<(ResolvedPath, Self), ToolResult> {
+        let rules = cx.rules().await;
+        let root = resolve_and_permit(cx, Action::Read, input, verb).await?;
+        let approved_root = rules.check(Action::Read, &root.path.to_string_lossy()) != Check::Allow;
+        Ok((
+            root,
+            Self {
+                rules,
+                approved_root,
+            },
+        ))
+    }
+
+    /// Whether `path` (absolute, as the walker found it) may be shown.
+    pub fn shows(&self, path: &Path) -> bool {
+        match self.rules.check(Action::Read, &path.to_string_lossy()) {
+            Check::Allow => true,
+            Check::Ask => self.approved_root,
+            Check::Deny => false,
+        }
+    }
 }
 
 /// The text for a permission denial that is not about a path.

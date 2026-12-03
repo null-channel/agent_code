@@ -234,3 +234,45 @@ async fn bad_urls_are_rejected() {
     assert!(r.is_error());
     assert!(cx.asks().is_empty());
 }
+
+// ---- private addresses (security review SEC-B-5) ----
+
+#[tokio::test]
+async fn private_hosts_are_marked_and_refused_by_the_rules() {
+    let s = serve().await;
+    let mut cx = TestCx::new();
+    cx.refuse_private = true;
+    let r = fetch(&cx, format!("http://{}/text", s.addr)).await;
+    assert!(r.is_error());
+    assert!(
+        r.model_text().contains("Permission denied"),
+        "{}",
+        r.model_text()
+    );
+    assert_eq!(s.hits.load(Ordering::SeqCst), 0);
+    for url in [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://localhost:9/",
+        "http://[::1]:9/",
+        "http://0x7f000001:9/",
+    ] {
+        let r = fetch(&cx, url.to_owned()).await;
+        assert!(r.is_error(), "{url}");
+    }
+    assert!(
+        cx.asks().iter().all(|a| a.private_network),
+        "{:?}",
+        cx.asks()
+    );
+}
+
+#[tokio::test]
+async fn every_redirect_hop_is_marked() {
+    let s = serve().await;
+    let cx = TestCx::new();
+    let r = fetch(&cx, format!("http://{}/redirect", s.addr)).await;
+    assert_eq!(r.outcome, ToolOutcome::Success, "{}", r.model_text());
+    let asks = cx.asks();
+    assert_eq!(asks.len(), 2);
+    assert!(asks.iter().all(|a| a.private_network));
+}
