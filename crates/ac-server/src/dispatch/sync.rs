@@ -11,7 +11,7 @@ use ac_store::{ImageData, PageCursor, Window};
 
 use super::{Ctx, Reply, ok};
 use crate::actor::{Command, Subscriber};
-use crate::fit::ENVELOPE_RESERVE;
+use crate::fit::{self, ENVELOPE_RESERVE, FitLimits};
 use crate::hub;
 
 pub(super) async fn subscribe(
@@ -82,7 +82,9 @@ pub(super) async fn item(ctx: &mut Ctx<'_>, p: SessionItemParams) -> Result<Repl
             reply,
         })
         .await?;
-        return ok(SessionItemResult { item });
+        return ok(SessionItemResult {
+            item: fit::for_item_response(item, item_limits(ctx)),
+        });
     }
     let (sid, iid) = (p.session_id, p.item_id);
     let item = ctx
@@ -90,5 +92,15 @@ pub(super) async fn item(ctx: &mut Ctx<'_>, p: SessionItemParams) -> Result<Repl
         .db
         .rpc(move |s| async move { s.session_item(sid, iid).await })
         .await?;
-    ok(SessionItemResult { item })
+    ok(SessionItemResult {
+        item: fit::for_item_response(item, item_limits(ctx)),
+    })
+}
+
+fn item_limits(ctx: &Ctx<'_>) -> FitLimits {
+    let l = &ctx.shared.config.limits;
+    FitLimits {
+        tool: l.tool_content_bytes,
+        text: l.item_text_bytes,
+    }
 }

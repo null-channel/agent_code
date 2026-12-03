@@ -166,6 +166,10 @@ pub(crate) struct Actor {
     stop: bool,
     /// Answered once the driver session is closed.
     shutdown: Vec<oneshot::Sender<()>>,
+    /// A turn found running when the actor loaded, failed when the actor
+    /// starts running (not in `load`: two racing loads must not both repair
+    /// it, and only the installed actor runs).
+    orphan: Option<Turn>,
 }
 
 impl Actor {
@@ -240,7 +244,14 @@ impl Actor {
                 .collect()
         };
         let error = session.error.clone();
-        let mut actor = Actor {
+        // A turn left running without a live actor (the actor died): failed
+        // the way a restart would, once this actor runs.
+        let orphan = turns
+            .iter()
+            .rev()
+            .find(|t| t.status == ac_protocol::model::TurnStatus::Running)
+            .cloned();
+        let actor = Actor {
             agent: shared.agents.get(&session.agent_id),
             shared: shared.clone(),
             sid: sid.clone(),
@@ -267,16 +278,8 @@ impl Actor {
             error,
             stop: false,
             shutdown: Vec::new(),
+            orphan,
         };
-        if let Some(t) = turns
-            .into_iter()
-            .rev()
-            .find(|t| t.status == ac_protocol::model::TurnStatus::Running)
-        {
-            // A turn left running without a live actor (the actor died):
-            // fail it the way a restart would.
-            actor.repair_orphan_turn(t).await;
-        }
         Ok((actor, tx))
     }
 
@@ -314,6 +317,7 @@ impl Actor {
             error: None,
             stop: false,
             shutdown: Vec::new(),
+            orphan: None,
         };
         (actor, tx)
     }
@@ -333,6 +337,9 @@ impl Actor {
 
     /// The actor's main loop.
     pub(crate) async fn run(mut self) {
+        if let Some(t) = self.orphan.take() {
+            self.repair_orphan_turn(t).await;
+        }
         loop {
             let idle = self.idle();
             let idle_timeout = self.shared.config.limits.idle_timeout;
@@ -362,6 +369,17 @@ impl Actor {
         }
         if let Some(link) = self.driver.take() {
             link.close(self.timeout()).await;
+        }
+        // A turn still running when the actor stops (server shutdown) ends
+        // here as interrupted, so the store is left consistent.
+        if self.turn.is_some() {
+            self.finish_turn(
+                ac_protocol::model::StopReason::Interrupted,
+                None,
+                Some("the server stopped during this turn".to_owned()),
+                false,
+            )
+            .await;
         }
         for reply in self.shutdown.drain(..) {
             let _ = reply.send(());

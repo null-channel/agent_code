@@ -35,7 +35,12 @@ impl Actor {
         let mut items: Vec<Item> = self
             .items
             .values()
-            .map(|i| fit::for_wire(i, limits))
+            .map(|i| {
+                let mut i = fit::for_wire(i, limits);
+                // Bounds the whole item, not only each text or block.
+                fit::fit_to(&mut i, limits, share as u64);
+                i
+            })
             .collect();
         items.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
         items

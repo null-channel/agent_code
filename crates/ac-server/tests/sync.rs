@@ -401,3 +401,55 @@ async fn huge_items_stay_under_the_limits() {
         ac_protocol::ErrorCode::INVALID_PARAMS
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn session_item_for_a_huge_item_in_progress_stays_under_the_frame_limit() {
+    let ts = TestServer::start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &s.id, None).await;
+    // A 2 MiB prompt, then 18 MiB of output (nine times the conversation
+    // history), still in progress, while a request holds the turn.
+    let big = "y".repeat(2 * 1024 * 1024);
+    run_turn(&mut c, &s.id, &big).await;
+    let stream = serde_json::json!({"op": "stream", "item_id": "c", "channel": "output",
+        "text": "{history}", "chunk": 1024 * 1024});
+    let mut steps = vec![serde_json::json!(
+        {"op": "start", "item": {"id": "c", "kind": "tool_call",
+            "tool": {"name": "bash", "kind": "execute"},
+            "content": [{"type": "terminal", "command": "yes", "output": ""}]}})];
+    steps.extend(std::iter::repeat_n(stream, 9));
+    steps.push(serde_json::json!(
+        {"op": "request",
+         "request": {"id": "p1", "liveness": "live", "kind": "permission",
+                     "permission": {"title": "Go on?", "options": [
+                       {"id": "allow", "label": "Allow", "kind": "allow_once"}]}}}));
+    let script = serde_json::json!({ "steps": steps });
+    start(&mut c, &s.id, &format!("script-json:{script}")).await;
+    let events = c.until("request.opened").await.unwrap();
+    let item_id = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::ItemStarted(d) if matches!(d.item.body, ItemBody::ToolCall(_)) => {
+                Some(d.item.id.clone())
+            }
+            _ => None,
+        })
+        .unwrap();
+    let id = c
+        .send(
+            "session/item",
+            serde_json::to_value(SessionItemParams {
+                session_id: s.id.clone(),
+                item_id,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let v = c.response(&id).await.expect("a result, not an error");
+    assert!(serde_json::to_vec(&v).unwrap().len() < ac_protocol::framing::MAX_MESSAGE_BYTES);
+    let output = v["item"]["content"][0]["output"].as_str().unwrap();
+    assert!(output.contains("yyyy") && output.contains("omitted"));
+    assert_eq!(v["item"]["content"][0]["truncated"], true);
+}

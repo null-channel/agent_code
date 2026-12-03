@@ -264,16 +264,34 @@ fn try_merge(queue: &mut VecDeque<Entry>, sid: &SessionId, e: &Event) -> bool {
                     Entry::Session(ev) if item_of(ev) == Some(&u.item_id) => Some(ev),
                     _ => None,
                 });
-            if let Some(ev) = last
-                && matches!(
-                    ev.payload,
-                    EventPayload::ItemDelta(_) | EventPayload::ItemUpdated(_)
-                )
-            {
-                **ev = e.clone();
-                return true;
+            let Some(ev) = last else { return false };
+            match &mut ev.payload {
+                // A complete body covers a queued delta or update.
+                EventPayload::ItemDelta(_) | EventPayload::ItemUpdated(_)
+                    if u.patch.body.is_some() =>
+                {
+                    let keep_status = match &ev.payload {
+                        EventPayload::ItemUpdated(q) => q.patch.status.clone(),
+                        _ => None,
+                    };
+                    **ev = e.clone();
+                    if let EventPayload::ItemUpdated(n) = &mut ev.payload
+                        && n.patch.status.is_none()
+                    {
+                        n.patch.status = keep_status;
+                    }
+                    true
+                }
+                // A status-only update folds into a queued update; it must
+                // not replace a delta (the delta's text would be lost).
+                EventPayload::ItemUpdated(q) => {
+                    if u.patch.status.is_some() {
+                        q.patch.status = u.patch.status.clone();
+                    }
+                    true
+                }
+                _ => false,
             }
-            false
         }
         EventPayload::UsageUpdated(u) => {
             let found = queue.iter_mut().rev().find_map(|en| match en {
@@ -364,6 +382,57 @@ mod tests {
             out.push_session_event(&delta(&sid, &item, "e")),
             Pushed::Queued
         );
+    }
+
+    fn update(sid: &SessionId, item: &ItemId, body: Option<&str>, status: bool) -> Event {
+        use ac_protocol::model::{AgentMessageItem, ItemBody, ItemPatch, ItemStatus};
+        Event::ephemeral(
+            sid.clone(),
+            Timestamp::now(),
+            EventPayload::ItemUpdated(ac_protocol::events::ItemUpdatedData {
+                item_id: item.clone(),
+                patch: ItemPatch {
+                    status: status.then_some(ItemStatus::InProgress),
+                    body: body
+                        .map(|t| ItemBody::AgentMessage(AgentMessageItem { text: t.to_owned() })),
+                },
+            }),
+        )
+    }
+
+    fn drain(out: &Outbound) -> Vec<serde_json::Value> {
+        std::iter::from_fn(|| out.try_recv())
+            .map(|m| match m {
+                Message::Notification(n) => n.params.unwrap(),
+                _ => serde_json::Value::Null,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_status_only_update_never_replaces_queued_text() {
+        let out = Outbound::new(2, Arc::new(NoopObserver));
+        let sid = SessionId::generate();
+        let item = ItemId::generate();
+        let other = ItemId::generate();
+        out.push_session_event(&delta(&sid, &other, "x"));
+        out.push_session_event(&delta(&sid, &item, "kept"));
+        // Full: a status-only update cannot fold into the delta.
+        let r = out.push_session_event(&update(&sid, &item, None, true));
+        assert_eq!(r, Pushed::Lost, "losing sync is fine; dropping text is not");
+
+        let out = Outbound::new(2, Arc::new(NoopObserver));
+        out.push_session_event(&delta(&sid, &other, "x"));
+        out.push_session_event(&update(&sid, &item, Some("full body"), false));
+        // A status-only update keeps the queued body.
+        assert_eq!(
+            out.push_session_event(&update(&sid, &item, None, true)),
+            Pushed::Queued
+        );
+        let events = drain(&out);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1]["data"]["patch"]["body"]["text"], "full body");
+        assert_eq!(events[1]["data"]["patch"]["status"], "in_progress");
     }
 
     #[test]

@@ -111,6 +111,48 @@ async fn restart_repairs_sessions_left_mid_turn() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn shutdown_mid_turn_leaves_the_store_consistent() {
+    let ts = TestServer::start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    start(&mut c, &s.id, "script: interrupt").await;
+    ts.server.shutdown().await;
+    assert_eq!(ts.server.live_sessions(), 0);
+    // Read straight from the store: no turn is left running.
+    let turns = ts.server.store().session_turns(s.id.clone()).await.unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].status, TurnStatus::Interrupted);
+    let got = ts
+        .server
+        .store()
+        .session(s.id.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.status, SessionStatus::Idle);
+
+    // Two clients racing to bring the session back see one history.
+    let mut d = ts.client().await.unwrap();
+    let (a, b) = tokio::join!(
+        subscribe(&mut c, &s.id, Some(0)),
+        subscribe(&mut d, &s.id, Some(0))
+    );
+    for r in [a, b] {
+        let SessionSubscribeResult::Replay(r) = r else {
+            panic!("expected a replay")
+        };
+        let ended = r
+            .events
+            .iter()
+            .filter(|e| e.event_type() == "turn.completed")
+            .count();
+        assert_eq!(ended, 1);
+    }
+    let events = run_turn(&mut c, &s.id, "again").await;
+    assert_eq!(turn_completed(&events).index, 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn idle_actors_stop_and_come_back() {
     let limits = Limits {
         idle_timeout: Duration::from_secs(5),

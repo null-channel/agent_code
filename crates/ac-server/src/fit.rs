@@ -141,6 +141,21 @@ pub(crate) fn for_wire(item: &Item, limits: FitLimits) -> Item {
     out
 }
 
+/// An item for `session/item`: complete when it fits in one message;
+/// otherwise image data is left out first, then content is shortened, so
+/// the response never exceeds the frame limit.
+pub(crate) fn for_item_response(mut item: Item, limits: FitLimits) -> Item {
+    if json_len(&item) <= MAX_ITEM_BYTES {
+        return item;
+    }
+    item.elide_image_data();
+    if json_len(&item) <= MAX_ITEM_BYTES {
+        return item;
+    }
+    fit_to(&mut item, limits, MAX_ITEM_BYTES);
+    item
+}
+
 /// Splits delta text into pieces of at most `max` bytes at character
 /// boundaries.
 pub(crate) fn split_text(text: &str, max: usize) -> Vec<&str> {
