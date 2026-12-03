@@ -212,6 +212,78 @@ async fn symlink_escape_is_refused() {
     );
 }
 
+/// A dangling symlink inside the workspace whose target is outside: writing
+/// through it would create the target, so it counts as outside.
+#[cfg(unix)]
+#[tokio::test]
+async fn dangling_symlink_escape_is_refused() {
+    let cx = TestCx::new();
+    let other = tempfile::tempdir().unwrap();
+    let target = other.path().join("created.txt");
+    std::os::unix::fs::symlink(&target, cx.dir.path().join("dangling")).unwrap();
+    let r = run(&cx, "write", json!({"path": "dangling", "content": "x"})).await;
+    assert!(r.is_error(), "{}", r.model_text());
+    assert!(!target.exists());
+    assert!(cx.asks()[0].outside_workspace);
+
+    // A relative dangling link through a dangling directory link.
+    std::os::unix::fs::symlink(other.path().join("d"), cx.dir.path().join("dlink")).unwrap();
+    std::os::unix::fs::symlink("dlink/f.txt", cx.dir.path().join("rel")).unwrap();
+    let r = run(&cx, "write", json!({"path": "rel", "content": "x"})).await;
+    assert!(r.is_error(), "{}", r.model_text());
+    assert!(!other.path().join("d").exists());
+
+    // A symlink loop is an error, not a hang or an inside path.
+    std::os::unix::fs::symlink("loop2", cx.dir.path().join("loop1")).unwrap();
+    std::os::unix::fs::symlink("loop1", cx.dir.path().join("loop2")).unwrap();
+    let r = run(&cx, "write", json!({"path": "loop1", "content": "x"})).await;
+    assert!(r.is_error(), "{}", r.model_text());
+
+    // A dangling link that stays inside is still inside.
+    std::os::unix::fs::symlink("inside.txt", cx.dir.path().join("ok")).unwrap();
+    let r = run(&cx, "write", json!({"path": "ok", "content": "y"})).await;
+    assert!(!r.is_error(), "{}", r.model_text());
+    assert_eq!(cx.read("inside.txt"), "y");
+}
+
+/// Reading or editing a FIFO would block a thread forever.
+#[cfg(unix)]
+#[tokio::test]
+async fn special_files_are_refused() {
+    let cx = TestCx::new();
+    let fifo = cx.dir.path().join("fifo");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let r = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        run(&cx, "read", json!({"path": "fifo"})),
+    )
+    .await
+    .expect("read of a FIFO hung");
+    assert!(r.is_error(), "{}", r.model_text());
+    let r = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        run(
+            &cx,
+            "edit",
+            json!({"path": "fifo", "old_string": "a", "new_string": "b"}),
+        ),
+    )
+    .await
+    .expect("edit of a FIFO hung");
+    assert!(r.is_error(), "{}", r.model_text());
+    let r = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        run(&cx, "write", json!({"path": "fifo", "content": "x"})),
+    )
+    .await
+    .expect("write to a FIFO hung");
+    assert!(r.is_error(), "{}", r.model_text());
+}
+
 #[tokio::test]
 async fn escape_is_allowed_when_permission_allows() {
     let cx = TestCx::with_policy(Policy::AllowAll);

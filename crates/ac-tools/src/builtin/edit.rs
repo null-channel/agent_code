@@ -75,6 +75,13 @@ impl Tool for EditTool {
             Err(r) => return r,
         };
         let display = resolved.display.as_str();
+        match tokio::fs::metadata(&resolved.path).await {
+            Ok(m) if !m.is_file() => {
+                return ToolResult::error(format!("{display} is not a regular file."));
+            }
+            Ok(_) => {}
+            Err(e) => return ToolResult::error(format!("Cannot read {display}: {e}")),
+        }
         let bytes = match tokio::fs::read(&resolved.path).await {
             Ok(b) => b,
             Err(e) => return ToolResult::error(format!("Cannot read {display}: {e}")),

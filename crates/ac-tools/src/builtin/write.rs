@@ -65,6 +65,9 @@ impl Tool for WriteTool {
             Ok(m) if m.is_dir() => {
                 return ToolResult::error(format!("{display} is a directory."));
             }
+            Ok(m) if !m.is_file() => {
+                return ToolResult::error(format!("{display} is not a regular file."));
+            }
             Ok(_) => match tokio::fs::read(&resolved.path).await {
                 Ok(b) => Some(String::from_utf8_lossy(&b).into_owned()),
                 Err(e) => return ToolResult::error(format!("Cannot read {display}: {e}")),

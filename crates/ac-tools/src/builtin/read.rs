@@ -108,6 +108,12 @@ impl Tool for ReadTool {
                 resolved.display
             ));
         }
+        if !meta.is_file() {
+            return ToolResult::error(format!(
+                "{} is not a regular file and was not read.",
+                resolved.display
+            ));
+        }
         if let Some(media_type) = image_type(&resolved.path) {
             return self
                 .read_image(&resolved.path, &resolved.display, media_type, meta.len())

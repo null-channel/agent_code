@@ -22,8 +22,8 @@ pub struct ResolvedPath {
     pub outside: bool,
 }
 
-/// Resolve `input` against `root`. Fails only on an empty path or an
-/// unreadable root.
+/// Resolve `input` against `root`. Fails on an empty path, an unreadable
+/// root or a symlink loop.
 pub fn resolve(root: &Path, input: &str) -> Result<ResolvedPath, String> {
     if input.is_empty() {
         return Err("The path is empty.".to_owned());
@@ -35,7 +35,7 @@ pub fn resolve(root: &Path, input: &str) -> Result<ResolvedPath, String> {
     } else {
         root.join(input)
     };
-    let path = canonicalize_existing(&normalize(&joined));
+    let path = canonicalize_existing(&normalize(&joined))?;
     let outside = !path.starts_with(&root);
     let display = match path.strip_prefix(&root) {
         Ok(rel) if !outside => {
@@ -66,28 +66,60 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// Most symlinks followed while resolving one path (Linux's own limit).
+const MAX_LINKS: usize = 40;
+
 /// Canonicalise the longest existing ancestor and append the rest, so
 /// symlinks in the existing part are followed even for a file that does not
-/// exist yet.
-fn canonicalize_existing(path: &Path) -> PathBuf {
+/// exist yet. A dangling symlink in the rest is followed too: writing
+/// through it would create its target, so the target is what counts. Fails
+/// on a symlink loop.
+fn canonicalize_existing(path: &Path) -> Result<PathBuf, String> {
+    let mut links = 0usize;
+    resolve_links(path, &mut links)
+}
+
+fn resolve_links(path: &Path, links: &mut usize) -> Result<PathBuf, String> {
     let mut existing = path.to_path_buf();
     let mut rest: Vec<std::ffi::OsString> = Vec::new();
-    loop {
+    let mut out = loop {
         if let Ok(canon) = std::fs::canonicalize(&existing) {
-            let mut out = canon;
-            for part in rest.iter().rev() {
-                out.push(part);
-            }
-            return out;
+            break canon;
         }
         match (existing.file_name(), existing.parent()) {
             (Some(name), Some(parent)) => {
                 rest.push(name.to_os_string());
                 existing = parent.to_path_buf();
             }
-            _ => return path.to_path_buf(),
+            _ => break existing,
         }
+    };
+    for part in rest.iter().rev() {
+        let candidate = out.join(part);
+        let is_link = std::fs::symlink_metadata(&candidate)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
+        if !is_link {
+            out = candidate;
+            continue;
+        }
+        *links += 1;
+        if *links > MAX_LINKS {
+            return Err(format!(
+                "Too many levels of symbolic links at {}.",
+                candidate.display()
+            ));
+        }
+        let target = std::fs::read_link(&candidate)
+            .map_err(|e| format!("Cannot read the link {}: {e}", candidate.display()))?;
+        let joined = if target.is_absolute() {
+            target
+        } else {
+            out.join(target)
+        };
+        out = resolve_links(&normalize(&joined), links)?;
     }
+    Ok(out)
 }
 
 /// Resolve a path and ask permission for `action` on it. Returns the
