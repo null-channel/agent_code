@@ -1,0 +1,177 @@
+{
+  "scenario": "rate_limit",
+  "views": [
+    {
+      "checkpoints": {},
+      "client": "a",
+      "final": {
+        "has_older": false,
+        "last_seq": 8,
+        "open_requests": [],
+        "orphan_items": [],
+        "requests": [],
+        "session": {
+          "agent_id": "mock",
+          "archived": false,
+          "capabilities": {
+            "commands": [
+              {
+                "description": "Pretend to compact the context.",
+                "name": "compact"
+              }
+            ],
+            "config": [
+              {
+                "choices": [
+                  {
+                    "label": "Mock Small",
+                    "value": "mock-small"
+                  },
+                  {
+                    "label": "Mock Large",
+                    "value": "mock-large"
+                  }
+                ],
+                "default": "mock-small",
+                "key": "model",
+                "kind": "select",
+                "label": "Model"
+              },
+              {
+                "choices": [
+                  {
+                    "label": "Low",
+                    "value": "low"
+                  },
+                  {
+                    "label": "High",
+                    "value": "high"
+                  }
+                ],
+                "default": "low",
+                "key": "effort",
+                "kind": "select",
+                "label": "Effort"
+              },
+              {
+                "default": false,
+                "description": "A driver-defined boolean option.",
+                "key": "verbose",
+                "kind": "boolean",
+                "label": "Verbose"
+              }
+            ],
+            "cost": "per_turn",
+            "fork": true,
+            "images": true,
+            "mcp_passthrough": true,
+            "permission_modes": [
+              "ask",
+              "accept_edits",
+              "plan",
+              "auto",
+              "full_access"
+            ],
+            "plan": true,
+            "questions": true,
+            "rate_limits": true,
+            "reasoning": "full",
+            "resume": true,
+            "rewind": "conversation",
+            "steer": true,
+            "subagents": true,
+            "system_prompt": "append",
+            "usage": "per_model"
+          },
+          "config": {
+            "model": "mock-small"
+          },
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "id": "ses_0001",
+          "last_seq": 8,
+          "project_id": "prj_0001",
+          "rate_limit": {
+            "limit": "five_hour",
+            "message": "85% of the five-hour limit used",
+            "status": "warning",
+            "used_fraction": 0.85
+          },
+          "status": "idle",
+          "title": "Fixture",
+          "updated_at": "2026-01-01T00:00:01.000Z",
+          "usage": {
+            "duration_ms": {
+              "total": 60,
+              "waiting": 0,
+              "working": 60
+            },
+            "tool_calls": 0
+          },
+          "workspace": {
+            "mode": "in_place",
+            "path": "/home/user/project"
+          }
+        },
+        "session_id": "ses_0001",
+        "status": "idle",
+        "sync": "synced",
+        "turns": [
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:00:05.000Z",
+                "content": [
+                  {
+                    "text": "script: rate_limit\nKeep going",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:04.000Z",
+                "id": "itm_0001",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0001"
+              },
+              {
+                "completed_at": "2026-01-01T00:00:17.000Z",
+                "created_at": "2026-01-01T00:00:10.000Z",
+                "id": "itm_0002",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "Careful: we are close to the rate limit.",
+                "turn_id": "trn_0001"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:00:19.000Z",
+              "id": "trn_0001",
+              "index": 0,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:00:02.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "duration_ms": {
+                  "total": 60,
+                  "waiting": 0,
+                  "working": 60
+                },
+                "tool_calls": 0
+              }
+            }
+          }
+        ],
+        "usage": {
+          "duration_ms": {
+            "total": 60,
+            "waiting": 0,
+            "working": 60
+          },
+          "tool_calls": 0
+        }
+      },
+      "session_id": "ses_0001"
+    }
+  ]
+}

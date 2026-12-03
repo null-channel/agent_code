@@ -1,0 +1,262 @@
+{
+  "format": 1,
+  "scenarios": [
+    {
+      "description": "A plain turn: the user's message and a short reply, with usage.",
+      "name": "plain_reply",
+      "script": "plain",
+      "scripts": [
+        "plain"
+      ],
+      "transcript": "plain_reply.jsonl",
+      "views": "plain_reply.view.json"
+    },
+    {
+      "description": "A long reply streamed in many small deltas.",
+      "name": "long_reply",
+      "script": "long",
+      "scripts": [
+        "long"
+      ],
+      "transcript": "long_reply.jsonl",
+      "views": "long_reply.view.json"
+    },
+    {
+      "description": "Reasoning streamed first, then the reply.",
+      "name": "reasoning_reply",
+      "script": "reasoning",
+      "scripts": [
+        "reasoning"
+      ],
+      "transcript": "reasoning_reply.jsonl",
+      "views": "reasoning_reply.view.json"
+    },
+    {
+      "description": "An edit tool call that gains a diff, then a reply.",
+      "name": "tool_diff",
+      "script": "diff",
+      "scripts": [
+        "diff"
+      ],
+      "transcript": "tool_diff.jsonl",
+      "views": "tool_diff.view.json"
+    },
+    {
+      "description": "A command whose terminal output streams, then its exit code.",
+      "name": "command_output",
+      "script": "command",
+      "scripts": [
+        "command"
+      ],
+      "transcript": "command_output.jsonl",
+      "views": "command_output.view.json"
+    },
+    {
+      "description": "A plan whose entries progress and complete.",
+      "name": "plan",
+      "script": "plan",
+      "scripts": [
+        "plan"
+      ],
+      "transcript": "plan.jsonl",
+      "views": "plan.view.json"
+    },
+    {
+      "description": "A subagent tool call with nested items (parent_id).",
+      "name": "subagent",
+      "script": "subagent",
+      "scripts": [
+        "subagent"
+      ],
+      "transcript": "subagent.jsonl",
+      "views": "subagent.view.json"
+    },
+    {
+      "description": "Running usage, then final usage with per-model figures and cost.",
+      "name": "usage",
+      "script": "usage",
+      "scripts": [
+        "usage"
+      ],
+      "transcript": "usage.jsonl",
+      "views": "usage.view.json"
+    },
+    {
+      "description": "A rate-limit warning (rate_limit.updated) during a turn.",
+      "name": "rate_limit",
+      "script": "rate_limit",
+      "scripts": [
+        "rate_limit"
+      ],
+      "transcript": "rate_limit.jsonl",
+      "views": "rate_limit.view.json"
+    },
+    {
+      "description": "A turn that fails: stop reason error, status failed.",
+      "name": "failed_turn",
+      "script": "fail",
+      "scripts": [
+        "fail"
+      ],
+      "transcript": "failed_turn.jsonl",
+      "views": "failed_turn.view.json"
+    },
+    {
+      "description": "A command behind a permission request; the client allows it once.",
+      "name": "permission_allowed",
+      "script": "permission",
+      "scripts": [
+        "permission"
+      ],
+      "transcript": "permission_allowed.jsonl",
+      "views": "permission_allowed.view.json"
+    },
+    {
+      "description": "A command behind a permission request; the client denies it and the tool call is cancelled.",
+      "name": "permission_denied",
+      "script": "permission",
+      "scripts": [
+        "permission"
+      ],
+      "transcript": "permission_denied.jsonl",
+      "views": "permission_denied.view.json"
+    },
+    {
+      "description": "A question request with a choice and free text; the reply echoes the answers.",
+      "name": "question",
+      "script": "question",
+      "scripts": [
+        "question"
+      ],
+      "transcript": "question.jsonl",
+      "views": "question.view.json"
+    },
+    {
+      "description": "A running command; the client interrupts and the turn ends interrupted.",
+      "name": "interrupted_turn",
+      "script": "interrupt",
+      "scripts": [
+        "interrupt"
+      ],
+      "transcript": "interrupted_turn.jsonl",
+      "views": "interrupted_turn.view.json"
+    },
+    {
+      "description": "The agent process crashes mid-turn (turn failed, session error); the next turn resumes the conversation.",
+      "name": "driver_crash_resume",
+      "script": "fatal",
+      "scripts": [
+        "plain",
+        "fatal",
+        "history"
+      ],
+      "transcript": "driver_crash_resume.jsonl",
+      "views": "driver_crash_resume.view.json"
+    },
+    {
+      "description": "Two clients on one session: the editor starts a turn, the web client answers its permission request.",
+      "name": "two_clients",
+      "script": "permission",
+      "scripts": [
+        "permission"
+      ],
+      "transcript": "two_clients.jsonl",
+      "views": "two_clients.view.json"
+    },
+    {
+      "description": "The client drops mid-stream and reconnects with its last seq: a replay whose in_flight holds the partial message, then live deltas.",
+      "name": "reconnect_replay",
+      "script": "slow",
+      "scripts": [
+        "slow"
+      ],
+      "transcript": "reconnect_replay.jsonl",
+      "views": "reconnect_replay.view.json"
+    },
+    {
+      "description": "The client drops; its cursor is pruned meanwhile, so the resubscribe gets a snapshot with the in-progress tool call and the open request.",
+      "name": "reconnect_snapshot",
+      "script": "permission",
+      "scripts": [
+        "plain",
+        "permission"
+      ],
+      "transcript": "reconnect_snapshot.jsonl",
+      "views": "reconnect_snapshot.view.json"
+    },
+    {
+      "description": "A client that stops reading fills its queue: sync.lost, then it resubscribes with its last seq and is live again.",
+      "name": "slow_consumer",
+      "script": "long",
+      "scripts": [
+        "long",
+        "plain"
+      ],
+      "transcript": "slow_consumer.jsonl",
+      "views": "slow_consumer.view.json"
+    },
+    {
+      "description": "A second client joins a five-turn session with a small max_bytes window, so the snapshot's oldest turn is partial; it pages back two turns at a time.",
+      "name": "paging",
+      "script": "plain",
+      "scripts": [
+        "plain"
+      ],
+      "transcript": "paging.jsonl",
+      "views": "paging.view.json"
+    },
+    {
+      "description": "A prompt with an image: events and snapshots leave its data out; session/item returns it in full.",
+      "name": "image",
+      "script": "plain",
+      "scripts": [
+        "plain"
+      ],
+      "transcript": "image.jsonl",
+      "views": "image.view.json"
+    },
+    {
+      "description": "Three turns with checkpoints; a revert to the second rewinds the last two (turns.rewound), and the next turn no longer sees them.",
+      "name": "revert",
+      "script": "permission",
+      "scripts": [
+        "plain",
+        "permission",
+        "history"
+      ],
+      "transcript": "revert.jsonl",
+      "views": "revert.view.json"
+    },
+    {
+      "description": "A fork from the first of two turns: a new session holding that turn, whose next turn sees only it.",
+      "name": "fork",
+      "script": "history",
+      "scripts": [
+        "plain",
+        "history"
+      ],
+      "transcript": "fork.jsonl",
+      "views": "fork.view.json"
+    },
+    {
+      "description": "The server feed while another client creates, renames, runs and deletes a session.",
+      "name": "server_feed",
+      "script": "plain",
+      "scripts": [
+        "plain"
+      ],
+      "transcript": "server_feed.jsonl",
+      "views": "server_feed.view.json"
+    },
+    {
+      "description": "Errors: a call before initialize, an unknown method, an unknown id, invalid params, a missing scope, and a conflict.",
+      "name": "errors",
+      "script": "interrupt",
+      "scripts": [
+        "interrupt"
+      ],
+      "transcript": "errors.jsonl",
+      "views": "errors.view.json"
+    }
+  ]
+}

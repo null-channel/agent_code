@@ -1,0 +1,442 @@
+{
+  "scenario": "question",
+  "views": [
+    {
+      "checkpoints": {
+        "request_open": {
+          "has_older": false,
+          "last_seq": 6,
+          "open_requests": [
+            "req_0001"
+          ],
+          "orphan_items": [],
+          "requests": [
+            {
+              "created_at": "2026-01-01T00:00:09.000Z",
+              "id": "req_0001",
+              "kind": "question",
+              "liveness": "live",
+              "question": {
+                "questions": [
+                  {
+                    "allow_other": true,
+                    "header": "Branch",
+                    "id": "branch",
+                    "multi": false,
+                    "options": [
+                      {
+                        "id": "main",
+                        "label": "main"
+                      },
+                      {
+                        "id": "dev",
+                        "label": "dev"
+                      }
+                    ],
+                    "secret": false,
+                    "text": "Which branch should I use?"
+                  },
+                  {
+                    "allow_other": false,
+                    "id": "note",
+                    "multi": false,
+                    "secret": false,
+                    "text": "Anything else?"
+                  }
+                ]
+              },
+              "session_id": "ses_0001",
+              "status": "open",
+              "turn_id": "trn_0001"
+            }
+          ],
+          "session": {
+            "agent_id": "mock",
+            "archived": false,
+            "capabilities": {
+              "commands": [
+                {
+                  "description": "Pretend to compact the context.",
+                  "name": "compact"
+                }
+              ],
+              "config": [
+                {
+                  "choices": [
+                    {
+                      "label": "Mock Small",
+                      "value": "mock-small"
+                    },
+                    {
+                      "label": "Mock Large",
+                      "value": "mock-large"
+                    }
+                  ],
+                  "default": "mock-small",
+                  "key": "model",
+                  "kind": "select",
+                  "label": "Model"
+                },
+                {
+                  "choices": [
+                    {
+                      "label": "Low",
+                      "value": "low"
+                    },
+                    {
+                      "label": "High",
+                      "value": "high"
+                    }
+                  ],
+                  "default": "low",
+                  "key": "effort",
+                  "kind": "select",
+                  "label": "Effort"
+                },
+                {
+                  "default": false,
+                  "description": "A driver-defined boolean option.",
+                  "key": "verbose",
+                  "kind": "boolean",
+                  "label": "Verbose"
+                }
+              ],
+              "cost": "per_turn",
+              "fork": true,
+              "images": true,
+              "mcp_passthrough": true,
+              "permission_modes": [
+                "ask",
+                "accept_edits",
+                "plan",
+                "auto",
+                "full_access"
+              ],
+              "plan": true,
+              "questions": true,
+              "rate_limits": true,
+              "reasoning": "full",
+              "resume": true,
+              "rewind": "conversation",
+              "steer": true,
+              "subagents": true,
+              "system_prompt": "append",
+              "usage": "per_model"
+            },
+            "config": {
+              "model": "mock-small"
+            },
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "id": "ses_0001",
+            "last_seq": 6,
+            "project_id": "prj_0001",
+            "status": "waiting",
+            "title": "Question",
+            "updated_at": "2026-01-01T00:00:01.000Z",
+            "usage": {},
+            "workspace": {
+              "mode": "in_place",
+              "path": "/home/user/project"
+            }
+          },
+          "session_id": "ses_0001",
+          "status": "waiting",
+          "sync": "synced",
+          "turns": [
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:05.000Z",
+                  "content": [
+                    {
+                      "text": "script: question\nSet up the release",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:04.000Z",
+                  "id": "itm_0001",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0001"
+                }
+              ],
+              "turn": {
+                "id": "trn_0001",
+                "index": 0,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:02.000Z",
+                "status": "running",
+                "usage": {}
+              }
+            }
+          ],
+          "usage": {}
+        }
+      },
+      "client": "a",
+      "final": {
+        "has_older": false,
+        "last_seq": 12,
+        "open_requests": [],
+        "orphan_items": [],
+        "requests": [
+          {
+            "created_at": "2026-01-01T00:00:09.000Z",
+            "id": "req_0001",
+            "kind": "question",
+            "liveness": "live",
+            "question": {
+              "questions": [
+                {
+                  "allow_other": true,
+                  "header": "Branch",
+                  "id": "branch",
+                  "multi": false,
+                  "options": [
+                    {
+                      "id": "main",
+                      "label": "main"
+                    },
+                    {
+                      "id": "dev",
+                      "label": "dev"
+                    }
+                  ],
+                  "secret": false,
+                  "text": "Which branch should I use?"
+                },
+                {
+                  "allow_other": false,
+                  "id": "note",
+                  "multi": false,
+                  "secret": false,
+                  "text": "Anything else?"
+                }
+              ]
+            },
+            "resolution": {
+              "answers": {
+                "branch": {
+                  "option_ids": [
+                    "dev"
+                  ]
+                },
+                "note": {
+                  "option_ids": [],
+                  "text": "Run the tests first"
+                }
+              },
+              "type": "answers"
+            },
+            "resolved_at": "2026-01-01T00:00:12.000Z",
+            "resolved_by": {
+              "client": "agentcode.nvim",
+              "kind": "editor"
+            },
+            "session_id": "ses_0001",
+            "status": "resolved",
+            "turn_id": "trn_0001"
+          }
+        ],
+        "session": {
+          "agent_id": "mock",
+          "archived": false,
+          "capabilities": {
+            "commands": [
+              {
+                "description": "Pretend to compact the context.",
+                "name": "compact"
+              }
+            ],
+            "config": [
+              {
+                "choices": [
+                  {
+                    "label": "Mock Small",
+                    "value": "mock-small"
+                  },
+                  {
+                    "label": "Mock Large",
+                    "value": "mock-large"
+                  }
+                ],
+                "default": "mock-small",
+                "key": "model",
+                "kind": "select",
+                "label": "Model"
+              },
+              {
+                "choices": [
+                  {
+                    "label": "Low",
+                    "value": "low"
+                  },
+                  {
+                    "label": "High",
+                    "value": "high"
+                  }
+                ],
+                "default": "low",
+                "key": "effort",
+                "kind": "select",
+                "label": "Effort"
+              },
+              {
+                "default": false,
+                "description": "A driver-defined boolean option.",
+                "key": "verbose",
+                "kind": "boolean",
+                "label": "Verbose"
+              }
+            ],
+            "cost": "per_turn",
+            "fork": true,
+            "images": true,
+            "mcp_passthrough": true,
+            "permission_modes": [
+              "ask",
+              "accept_edits",
+              "plan",
+              "auto",
+              "full_access"
+            ],
+            "plan": true,
+            "questions": true,
+            "rate_limits": true,
+            "reasoning": "full",
+            "resume": true,
+            "rewind": "conversation",
+            "steer": true,
+            "subagents": true,
+            "system_prompt": "append",
+            "usage": "per_model"
+          },
+          "config": {
+            "model": "mock-small"
+          },
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "id": "ses_0001",
+          "last_seq": 12,
+          "project_id": "prj_0001",
+          "status": "idle",
+          "title": "Question",
+          "updated_at": "2026-01-01T00:00:01.000Z",
+          "usage": {
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.0012,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 62,
+              "waiting": 2,
+              "working": 60
+            },
+            "tokens": {
+              "cache_read": 60,
+              "input": 120,
+              "output": 30
+            },
+            "tool_calls": 0
+          },
+          "workspace": {
+            "mode": "in_place",
+            "path": "/home/user/project"
+          }
+        },
+        "session_id": "ses_0001",
+        "status": "idle",
+        "sync": "synced",
+        "turns": [
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:00:05.000Z",
+                "content": [
+                  {
+                    "text": "script: question\nSet up the release",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:04.000Z",
+                "id": "itm_0001",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0001"
+              },
+              {
+                "completed_at": "2026-01-01T00:00:24.000Z",
+                "created_at": "2026-01-01T00:00:15.000Z",
+                "id": "itm_0002",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You answered: branch=dev, note=Run the tests first",
+                "turn_id": "trn_0001"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:00:26.000Z",
+              "id": "trn_0001",
+              "index": 0,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:00:02.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 62,
+                  "waiting": 2,
+                  "working": 60
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          }
+        ],
+        "usage": {
+          "context": {
+            "size": 100000,
+            "used": 150
+          },
+          "cost": {
+            "amount": 0.0012,
+            "currency": "USD",
+            "source": "reported"
+          },
+          "duration_ms": {
+            "total": 62,
+            "waiting": 2,
+            "working": 60
+          },
+          "tokens": {
+            "cache_read": 60,
+            "input": 120,
+            "output": 30
+          },
+          "tool_calls": 0
+        }
+      },
+      "session_id": "ses_0001"
+    }
+  ]
+}

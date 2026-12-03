@@ -1,0 +1,461 @@
+{
+  "scenario": "permission_denied",
+  "views": [
+    {
+      "checkpoints": {
+        "request_open": {
+          "has_older": false,
+          "last_seq": 7,
+          "open_requests": [
+            "req_0001"
+          ],
+          "orphan_items": [],
+          "requests": [
+            {
+              "created_at": "2026-01-01T00:00:11.000Z",
+              "id": "req_0001",
+              "item_id": "itm_0002",
+              "kind": "permission",
+              "liveness": "live",
+              "permission": {
+                "description": "Deletes the build directory.",
+                "options": [
+                  {
+                    "id": "allow",
+                    "kind": "allow_once",
+                    "label": "Allow once"
+                  },
+                  {
+                    "id": "always",
+                    "kind": "allow_always",
+                    "label": "Always allow"
+                  },
+                  {
+                    "id": "deny",
+                    "kind": "deny",
+                    "label": "Deny"
+                  }
+                ],
+                "title": "Run `rm -rf build`"
+              },
+              "session_id": "ses_0001",
+              "status": "open",
+              "turn_id": "trn_0001"
+            }
+          ],
+          "session": {
+            "agent_id": "mock",
+            "archived": false,
+            "capabilities": {
+              "commands": [
+                {
+                  "description": "Pretend to compact the context.",
+                  "name": "compact"
+                }
+              ],
+              "config": [
+                {
+                  "choices": [
+                    {
+                      "label": "Mock Small",
+                      "value": "mock-small"
+                    },
+                    {
+                      "label": "Mock Large",
+                      "value": "mock-large"
+                    }
+                  ],
+                  "default": "mock-small",
+                  "key": "model",
+                  "kind": "select",
+                  "label": "Model"
+                },
+                {
+                  "choices": [
+                    {
+                      "label": "Low",
+                      "value": "low"
+                    },
+                    {
+                      "label": "High",
+                      "value": "high"
+                    }
+                  ],
+                  "default": "low",
+                  "key": "effort",
+                  "kind": "select",
+                  "label": "Effort"
+                },
+                {
+                  "default": false,
+                  "description": "A driver-defined boolean option.",
+                  "key": "verbose",
+                  "kind": "boolean",
+                  "label": "Verbose"
+                }
+              ],
+              "cost": "per_turn",
+              "fork": true,
+              "images": true,
+              "mcp_passthrough": true,
+              "permission_modes": [
+                "ask",
+                "accept_edits",
+                "plan",
+                "auto",
+                "full_access"
+              ],
+              "plan": true,
+              "questions": true,
+              "rate_limits": true,
+              "reasoning": "full",
+              "resume": true,
+              "rewind": "conversation",
+              "steer": true,
+              "subagents": true,
+              "system_prompt": "append",
+              "usage": "per_model"
+            },
+            "config": {
+              "model": "mock-small"
+            },
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "id": "ses_0001",
+            "last_seq": 7,
+            "project_id": "prj_0001",
+            "status": "waiting",
+            "title": "Permission",
+            "updated_at": "2026-01-01T00:00:01.000Z",
+            "usage": {},
+            "workspace": {
+              "mode": "in_place",
+              "path": "/home/user/project"
+            }
+          },
+          "session_id": "ses_0001",
+          "status": "waiting",
+          "sync": "synced",
+          "turns": [
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:05.000Z",
+                  "content": [
+                    {
+                      "text": "script: permission\nClean the build directory",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:04.000Z",
+                  "id": "itm_0001",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0001"
+                },
+                {
+                  "content": [
+                    {
+                      "command": "rm -rf build",
+                      "output": "",
+                      "truncated": false,
+                      "type": "terminal"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:09.000Z",
+                  "id": "itm_0002",
+                  "kind": "tool_call",
+                  "locations": [],
+                  "status": "in_progress",
+                  "tool": {
+                    "kind": "execute",
+                    "name": "bash",
+                    "title": "Run `rm -rf build`"
+                  },
+                  "turn_id": "trn_0001"
+                }
+              ],
+              "turn": {
+                "id": "trn_0001",
+                "index": 0,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:02.000Z",
+                "status": "running",
+                "usage": {}
+              }
+            }
+          ],
+          "usage": {}
+        }
+      },
+      "client": "a",
+      "final": {
+        "has_older": false,
+        "last_seq": 14,
+        "open_requests": [],
+        "orphan_items": [],
+        "requests": [
+          {
+            "created_at": "2026-01-01T00:00:11.000Z",
+            "id": "req_0001",
+            "item_id": "itm_0002",
+            "kind": "permission",
+            "liveness": "live",
+            "permission": {
+              "description": "Deletes the build directory.",
+              "options": [
+                {
+                  "id": "allow",
+                  "kind": "allow_once",
+                  "label": "Allow once"
+                },
+                {
+                  "id": "always",
+                  "kind": "allow_always",
+                  "label": "Always allow"
+                },
+                {
+                  "id": "deny",
+                  "kind": "deny",
+                  "label": "Deny"
+                }
+              ],
+              "title": "Run `rm -rf build`"
+            },
+            "resolution": {
+              "option_id": "deny",
+              "type": "option"
+            },
+            "resolved_at": "2026-01-01T00:00:14.000Z",
+            "resolved_by": {
+              "client": "agentcode.nvim",
+              "kind": "editor"
+            },
+            "session_id": "ses_0001",
+            "status": "resolved",
+            "turn_id": "trn_0001"
+          }
+        ],
+        "session": {
+          "agent_id": "mock",
+          "archived": false,
+          "capabilities": {
+            "commands": [
+              {
+                "description": "Pretend to compact the context.",
+                "name": "compact"
+              }
+            ],
+            "config": [
+              {
+                "choices": [
+                  {
+                    "label": "Mock Small",
+                    "value": "mock-small"
+                  },
+                  {
+                    "label": "Mock Large",
+                    "value": "mock-large"
+                  }
+                ],
+                "default": "mock-small",
+                "key": "model",
+                "kind": "select",
+                "label": "Model"
+              },
+              {
+                "choices": [
+                  {
+                    "label": "Low",
+                    "value": "low"
+                  },
+                  {
+                    "label": "High",
+                    "value": "high"
+                  }
+                ],
+                "default": "low",
+                "key": "effort",
+                "kind": "select",
+                "label": "Effort"
+              },
+              {
+                "default": false,
+                "description": "A driver-defined boolean option.",
+                "key": "verbose",
+                "kind": "boolean",
+                "label": "Verbose"
+              }
+            ],
+            "cost": "per_turn",
+            "fork": true,
+            "images": true,
+            "mcp_passthrough": true,
+            "permission_modes": [
+              "ask",
+              "accept_edits",
+              "plan",
+              "auto",
+              "full_access"
+            ],
+            "plan": true,
+            "questions": true,
+            "rate_limits": true,
+            "reasoning": "full",
+            "resume": true,
+            "rewind": "conversation",
+            "steer": true,
+            "subagents": true,
+            "system_prompt": "append",
+            "usage": "per_model"
+          },
+          "config": {
+            "model": "mock-small"
+          },
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "id": "ses_0001",
+          "last_seq": 14,
+          "project_id": "prj_0001",
+          "status": "idle",
+          "title": "Permission",
+          "updated_at": "2026-01-01T00:00:01.000Z",
+          "usage": {
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.0012,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 102,
+              "waiting": 2,
+              "working": 100
+            },
+            "tokens": {
+              "cache_read": 60,
+              "input": 120,
+              "output": 30
+            },
+            "tool_calls": 1
+          },
+          "workspace": {
+            "mode": "in_place",
+            "path": "/home/user/project"
+          }
+        },
+        "session_id": "ses_0001",
+        "status": "idle",
+        "sync": "synced",
+        "turns": [
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:00:05.000Z",
+                "content": [
+                  {
+                    "text": "script: permission\nClean the build directory",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:04.000Z",
+                "id": "itm_0001",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0001"
+              },
+              {
+                "completed_at": "2026-01-01T00:00:17.000Z",
+                "content": [
+                  {
+                    "command": "rm -rf build",
+                    "output": "",
+                    "truncated": false,
+                    "type": "terminal"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:09.000Z",
+                "id": "itm_0002",
+                "kind": "tool_call",
+                "locations": [],
+                "status": "cancelled",
+                "tool": {
+                  "kind": "execute",
+                  "name": "bash",
+                  "title": "Run `rm -rf build`"
+                },
+                "turn_id": "trn_0001"
+              },
+              {
+                "completed_at": "2026-01-01T00:00:28.000Z",
+                "created_at": "2026-01-01T00:00:19.000Z",
+                "id": "itm_0003",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "Permission denied (deny); I did not run the command.",
+                "turn_id": "trn_0001"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:00:30.000Z",
+              "id": "trn_0001",
+              "index": 0,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:00:02.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 102,
+                  "waiting": 2,
+                  "working": 100
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 1
+              }
+            }
+          }
+        ],
+        "usage": {
+          "context": {
+            "size": 100000,
+            "used": 150
+          },
+          "cost": {
+            "amount": 0.0012,
+            "currency": "USD",
+            "source": "reported"
+          },
+          "duration_ms": {
+            "total": 102,
+            "waiting": 2,
+            "working": 100
+          },
+          "tokens": {
+            "cache_read": 60,
+            "input": 120,
+            "output": 30
+          },
+          "tool_calls": 1
+        }
+      },
+      "session_id": "ses_0001"
+    }
+  ]
+}

@@ -1,13 +1,36 @@
 [package]
 name = "ac-fixtures"
-description = "Builds the recorded protocol transcripts in `fixtures/` from typed builders, and provides a stdio replayer for client tests"
+description = "Records protocol transcripts from the real server into `fixtures/`, derives the expected client views, and provides a stdio replayer for client tests"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
 
+[[bin]]
+name = "ac-fixtures-gen"
+path = "src/bin/ac-fixtures-gen.rs"
+
+[[bin]]
+name = "ac-fixtures-replay"
+path = "src/bin/ac-fixtures-replay.rs"
+
 [dependencies]
+ac-client = { path = "../ac-client" }
+ac-driver-api = { path = "../ac-driver-api" }
+ac-protocol = { path = "../ac-protocol" }
+ac-server = { path = "../ac-server" }
+ac-store = { path = "../ac-store" }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# `test-util` gives the recorder a paused clock, so mock scripts run in
+# virtual time and every transcript is the same from run to run.
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "test-util"] }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
 
 [lints]
 workspace = true
