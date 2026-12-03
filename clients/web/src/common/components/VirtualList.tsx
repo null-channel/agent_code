@@ -149,10 +149,14 @@ export function VirtualList<T>({
     ...(initialRect !== undefined ? { initialRect: { ...initialRect } } : {}),
   });
 
-  // Keeping the place: after each update, the measured rows at the top of the viewport and
-  // where they sit on screen. When the keys change (rows added or removed above), the first
-  // of them still present is put back where it was.
-  const anchors = useRef<{ keysOf: (i: number) => string; rows: [string, number][] } | null>(null);
+  // Keeping the place, as a browser's scroll anchoring does: after each scroll and each
+  // update, the measured rows at the top of the viewport and where they sit on screen. After
+  // an update (rows added or removed above, rows above measured or grown), the first of
+  // them still present is put back where it was. The virtualiser's own correction for rows
+  // measured above the viewport is off, so the two never move the view twice.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
+  const anchors = useRef<{ top: number; rows: [string, number][] } | null>(null);
+  const keyIndex = useRef<{ keysOf: (i: number) => string; map: Map<string, number> } | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el === null || !hasHeight) {
@@ -160,11 +164,19 @@ export function VirtualList<T>({
       return;
     }
     const held = anchors.current;
-    if (held !== null && held.keysOf !== getItemKey && !(follow && atEnd.current)) {
-      const index = new Map<string, number>();
-      for (let i = 0; i < items.length; i++) index.set(getItemKey(i), i);
+    virtualizer.getVirtualItems();
+    // Only when the view has not moved since the rows were noted: a scroll the browser has
+    // not reported yet is the person's, and is not undone.
+    if (held !== null && held.top === el.scrollTop && !(follow && atEnd.current)) {
+      let index = keyIndex.current;
+      if (index === null || index.keysOf !== getItemKey) {
+        const map = new Map<string, number>();
+        for (let i = 0; i < items.length; i++) map.set(getItemKey(i), i);
+        index = { keysOf: getItemKey, map };
+        keyIndex.current = index;
+      }
       for (const [key, offset] of held.rows) {
-        const i = index.get(key);
+        const i = index.map.get(key);
         const row = i === undefined ? undefined : virtualizer.measurementsCache[i];
         if (row === undefined) continue;
         const target = Math.max(0, row.start - offset);
@@ -183,6 +195,9 @@ export function VirtualList<T>({
   function capture() {
     const el = scroller.current;
     if (el === null || !hasHeight) return;
+    // Fresh positions: rows measured during this commit are not in the cache until the
+    // virtualiser rebuilds it, which reading its items does.
+    virtualizer.getVirtualItems();
     const cache = virtualizer.measurementsCache;
     const top = el.scrollTop;
     // The first row ending below the top (rows are in order).
@@ -200,7 +215,7 @@ export function VirtualList<T>({
       // Only measured rows: an estimate would move once measured.
       if (virtualizer.itemSizeCache.has(r.key)) rows.push([String(r.key), r.start - top]);
     }
-    anchors.current = { keysOf: getItemKey, rows };
+    anchors.current = { top, rows };
   }
 
   const setAtEnd = useCallback((now: boolean) => {
