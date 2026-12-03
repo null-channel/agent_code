@@ -122,7 +122,11 @@ Permission modes Claude enforces: `ask`, `accept_edits`, `plan`, `auto`,
 
 The native agent is agentcode's own loop. It calls a model provider directly
 and runs its own tools: `read`, `write`, `edit`, `glob`, `grep`, `bash`,
-`web_fetch`, `todo`, and the tools of the MCP servers it is given. It needs a
+`web_fetch`, `todo`, `question` (asks you a question), `task` (runs another
+native agent as a subagent, offered only when one is defined), and the tools
+of the MCP servers it is given. A
+tool whose action a rule denies outright is not offered to the model at all.
+It needs a
 configured provider ([below](#model-providers-for-the-native-agent)). The
 built-in `native` agent exists when `[drivers.native] model` is set; agent
 files can use the native driver either way.
@@ -270,12 +274,12 @@ is allowed on its own, so `git diff; rm -rf ~` still asks.
 
 The defaults of each mode, for the native driver:
 
-| Mode | Reads | Edits | Commands, fetches, MCP tools | Other agents (`task`) |
-|------|-------|-------|------------------------------|-----------------------|
-| `ask` | allowed in the project, asked outside | asked | asked | allowed |
-| `accept_edits` | allowed in the project, asked outside | allowed in the project, asked outside | asked | allowed |
-| `plan` | allowed in the project, asked outside | refused | refused | allowed |
-| `full_access` | allowed | allowed | allowed | allowed |
+| Mode | Reads | Edits | Commands | Fetches, MCP tools | Other agents (`task`) |
+|------|-------|-------|----------|--------------------|-----------------------|
+| `ask` | allowed in the project, asked outside | asked | asked | asked | allowed |
+| `accept_edits` | allowed in the project, asked outside | allowed in the project, asked outside | asked | asked | allowed |
+| `plan` | allowed in the project, asked outside | refused | refused | asked | allowed |
+| `full_access` | allowed | allowed | allowed | allowed | allowed |
 
 A native permission request offers **Allow once**, **Allow for this
 session**, **Always allow** and **Deny**.

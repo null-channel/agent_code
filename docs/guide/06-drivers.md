@@ -166,8 +166,9 @@ Hello. You said: how are you?
 
 ### What to know when you go further
 
-- `descriptor.kind` names your driver in logs and in `agentcode agents`'
-  DRIVER column; the agent table always says `driver = "ext"`.
+- `descriptor.kind` names your driver in the server's log (the
+  `driver initialized` line). The agent table says `driver = "ext"`, and so
+  does the DRIVER column of `agentcode agents`.
 - `probe` tells the server whether your harness is installed and signed in,
   and which models and options it offers. It must not throw.
 - `open` returns the session's **capabilities**: what it can do (resume,

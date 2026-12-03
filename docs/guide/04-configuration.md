@@ -14,6 +14,10 @@ configure model providers for the native agent, or change where things live.
 
 `~/.config` is `$XDG_CONFIG_HOME` when that is set to an absolute path.
 
+These are the only configuration files the server reads. It does not read a
+configuration file or agent files from inside your projects (a project's
+`.agentcode/` directory); put everything in the files above.
+
 The server reads `config.toml` and the agent files once, when it starts.
 After editing them, restart the server ([chapter 1](01-install.md)). Every
 file is optional; a missing file is the same as an empty one.
