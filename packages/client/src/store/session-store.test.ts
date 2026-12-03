@@ -1,0 +1,347 @@
+import type {
+  AnyEvent,
+  AnyItem,
+  Event,
+  Item,
+  Session,
+  SessionId,
+  SessionSnapshot,
+  Turn,
+} from "@agentcode/protocol";
+import { describe, expect, it } from "vitest";
+import { loadTranscript, loadViews, type MessageRecord } from "../test/fixtures.js";
+import { key, runTranscript } from "../test/run-transcript.js";
+import { SessionStore } from "./session-store.js";
+import { getItem, inProgressItems } from "./session-view.js";
+
+const SID = "ses_0001" as SessionId;
+const TS = "2026-01-01T00:00:00.000Z";
+
+function at(sec: number): string {
+  return `2026-01-01T00:00:${String(sec).padStart(2, "0")}.000Z`;
+}
+
+function session(): Session {
+  return {
+    id: SID,
+    project_id: "prj_0001",
+    agent_id: "mock",
+    archived: false,
+    status: "running",
+    workspace: { mode: "in_place", path: "/p" },
+    config: {},
+    capabilities: {} as Session["capabilities"],
+    usage: {},
+    last_seq: 0,
+    created_at: TS,
+    updated_at: TS,
+  };
+}
+
+function turn(index: number, status: Turn["status"] = "completed"): Turn {
+  return {
+    id: `trn_${index}`,
+    session_id: SID,
+    index,
+    status,
+    started_at: at(index * 10),
+    usage: {},
+  };
+}
+
+function message(id: string, turnId: string, sec: number, status = "completed"): Item {
+  return {
+    id: `itm_${id}`,
+    turn_id: turnId as Item["turn_id"],
+    kind: "agent_message",
+    status,
+    text: `text ${id}`,
+    created_at: at(sec),
+  } as Item;
+}
+
+function snapshot(extra: Partial<SessionSnapshot> = {}): SessionSnapshot {
+  return {
+    session: session(),
+    turns: [turn(0), turn(1, "running")],
+    items: [message("a", "trn_0", 1), message("b", "trn_1", 11)],
+    in_flight: [message("c", "trn_1", 12, "in_progress")],
+    requests: [],
+    last_seq: 10,
+    has_older: false,
+    ...extra,
+  };
+}
+
+function ev(type: string, data: unknown, seq?: number): AnyEvent {
+  const e: AnyEvent = { scope: "session", session_id: SID, ts: TS, type, data };
+  if (seq !== undefined) e.seq = seq;
+  return e;
+}
+
+function synced(): SessionStore {
+  const store = new SessionStore(SID);
+  expect(store.applySubscribeResult({ mode: "snapshot", ...snapshot() })).toBe("changed");
+  return store;
+}
+
+describe("session store: identity", () => {
+  it("keeps the view's identity when nothing changes, and does not notify", () => {
+    const store = synced();
+    const before = store.getSnapshot();
+    let calls = 0;
+    store.subscribe(() => {
+      calls += 1;
+    });
+    expect(
+      store.applyEvent(ev("item.delta", { item_id: "itm_zzz", channel: "text", text: "x" })),
+    ).toBe("unchanged");
+    expect(
+      store.applyEvent(ev("item.delta", { item_id: "itm_a", channel: "text", text: "x" })),
+    ).toBe("unchanged");
+    expect(store.applyEvent(ev("turn.started", { turn: turn(1, "running") }, 5))).toBe("duplicate");
+    expect(store.applySubscribeResult({ mode: "snapshot", ...snapshot() })).toBe("changed");
+    expect(store.getSnapshot()).toBe(before);
+    expect(calls).toBe(0);
+  });
+
+  it("changes only the parts a delta touches", () => {
+    const store = synced();
+    const before = store.getSnapshot();
+    let calls = 0;
+    store.subscribe(() => {
+      calls += 1;
+    });
+    store.applyEvent(ev("item.delta", { item_id: "itm_c", channel: "text", text: " more" }));
+    const after = store.getSnapshot();
+    expect(calls).toBe(1);
+    expect(after).not.toBe(before);
+    expect(after.turns[0]).toBe(before.turns[0]);
+    expect(after.turns[1]).not.toBe(before.turns[1]);
+    expect(after.turns[1]?.items[0]).toBe(before.turns[1]?.items[0]);
+    expect(after.session).toBe(before.session);
+    expect(after.requests).toBe(before.requests);
+    expect((getItem(after, "itm_c") as { text: string }).text).toBe("text c more");
+  });
+
+  it("keeps unchanged parts across a durable event", () => {
+    const store = synced();
+    const before = store.getSnapshot();
+    store.applyEvent(ev("item.completed", { item: message("c", "trn_1", 12) }, 11));
+    const after = store.getSnapshot();
+    expect(after.turns[0]).toBe(before.turns[0]);
+    expect(after.session?.last_seq).toBe(11);
+    expect(after.capabilities).toBe(before.capabilities);
+    expect(after.usage).toBe(before.usage);
+    expect(inProgressItems(after)).toEqual([]);
+    expect(inProgressItems(before).map((i) => i.id)).toEqual(["itm_c"]);
+  });
+});
+
+describe("session store: rules", () => {
+  it("places in_flight items after held items created no later", () => {
+    const store = new SessionStore(SID);
+    store.applySubscribeResult({
+      mode: "snapshot",
+      ...snapshot({
+        items: [message("a", "trn_1", 11), message("b", "trn_1", 15)],
+        in_flight: [message("c", "trn_1", 12, "in_progress")],
+      }),
+    });
+    expect(store.getSnapshot().turns[1]?.items.map((i) => i.id)).toEqual([
+      "itm_a",
+      "itm_c",
+      "itm_b",
+    ]);
+  });
+
+  it("skips unknown event types but advances the cursor", () => {
+    const store = synced();
+    const before = store.getSnapshot();
+    expect(store.applyEvent(ev("thing.happened", { x: 1 }, 11))).toBe("skipped");
+    expect(store.getSnapshot().lastSeq).toBe(11);
+    expect(store.getSnapshot().turns).toBe(before.turns);
+    expect(store.applyEvent(ev("thing.flickered", { x: 1 }))).toBe("skipped");
+    expect(store.skipEvent(12)).toBe("skipped");
+    expect(store.getSnapshot().lastSeq).toBe(12);
+    // A known type with malformed data is skipped the same way.
+    expect(store.applyEvent(ev("item.started", null, 13))).toBe("skipped");
+    expect(store.getSnapshot().lastSeq).toBe(13);
+  });
+
+  it("keeps items of an unknown kind, ignores deltas to them, and replaces them on completion", () => {
+    const store = synced();
+    const odd = {
+      id: "itm_odd",
+      turn_id: "trn_1",
+      kind: "hologram",
+      status: "in_progress",
+      created_at: at(13),
+      shape: "cube",
+    } as unknown as AnyItem;
+    expect(store.applyEvent(ev("item.started", { item: odd }, 11))).toBe("changed");
+    expect(
+      store.applyEvent(ev("item.delta", { item_id: "itm_odd", channel: "text", text: "x" })),
+    ).toBe("unchanged");
+    expect(getItem(store.getSnapshot(), "itm_odd" as AnyItem["id"])).toEqual(odd);
+    store.applyEvent(ev("item.completed", { item: { ...odd, status: "completed" } }, 12));
+    expect(getItem(store.getSnapshot(), "itm_odd" as AnyItem["id"])?.status).toBe("completed");
+  });
+
+  it("accepts an item for a turn that already completed", () => {
+    const store = synced();
+    store.applyEvent(ev("item.started", { item: message("late", "trn_0", 30, "in_progress") }, 11));
+    expect(store.getSnapshot().turns[0]?.items.map((i) => i.id)).toEqual(["itm_a", "itm_late"]);
+  });
+
+  it("does not reopen a final item, and applies deltas only to items in progress", () => {
+    const store = synced();
+    store.applyEvent(ev("item.started", { item: message("a", "trn_0", 1, "in_progress") }, 11));
+    expect(getItem(store.getSnapshot(), "itm_a")?.status).toBe("completed");
+  });
+
+  it("marks rewound turns and keeps them", () => {
+    const store = synced();
+    store.applyEvent(ev("turns.rewound", { turn_ids: ["trn_1"], rewound_at: at(50) }, 11));
+    const view = store.getSnapshot();
+    expect(view.turns).toHaveLength(2);
+    expect(view.turns[1]?.turn.rewound_at).toBe(at(50));
+    expect(view.turns[0]?.turn.rewound_at).toBeUndefined();
+  });
+
+  it("stops durable events at a gap until a resubscribe, while ephemeral ones still apply", () => {
+    const store = synced();
+    expect(store.applyEvent(ev("item.completed", { item: message("c", "trn_1", 12) }, 12))).toBe(
+      "needs_resync",
+    );
+    expect(store.getSnapshot().sync).toEqual({ gap: { expected: 11, got: 12 } });
+    expect(store.getSnapshot().lastSeq).toBe(10);
+    store.applyEvent(ev("item.delta", { item_id: "itm_c", channel: "text", text: "!" }));
+    expect((getItem(store.getSnapshot(), "itm_c") as { text: string }).text).toBe("text c!");
+    store.applySubscribeResult({
+      mode: "replay",
+      events: [
+        ev("session.updated", { title: "t" }, 11) as Event,
+        ev("item.completed", { item: message("c", "trn_1", 12) }, 12) as Event,
+      ],
+      in_flight: [],
+      last_seq: 12,
+    });
+    expect(store.getSnapshot().sync).toBe("synced");
+    expect(store.getSnapshot().session?.title).toBe("t");
+  });
+
+  it("marks sync.lost until the resubscribe's replay", () => {
+    const store = synced();
+    expect(store.applyEvent(ev("sync.lost", { reason: "slow" }))).toBe("needs_resync");
+    expect(store.getSnapshot().sync).toBe("lost");
+    store.applySubscribeResult({
+      mode: "replay",
+      events: [],
+      in_flight: [{ ...message("c", "trn_1", 12, "in_progress"), text: "partial" } as Item],
+      last_seq: 10,
+    });
+    const view = store.getSnapshot();
+    expect(view.sync).toBe("synced");
+    expect((getItem(view, "itm_c") as { text: string }).text).toBe("partial");
+  });
+
+  it("needs a snapshot before a replay or events", () => {
+    const store = new SessionStore(SID);
+    expect(
+      store.applyEvent(ev("item.delta", { item_id: "itm_c", channel: "text", text: "!" })),
+    ).toBe("not_synced");
+    expect(
+      store.applySubscribeResult({ mode: "replay", events: [], in_flight: [], last_seq: 3 }),
+    ).toBe("not_synced");
+    expect(store.applySubscribeResult({ mode: "future" } as never)).toBe("needs_resync");
+    expect(store.getSnapshot().sync).toBe("empty");
+  });
+
+  it("ignores events of other sessions", () => {
+    const store = synced();
+    expect(
+      store.applyEvent({ ...ev("session.updated", { title: "x" }, 11), session_id: "ses_9" }),
+    ).toBe("wrong_session");
+  });
+
+  it("holds items whose turn is not held as orphans until the turn arrives", () => {
+    const store = synced();
+    store.applyEvent(ev("item.started", { item: message("o", "trn_9", 40, "in_progress") }, 11));
+    expect(store.getSnapshot().orphans).toEqual([
+      { turnId: "trn_9", items: [message("o", "trn_9", 40, "in_progress")] },
+    ]);
+    store.applyEvent(ev("turn.started", { turn: { ...turn(9, "running") } }, 12));
+    const view = store.getSnapshot();
+    expect(view.orphans).toEqual([]);
+    expect(view.turns.at(-1)?.items.map((i) => i.id)).toEqual(["itm_o"]);
+    expect(view.runningTurn?.id).toBe("trn_9");
+  });
+});
+
+describe("session store: paging", () => {
+  it("pages back from the oldest held item of a partial turn", () => {
+    const t = loadTranscript("paging.jsonl");
+    const run = runTranscript(t);
+    const k = run.order.find(([c]) => c !== "a") ?? run.order[0];
+    const store = run.stores.get(key(...(k as [string, string]))) as SessionStore;
+    expect(store.getSnapshot().hasOlder).toBe(false);
+    expect(store.olderPageParams(2)).toBeUndefined();
+
+    // Replay only the subscribe of that client to see the first page's cursor.
+    const first = new SessionStore(store.sessionId);
+    const sub = t.records.find(
+      (r): r is MessageRecord =>
+        r.type === "message" &&
+        r.client === k?.[0] &&
+        r.dir === "to_client" &&
+        (r.message.result as { mode?: string } | undefined)?.mode === "snapshot" &&
+        (r.message.result as { has_older?: boolean }).has_older === true,
+    );
+    first.applySubscribeResult(sub?.message.result as never);
+    const view = first.getSnapshot();
+    expect(view.hasOlder).toBe(true);
+    expect(first.olderPageParams(2)).toEqual({
+      session_id: store.sessionId,
+      limit: 2,
+      before_item: view.turns[0]?.items[0]?.id,
+    });
+  });
+});
+
+describe("session store: replies", () => {
+  it("ends the same whether a reply arrives before or after the events it caused", () => {
+    const t = loadTranscript("permission_allowed.jsonl");
+    const expected = loadViews("permission_allowed.view.json").views[0];
+    const after = runTranscript(t, true);
+    expect(after.finals.get(key("a", SID))).toEqual(expected?.final);
+
+    // Move the request/respond reply to right after its request.
+    const records = t.records.slice();
+    const reqIndex = records.findIndex(
+      (r) =>
+        r.type === "message" && r.dir === "to_server" && r.message.method === "request/respond",
+    );
+    const req = records[reqIndex] as MessageRecord;
+    const replyIndex = records.findIndex(
+      (r, i) =>
+        i > reqIndex &&
+        r.type === "message" &&
+        r.dir === "to_client" &&
+        r.client === req.client &&
+        r.message.id === req.message.id,
+    );
+    expect(replyIndex).toBeGreaterThan(reqIndex + 1);
+    const [reply] = records.splice(replyIndex, 1);
+    records.splice(reqIndex + 1, 0, reply as MessageRecord);
+    const before = runTranscript({ header: t.header, records }, true);
+    expect(before.finals.get(key("a", SID))).toEqual(expected?.final);
+
+    // The early reply resolved the request before its event arrived.
+    const store = new SessionStore(SID);
+    const run = runTranscript({ header: t.header, records: records.slice(0, reqIndex + 2) }, true);
+    const view = (run.stores.get(key("a", SID)) as SessionStore).getSnapshot();
+    expect(view.openRequests).toEqual([]);
+    expect(store.applyReply("request/respond", { request: { id: "req_x" } })).toBe("unchanged");
+  });
+});
