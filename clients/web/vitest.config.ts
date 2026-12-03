@@ -10,5 +10,8 @@ export default defineConfig({
     setupFiles: ["src/test/setup.ts"],
     css: false,
     restoreMocks: true,
+    // Above the five seconds `waitFor` may take (src/test/setup.ts), so a slow wait fails
+    // with what it waited for rather than with a timeout.
+    testTimeout: 20_000,
   },
 });

@@ -1,9 +1,14 @@
 // Test setup: unmount after each test, close every app's connection, start each test with
 // empty storage and no route, and refuse any real network use.
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 import { disposeAll } from "./render";
+
+// `waitFor` and `findBy*` give up after five seconds instead of one: on a loaded machine a
+// render chain that takes a few hundred milliseconds here can take over a second, which
+// failed a test once. A passing test is no slower.
+configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
   window.localStorage.clear();

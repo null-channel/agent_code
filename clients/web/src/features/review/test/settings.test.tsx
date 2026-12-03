@@ -113,7 +113,13 @@ const TOKENS: TokenInfo[] = [
 describe("the Access page", () => {
   it("is hidden without the admin scope and asks the server for nothing", async () => {
     const server = openSettings("access", { scopes: ["read", "operate"] });
-    expect(await screen.findByText(/needs a token with the admin scope/)).toBeTruthy();
+    // Left out of the list, and its address says it is not available.
+    expect(
+      await screen.findByText('The "Access" page is not available with this connection.'),
+    ).toBeTruthy();
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    expect(within(nav).queryByRole("link", { name: "Access" })).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Agents" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Create token" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Create pairing code" })).toBeNull();
     expect(server.requests("auth/token/list")).toHaveLength(0);

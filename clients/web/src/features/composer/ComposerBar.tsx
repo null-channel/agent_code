@@ -60,7 +60,7 @@ export function ComposerBar({
         />
         {canImages ? (
           <IconButton
-            icon="plus"
+            icon="attach"
             size="sm"
             label="Attach images"
             disabled={sending}

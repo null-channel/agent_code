@@ -6,6 +6,7 @@
 //   turns, export as CSV and JSON.
 // - Settings pages: Agents, Access (tokens and pairing; admin only), Telemetry, About.
 
+import { hasScope } from "../../common";
 import { defineFeature } from "../../extensions/types";
 import { ChangesTab } from "./changes/ChangesTab";
 import { AboutPage } from "./settings/AboutPage";
@@ -28,7 +29,14 @@ export const feature = defineFeature({
   sidebar: [{ id: "usage", label: "Usage", icon: "chart", to: "/usage", order: 10 }],
   settings: [
     { id: "agents", title: "Agents", order: 30, component: AgentsPage },
-    { id: "access", title: "Access", order: 40, component: AccessPage },
+    {
+      id: "access",
+      title: "Access",
+      order: 40,
+      // Tokens and pairing need the admin scope; without it the page is left out.
+      visible: ({ connection }) => connection !== null && hasScope(connection.scopes, "admin"),
+      component: AccessPage,
+    },
     { id: "telemetry", title: "Telemetry", order: 50, component: TelemetryPage },
     { id: "about", title: "About", order: 90, component: AboutPage },
   ],

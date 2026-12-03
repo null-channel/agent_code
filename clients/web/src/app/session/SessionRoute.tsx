@@ -137,14 +137,16 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
             ) : null}
           </div>
           {Requests !== undefined ? (
-            <div data-slot="requests">
+            // Shrinks (its content scrolls) before the composer gives way: a tall request
+            // card must never push the prompt box off the screen.
+            <div data-slot="requests" className="flex min-h-0 flex-col">
               <ErrorBoundary label="The request cards">
                 <Requests {...props} />
               </ErrorBoundary>
             </div>
           ) : null}
           {Composer !== undefined ? (
-            <div data-slot="composer" className="border-t border-line bg-surface">
+            <div data-slot="composer" className="shrink-0 border-t border-line bg-surface">
               <ErrorBoundary label="The composer">
                 <Composer {...props} />
               </ErrorBoundary>

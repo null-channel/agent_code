@@ -6,8 +6,8 @@ import type { Project, SessionSummary } from "@agentcode/protocol";
 import { useState } from "react";
 import { cx } from "../../common/components/cx";
 import { Link } from "../../common/components/Link";
+import { RelativeTime } from "../../common/components/RelativeTime";
 import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
-import { formatRelativeTime } from "../../common/format";
 import { Icon } from "../../common/icons/icons";
 import { pathOf } from "../router";
 
@@ -192,7 +192,7 @@ function SessionLink({
       <span className="min-w-0 flex-1">
         <span className="block truncate">{title}</span>
         <span className="block truncate text-xs text-muted">
-          {agentName} · {formatRelativeTime(session.updated_at)}
+          {agentName} · <RelativeTime ts={session.updated_at} />
         </span>
       </span>
       <span className="sr-only">{statusLabel(session.status)}</span>

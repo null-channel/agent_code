@@ -13,9 +13,9 @@ import {
   Button,
   Dialog,
   formatDateTime,
-  formatRelativeTime,
   hasScope,
   IconButton,
+  RelativeTime,
   SelectField,
   TextField,
 } from "../../../common";
@@ -129,7 +129,8 @@ function Access({ connection }: { readonly connection: ConnectionInfo }) {
                   <p className="text-sm font-medium">{t.name}</p>
                   <p className="text-xs text-muted">
                     {t.scopes.join(", ")} · created {formatDateTime(t.created_at)} · last used{" "}
-                    {t.last_used_at !== undefined ? formatRelativeTime(t.last_used_at) : "never"} ·{" "}
+                    {t.last_used_at !== undefined ? <RelativeTime ts={t.last_used_at} /> : "never"}{" "}
+                    ·{" "}
                     {t.expires_at !== undefined
                       ? `expires ${formatDateTime(t.expires_at)}`
                       : "does not expire"}

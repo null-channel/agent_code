@@ -11,6 +11,7 @@ import { loadTranscript } from "../../test/fixtures";
 import { renderApp, savedServer } from "../../test/render";
 import { ScenarioServer } from "../../test/scenario-server";
 import { PROMPT_BUDGET } from "./blocks";
+import { withoutSent } from "./Composer";
 import { BARE_CAPS, CAPS, openSession, resetComposerState, runningTurn } from "./test-session";
 
 beforeEach(resetComposerState);
@@ -271,6 +272,32 @@ describe("the composer", () => {
       expect.objectContaining({ session_id: "ses_0001" }),
     );
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("keeps what is typed while a send is out, and clears only what was sent", async () => {
+    const s = await openSession({ handler: () => undefined });
+    const user = userEvent.setup();
+    const box = await prompt();
+    await user.click(box);
+    await user.keyboard("first part{Enter}");
+    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
+    // The answer has not come: typing goes on, nothing is dropped.
+    await user.keyboard(" and the next thought");
+    expect(box.value).toBe("first part and the next thought");
+    const id = s.server.requests("turn/start")[0]?.id;
+    s.server.send({ jsonrpc: "2.0", id, result: { turn_id: "trn_0001" } });
+    await waitFor(() => expect(box.value).toBe("and the next thought"));
+  });
+
+  it("leaves a draft changed in the middle whole after a send", () => {
+    const sent = { text: "fix @a.ts", images: [], mentions: ["a.ts"] };
+    expect(withoutSent(sent, sent)).toEqual({ text: "", images: [], mentions: [] });
+    expect(withoutSent({ ...sent, text: "fix @a.ts\nthen @a.ts" }, sent)).toEqual({
+      text: "then @a.ts",
+      images: [],
+      mentions: ["a.ts"],
+    });
+    expect(withoutSent({ ...sent, text: "please fix @a.ts" }, sent).text).toBe("please fix @a.ts");
   });
 
   it("keeps the text and the attachments when sending fails, with what the server said", async () => {

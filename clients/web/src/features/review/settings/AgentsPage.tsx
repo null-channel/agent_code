@@ -4,7 +4,7 @@
 
 import type { AgentInfo } from "@agentcode/protocol";
 import { useState } from "react";
-import { Button, cx, formatRelativeTime, Markdown, useServerView } from "../../../common";
+import { Button, cx, Markdown, RelativeTime, useServerView } from "../../../common";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
 import { ErrorLine, Muted } from "../shared/ui";
 import {
@@ -129,7 +129,7 @@ function AgentCard({
               : "No"}
         </dd>
         <dt className="text-muted">Last checked</dt>
-        <dd>{agent.probed_at !== undefined ? formatRelativeTime(agent.probed_at) : "Never"}</dd>
+        <dd>{agent.probed_at !== undefined ? <RelativeTime ts={agent.probed_at} /> : "Never"}</dd>
         {checked ? (
           <>
             {levelLines(caps).map(([name, line]) => (

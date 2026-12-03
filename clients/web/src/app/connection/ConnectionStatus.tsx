@@ -117,7 +117,7 @@ export function ConnectionBanner() {
           <Button size="sm" icon="refresh" onClick={() => connection.retry()}>
             {stopped ? "Retry" : "Retry now"}
           </Button>
-          {stopped ? (
+          {stopped && servers.needsToken(server.url) ? (
             <Button size="sm" onClick={() => setDialog("edit")}>
               Change token
             </Button>

@@ -114,45 +114,86 @@ function clean(s: SavedServer): SavedServer {
   return out;
 }
 
-/** The list of servers, persisted to local storage on every change. */
+/**
+ * Addresses of an embedding application's own (the desktop shell's `local://` and `ssh://`),
+ * besides the WebSocket addresses the page reaches itself.
+ */
+export interface HostAddresses {
+  /**
+   * Turns what a person typed into one of the host's own server addresses, or returns null
+   * when it is not one (it is then read as a WebSocket address).
+   */
+  readonly parse?: (input: string) => string | null;
+  /** True for an address that needs no token: the host reaches that server itself. */
+  readonly needsNoToken?: (url: string) => boolean;
+  /** What the address field accepts besides WebSocket addresses, for its hint. */
+  readonly hint?: string;
+}
+
+/**
+ * The list of servers, persisted to storage on every change. Each change is made to what
+ * storage holds at that moment, and changes another tab writes are picked up, so two tabs
+ * never undo each other's servers. Which server is current is each tab's own; the last one
+ * chosen is where a new tab starts.
+ */
 export class ServerList implements ReadableStore<ServersState> {
   private readonly value: ValueStore<ServersState>;
+  private readonly listening: boolean;
 
   /**
    * `storage` is `window.localStorage` (null to keep nothing). `page` is the server that
-   * served the page (see `pageServer`), offered first.
+   * served the page (see `pageServer`), offered first. `initial` servers are added unless
+   * known. `addresses` are the embedding application's own address forms.
    */
   constructor(
     private readonly storage: Storage | null,
-    page: { url: string; name: string } | null,
+    private readonly page: { url: string; name: string } | null,
     initial: readonly Omit<SavedServer, "id">[] = [],
+    private readonly addresses: HostAddresses = {},
   ) {
-    const stored = readStored(storage);
-    let servers: SavedServer[] = (stored?.servers ?? []).map(clean);
-    let currentId = stored?.currentId ?? null;
+    const stored = this.read();
+    const servers = [...stored.servers];
+    let added = false;
     for (const s of initial) {
-      if (!servers.some((x) => x.url === s.url)) servers.push(clean({ ...s, id: newId() }));
+      if (servers.some((x) => x.url === s.url)) continue;
+      servers.push(clean({ ...s, id: newId() }));
+      added = true;
     }
-    if (page !== null) {
-      const held = servers.find((s) => s.id === PAGE_SERVER_ID);
-      const entry = clean({
-        ...page,
-        id: PAGE_SERVER_ID,
-        ...(held?.token ? { token: held.token } : {}),
-      });
-      servers = [entry, ...servers.filter((s) => s.id !== PAGE_SERVER_ID)];
-    } else {
-      servers = servers.filter((s) => s.id !== PAGE_SERVER_ID);
-    }
-    if (currentId === null || !servers.some((s) => s.id === currentId)) {
-      currentId = servers[0]?.id ?? null;
-    }
-    this.value = new ValueStore<ServersState>({ servers, currentId });
+    const state = this.settle(servers, stored.currentId);
+    this.value = new ValueStore<ServersState>(state);
+    // Initial servers are kept at once: each later change starts from what storage holds.
+    if (added) this.write(state);
+    this.listening = storage !== null && typeof window !== "undefined";
+    if (this.listening) window.addEventListener("storage", this.onStorage);
   }
 
   readonly getSnapshot = (): ServersState => this.value.getSnapshot();
 
   readonly subscribe = (listener: () => void): (() => void) => this.value.subscribe(listener);
+
+  /** Stops listening for other tabs' changes. */
+  dispose(): void {
+    if (this.listening) window.removeEventListener("storage", this.onStorage);
+  }
+
+  /**
+   * What a person typed as a server address, as the address to keep: one of the host's
+   * own forms, else a WebSocket URL (see `normaliseServerUrl`). Null when it is neither.
+   */
+  normalise(input: string): string | null {
+    const own = this.addresses.parse?.(input) ?? null;
+    return own ?? normaliseServerUrl(input);
+  }
+
+  /** False for an address the host reaches itself, which needs no token. */
+  needsToken(url: string): boolean {
+    return !(this.addresses.needsNoToken?.(url) ?? false);
+  }
+
+  /** What the address field accepts besides WebSocket addresses, if the host says. */
+  get addressHint(): string | undefined {
+    return this.addresses.hint;
+  }
 
   /** The current server, if any. */
   current(): SavedServer | null {
@@ -162,7 +203,7 @@ export class ServerList implements ReadableStore<ServersState> {
 
   /** Adds a server (or updates the one with the same URL) and returns it. */
   add(server: Omit<SavedServer, "id">, makeCurrent = true): SavedServer {
-    const state = this.getSnapshot();
+    const state = this.fresh();
     const same = state.servers.find((s) => s.url === server.url);
     const entry = clean({ ...server, id: same?.id ?? newId() });
     const servers = same
@@ -174,7 +215,7 @@ export class ServerList implements ReadableStore<ServersState> {
 
   /** Changes a server's name, URL or token. A token of `undefined` removes it. */
   update(id: string, patch: { name?: string; url?: string; token?: string | undefined }): void {
-    const state = this.getSnapshot();
+    const state = this.fresh();
     const servers = state.servers.map((s) => {
       if (s.id !== id) return s;
       const next: { id: string; name: string; url: string; token?: string } = {
@@ -196,7 +237,7 @@ export class ServerList implements ReadableStore<ServersState> {
       this.update(id, { token: undefined });
       return;
     }
-    const state = this.getSnapshot();
+    const state = this.fresh();
     const servers = state.servers.filter((s) => s.id !== id);
     const currentId = state.currentId === id ? (servers[0]?.id ?? null) : state.currentId;
     this.set({ servers, currentId });
@@ -204,13 +245,61 @@ export class ServerList implements ReadableStore<ServersState> {
 
   /** Marks a server current. */
   setCurrent(id: string): void {
-    const state = this.getSnapshot();
+    const state = this.fresh();
     if (state.currentId === id || !state.servers.some((s) => s.id === id)) return;
     this.set({ ...state, currentId: id });
   }
 
+  /** What storage holds now (nothing when it holds nothing usable). */
+  private read(): { servers: SavedServer[]; currentId: string | null } {
+    const stored = readStored(this.storage);
+    return { servers: (stored?.servers ?? []).map(clean), currentId: stored?.currentId ?? null };
+  }
+
+  /** The page server first (keeping a token stored for it), and a current id that exists. */
+  private settle(list: readonly SavedServer[], currentId: string | null): ServersState {
+    let servers = [...list];
+    if (this.page !== null) {
+      const held = servers.find((s) => s.id === PAGE_SERVER_ID);
+      const entry = clean({
+        ...this.page,
+        id: PAGE_SERVER_ID,
+        ...(held?.token ? { token: held.token } : {}),
+      });
+      servers = [entry, ...servers.filter((s) => s.id !== PAGE_SERVER_ID)];
+    } else {
+      servers = servers.filter((s) => s.id !== PAGE_SERVER_ID);
+    }
+    const current =
+      currentId !== null && servers.some((s) => s.id === currentId)
+        ? currentId
+        : (servers[0]?.id ?? null);
+    return { servers, currentId: current };
+  }
+
+  /**
+   * The list as storage holds it now (another tab may have changed it), with this tab's
+   * current server. Without storage, the list held here.
+   */
+  private fresh(): ServersState {
+    const held = this.getSnapshot();
+    if (this.storage === null || readStored(this.storage) === null) return held;
+    return this.settle(this.read().servers, held.currentId);
+  }
+
+  /** Another tab changed the list: take it, keeping this tab's current server. */
+  private readonly onStorage = (e: StorageEvent): void => {
+    if (e.key !== null && e.key !== STORAGE_KEY) return;
+    if (e.storageArea !== null && e.storageArea !== this.storage) return;
+    this.value.set(this.fresh());
+  };
+
   private set(next: ServersState): void {
     if (!this.value.set(next)) return;
+    this.write(next);
+  }
+
+  private write(next: ServersState): void {
     if (this.storage === null) return;
     const stored: Stored = { servers: next.servers.map(clean), currentId: next.currentId };
     try {

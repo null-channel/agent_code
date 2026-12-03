@@ -2,7 +2,14 @@
 // (`import { Button, Markdown, useCapability } from "../../common"`), not from each other.
 
 export { navigate, pathOf } from "../app/router";
+export { APP_VERSION } from "../app/version";
 export { CodeBlock, type CodeBlockProps, HIGHLIGHT_LIMIT } from "./code/CodeBlock";
+export {
+  type Highlighter,
+  loadHighlighter,
+  type Root as HighlightTree,
+  renderHast,
+} from "./code/highlight";
 export { Button, type ButtonProps, buttonClass, IconButton } from "./components/Button";
 export { cx } from "./components/cx";
 export { Dialog, type DialogProps } from "./components/Dialog";
@@ -16,10 +23,17 @@ export {
 } from "./components/Field";
 export { Link } from "./components/Link";
 export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
+export { RelativeTime } from "./components/RelativeTime";
 export { StatusBadge, StatusDot, statusLabel } from "./components/StatusBadge";
 export { type TabItem, TabPanel, Tabs, type TabsProps } from "./components/Tabs";
 export { Tooltip, type TooltipProps } from "./components/Tooltip";
-export { VirtualList, type VirtualListProps } from "./components/VirtualList";
+export {
+  AT_END_SLACK,
+  FLAT_LIMIT,
+  VirtualList,
+  type VirtualListHandle,
+  type VirtualListProps,
+} from "./components/VirtualList";
 export * from "./format";
 export {
   useApp,
@@ -38,6 +52,7 @@ export {
   supportsPermissionMode,
   useCapability,
 } from "./hooks/capabilities";
+export { NOW_TICK, useNow } from "./hooks/now";
 export {
   Icon,
   type IconName,
@@ -48,3 +63,12 @@ export {
 } from "./icons/icons";
 export { Markdown, type MarkdownProps, preloadMarkdown } from "./markdown/Markdown";
 export { EXTERNAL_LINK, safeUrl } from "./markdown/safe-url";
+export { ExactText, type ExactTextProps, Revealed, useOverflows } from "./text/Revealed";
+export {
+  countHidden,
+  type HiddenMark,
+  type RevealedPiece,
+  revealPieces,
+  revealPlain,
+  SPACE_RUN,
+} from "./text/reveal";

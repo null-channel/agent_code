@@ -4,7 +4,7 @@
 
 import type { Answer, Question } from "@agentcode/protocol";
 import { type FormEvent, useId, useState } from "react";
-import { Button, inputClass } from "../../common";
+import { Button, inputClass, Revealed } from "../../common";
 
 /** The answers for `questions` from the choices and texts held; unanswered ones are left out. */
 export function buildAnswers(
@@ -99,13 +99,13 @@ function QuestionField({
   const freeText = options.length === 0 || q.allow_other;
   return (
     <fieldset className="flex flex-col gap-1" data-question={q.multi ? "multi" : "single"}>
-      <legend className="mb-1 text-sm font-medium">
+      <legend className="mb-1 text-sm font-medium break-words whitespace-pre-wrap">
         {q.header !== undefined && q.header !== "" ? (
           <span className="mr-1 rounded bg-raised px-1.5 py-0.5 text-xs text-muted">
-            {q.header}
+            <Revealed text={q.header} />
           </span>
         ) : null}
-        {q.text}
+        <Revealed text={q.text} />
       </legend>
       {q.multi && options.length > 0 ? (
         <p className="text-xs text-muted">Choose any that apply.</p>
@@ -120,9 +120,13 @@ function QuestionField({
             onChange={(e) => onChoose(o.id, e.target.checked)}
             disabled={disabled}
           />
-          <span>{o.label}</span>
+          <span>
+            <Revealed text={o.label} />
+          </span>
           {o.description !== undefined && o.description !== "" ? (
-            <span className="text-xs text-muted">{o.description}</span>
+            <span className="text-xs text-muted">
+              <Revealed text={o.description} />
+            </span>
           ) : null}
         </label>
       ))}

@@ -4,14 +4,23 @@
 // with a button for the rest. Binary files and changes without text say so.
 
 import type { FileDiff } from "@agentcode/protocol";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Button, cx, formatCount, HIGHLIGHT_LIMIT } from "../../../common";
-import { loadHighlighter, renderHast } from "../../../common/code/highlight";
+import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  Button,
+  cx,
+  formatCount,
+  HIGHLIGHT_LIMIT,
+  loadHighlighter,
+  renderHast,
+} from "../../../common";
 import { languageOf } from "./language";
 import { type DiffLine, parseUnified } from "./parse";
 
 /** Lines shown before "Show the rest". */
 export const DIFF_LINE_LIMIT = 400;
+
+/** Lines added per step once the person asks for the whole diff. */
+export const DIFF_CHUNK = 500;
 
 const CHANGE_LABELS: Readonly<Record<string, string>> = {
   added: "Added",
@@ -109,6 +118,71 @@ const ROW: Readonly<Record<string, string>> = {
 
 const SIGN: Readonly<Record<string, string>> = { add: "+", del: "-", context: " " };
 
+/** Where each chunk of `n` lines starts. */
+function chunkStarts(n: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < n; i += DIFF_CHUNK) out.push(i);
+  return out;
+}
+
+/**
+ * Lines `start` to `end` of a diff, as a table of their own. Memoised: adding a chunk renders
+ * that chunk, not every line shown before it. Each chunk is its own table because the browser
+ * lays out a table whole: adding rows to one table of a hundred thousand rows cost over a
+ * second per chunk in Chrome, a table per chunk costs the same for the last chunk as for the
+ * first. The number columns get one width for every chunk (`numberWidth`), so they line up.
+ */
+const DiffChunk = memo(function DiffChunk({
+  label,
+  lines,
+  start,
+  end,
+  numberWidth,
+  highlighted,
+}: {
+  readonly label: string;
+  readonly lines: readonly DiffLine[];
+  readonly start: number;
+  readonly end: number;
+  readonly numberWidth: string;
+  readonly highlighted: Map<number, ReactNode[]> | null;
+}) {
+  const rows: ReactNode[] = [];
+  const width = { width: numberWidth, minWidth: numberWidth };
+  for (let i = start; i < end; i++) {
+    const l = lines[i];
+    if (l === undefined) break;
+    rows.push(
+      <tr key={i} data-line={l.kind} className={ROW[l.kind]}>
+        <td style={width} className="border-r border-line px-1 text-right text-muted select-none">
+          {l.old ?? ""}
+        </td>
+        <td style={width} className="border-r border-line px-1 text-right text-muted select-none">
+          {l.new ?? ""}
+        </td>
+        <td className="w-4 px-1 text-muted select-none">{SIGN[l.kind] ?? ""}</td>
+        <td className="pr-3 whitespace-pre">{highlighted?.get(i) ?? l.text}</td>
+      </tr>,
+    );
+  }
+  return (
+    <table
+      aria-label={label}
+      className="w-full border-collapse font-mono text-[12px] leading-5"
+      data-diff-chunk={start}
+    >
+      <tbody>{rows}</tbody>
+    </table>
+  );
+});
+
+/** The width of the line number columns: the widest number of the diff, and padding. */
+function numberWidthOf(lines: readonly DiffLine[]): string {
+  let most = 0;
+  for (const l of lines) most = Math.max(most, l.old ?? 0, l.new ?? 0);
+  return `calc(${Math.max(3, String(most).length)}ch + 0.5rem + 1px)`;
+}
+
 function DiffTable({
   file,
   lines,
@@ -117,45 +191,54 @@ function DiffTable({
   readonly lines: readonly DiffLine[];
 }) {
   const [all, setAll] = useState(false);
+  const [limit, setLimit] = useState(DIFF_LINE_LIMIT);
+  // Shown in full: the rest is added a chunk at a time, each after the page has drawn the
+  // last, so a diff of a hundred thousand lines never blocks the page for long.
+  useEffect(() => {
+    if (!all || limit >= lines.length) return;
+    const timer = setTimeout(() => setLimit((l) => l + DIFF_CHUNK), 0);
+    return () => clearTimeout(timer);
+  }, [all, limit, lines.length]);
   const shown = useMemo(
-    () => (all || lines.length <= DIFF_LINE_LIMIT ? lines : lines.slice(0, DIFF_LINE_LIMIT)),
-    [all, lines],
+    () => (lines.length <= limit ? lines : lines.slice(0, limit)),
+    [limit, lines],
   );
-  const highlighted = useHighlighted(shown, languageOf(file.path));
+  const growing = all && shown.length < lines.length;
+  // Once the whole diff is asked for, it is highlighted once, whole: highlighting what is
+  // shown would highlight every line again (and re-render every chunk) at each chunk.
+  const highlighted = useHighlighted(all ? lines : shown, languageOf(file.path));
+  const numberWidth = useMemo(() => numberWidthOf(lines), [lines]);
   return (
-    <div className="overflow-x-auto rounded-md border border-line bg-surface">
-      <table
-        aria-label={`Diff of ${file.path}`}
-        className="w-full border-collapse font-mono text-[12px] leading-5"
-      >
-        <tbody>
-          {shown.map((l, i) => (
-            <tr
-              // biome-ignore lint/suspicious/noArrayIndexKey: lines have no identity beyond their position.
-              key={i}
-              data-line={l.kind}
-              className={ROW[l.kind]}
-            >
-              <td className="w-10 border-r border-line px-1 text-right text-muted select-none">
-                {l.old ?? ""}
-              </td>
-              <td className="w-10 border-r border-line px-1 text-right text-muted select-none">
-                {l.new ?? ""}
-              </td>
-              <td className="w-4 px-1 text-muted select-none">{SIGN[l.kind] ?? ""}</td>
-              <td className="pr-3 whitespace-pre">{highlighted?.get(i) ?? l.text}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="overflow-x-auto rounded-md border border-line bg-surface" data-diff-rows="">
+      {chunkStarts(shown.length).map((start) => {
+        const end = Math.min(shown.length, start + DIFF_CHUNK);
+        return (
+          <DiffChunk
+            key={start}
+            label={
+              start === 0
+                ? `Diff of ${file.path}`
+                : `Diff of ${file.path}, lines ${formatCount(start + 1)} to ${formatCount(end)}`
+            }
+            lines={lines}
+            start={start}
+            end={end}
+            numberWidth={numberWidth}
+            highlighted={highlighted}
+          />
+        );
+      })}
       {shown.length < lines.length ? (
         <div className="flex items-center gap-2 border-t border-line p-2 text-xs text-muted">
-          <span>
-            Showing {formatCount(shown.length)} of {formatCount(lines.length)} lines.
+          <span role={growing ? "status" : undefined}>
+            Showing {formatCount(shown.length)} of {formatCount(lines.length)} lines
+            {growing ? "…" : "."}
           </span>
-          <Button size="sm" onClick={() => setAll(true)}>
-            Show the other {formatCount(lines.length - shown.length)} lines
-          </Button>
+          {growing ? null : (
+            <Button size="sm" onClick={() => setAll(true)}>
+              Show the other {formatCount(lines.length - shown.length)} lines
+            </Button>
+          )}
         </div>
       ) : null}
     </div>

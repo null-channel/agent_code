@@ -344,7 +344,6 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
           }
           placeholder={placeholder}
           value={draft.text}
-          readOnly={sending}
           role="combobox"
           aria-expanded={completing && completion.options.length > 0}
           aria-controls={completing ? listId : undefined}
@@ -419,13 +418,21 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   );
 }
 
-/** `d` without what `sent` held: its text (when unchanged), its images and its mentions. */
-function withoutSent(d: Draft, sent: Draft): Draft {
-  const text = d.text === sent.text ? "" : d.text;
+/**
+ * `d` without what `sent` held: its text (what was typed after it while the send was out
+ * stays; a draft changed in another way stays whole), its images, and the mentions the
+ * remaining text no longer holds.
+ */
+export function withoutSent(d: Draft, sent: Draft): Draft {
+  let text = d.text;
+  if (d.text === sent.text) text = "";
+  else if (sent.text !== "" && d.text.startsWith(sent.text)) {
+    text = d.text.slice(sent.text.length).replace(/^[ \t]*\n?/, "");
+  }
   return {
     text,
     images: d.images.filter((i) => !sent.images.includes(i)),
-    mentions: text === "" ? [] : d.mentions,
+    mentions: d.mentions.filter((p) => !sent.mentions.includes(p) || text.includes(`@${p}`)),
   };
 }
 
