@@ -1,0 +1,50 @@
+// Shared pieces for the frame and every feature. Features import from here
+// (`import { Button, Markdown, useCapability } from "../../common"`), not from each other.
+
+export { navigate, pathOf } from "../app/router";
+export { CodeBlock, type CodeBlockProps, HIGHLIGHT_LIMIT } from "./code/CodeBlock";
+export { Button, type ButtonProps, buttonClass, IconButton } from "./components/Button";
+export { cx } from "./components/cx";
+export { Dialog, type DialogProps } from "./components/Dialog";
+export { ErrorBoundary, type ErrorBoundaryProps } from "./components/ErrorBoundary";
+export {
+  inputClass,
+  SelectField,
+  type SelectFieldProps,
+  TextField,
+  type TextFieldProps,
+} from "./components/Field";
+export { Link } from "./components/Link";
+export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
+export { StatusBadge, StatusDot, statusLabel } from "./components/StatusBadge";
+export { type TabItem, TabPanel, Tabs, type TabsProps } from "./components/Tabs";
+export { Tooltip, type TooltipProps } from "./components/Tooltip";
+export { VirtualList, type VirtualListProps } from "./components/VirtualList";
+export * from "./format";
+export {
+  useApp,
+  useClient,
+  useConnectionInfo,
+  useConnectionStatus,
+  useServerView,
+  useSessionView,
+  useStore,
+} from "./hooks/app";
+export {
+  type BooleanCapability,
+  hasCapability,
+  hasScope,
+  type LevelCapability,
+  supportsPermissionMode,
+  useCapability,
+} from "./hooks/capabilities";
+export {
+  Icon,
+  type IconName,
+  type IconProps,
+  ToolKindIcon,
+  toolKindIcon,
+  toolKindLabel,
+} from "./icons/icons";
+export { Markdown, type MarkdownProps, preloadMarkdown } from "./markdown/Markdown";
+export { EXTERNAL_LINK, safeUrl } from "./markdown/safe-url";

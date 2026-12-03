@@ -1,0 +1,129 @@
+// The app frame: the sidebar and the main area, from a phone's width up. On narrow
+// screens the sidebar is a drawer opened from the top bar; from `md` up it is a column.
+
+import type { SessionId } from "@agentcode/protocol";
+import { type ReactNode, useEffect, useState } from "react";
+import { IconButton } from "../../common/components/Button";
+import { cx } from "../../common/components/cx";
+import { ErrorBoundary } from "../../common/components/ErrorBoundary";
+import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { ConnectionBanner, ConnectionIndicator } from "../connection/ConnectionStatus";
+import { matchPath, usePath } from "../router";
+import { SessionRoute } from "../session/SessionRoute";
+import { SettingsRoute } from "../settings/SettingsRoute";
+import { Sidebar } from "../sidebar/Sidebar";
+import { EmptyState } from "./EmptyState";
+import { WaitingBar } from "./WaitingBar";
+
+/** What the main area shows for a path. */
+function useMain(path: string): { node: ReactNode; sessionId: SessionId | null } {
+  const { registry } = useApp();
+  const connection = useConnectionInfo();
+  const serverView = useServerView();
+  if (path === "/") return { node: <EmptyState />, sessionId: null };
+  const session = matchPath("/s/:sessionId", path) ?? matchPath("/s/:sessionId/:tab", path);
+  if (session !== null) {
+    const id = session.sessionId as SessionId;
+    return {
+      node: <SessionRoute key={id} sessionId={id} tab={session.tab} />,
+      sessionId: id,
+    };
+  }
+  const settings = matchPath("/settings", path) ?? matchPath("/settings/:page", path);
+  if (settings !== null) return { node: <SettingsRoute page={settings.page} />, sessionId: null };
+  for (const r of registry.routes) {
+    const params = matchPath(r.path, path);
+    if (params !== null) {
+      return {
+        node: <r.component params={params} connection={connection} serverView={serverView} />,
+        sessionId: null,
+      };
+    }
+  }
+  return {
+    node: (
+      <div className="p-6">
+        <h1 className="text-lg font-semibold">Not found</h1>
+        <p className="mt-1 text-sm text-muted">Nothing lives at {path}.</p>
+      </div>
+    ),
+    sessionId: null,
+  };
+}
+
+export function Frame() {
+  const { registry } = useApp();
+  const path = usePath();
+  const { node, sessionId } = useMain(path);
+  const connection = useConnectionInfo();
+  const serverView = useServerView();
+  const [drawer, setDrawer] = useState(false);
+
+  // Close the drawer on navigation.
+  useEffect(() => {
+    void path;
+    setDrawer(false);
+  }, [path]);
+
+  useEffect(() => {
+    if (sessionId !== null) return;
+    const route = registry.routes.find((r) => matchPath(r.path, path) !== null);
+    document.title = route !== undefined ? `${route.title} · agentcode` : "agentcode";
+  }, [path, sessionId, registry.routes]);
+
+  return (
+    <div className="flex h-full min-h-0 bg-bg text-fg">
+      {/* Phones: the sidebar as a drawer. */}
+      <div
+        className={cx("fixed inset-0 z-40 md:hidden", drawer ? "block" : "hidden")}
+        data-testid="sidebar-drawer"
+      >
+        <div
+          className="absolute inset-0 bg-black/40"
+          aria-hidden="true"
+          onClick={() => setDrawer(false)}
+        />
+        <aside
+          aria-label="Sidebar"
+          className="relative h-full w-[85vw] max-w-80 border-r border-line shadow-xl"
+        >
+          {drawer ? (
+            <Sidebar
+              activeSessionId={sessionId}
+              onNavigate={() => setDrawer(false)}
+              onClose={() => setDrawer(false)}
+            />
+          ) : null}
+        </aside>
+      </div>
+      {/* Wider screens: the sidebar as a column. */}
+      <aside
+        aria-label="Sidebar"
+        className="hidden w-72 shrink-0 border-r border-line md:block lg:w-80"
+        data-testid="sidebar"
+      >
+        <Sidebar activeSessionId={sessionId} />
+      </aside>
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 md:hidden">
+          <IconButton icon="menu" label="Open sidebar" onClick={() => setDrawer(true)} />
+          <span className="text-sm font-semibold">agentcode</span>
+          <ConnectionIndicator className="ml-auto max-w-[50%]" />
+        </div>
+        <ConnectionBanner />
+        <WaitingBar openSessionId={sessionId} />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ErrorBoundary label="This page" resetKeys={[path]}>
+            {node}
+          </ErrorBoundary>
+        </div>
+      </main>
+      {registry.global.map((Global, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed at build time.
+        <ErrorBoundary key={i} label="A global component" fallback={null}>
+          <Global connection={connection} serverView={serverView} openSessionId={sessionId} />
+        </ErrorBoundary>
+      ))}
+    </div>
+  );
+}
