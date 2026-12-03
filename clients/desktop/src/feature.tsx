@@ -1,0 +1,90 @@
+// The desktop's additions to the web app, through its extension points: a component that
+// turns session status changes into notifications and the waiting count, and a settings
+// page for the local server, ssh servers and notifications. Both read the desktop context,
+// which `boot` provides around the app.
+
+import {
+  buildRegistry,
+  defineFeature,
+  type Feature,
+  type GlobalProps,
+  type Registry,
+} from "@agentcode/web";
+import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { AttentionTracker } from "./attention";
+import type { DesktopContext } from "./context";
+import { DesktopSettings } from "./settings";
+
+/** The feature id; also its settings page's id (`#/settings/desktop`). */
+export const DESKTOP_FEATURE_ID = "desktop";
+
+/** Provided by `boot` around the web app. */
+export const DesktopReactContext = createContext<DesktopContext | null>(null);
+
+function useDesktop(): DesktopContext {
+  const ctx = useContext(DesktopReactContext);
+  if (ctx === null) throw new Error("the desktop context is missing");
+  return ctx;
+}
+
+function AttentionWatcher({ connection }: GlobalProps) {
+  const ctx = useDesktop();
+  const tracker = useMemo(() => new AttentionTracker(), []);
+  const lastWaiting = useRef(-1);
+  const client = connection?.client ?? null;
+  useEffect(() => {
+    if (client === null) return;
+    // The feed's store itself rather than the rendered view, so a change that comes and
+    // goes between two renders (a short turn: running, then idle) is still seen.
+    const store = client.server();
+    const check = () => {
+      const server = ctx.services.servers.current();
+      const view = store.getSnapshot();
+      if (server === null || view.sync === "empty") return;
+      const { notes, waiting } = tracker.update(server.id, view.sessions);
+      if (waiting !== lastWaiting.current) {
+        lastWaiting.current = waiting;
+        ctx.host.invoke("set_attention", { waiting }).catch(() => {});
+      }
+      if (!ctx.prefs.getSnapshot().notifications) return;
+      for (const note of notes) ctx.host.invoke("notify", { note }).catch(() => {});
+    };
+    check();
+    const off = store.subscribe(check);
+    return () => {
+      off();
+      client.releaseServer();
+    };
+  }, [client, tracker, ctx]);
+  useEffect(
+    () => () => {
+      ctx.host.invoke("set_attention", { waiting: 0 }).catch(() => {});
+    },
+    [ctx],
+  );
+  return null;
+}
+
+function DesktopSettingsPage() {
+  return <DesktopSettings ctx={useDesktop()} />;
+}
+
+/** The desktop feature. */
+export const desktopFeature: Feature = defineFeature({
+  id: DESKTOP_FEATURE_ID,
+  global: [AttentionWatcher],
+  settings: [
+    { id: DESKTOP_FEATURE_ID, title: "Desktop", order: 15, component: DesktopSettingsPage },
+  ],
+});
+
+/** The web app's registry with the desktop feature added. */
+export function withDesktopFeature(
+  registry: Registry,
+  feature: Feature = desktopFeature,
+): Registry {
+  const modules: Record<string, { feature: Feature }> = {};
+  for (const f of registry.features) modules[`features/${f.id}/index.ts`] = { feature: f };
+  modules[`features/${feature.id}/index.ts`] = { feature };
+  return buildRegistry(modules);
+}
