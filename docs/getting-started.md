@@ -1,0 +1,110 @@
+# Getting started
+
+Status: pre-alpha. The Neovim plugin, the server and the command-line program
+work end to end against the scripted mock agent, and the Codex and Claude
+agents are detected as installed and ready. No turn has been run against a
+real agent yet, so expect rough edges on the first one.
+
+## What you need
+
+- Rust (the pinned toolchain installs itself through `rust-toolchain.toml`)
+- Node 22 and pnpm, for the Claude agent's driver
+- `just`, git 2.36 or newer, Neovim 0.11 or newer
+- For the agents you want to use: Codex CLI and/or Claude Code, installed and
+  signed in the way you normally use them
+
+## Build
+
+```sh
+cd ~/code/agentcode
+just build
+```
+
+This builds `target/release/agentcode` and the Claude agent's driver
+(`drivers/claude/dist/main.mjs`). Put the binary on your `PATH`, for example:
+
+```sh
+ln -s ~/code/agentcode/target/release/agentcode ~/.local/bin/agentcode
+```
+
+Check the result:
+
+```sh
+agentcode doctor
+```
+
+It reports git, Node, the Claude driver, whether a server is reachable, and
+each agent's state. `agentcode agents` lists the agents you can pick.
+
+## Neovim
+
+With lazy.nvim:
+
+```lua
+{
+  dir = "~/code/agentcode/clients/nvim",
+  name = "agentcode.nvim",
+  config = function()
+    require("agentcode").setup({
+      default_agent = "codex", -- or "claude"
+    })
+  end,
+}
+```
+
+The plugin starts `agentcode connect --stdio`, which starts the server if it
+is not running. There is nothing else to launch.
+
+### A first session
+
+1. Open Neovim in a project and run `:AgentCode`. A panel opens with the
+   session above and the prompt below.
+2. `:AgentCode new` starts a session with the default agent;
+   `:AgentCode new claude` picks one.
+3. Type in the prompt buffer. Send with `<CR>` in normal mode or `<C-s>` in
+   any mode.
+4. When the agent asks for permission, the request appears in the session
+   buffer with its options and keys. `:AgentCode respond` answers it from any
+   window.
+5. `:AgentCode stop` interrupts the turn.
+
+`:'<,'>AgentCode ask explain this` sends a selection as context.
+`:AgentCode sessions` switches session. `:help agentcode` has the rest.
+
+## What the agents use
+
+- **Codex** uses your existing `codex` sign-in.
+- **Claude** runs the Claude Code you installed and uses whatever it is signed
+  in with. agentcode has no Claude login and never reads Claude Code's
+  credentials.
+- **Native agents** call model APIs directly and need a provider in
+  `~/.config/agentcode/config.toml`; see [agents.md](agents.md).
+
+## Where things live
+
+| What | Where |
+|------|-------|
+| Config | `~/.config/agentcode/config.toml`, and `.agentcode/config.toml` in a project |
+| Your agents | `~/.config/agentcode/agents/*.md`, and `.agentcode/agents/*.md` in a project |
+| Data (database, logs, worktrees) | `~/.local/share/agentcode/` |
+| Socket | `$XDG_RUNTIME_DIR/agentcode/agentcode.sock` |
+
+The server keeps running after Neovim exits. Stop it with
+`pkill -f "agentcode serve"`, or run it under systemd with
+`agentcode service install`.
+
+## Telemetry
+
+Off. Nothing is collected or sent unless you run `agentcode telemetry enable`.
+`agentcode telemetry preview` shows exactly what a report would contain. See
+[metrics.md](metrics.md).
+
+## Trying it without a real agent
+
+```sh
+AGENTCODE_MOCK_DRIVER=1 agentcode serve
+```
+
+registers a scripted agent named `mock`. A prompt whose first line is
+`script: permission`, `script: question`, `script: plan`, `script: diff` or
+`script: slow` plays that scenario; any other prompt is echoed back.
