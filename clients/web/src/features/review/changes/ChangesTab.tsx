@@ -1,0 +1,170 @@
+// The session's Changes tab: the files changed since the session began or by one turn, each
+// with its added and removed counts and its diff (`workspace/diff`), and a revert to before
+// any turn. On a project without checkpoints it says so instead.
+
+import type { Turn, TurnId } from "@agentcode/protocol";
+import { useState } from "react";
+import { Button, cx, hasScope } from "../../../common";
+import type { SessionFeatureProps } from "../../../extensions/types";
+import { LineCounts } from "../diff/DiffView";
+import { isNoCheckpoints, useLoad } from "../shared/load";
+import { LoadState } from "../shared/ui";
+import { FileList } from "./FileList";
+import { RevertDialog } from "./RevertDialog";
+import { canRevertTo, changesKey, promptSnippet, turnName } from "./turns";
+
+/** What the diff is of: the whole session or one turn. */
+type Selection = "session" | TurnId;
+
+export function NoCheckpoints() {
+  return (
+    <div role="note" className="mx-auto max-w-2xl p-6 text-sm">
+      <h2 className="mb-1 font-semibold">No checkpoints for this project</h2>
+      <p className="text-muted">
+        The server takes checkpoints only in git repositories, and this project has none. Without
+        them there are no diffs to review and nothing to revert to. Make the project a git
+        repository to review and revert changes in new sessions.
+      </p>
+    </div>
+  );
+}
+
+export function ChangesTab(props: SessionFeatureProps) {
+  const { view, session, capabilities, call, scopes, serverCapabilities } = props;
+  const [selected, setSelected] = useState<Selection>("session");
+  const [reverting, setReverting] = useState<Turn | null>(null);
+
+  const turns = view.turns.map((t) => t.turn);
+  const hasCheckpoints =
+    serverCapabilities.workspace.checkpoints &&
+    (turns.length === 0 || turns.some((t) => t.checkpoint !== undefined));
+  const turn = selected === "session" ? undefined : turns.find((t) => t.id === selected);
+  const sel: Selection = turn === undefined ? "session" : turn.id;
+  const pending = turn !== undefined && turn.checkpoint?.after === undefined;
+
+  const key = !hasCheckpoints || pending ? null : `${session.id}|${sel}|${changesKey(view)}`;
+  const [diff, reload] = useLoad(key, () =>
+    call(
+      "workspace/diff",
+      turn === undefined
+        ? { session_id: session.id }
+        : { session_id: session.id, from: turn.id, to: turn.id },
+    ),
+  );
+
+  if (!hasCheckpoints || (diff.state === "error" && isNoCheckpoints(diff.error))) {
+    return <NoCheckpoints />;
+  }
+
+  const canOperate = hasScope(scopes, "operate");
+  const heading =
+    turn === undefined
+      ? "Changes since the session began"
+      : `Changes in ${turnName(turn).toLowerCase()}`;
+
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-4 p-4 lg:flex-row">
+      <nav aria-label="Turns" className="flex shrink-0 flex-col gap-1 lg:w-72">
+        <button
+          type="button"
+          aria-current={sel === "session" ? "true" : undefined}
+          onClick={() => setSelected("session")}
+          className={cx(
+            "rounded-md px-2 py-1.5 text-left text-sm hover:bg-raised",
+            sel === "session" && "bg-raised font-medium",
+          )}
+        >
+          Whole session
+        </button>
+        <ul className="flex flex-col gap-1">
+          {view.turns.map((tv) => {
+            const t = tv.turn;
+            const snippet = promptSnippet(tv);
+            const changes = t.usage.changes;
+            return (
+              <li
+                key={t.id}
+                data-turn={t.id}
+                className={cx("rounded-md", sel === t.id && "bg-raised")}
+              >
+                <button
+                  type="button"
+                  aria-current={sel === t.id ? "true" : undefined}
+                  onClick={() => setSelected(t.id)}
+                  className="flex w-full flex-col rounded-md px-2 py-1.5 text-left hover:bg-raised"
+                >
+                  <span className="flex items-center gap-2 text-sm">
+                    <span className={cx(sel === t.id && "font-medium")}>{turnName(t)}</span>
+                    {t.rewound_at !== undefined ? (
+                      <span className="rounded border border-line px-1 text-xs text-muted">
+                        undone
+                      </span>
+                    ) : null}
+                    {t.status === "running" ? (
+                      <span className="text-xs text-muted">running</span>
+                    ) : null}
+                    <span className="flex-1" />
+                    {changes !== undefined ? (
+                      <LineCounts added={changes.added} removed={changes.removed} />
+                    ) : null}
+                  </span>
+                  {snippet !== "" ? (
+                    <span className="truncate text-xs text-muted">{snippet}</span>
+                  ) : null}
+                </button>
+                {canOperate && canRevertTo(t) ? (
+                  <div className="px-2 pb-1.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Revert to before ${turnName(t).toLowerCase()}`}
+                      onClick={() => setReverting(t)}
+                    >
+                      Revert to before this turn
+                    </Button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        {view.hasOlder ? (
+          <p className="px-2 text-xs text-muted">Older turns are not loaded.</p>
+        ) : null}
+      </nav>
+
+      <section aria-label={heading} className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <h2 className="flex-1 text-sm font-semibold">{heading}</h2>
+          <Button size="sm" icon="refresh" onClick={reload} disabled={key === null}>
+            Refresh
+          </Button>
+        </div>
+        {pending ? (
+          <p className="text-sm text-muted">
+            This turn is still running. Its changes show when it ends.
+          </p>
+        ) : null}
+        {key !== null ? <LoadState loaded={diff} what="changes" /> : null}
+        {diff.state === "ok" && key !== null ? (
+          diff.value.files.length === 0 ? (
+            <p className="text-sm text-muted">No files changed.</p>
+          ) : (
+            <FileList files={diff.value.files} label="Changed files" />
+          )
+        ) : null}
+      </section>
+
+      {reverting !== null ? (
+        <RevertDialog
+          turn={reverting}
+          view={view}
+          session={session}
+          capabilities={capabilities}
+          call={call}
+          onClose={() => setReverting(null)}
+        />
+      ) : null}
+    </div>
+  );
+}

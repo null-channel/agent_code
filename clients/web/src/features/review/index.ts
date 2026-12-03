@@ -1,26 +1,35 @@
-// Feature: review, usage and settings. Owned by work package A8. This directory holds
-// PLACEHOLDERS that A8 replaces. They show each remaining extension point once: a session
-// tab, a route, a sidebar action and a settings page.
+// Feature: review, usage and settings (work package A8).
+//
+// - Session tabs: Changes (diffs by turn and for the whole session, revert) and Usage (the
+//   six numbers for the session and by turn).
+// - Route /usage: totals by day, agent, model and project over a period, drill-down to the
+//   turns, export as CSV and JSON.
+// - Settings pages: Agents, Access (tokens and pairing; admin only), Telemetry, About.
 
 import { defineFeature } from "../../extensions/types";
-import { AgentsSettings } from "./AgentsSettings";
-import { ChangesTab } from "./ChangesTab";
-import { UsagePage } from "./UsagePage";
+import { ChangesTab } from "./changes/ChangesTab";
+import { AboutPage } from "./settings/AboutPage";
+import { AccessPage } from "./settings/AccessPage";
+import { AgentsPage } from "./settings/AgentsPage";
+import { TelemetryPage } from "./settings/TelemetryPage";
+import { SessionUsageTab } from "./usage/SessionUsageTab";
+import { UsagePage } from "./usage/UsagePage";
 
 export const feature = defineFeature({
   id: "review",
   session: {
     tabs: [
-      {
-        id: "changes",
-        label: "Changes",
-        order: 10,
-        visible: (p) => p.serverCapabilities.workspace.checkpoints,
-        component: ChangesTab,
-      },
+      // Always shown: on a project without checkpoints the tab says so.
+      { id: "changes", label: "Changes", order: 10, component: ChangesTab },
+      { id: "usage", label: "Usage", order: 20, component: SessionUsageTab },
     ],
   },
   routes: [{ path: "/usage", title: "Usage", component: UsagePage }],
   sidebar: [{ id: "usage", label: "Usage", icon: "chart", to: "/usage", order: 10 }],
-  settings: [{ id: "agents", title: "Agents", order: 30, component: AgentsSettings }],
+  settings: [
+    { id: "agents", title: "Agents", order: 30, component: AgentsPage },
+    { id: "access", title: "Access", order: 40, component: AccessPage },
+    { id: "telemetry", title: "Telemetry", order: 50, component: TelemetryPage },
+    { id: "about", title: "About", order: 90, component: AboutPage },
+  ],
 });
