@@ -2,6 +2,7 @@
 
 mod admission;
 mod client;
+mod frames;
 mod gate;
 mod pump;
 mod server;

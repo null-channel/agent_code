@@ -31,6 +31,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::throttle::{LOG_EVERY, Throttle};
+
 /// Where a connection comes from, for the per-source cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Source {
@@ -105,6 +107,9 @@ pub(crate) struct Admission {
     max_pending: usize,
     max_per_source: usize,
     authenticated: Arc<Semaphore>,
+    /// Closing to make room is logged at most once a minute: a peer can
+    /// cause it thousands of times a second.
+    evict_log: Throttle,
 }
 
 impl Admission {
@@ -119,6 +124,7 @@ impl Admission {
             max_pending: max_pending.max(1),
             max_per_source: max_per_source.max(1),
             authenticated: Arc::new(Semaphore::new(max_authenticated.max(1))),
+            evict_log: Throttle::new(LOG_EVERY),
         })
     }
 
@@ -134,11 +140,15 @@ impl Admission {
         if let Some(seq) = pool.victim(source, self.max_pending, self.max_per_source)
             && let Some(victim) = pool.entries.remove(&seq)
         {
-            tracing::info!(
-                %remote,
-                ?victim.source,
-                "too many unauthenticated connections; closing the oldest"
-            );
+            if let Some(also) = self.evict_log.hit() {
+                tracing::info!(
+                    %remote,
+                    ?victim.source,
+                    also,
+                    "too many unauthenticated connections; closing the oldest \
+                     (`also`: times since the last such line)"
+                );
+            }
             victim.evict.cancel();
         }
         let seq = pool.next;
@@ -227,6 +237,7 @@ impl Drop for Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn addr(s: &str) -> SocketAddr {
         s.parse().unwrap()
@@ -248,6 +259,20 @@ mod tests {
             Source::of("2001:db8:1:2::5".parse().unwrap()),
             Source::of("2001:db8:1:3::5".parse().unwrap())
         );
+    }
+
+    /// A peer that opens connections in a loop makes every one of them
+    /// close another; that is logged once a minute, not once each, so it
+    /// cannot grow the server log without bound.
+    #[tokio::test(start_paused = true)]
+    async fn closing_to_make_room_is_logged_once_a_minute() {
+        let a = Admission::new(1, 1, 1);
+        let _held: Vec<_> = (0..100)
+            .map(|i| a.admit(addr(&format!("127.0.0.1:{i}"))))
+            .collect();
+        tokio::time::advance(Duration::from_secs(61)).await;
+        // 99 closed: the first logged, 98 left out.
+        assert_eq!(a.evict_log.hit(), Some(98));
     }
 
     #[test]

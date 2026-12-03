@@ -30,6 +30,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::admission::Pending;
+use super::frames::FrameScan;
 
 /// `initialize` ids remembered at once; a peer has no reason to send more
 /// than one.
@@ -171,6 +172,11 @@ impl Gate {
         self.remaining.fetch_sub(n, Ordering::SeqCst);
     }
 
+    /// Uses up the allowance: the peer announced more than it may send.
+    fn exhaust(&self) {
+        self.remaining.store(0, Ordering::SeqCst);
+    }
+
     fn remaining(&self) -> usize {
         self.remaining.load(Ordering::SeqCst)
     }
@@ -182,6 +188,7 @@ pub(crate) struct Metered<S> {
     inner: S,
     gate: Arc<Gate>,
     scratch: Vec<u8>,
+    frames: FrameScan,
 }
 
 impl<S> Metered<S> {
@@ -190,6 +197,7 @@ impl<S> Metered<S> {
             inner,
             gate,
             scratch: Vec::new(),
+            frames: FrameScan::default(),
         }
     }
 }
@@ -220,6 +228,15 @@ impl<S: AsyncRead + Unpin> AsyncRead for Metered<S> {
         let mut tmp = ReadBuf::new(&mut this.scratch[..want]);
         ready!(Pin::new(&mut this.inner).poll_read(cx, &mut tmp))?;
         let got = tmp.filled();
+        if !this.frames.feed(got, remaining) {
+            // A frame larger than the allowance: refuse it at its header,
+            // before anything reserves room for it.
+            this.gate.exhaust();
+            return Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the peer announced a frame larger than it may send before authenticating",
+            )));
+        }
         buf.put_slice(got);
         this.gate.take(got.len());
         Poll::Ready(Ok(()))

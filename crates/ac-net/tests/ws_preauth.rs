@@ -71,6 +71,31 @@ async fn an_unauthenticated_peer_cannot_send_a_large_message() {
     assert!(next(&mut server).await.is_none());
 }
 
+/// SEC-A-3: a frame header that announces more than the allowance closes
+/// the connection at the header, not once the allowance's worth of payload
+/// has arrived or at the handshake deadline (tungstenite reserves room for
+/// the announced payload as soon as it reads the header).
+#[tokio::test]
+async fn an_unauthenticated_peer_is_closed_at_a_large_frame_header() {
+    let mut listener = listen(WsServerConfig::new(loopback())).await;
+    let (raw, server) = tokio::join!(raw_client(listener.local_addr()), listener.accept());
+    let (mut raw, mut server) = (raw, server.unwrap());
+    // A masked text frame announcing 16 MiB - 1, then a few payload bytes.
+    let mut frame = vec![0x81, 0x80 | 127];
+    frame.extend_from_slice(&((16u64 << 20) - 1).to_be_bytes());
+    frame.extend_from_slice(&[0, 0, 0, 0]);
+    frame.extend_from_slice(b"{\"jsonrpc\"");
+    raw.get_mut().write_all(&frame).await.unwrap();
+    let started = Instant::now();
+    match tokio::time::timeout(Duration::from_secs(5), next(&mut server)).await {
+        Ok(Some(Err(RecvError::TooLarge { max }))) => {
+            assert_eq!(max, DEFAULT_UNAUTHENTICATED_BYTES);
+        }
+        other => panic!("expected TooLarge at the header, got {other:?}"),
+    }
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
 /// SEC-A-3: the allowance is for everything sent before authenticating,
 /// so many small messages cannot add up to much either.
 #[tokio::test]

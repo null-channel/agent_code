@@ -43,6 +43,7 @@ mod line;
 mod paths;
 mod peer;
 mod policy;
+mod throttle;
 pub mod tls;
 mod unix;
 mod ws;

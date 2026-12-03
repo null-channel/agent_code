@@ -36,6 +36,7 @@ use crate::connection::Connection;
 use crate::error::BindError;
 use crate::peer::{PeerInfo, TransportKind};
 use crate::policy::{OriginPolicy, check_bind};
+use crate::throttle::{LOG_EVERY, Throttle};
 use crate::tls::TlsServerConfig;
 
 /// The WebSocket endpoint.
@@ -171,6 +172,10 @@ struct AppState {
     handshake_timeout: Duration,
     unauthenticated_bytes: usize,
     conns: mpsc::Sender<Connection>,
+    /// Refused upgrades are logged at most once a minute each: any peer
+    /// can cause them at will.
+    origin_log: Arc<Throttle>,
+    busy_log: Arc<Throttle>,
 }
 
 /// Per-TCP-connection facts, injected into each request.
@@ -202,6 +207,8 @@ impl WsListener {
             handshake_timeout: config.handshake_timeout,
             unauthenticated_bytes: config.unauthenticated_bytes,
             conns: tx,
+            origin_log: Arc::new(Throttle::new(LOG_EVERY)),
+            busy_log: Arc::new(Throttle::new(LOG_EVERY)),
         };
         let mut router = Router::new()
             .route(WS_PATH, get(upgrade))
@@ -369,7 +376,14 @@ async fn upgrade(
         return reject(StatusCode::FORBIDDEN, "invalid Origin header");
     };
     if !state.origins.allows(origin.as_deref()) {
-        tracing::info!(remote = %meta.remote, ?origin, "refused WebSocket upgrade from origin");
+        if let Some(also) = state.origin_log.hit() {
+            tracing::info!(
+                remote = %meta.remote,
+                ?origin,
+                also,
+                "refused WebSocket upgrade from origin (`also`: times since the last such line)"
+            );
+        }
         return reject(StatusCode::FORBIDDEN, "origin not allowed");
     }
     if !header_has_token(headers, header::UPGRADE, "websocket")
@@ -401,7 +415,13 @@ async fn upgrade(
     // Hold a place in the accept queue before upgrading, so the number of
     // upgraded connections waiting for `accept` is bounded.
     let Ok(queued) = state.conns.clone().try_reserve_owned() else {
-        tracing::warn!(remote = %meta.remote, "accept queue full; refusing WebSocket upgrade");
+        if let Some(also) = state.busy_log.hit() {
+            tracing::warn!(
+                remote = %meta.remote,
+                also,
+                "accept queue full; refusing WebSocket upgrade (`also`: times since the last such line)"
+            );
+        }
         return reject(StatusCode::SERVICE_UNAVAILABLE, "server busy");
     };
     let Some(slot) = meta.slot.lock().await.take() else {
