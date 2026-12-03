@@ -450,6 +450,69 @@ async fn export_round_trips() {
 }
 
 #[test]
+fn csv_neutralises_formulas_and_round_trips() {
+    let p = project();
+    let s = session(&p.id, "mock");
+    let names = [
+        "=HYPERLINK(\"http://x\",\"y\")",
+        "+1",
+        "-2+3",
+        "@SUM(A1)",
+        "\tcmd",
+        "\r=1",
+        "'quoted",
+        "''",
+        "plain",
+    ];
+    let rows: Vec<UsageRow> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let mut c = context(&s, 1_000 + i as i64);
+            c.agent_id = (*name).into();
+            finalize_turn(
+                &estimator(),
+                TurnUsageInput {
+                    context: c,
+                    model: Some((*name).to_owned()),
+                    billing: Some(Billing::Metered),
+                    reported: None,
+                    measured: Measured::default(),
+                },
+            )
+        })
+        .collect();
+    let csv = to_csv(&rows).unwrap();
+    // No cell, quoted or not, starts with a formula character.
+    for record in csv.split("\r\n").filter(|l| !l.is_empty()).skip(1) {
+        let mut in_quotes = false;
+        let mut start = true;
+        for ch in record.chars() {
+            if start && ch == '"' && !in_quotes {
+                in_quotes = true;
+                continue;
+            }
+            if start {
+                assert!(
+                    !matches!(ch, '=' | '+' | '-' | '@' | '\t' | '\r'),
+                    "cell starts with {ch:?} in {record:?}"
+                );
+            }
+            start = false;
+            match ch {
+                '"' => in_quotes = !in_quotes,
+                ',' if !in_quotes => start = true,
+                _ => {}
+            }
+        }
+    }
+    assert!(csv.contains(",'+1,"), "{csv}");
+    assert!(csv.contains(",''quoted,"), "{csv}");
+    assert!(csv.contains(",plain,"), "{csv}");
+    assert_eq!(from_csv(&csv).unwrap(), rows);
+}
+
+#[test]
 fn csv_rejects_bad_input() {
     assert!(from_csv("a,b\r\n").is_err());
     assert!(from_csv("\"unterminated").is_err());

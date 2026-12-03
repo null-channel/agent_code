@@ -93,6 +93,13 @@ impl CostEstimator {
     /// `None` when the model does not resolve, input or output tokens are
     /// not reported, or a price a non-zero count needs is unknown.
     ///
+    /// `tokens` are a turn's figures, summed over every model request in
+    /// the turn, so they are priced with [`Catalog::estimate_cost_summed`]:
+    /// the catalog's long-context tier applies to one request's input and
+    /// is never chosen from a sum (which would overprice a turn of many
+    /// short requests by up to about two times). When a request did cross
+    /// the threshold, the estimate is a lower bound.
+    ///
     /// The protocol does not say how many cache writes used the longer cache
     /// lifetime, so every cache write is priced at the default lifetime's
     /// price.
@@ -106,7 +113,7 @@ impl CostEstimator {
             cache_write_long_tokens: None,
             reasoning_tokens: tokens.reasoning,
         };
-        let est = self.catalog.estimate_cost(key, &usage)?;
+        let est = self.catalog.estimate_cost_summed(key, &usage)?;
         est.usd.is_finite().then(|| Cost {
             amount: est.usd,
             currency: USD.to_owned(),
@@ -125,6 +132,12 @@ impl CostEstimator {
     /// because the breakdown says the turn used several prices). A sum
     /// containing any estimate is labelled `estimated`.
     ///
+    /// One exception: when the breakdown is exactly one entry that reports
+    /// no tokens and no usable cost, that model ran the whole turn, so its
+    /// cost (and with it the top-level cost) is estimated from the
+    /// top-level tokens and that entry's model. The entry's tokens stay
+    /// absent: they are the driver's to report.
+    ///
     /// Use this for live usage during a turn; [`crate::finalize_turn`] uses
     /// it for the final figures.
     pub fn complete(&self, mut usage: Usage, model: Option<&str>) -> Usage {
@@ -133,6 +146,12 @@ impl CostEstimator {
             if m.cost.is_none() {
                 m.cost = m.tokens.as_ref().and_then(|t| self.estimate(&m.model, t));
             }
+        }
+        if let ([only], Some(t)) = (usage.models.as_mut_slice(), usage.tokens.as_ref())
+            && only.tokens.is_none()
+            && only.cost.is_none()
+        {
+            only.cost = self.estimate(&only.model, t);
         }
         usage.cost = usage.cost.take().and_then(sanitize_reported);
         if usage.cost.is_none() {
