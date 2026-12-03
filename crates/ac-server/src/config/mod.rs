@@ -15,7 +15,7 @@ pub mod paths;
 mod tables;
 
 pub use agent_file::{AgentFile, AgentFileError};
-pub use agents::{AgentSources, default_agents, resolve_agents};
+pub use agents::{AgentSources, DefaultAgent, default_agents, resolve_agents};
 pub use file::{ConfigError, LoadedConfig, ServerSettings, load};
 pub use paths::{ConfigPaths, UsageTimeZone};
 pub use tables::McpServerConfig;

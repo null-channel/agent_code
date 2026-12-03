@@ -38,7 +38,9 @@ use ac_telemetry::{EnvOverride, Telemetry, TelemetryConfig};
 use ac_workspace::WorkspaceOptions;
 use time::UtcOffset;
 
-use crate::config::{AgentSources, LoadedConfig, ServerConfig, default_agents, resolve_agents};
+use crate::config::{
+    AgentSources, DefaultAgent, LoadedConfig, ServerConfig, default_agents, resolve_agents,
+};
 use crate::error::ServerError;
 use crate::server::Server;
 use crate::services::git::GitWorkspace;
@@ -70,6 +72,15 @@ pub struct ServerSetup {
     pub rule_enforcing: Vec<DriverKind>,
     /// How git runs and `fs/*` limits.
     pub workspace: WorkspaceOptions,
+    /// The driver kinds that get a built-in default agent: those that work
+    /// with no configuration (default: none). Any other agent comes from
+    /// configuration or an agent file.
+    pub default_agents: Vec<DefaultAgent>,
+    /// Repairs sessions interrupted by the last stop in the background, so
+    /// [`ServerSetup::start`] returns (and the caller can accept
+    /// connections) at once; a session still being repaired makes its
+    /// callers wait (default: on).
+    pub background_repair: bool,
 }
 
 impl std::fmt::Debug for ServerSetup {
@@ -108,6 +119,8 @@ impl ServerSetup {
             catalog: None,
             rule_enforcing: Vec::new(),
             workspace: WorkspaceOptions::default(),
+            default_agents: Vec::new(),
+            background_repair: true,
         }
     }
 
@@ -123,6 +136,8 @@ impl ServerSetup {
             catalog,
             rule_enforcing,
             workspace,
+            default_agents: wanted,
+            background_repair,
         } = self;
         let id = server_id(&store).await?;
         if let Some(keep) = config.server.usage_keep_after_delete {
@@ -139,7 +154,7 @@ impl ServerSetup {
         let tick_task = tokio::spawn(telemetry.clone().run());
 
         let mut problems: Vec<String> = config.problems.iter().map(ToString::to_string).collect();
-        let mut sources = AgentSources::from_config(&config, default_agents(&registry));
+        let mut sources = AgentSources::from_config(&config, default_agents(&registry, &wanted));
         sources.rule_enforcing = rule_enforcing;
         let (agents, bad) = resolve_agents(&sources);
         problems.extend(bad.iter().map(ToString::to_string));
@@ -197,6 +212,7 @@ impl ServerSetup {
             .usage_zone(zone)
             .task(counter_task)
             .task(tick_task)
+            .background_repair(background_repair)
             .start()
             .await?;
         Ok(Started {

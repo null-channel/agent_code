@@ -157,6 +157,8 @@ pub(crate) async fn send(
                 ));
             }
         }
+        // Start-up repair may still be changing this session.
+        shared.repair.wait(sid).await;
         let (actor, tx) = Actor::load(shared, sid).await?;
         if let Err(actor) = shared.hub.install(actor, tx) {
             // Another caller started one meanwhile; use that.

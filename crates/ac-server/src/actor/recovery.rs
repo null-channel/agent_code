@@ -13,16 +13,21 @@
 //! replaying from an old cursor sees the same story; a session with
 //! nothing to fix (one kept `waiting` on a resumable request, say) gets no
 //! batch and no event, however often the server restarts.
+//!
+//! Repair may run in the background while connections are served; it
+//! reports its progress to [`crate::server::repair::RepairGate`], which
+//! holds back anything that would load a session it may still change, and
+//! announces each repaired session's new status on the server feed.
 
 use std::sync::Arc;
 
 use ac_protocol::events::{
-    EventPayload, ItemCompletedData, RequestResolvedData, TurnCompletedData,
+    EventPayload, ItemCompletedData, RequestResolvedData, SessionChangedData, TurnCompletedData,
 };
 use ac_protocol::methods::{SessionListParams, UsagePurpose, UsageRow};
 use ac_protocol::model::{
     Item, ItemStatus, Liveness, Request, RequestStatus, Session, SessionPatch, SessionStatus,
-    StopReason, Turn, TurnStatus,
+    SessionSummary, StopReason, Turn, TurnStatus,
 };
 use ac_protocol::{DriverKind, SessionId, Timestamp};
 use ac_store::{SessionBatch, UsageTotals};
@@ -171,10 +176,19 @@ async fn repair_session(shared: &Arc<Shared>, sid: SessionId) -> Result<(), ac_s
     else {
         return Ok(());
     };
-    shared
+    let before = session.status.clone();
+    let committed = shared
         .db
         .run(move |s| async move { s.commit(batch).await })
         .await?;
+    if committed.session.status != before {
+        // Clients may already be watching (repair runs in the background).
+        shared
+            .feed
+            .publish(EventPayload::SessionChanged(SessionChangedData {
+                session: SessionSummary::from(&committed.session),
+            }));
+    }
     tracing::info!(session = %sid, "repaired a session interrupted by a restart");
     Ok(())
 }
@@ -214,20 +228,40 @@ pub(crate) async fn repair(shared: &Arc<Shared>) -> Result<(), ServerError> {
             None => break,
         }
     }
+    shared
+        .repair
+        .listed(sessions.iter().map(|(sid, _)| sid.clone()));
     for (sid, status) in sessions {
-        let in_turn = matches!(status, SessionStatus::Running | SessionStatus::Waiting);
-        if !in_turn {
-            let id = sid.clone();
-            let items = shared
-                .db
-                .run(move |s| async move { s.in_progress_items(id).await })
-                .await?;
-            if items.is_empty() {
-                continue;
-            }
-        }
-        repair_session(shared, sid).await?;
+        let r = check_session(shared, &sid, &status).await;
+        shared.repair.checked(&sid);
+        r?;
     }
+    Ok(())
+}
+
+/// Repairs one listed session if it needs it.
+async fn check_session(
+    shared: &Arc<Shared>,
+    sid: &SessionId,
+    status: &SessionStatus,
+) -> Result<(), ServerError> {
+    if shared.hub.is_live(sid) {
+        // A session this process made: its actor owns it, and nothing of
+        // it was left over from the last stop.
+        return Ok(());
+    }
+    let in_turn = matches!(status, SessionStatus::Running | SessionStatus::Waiting);
+    if !in_turn {
+        let id = sid.clone();
+        let items = shared
+            .db
+            .run(move |s| async move { s.in_progress_items(id).await })
+            .await?;
+        if items.is_empty() {
+            return Ok(());
+        }
+    }
+    repair_session(shared, sid.clone()).await?;
     Ok(())
 }
 

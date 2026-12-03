@@ -11,8 +11,8 @@ use ac_protocol::driver::McpServer;
 use ac_protocol::model::PermissionMode;
 use ac_protocol::{AgentId, DriverKind};
 use ac_server::config::{
-    AgentDefinition, AgentSources, ConfigError, ConfigPaths, UsageTimeZone, default_agents, load,
-    resolve_agents,
+    AgentDefinition, AgentSources, ConfigError, ConfigPaths, DefaultAgent, UsageTimeZone,
+    default_agents, load, resolve_agents,
 };
 use tempfile::TempDir;
 use time::UtcOffset;
@@ -338,11 +338,23 @@ fn built_in_agents_exist_per_driver_and_config_or_files_override_them() {
     let registry = DriverRegistry::new()
         .with(Arc::new(MockDriver::new()))
         .unwrap();
-    let defaults = default_agents(&registry);
+    // Only the kinds asked for get one, and only when registered.
+    assert!(default_agents(&registry, &[]).is_empty());
+    let defaults = default_agents(
+        &registry,
+        &[DefaultAgent::new("absent"), DefaultAgent::new("mock")],
+    );
     assert_eq!(defaults.len(), 1);
     assert_eq!(defaults[0].id, AgentId::from("mock"));
     assert_eq!(defaults[0].driver, DriverKind::from("mock"));
     assert!(!defaults[0].name.is_empty());
+    let mut settings = serde_json::Map::new();
+    settings.insert("model".into(), serde_json::json!("p/m"));
+    let with = default_agents(
+        &registry,
+        &[DefaultAgent::new("mock").with_settings(settings.clone())],
+    );
+    assert_eq!(with[0].settings, settings);
 
     // Nothing configured: the default is the agent list.
     let (agents, _) = resolve_agents(&AgentSources {

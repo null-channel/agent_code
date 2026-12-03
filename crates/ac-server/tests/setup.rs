@@ -10,7 +10,7 @@ use std::time::Duration;
 use ac_driver_api::{DriverRegistry, MockDriver};
 use ac_protocol::SessionId;
 use ac_server::PeerInfo;
-use ac_server::config::{ConfigPaths, LoadedConfig, load};
+use ac_server::config::{ConfigPaths, DefaultAgent, LoadedConfig, load};
 use ac_server::launch::{ServerSetup, Started};
 use ac_server::services::usage::LocalZone;
 use ac_server::testing::TestClient;
@@ -44,13 +44,29 @@ fn env() -> Env {
 }
 
 async fn start(e: &Env, config: LoadedConfig) -> Started {
+    start_with(e, config, vec![DefaultAgent::new("mock")]).await
+}
+
+async fn start_with(e: &Env, config: LoadedConfig, defaults: Vec<DefaultAgent>) -> Started {
     let store = ac_store::Store::open(&e.db).await.unwrap();
     let registry = DriverRegistry::new()
         .with(Arc::new(MockDriver::new()))
         .unwrap();
     let mut setup = ServerSetup::new(config, store, registry, LocalZone::utc());
     setup.telemetry_env = EnvOverride::NONE;
-    setup.start().await.unwrap()
+    setup.default_agents = defaults;
+    let s = setup.start().await.unwrap();
+    s.server.wait_repaired().await;
+    s
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_the_driver_kinds_named_get_a_default_agent() {
+    let e = env();
+    let s = start_with(&e, quiet(&e), Vec::new()).await;
+    let mut c = client(&s).await;
+    let agents = c.request("agent/list", json!({})).await.unwrap();
+    assert_eq!(agents["agents"], json!([]), "{agents}");
 }
 
 fn quiet(e: &Env) -> LoadedConfig {

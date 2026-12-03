@@ -156,8 +156,8 @@ async fn permission_allow_and_deny() {
     let events = c.until("request.opened").await.unwrap();
     let req = opened_request(&events).unwrap();
     assert!(req.item_id.is_some());
-    let status = c.until("session.updated").await.unwrap();
-    assert!(status.iter().any(|e| matches!(&e.payload, EventPayload::SessionUpdated(p) if p.status == Some(SessionStatus::Waiting))));
+    // `waiting` arrives with the request, just before it.
+    assert!(events.iter().any(|e| matches!(&e.payload, EventPayload::SessionUpdated(p) if p.status == Some(SessionStatus::Waiting))));
     let resolved = respond(
         &mut c,
         &sid,

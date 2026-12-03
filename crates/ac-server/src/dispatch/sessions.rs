@@ -49,6 +49,7 @@ pub(super) async fn get(ctx: &mut Ctx<'_>, p: SessionGetParams) -> Result<Reply,
         .await?;
         return ok(SessionGetResult { session });
     }
+    ctx.shared.repair.wait(&p.session_id).await;
     let id = p.session_id.clone();
     let session = ctx
         .shared

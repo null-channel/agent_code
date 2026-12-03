@@ -203,11 +203,15 @@ impl Actor {
         let mut batch = self.batch();
         batch.put_request(request.clone());
         batch.set_driver_request_id(id, Some(d.id));
+        // The status change to `waiting` comes first, in the same batch: a
+        // client never holds an open request while it still shows the
+        // session `running`. (Closing a request is the other way round:
+        // `request.resolved`, then the status.)
+        self.add_status(&mut batch);
         batch.append_event_at(
             self.shared.now(),
             EventPayload::RequestOpened(RequestOpenedData { request }),
         );
-        self.add_status(&mut batch);
         self.commit_logged(batch).await;
     }
 
