@@ -85,6 +85,7 @@ impl Actor {
         if self.turn.is_some() {
             return Err(ErrorObject::conflict("a turn is running"));
         }
+        let bound = self.check_trust().await?;
         let agent = self
             .agent
             .clone()
@@ -210,6 +211,7 @@ impl Actor {
                 next_index: at.index + 1,
                 last_turn,
                 driver_turns,
+                bind_to: bound.then(|| self.project.id.clone()),
             },
         )
         .await?;

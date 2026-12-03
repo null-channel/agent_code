@@ -37,7 +37,7 @@ pub async fn models(ctx: &Ctx, cmd: ModelsCommand) -> CliResult {
 
 /// The data directory, as configuration sets it.
 fn data_dir(ctx: &Ctx) -> std::path::PathBuf {
-    load(ctx.dirs.config_paths(), None)
+    load(ctx.dirs.config_paths())
         .map(|c| c.paths.data_dir)
         .unwrap_or_else(|_| ctx.dirs.data_dir.clone())
 }

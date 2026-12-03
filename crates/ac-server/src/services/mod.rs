@@ -1,5 +1,6 @@
 //! Seams for the services the server uses: workspace, usage accounting,
-//! telemetry, an observer for what telemetry counts, and the clock.
+//! telemetry, an observer for what telemetry counts, the clock, and drivers
+//! made for one trusted project ([`ProjectDrivers`], set on the builder).
 //!
 //! Each is a trait with a default implementation, so a server built with
 //! [`Services::default`] is complete and testable. The real ones live
@@ -8,6 +9,7 @@
 //! `ac-telemetry`.
 
 pub mod git;
+pub mod project_drivers;
 pub mod telemetry;
 pub mod usage;
 pub mod workspace;
@@ -21,6 +23,7 @@ use ac_protocol::model::{ClientKind, TurnStatus};
 use ac_protocol::{DriverKind, ErrorObject, Timestamp};
 use async_trait::async_trait;
 
+pub use project_drivers::{ProjectDriverContext, ProjectDrivers};
 pub use usage::{CatalogUsage, UsageService};
 pub use workspace::{NoWorkspace, WorkspaceCtx, WorkspaceError, WorkspaceService};
 

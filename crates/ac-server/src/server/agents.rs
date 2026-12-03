@@ -6,7 +6,7 @@ use std::time::Duration;
 use ac_driver_api::protocol::{DriverProbeParams, ProbeReport};
 use ac_driver_api::{Driver, DriverRegistry};
 use ac_protocol::model::{AgentInfo, Availability, Billing};
-use ac_protocol::{AgentId, Timestamp};
+use ac_protocol::{AgentId, ProjectId, Timestamp};
 
 use crate::config::AgentDefinition;
 use crate::error::ServerError;
@@ -21,6 +21,11 @@ pub(crate) const PROBE_COOLDOWN: Duration = Duration::from_secs(5);
 pub(crate) struct AgentEntry {
     pub def: AgentDefinition,
     pub driver: Arc<dyn Driver>,
+    /// The project whose own configuration this entry depends on: an agent
+    /// the project defines, or a server agent as it runs in that project
+    /// (with the project's MCP servers or a driver made for the project).
+    /// `None` for the server's own agents.
+    pub scope: Option<ProjectId>,
     probe: Mutex<Option<(ProbeReport, Timestamp)>>,
     /// Held while probing, so probes of one agent never overlap; holds
     /// when the last one finished.
@@ -28,6 +33,20 @@ pub(crate) struct AgentEntry {
 }
 
 impl AgentEntry {
+    pub(crate) fn new(
+        def: AgentDefinition,
+        driver: Arc<dyn Driver>,
+        scope: Option<ProjectId>,
+    ) -> Self {
+        Self {
+            def,
+            driver,
+            scope,
+            probe: Mutex::new(None),
+            probing: tokio::sync::Mutex::new(None),
+        }
+    }
+
     /// The agent as `agent/list` describes it.
     pub(crate) fn info(&self) -> AgentInfo {
         let probe = self
@@ -61,9 +80,7 @@ impl AgentEntry {
             config,
             capabilities,
             permission_rules_enforced: self.def.permission_rules_enforced,
-            // The server package fills this in next (built in, user or
-            // project configuration).
-            origin: None,
+            origin: Some(self.def.origin.clone()),
         }
     }
 
@@ -154,12 +171,7 @@ impl Agents {
                     source,
                 }
             })?;
-            list.push(Arc::new(AgentEntry {
-                def,
-                driver,
-                probe: Mutex::new(None),
-                probing: tokio::sync::Mutex::new(None),
-            }));
+            list.push(Arc::new(AgentEntry::new(def, driver, None)));
         }
         Ok(Self { list })
     }

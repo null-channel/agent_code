@@ -15,12 +15,14 @@
 mod client;
 mod workspace;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ac_driver_api::{DriverRegistry, MockDriver};
-use ac_protocol::ProjectId;
+use ac_protocol::driver::McpServer;
 use ac_protocol::methods::ServerIdentity;
 use ac_protocol::model::Project;
+use ac_protocol::{DriverKind, ProjectId};
 use ac_store::Store;
 use serde_json::{Map, Value};
 
@@ -32,7 +34,7 @@ use crate::conn::PeerInfo;
 use crate::error::ServerError;
 use crate::server::Server;
 use crate::services::{
-    Clock, Observer, SystemClock, TelemetryService, UsageService, WorkspaceService,
+    Clock, Observer, ProjectDrivers, SystemClock, TelemetryService, UsageService, WorkspaceService,
 };
 use ac_driver_api::Driver;
 
@@ -67,6 +69,9 @@ pub struct TestServerBuilder {
     background_repair: bool,
     zone: Option<crate::services::usage::LocalZone>,
     identity: Option<ServerIdentity>,
+    user_mcp: BTreeMap<String, McpServer>,
+    rule_enforcing: Vec<DriverKind>,
+    project_drivers: Option<Arc<dyn ProjectDrivers>>,
 }
 
 impl TestServerBuilder {
@@ -143,6 +148,27 @@ impl TestServerBuilder {
     /// added with [`TestServerBuilder::agent`].
     pub fn driver(mut self, kind: &str, driver: Arc<dyn Driver>) -> Self {
         self.drivers.push((kind.to_owned(), driver));
+        self
+    }
+
+    /// The user's MCP servers by name (see
+    /// [`crate::ServerBuilder::user_mcp`]).
+    pub fn user_mcp(mut self, servers: BTreeMap<String, McpServer>) -> Self {
+        self.user_mcp = servers;
+        self
+    }
+
+    /// Driver kinds that enforce permission rules (see
+    /// [`crate::ServerBuilder::rule_enforcing`]).
+    pub fn rule_enforcing(mut self, kinds: Vec<DriverKind>) -> Self {
+        self.rule_enforcing = kinds;
+        self
+    }
+
+    /// Drivers made for one trusted project (see
+    /// [`crate::ServerBuilder::project_drivers`]).
+    pub fn project_drivers(mut self, drivers: Arc<dyn ProjectDrivers>) -> Self {
+        self.project_drivers = Some(drivers);
         self
     }
 
@@ -247,6 +273,12 @@ impl TestServerBuilder {
         b = b.background_repair(self.background_repair);
         if let Some(u) = self.usage {
             b = b.usage(u);
+        }
+        b = b
+            .user_mcp(self.user_mcp)
+            .rule_enforcing(self.rule_enforcing);
+        if let Some(d) = self.project_drivers {
+            b = b.project_drivers(d);
         }
         if let Some(t) = self.telemetry {
             b = b.telemetry(t);

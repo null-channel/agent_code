@@ -1,0 +1,255 @@
+//! Per-project agents: what a trusted project's own `.agentcode/` files add
+//! to the server's agents, for that project only.
+//!
+//! An untrusted project sees the server's agents unchanged and its files are
+//! never read for it (only `project/config` reads them, to preview). For a
+//! trusted project the files are read again each time its agents are worked
+//! out, so a change is picked up without a restart; entries whose definition
+//! did not change are reused, keeping their probe results. A session keeps
+//! the entry it opened its driver session with until that driver session
+//! closes.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use ac_driver_api::{Driver, DriverRegistry};
+use ac_protocol::driver::McpServer;
+use ac_protocol::model::Project;
+use ac_protocol::{AgentId, DriverKind, ProjectId};
+
+use super::agents::{AgentEntry, Agents};
+use crate::config::project_agents::{ProjectAgent, with_project_mcp};
+use crate::config::{
+    AgentDefinition, AgentFile, ProjectConfig, ProjectFileLimits, has_project_config, read_project,
+    resolve_project_agents,
+};
+use crate::services::{ProjectDriverContext, ProjectDrivers};
+
+/// The agents as one project sees them.
+pub(crate) struct ProjectView {
+    /// The server's agents as they run in this project.
+    pub global: Vec<Arc<AgentEntry>>,
+    /// The agents the project's own files define (none unless trusted).
+    pub project: Vec<Arc<AgentEntry>>,
+}
+
+impl ProjectView {
+    /// In `agent/list` order: the server's agents, each replaced by the
+    /// project's agent with the same id, then the project's new ones.
+    pub(crate) fn list(&self) -> Vec<Arc<AgentEntry>> {
+        let mut out: Vec<Arc<AgentEntry>> = self
+            .global
+            .iter()
+            .map(|g| self.project_agent(&g.def.id).unwrap_or_else(|| g.clone()))
+            .collect();
+        for p in &self.project {
+            if !out.iter().any(|e| e.def.id == p.def.id) {
+                out.push(p.clone());
+            }
+        }
+        out
+    }
+
+    /// The project's own agent `id`.
+    pub(crate) fn project_agent(&self, id: &AgentId) -> Option<Arc<AgentEntry>> {
+        self.project.iter().find(|e| e.def.id == *id).cloned()
+    }
+
+    /// The server's agent `id`, as it runs in this project.
+    pub(crate) fn global_agent(&self, id: &AgentId) -> Option<Arc<AgentEntry>> {
+        self.global.iter().find(|e| e.def.id == *id).cloned()
+    }
+}
+
+/// What the server knows to work out a project's agents.
+pub(crate) struct ProjectAgents {
+    registry: DriverRegistry,
+    user_mcp: BTreeMap<String, McpServer>,
+    rule_enforcing: Vec<DriverKind>,
+    drivers: Option<Arc<dyn ProjectDrivers>>,
+    limits: ProjectFileLimits,
+    /// Entries made for each trusted project, reused while unchanged.
+    cache: Mutex<HashMap<ProjectId, Vec<Arc<AgentEntry>>>>,
+}
+
+/// A project's files as read, with the agents they define over the
+/// server's.
+pub(crate) struct ProjectRead {
+    pub config: ProjectConfig,
+    pub agents: Vec<ProjectAgent>,
+}
+
+impl ProjectAgents {
+    pub(crate) fn new(
+        registry: DriverRegistry,
+        user_mcp: BTreeMap<String, McpServer>,
+        rule_enforcing: Vec<DriverKind>,
+        drivers: Option<Arc<dyn ProjectDrivers>>,
+        limits: ProjectFileLimits,
+    ) -> Self {
+        Self {
+            registry,
+            user_mcp,
+            rule_enforcing,
+            drivers,
+            limits,
+            cache: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// The user's MCP servers, by name.
+    pub(crate) fn user_mcp(&self) -> &BTreeMap<String, McpServer> {
+        &self.user_mcp
+    }
+
+    /// True when a driver of this kind is registered.
+    pub(crate) fn known_driver(&self, kind: &DriverKind) -> bool {
+        self.registry.get(kind.as_str()).is_some()
+    }
+
+    /// Reads a project's files (on a blocking thread) and resolves the
+    /// agents they define; files that cannot become an agent are marked.
+    pub(crate) async fn read(&self, agents: &Agents, root: &str) -> ProjectRead {
+        let root = root.to_owned();
+        let limits = self.limits;
+        let mcp = self.user_mcp.clone();
+        let mut config =
+            tokio::task::spawn_blocking(move || read_project(Path::new(&root), limits, &mcp))
+                .await
+                .unwrap_or_default();
+        let global: Vec<AgentDefinition> = agents.all().iter().map(|e| e.def.clone()).collect();
+        let (resolved, bad) = resolve_project_agents(&config, &global, &self.rule_enforcing);
+        for (rel, reason) in bad {
+            config.file_problem(&rel, reason);
+        }
+        ProjectRead {
+            config,
+            agents: resolved,
+        }
+    }
+
+    /// The agents as `project` sees them: the server's alone unless the
+    /// project is trusted.
+    pub(crate) async fn view(&self, agents: &Agents, project: &Project) -> ProjectView {
+        if !project.trusted {
+            return ProjectView {
+                global: agents.all().to_vec(),
+                project: Vec::new(),
+            };
+        }
+        let read = self.read(agents, &project.root).await;
+        self.build(agents, project, &read)
+    }
+
+    /// Forgets the entries made for a project (after trust is withdrawn).
+    pub(crate) fn forget(&self, project: &ProjectId) {
+        self.cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(project);
+    }
+
+    fn build(&self, agents: &Agents, project: &Project, read: &ProjectRead) -> ProjectView {
+        let loaded: Vec<AgentFile> = read
+            .config
+            .agent_files
+            .iter()
+            .filter(|f| {
+                read.config
+                    .files
+                    .iter()
+                    .any(|x| x.path == f.rel && x.problem.is_none())
+            })
+            .map(|f| f.file.clone())
+            .collect();
+        let ctx = ProjectDriverContext {
+            project_id: &project.id,
+            root: Path::new(&project.root),
+            agent_files: &loaded,
+        };
+        // Drivers made for this project, asked once per kind.
+        let mut made: HashMap<DriverKind, Option<Arc<dyn Driver>>> = HashMap::new();
+        let mut made_for = |kind: &DriverKind| -> Option<Arc<dyn Driver>> {
+            made.entry(kind.clone())
+                .or_insert_with(|| self.drivers.as_ref().and_then(|d| d.driver(kind, ctx)))
+                .clone()
+        };
+        let mut plan: Vec<(bool, AgentDefinition, Arc<dyn Driver>)> = Vec::new();
+        let mut global_plain: Vec<Option<Arc<AgentEntry>>> = Vec::new();
+        for e in agents.all() {
+            let def = with_project_mcp(&e.def, &read.config.mcp);
+            let own = made_for(&e.def.driver);
+            if def == e.def && own.is_none() {
+                global_plain.push(Some(e.clone()));
+            } else {
+                global_plain.push(None);
+                plan.push((false, def, own.unwrap_or_else(|| e.driver.clone())));
+            }
+        }
+        for a in &read.agents {
+            let driver =
+                made_for(&a.def.driver).or_else(|| self.registry.get(a.def.driver.as_str()));
+            if let Some(driver) = driver {
+                plan.push((true, a.def.clone(), driver));
+            }
+        }
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let old = cache.remove(&project.id).unwrap_or_default();
+        let mut kept: Vec<Arc<AgentEntry>> = Vec::new();
+        let mut scoped_global = Vec::new();
+        let mut own = Vec::new();
+        for (is_project, def, driver) in plan {
+            let entry = old
+                .iter()
+                .find(|e| e.def == def && Arc::ptr_eq(&e.driver, &driver))
+                .cloned()
+                .unwrap_or_else(|| {
+                    Arc::new(AgentEntry::new(def, driver, Some(project.id.clone())))
+                });
+            kept.push(entry.clone());
+            if is_project {
+                own.push(entry);
+            } else {
+                scoped_global.push(entry);
+            }
+        }
+        cache.insert(project.id.clone(), kept);
+        drop(cache);
+        let mut scoped_global = scoped_global.into_iter();
+        let global = global_plain
+            .into_iter()
+            .filter_map(|g| g.or_else(|| scoped_global.next()))
+            .collect();
+        ProjectView {
+            global,
+            project: own,
+        }
+    }
+}
+
+/// `projects` with `local_config` worked out from their roots (on a
+/// blocking thread).
+pub(crate) async fn with_local_config(projects: Vec<Project>) -> Vec<Project> {
+    let fallback = projects.clone();
+    tokio::task::spawn_blocking(move || {
+        projects
+            .into_iter()
+            .map(|mut p| {
+                p.local_config = has_project_config(Path::new(&p.root));
+                p
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or(fallback)
+}
+
+/// One project with `local_config` worked out.
+pub(crate) async fn one_with_local_config(project: Project) -> Project {
+    let fallback = project.clone();
+    with_local_config(vec![project])
+        .await
+        .pop()
+        .unwrap_or(fallback)
+}

@@ -1,30 +1,36 @@
 //! What a [`crate::Server`] is built from: its identity, limits and the agents
 //! it offers, and loading them from configuration.
 //!
-//! - [`file`]: `config.toml` from the user's config directory and a
-//!   project's `.agentcode/config.toml`, merged ([`load`]).
+//! - [`file`]: `config.toml` from the user's config directory ([`load`]).
 //! - [`paths`]: the config and data directories.
 //! - [`agent_file`]: agent files (Markdown with front matter).
-//! - [`agents`]: the final agent list: built-in defaults, config tables,
+//! - [`agents`]: the server's agent list: built-in defaults, config tables,
 //!   then files, by precedence.
+//! - [`project`] and [`project_agents`]: a project's own `.agentcode/`
+//!   files, read from inside its root only, and the agents they define.
+//!   The server loads them only for a trusted project.
 
 pub mod agent_file;
 pub mod agents;
 pub mod file;
 pub mod paths;
+pub mod project;
+pub mod project_agents;
 mod tables;
 
 pub use agent_file::{AgentFile, AgentFileError};
 pub use agents::{AgentSources, DefaultAgent, default_agents, resolve_agents};
 pub use file::{ConfigError, LoadedConfig, ServerSettings, load};
 pub use paths::{ConfigPaths, UsageTimeZone};
+pub use project::{ProjectConfig, ProjectFileLimits, has_project_config, read_project};
+pub use project_agents::{ProjectAgent, resolve_project_agents};
 pub use tables::McpServerConfig;
 
 use std::time::Duration;
 
 use ac_protocol::driver::McpServer;
 use ac_protocol::methods::{ServerIdentity, TransportInfo};
-use ac_protocol::model::SessionConfig;
+use ac_protocol::model::{AgentOrigin, SessionConfig};
 use ac_protocol::{AgentId, DriverKind, ServerId};
 use serde_json::{Map, Value};
 use time::UtcOffset;
@@ -59,6 +65,10 @@ pub struct AgentDefinition {
     /// driver enforces them, as `agent/list` reports. Absent when it has
     /// none.
     pub permission_rules_enforced: Option<bool>,
+    /// Where the definition comes from, as `agent/list` reports it.
+    /// [`AgentDefinition::new`] makes a built-in one; [`resolve_agents`]
+    /// marks those from configuration as the user's.
+    pub origin: AgentOrigin,
 }
 
 impl AgentDefinition {
@@ -74,6 +84,7 @@ impl AgentDefinition {
             default_config: SessionConfig::default(),
             mcp_servers: Vec::new(),
             permission_rules_enforced: None,
+            origin: AgentOrigin::BuiltIn,
         }
     }
 
@@ -156,6 +167,11 @@ pub struct Limits {
     pub event_keep_latest: u64,
     /// How long idempotency records are kept (at least 24 hours).
     pub idempotency_retention: Duration,
+    /// Agent files read from one project's `.agentcode/agents/`; more are
+    /// reported and ignored.
+    pub project_agent_files: usize,
+    /// The largest file read from a project's `.agentcode/`, in bytes.
+    pub project_file_bytes: usize,
 }
 
 impl Default for Limits {
@@ -185,6 +201,8 @@ impl Default for Limits {
             event_retention: Duration::from_secs(30 * 24 * 3600),
             event_keep_latest: 2000,
             idempotency_retention: Duration::from_secs(24 * 3600),
+            project_agent_files: 64,
+            project_file_bytes: 128 * 1024,
         }
     }
 }

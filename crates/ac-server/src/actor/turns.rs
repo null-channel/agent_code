@@ -90,6 +90,7 @@ impl Actor {
             return Err(ErrorObject::invalid_param("input", "the prompt is empty"));
         }
         check_input(&input, self.session.capabilities.images)?;
+        self.check_trust().await?;
         self.ensure_driver().await?;
         check_input(&input, self.session.capabilities.images)?;
         let turn_id = TurnId::generate();

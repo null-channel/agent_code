@@ -161,7 +161,7 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
         ),
     }
 
-    let config = ac_server::config::load(ctx.dirs.config_paths(), None);
+    let config = ac_server::config::load(ctx.dirs.config_paths());
     let (other, data_dir) = match &config {
         Ok(c) => (c.other.clone(), c.paths.data_dir.clone()),
         Err(e) => {

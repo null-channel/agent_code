@@ -36,12 +36,10 @@ impl Actor {
     }
 
     async fn open_driver_session(&mut self) -> Result<(), ErrorObject> {
-        let agent = self.agent.clone().ok_or_else(|| {
-            ErrorObject::invalid_state(format!(
-                "agent `{}` is no longer configured",
-                self.session.agent_id
-            ))
-        })?;
+        // Looked up again at every open: a trusted project's changed files
+        // take effect here, and a withdrawn trust is refused here.
+        let agent = crate::server::session_agent::for_session(&self.shared, &self.session).await?;
+        self.agent = Some(agent.clone());
         let resume = if self.session.capabilities.resume {
             let sid = self.sid.clone();
             self.shared
@@ -192,6 +190,14 @@ impl Actor {
                 session: summary,
             }));
         self.shared.memory.remove(&self.sid);
+        if let Err(e) = self
+            .shared
+            .bindings
+            .unbind(&self.shared.db, &self.sid)
+            .await
+        {
+            tracing::warn!(error = %e.message, "forgetting a deleted session's project binding");
+        }
         memory::lock(&self.notes).pending_notices.clear();
         self.turn = None;
         self.requests.clear();

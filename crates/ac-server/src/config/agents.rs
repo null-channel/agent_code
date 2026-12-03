@@ -1,6 +1,7 @@
-//! The agent list: built-in defaults, then `[agents.*]` tables, then the
-//! user's agent files, then the project's, each replacing an agent with
-//! the same id (agents.md sections 1 and 9).
+//! The server's agent list: built-in defaults, then `[agents.*]` tables,
+//! then the user's agent files, each replacing an agent with the same id
+//! (agents.md sections 1 and 9). A trusted project's own agents are laid
+//! over this list per project ([`super::project_agents`]).
 //!
 //! Defaults are data: the caller says which driver kinds get a default
 //! agent (those that work with no configuration), and each gets one named
@@ -8,6 +9,7 @@
 //! here.
 
 use ac_driver_api::DriverRegistry;
+use ac_protocol::model::AgentOrigin;
 use ac_protocol::{AgentId, DriverKind};
 use serde_json::{Map, Value};
 
@@ -70,7 +72,7 @@ pub struct AgentSources {
     pub defaults: Vec<AgentDefinition>,
     /// `[agents.*]` tables.
     pub config: Vec<AgentDefinition>,
-    /// Agent files, user's then project's.
+    /// The user's agent files.
     pub files: Vec<AgentFile>,
     /// Driver kinds that enforce an agent file's permission rules (data
     /// from the caller; reported in `agent/list`).
@@ -98,11 +100,17 @@ fn put(list: &mut Vec<AgentDefinition>, def: AgentDefinition) {
 
 /// The final agent list, in order: defaults first (as overridden), then new
 /// agents in the order they were defined. Files that cannot become an agent
-/// (no driver to take) are returned as problems.
+/// (no driver to take) are returned as problems. Defaults keep their
+/// origin; config tables and files are [`AgentOrigin::User`].
 pub fn resolve_agents(sources: &AgentSources) -> (Vec<AgentDefinition>, Vec<AgentFileError>) {
     let mut list: Vec<AgentDefinition> = Vec::new();
-    for d in sources.defaults.iter().chain(&sources.config) {
+    for d in &sources.defaults {
         put(&mut list, d.clone());
+    }
+    for d in &sources.config {
+        let mut d = d.clone();
+        d.origin = AgentOrigin::User;
+        put(&mut list, d);
     }
     let mut problems = Vec::new();
     for f in &sources.files {
@@ -110,6 +118,7 @@ pub fn resolve_agents(sources: &AgentSources) -> (Vec<AgentDefinition>, Vec<Agen
         let inherit = list.iter().find(|d| d.id == id);
         match f.to_definition(inherit) {
             Ok(mut def) => {
+                def.origin = AgentOrigin::User;
                 if f.has_permission_rules() {
                     def.permission_rules_enforced =
                         Some(sources.rule_enforcing.contains(&def.driver));

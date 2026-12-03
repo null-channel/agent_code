@@ -67,7 +67,7 @@ impl Dirs {
     /// too. Falls back to [`Dirs::log_file`] when the configuration does
     /// not load (the server will then refuse to start and say why).
     pub fn configured_log_file(&self) -> PathBuf {
-        match ac_server::config::load(self.config_paths(), None) {
+        match ac_server::config::load(self.config_paths()) {
             Ok(c) => c.paths.data_dir.join(LOG_FILE),
             Err(_) => self.log_file(),
         }

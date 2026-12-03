@@ -7,7 +7,7 @@
 //! use ac_server::launch::ServerSetup;
 //!
 //! // Before the runtime starts: configuration and the local zone.
-//! let config = load(ConfigPaths::from_env()?, None)?;
+//! let config = load(ConfigPaths::from_env()?)?;
 //! let zone = config.server.usage_time_zone.resolve();
 //! let rt = tokio::runtime::Runtime::new()?;
 //! rt.block_on(async {
@@ -24,7 +24,8 @@
 //! opens telemetry (and starts its counter task and daily tick), builds the
 //! agent list (built-in defaults, config tables, agent files), and wires the
 //! git workspace and usage accounting in. It opens no sockets and assembles
-//! no drivers.
+//! no drivers. A trusted project's own agents are worked out per project by
+//! the server, over this list, with the user's MCP servers.
 
 use std::sync::Arc;
 
@@ -43,6 +44,7 @@ use crate::config::{
 };
 use crate::error::ServerError;
 use crate::server::Server;
+use crate::services::ProjectDrivers;
 use crate::services::git::GitWorkspace;
 use crate::services::telemetry::{TelemetryMethods, TelemetryObserver};
 use crate::services::usage::{CatalogUsage, LocalZone};
@@ -81,6 +83,9 @@ pub struct ServerSetup {
     /// connections) at once; a session still being repaired makes its
     /// callers wait (default: on).
     pub background_repair: bool,
+    /// Drivers made for one trusted project (default: none). See
+    /// [`ProjectDrivers`].
+    pub project_drivers: Option<Arc<dyn ProjectDrivers>>,
 }
 
 impl std::fmt::Debug for ServerSetup {
@@ -121,6 +126,7 @@ impl ServerSetup {
             workspace: WorkspaceOptions::default(),
             default_agents: Vec::new(),
             background_repair: true,
+            project_drivers: None,
         }
     }
 
@@ -138,6 +144,7 @@ impl ServerSetup {
             workspace,
             default_agents: wanted,
             background_repair,
+            project_drivers,
         } = self;
         let id = server_id(&store).await?;
         if let Some(keep) = config.server.usage_keep_after_delete {
@@ -155,7 +162,7 @@ impl ServerSetup {
 
         let mut problems: Vec<String> = config.problems.iter().map(ToString::to_string).collect();
         let mut sources = AgentSources::from_config(&config, default_agents(&registry, &wanted));
-        sources.rule_enforcing = rule_enforcing;
+        sources.rule_enforcing = rule_enforcing.clone();
         let (agents, bad) = resolve_agents(&sources);
         problems.extend(bad.iter().map(ToString::to_string));
         let agents: Vec<_> = agents
@@ -202,8 +209,14 @@ impl ServerSetup {
             },
             limits: config.server.limits.clone(),
         };
-        let server = Server::builder(store, registry)
+        let mut builder = Server::builder(store, registry)
             .agents(agents)
+            .user_mcp(config.mcp_servers.clone())
+            .rule_enforcing(rule_enforcing);
+        if let Some(d) = project_drivers {
+            builder = builder.project_drivers(d);
+        }
+        let server = builder
             .config(server_config)
             .workspace(Arc::new(GitWorkspace::new(&data_dir, workspace)))
             .usage(Arc::new(usage))

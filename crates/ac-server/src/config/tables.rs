@@ -215,18 +215,6 @@ pub(super) fn check_keys(file: &Path, t: &Table) -> Result<(), ConfigError> {
     Ok(())
 }
 
-/// Merges `over` into `base`: tables recursively, anything else replaced.
-pub(super) fn merge(base: &mut Table, over: Table) {
-    for (k, v) in over {
-        match (base.get_mut(&k), v) {
-            (Some(toml::Value::Table(b)), toml::Value::Table(o)) => merge(b, o),
-            (_, v) => {
-                base.insert(k, v);
-            }
-        }
-    }
-}
-
 pub(super) fn to_json(v: &toml::Value) -> Value {
     match v {
         toml::Value::String(s) => Value::String(s.clone()),

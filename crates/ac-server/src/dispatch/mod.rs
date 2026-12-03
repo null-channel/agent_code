@@ -16,6 +16,8 @@ pub(crate) mod auth;
 pub(crate) mod idempotency;
 mod info;
 pub(crate) mod pairing;
+mod project_preview;
+mod projects;
 mod sessions;
 mod sync;
 mod workspace;
@@ -191,15 +193,13 @@ async fn run_call(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObj
         ClientCall::ServerInfo(_) => info::server_info(ctx),
         ClientCall::ServerSubscribe(_) => info::server_subscribe(ctx),
         ClientCall::ServerUnsubscribe(_) => info::server_unsubscribe(ctx),
-        ClientCall::AgentList(_) => info::agent_list(ctx),
+        ClientCall::AgentList(p) => info::agent_list(ctx, p).await,
         ClientCall::AgentProbe(p) => info::agent_probe(ctx, p).await,
-        ClientCall::ProjectList(_) => info::project_list(ctx).await,
-        ClientCall::ProjectAdd(p) => info::project_add(ctx, p).await,
-        ClientCall::ProjectRemove(p) => info::project_remove(ctx, p).await,
-        // The server package implements `project/trust` and `project/config`
-        // next; until then they answer `unsupported`.
-        ClientCall::ProjectTrust(_) => Err(ErrorObject::unsupported("project/trust")),
-        ClientCall::ProjectConfig(_) => Err(ErrorObject::unsupported("project/config")),
+        ClientCall::ProjectList(_) => projects::project_list(ctx).await,
+        ClientCall::ProjectAdd(p) => projects::project_add(ctx, p).await,
+        ClientCall::ProjectRemove(p) => projects::project_remove(ctx, p).await,
+        ClientCall::ProjectTrust(p) => projects::project_trust(ctx, p).await,
+        ClientCall::ProjectConfig(p) => projects::project_config(ctx, p).await,
         ClientCall::SessionList(p) => sessions::list(ctx, p).await,
         ClientCall::SessionCreate(p) => sessions::create(ctx, p).await,
         ClientCall::SessionGet(p) => sessions::get(ctx, p).await,

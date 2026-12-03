@@ -1,0 +1,164 @@
+//! `project/*`: list, add, remove, trust and the preview of what trusting
+//! loads (`project/config`).
+//!
+//! Every project returned carries `local_config`, worked out from its root
+//! when answering. Only `project/trust` changes the `trusted` flag:
+//! `project/add` stores a new project untrusted (the store enforces it) and
+//! returns an existing one as it is.
+
+use std::path::Path;
+
+use ac_protocol::events::{EventPayload, ProjectChangedData};
+use ac_protocol::methods::{
+    ProjectAddParams, ProjectAddResult, ProjectConfigParams, ProjectListResult,
+    ProjectRemoveParams, ProjectRemoveResult, ProjectTrustParams, ProjectTrustResult,
+};
+use ac_protocol::model::Project;
+use ac_protocol::{ErrorObject, ProjectId};
+
+use super::{Ctx, Reply, ok};
+use crate::server::projects::{one_with_local_config, with_local_config};
+
+pub(super) async fn project_list(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject> {
+    let projects = ctx
+        .shared
+        .db
+        .rpc(|s| async move { s.projects().await })
+        .await?;
+    let mut projects = with_local_config(projects).await;
+    projects.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    ok(ProjectListResult { projects })
+}
+
+fn publish(ctx: &Ctx<'_>, project: &Project, removed: bool) {
+    ctx.shared
+        .feed
+        .publish(EventPayload::ProjectChanged(ProjectChangedData {
+            project: project.clone(),
+            removed,
+        }));
+}
+
+pub(super) async fn project_add(
+    ctx: &mut Ctx<'_>,
+    p: ProjectAddParams,
+) -> Result<Reply, ErrorObject> {
+    let facts = ctx
+        .shared
+        .services
+        .workspace
+        .inspect_project(&p.root)
+        .await
+        .map_err(|e| match e {
+            crate::services::WorkspaceError::NotFound(_)
+            | crate::services::WorkspaceError::InvalidPath { .. } => ErrorObject::invalid_param(
+                "root",
+                format!("`{}` is not an absolute path to a directory", p.root),
+            ),
+            other => other.to_error_object(),
+        })?;
+    let root = facts.root.clone();
+    let existing = ctx
+        .shared
+        .db
+        .rpc(move |s| async move { s.project_by_root(root).await })
+        .await?;
+    if let Some(project) = existing {
+        let project = one_with_local_config(project).await;
+        return ok(ProjectAddResult { project });
+    }
+    let name = p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
+        Path::new(&facts.root)
+            .file_name()
+            .map_or_else(|| facts.root.clone(), |n| n.to_string_lossy().into_owned())
+    });
+    let project = Project {
+        id: ProjectId::generate(),
+        root: facts.root,
+        name,
+        git: facts.git,
+        created_at: ctx.shared.now(),
+        // A new project is untrusted; only `project/trust` changes that.
+        trusted: false,
+        local_config: false,
+    };
+    let stored = project.clone();
+    ctx.shared
+        .db
+        .rpc(move |s| async move { s.insert_project(stored).await })
+        .await?;
+    let project = one_with_local_config(project).await;
+    publish(ctx, &project, false);
+    ok(ProjectAddResult { project })
+}
+
+pub(super) async fn project_remove(
+    ctx: &mut Ctx<'_>,
+    p: ProjectRemoveParams,
+) -> Result<Reply, ErrorObject> {
+    let id = p.project_id.clone();
+    let removed = ctx
+        .shared
+        .db
+        .rpc(move |s| async move { s.remove_project(id).await })
+        .await?
+        .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
+    ctx.shared.projects.forget(&removed.id);
+    let removed = one_with_local_config(removed).await;
+    publish(ctx, &removed, true);
+    ok(ProjectRemoveResult {})
+}
+
+/// `project/trust`: the only way the flag changes.
+pub(super) async fn project_trust(
+    ctx: &mut Ctx<'_>,
+    p: ProjectTrustParams,
+) -> Result<Reply, ErrorObject> {
+    let id = p.project_id.clone();
+    let before = ctx
+        .shared
+        .db
+        .rpc(move |s| async move { s.project(id).await })
+        .await?
+        .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
+    let (id, trusted) = (p.project_id.clone(), p.trusted);
+    let after = ctx
+        .shared
+        .db
+        .rpc(move |s| async move { s.set_project_trusted(id, trusted).await })
+        .await?;
+    if !after.trusted {
+        ctx.shared.projects.forget(&after.id);
+    }
+    let project = one_with_local_config(after).await;
+    if before.trusted != project.trusted {
+        tracing::info!(
+            project = %project.id,
+            trusted = project.trusted,
+            "project trust changed"
+        );
+        publish(ctx, &project, false);
+    }
+    ok(ProjectTrustResult { project })
+}
+
+/// `project/config`: reads and parses the project's files and nothing
+/// else.
+pub(super) async fn project_config(
+    ctx: &mut Ctx<'_>,
+    p: ProjectConfigParams,
+) -> Result<Reply, ErrorObject> {
+    let id = p.project_id.clone();
+    let project = ctx
+        .shared
+        .db
+        .rpc(move |s| async move { s.project(id).await })
+        .await?
+        .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
+    let read = ctx
+        .shared
+        .projects
+        .read(&ctx.shared.agents, &project.root)
+        .await;
+    ok(super::project_preview::preview(ctx.shared, &project, read))
+}

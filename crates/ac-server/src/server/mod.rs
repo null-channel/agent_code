@@ -2,14 +2,19 @@
 //! state every part of it shares.
 
 pub(crate) mod agents;
+pub(crate) mod bindings;
 pub(crate) mod memory;
+pub(crate) mod projects;
 pub(crate) mod repair;
+pub(crate) mod session_agent;
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ac_driver_api::DriverRegistry;
-use ac_protocol::Timestamp;
+use ac_protocol::driver::McpServer;
+use ac_protocol::{DriverKind, Timestamp};
 use ac_store::Store;
 
 use crate::actor::Command;
@@ -22,10 +27,12 @@ use crate::error::ServerError;
 use crate::hub::{Feed, Hub};
 use crate::services::usage::LocalZone;
 use crate::services::{
-    Clock, Observer, Services, TelemetryService, UsageService, WorkspaceService,
+    Clock, Observer, ProjectDrivers, Services, TelemetryService, UsageService, WorkspaceService,
 };
 use agents::Agents;
+use bindings::Bindings;
 use memory::SessionMemory;
+use projects::ProjectAgents;
 
 /// State shared by connections, the dispatcher and session actors.
 pub(crate) struct Shared {
@@ -33,6 +40,10 @@ pub(crate) struct Shared {
     pub db: Db,
     pub store: Store,
     pub agents: Agents,
+    /// What trusted projects' own files add, per project.
+    pub projects: ProjectAgents,
+    /// Sessions created on a project's own agent.
+    pub bindings: Bindings,
     pub services: Services,
     pub hub: Hub,
     pub feed: Feed,
@@ -92,6 +103,9 @@ pub struct ServerBuilder {
     store: Store,
     registry: DriverRegistry,
     agents: Vec<AgentDefinition>,
+    user_mcp: BTreeMap<String, McpServer>,
+    rule_enforcing: Vec<DriverKind>,
+    project_drivers: Option<Arc<dyn ProjectDrivers>>,
     services: Services,
     config: ServerConfig,
     zone: Option<LocalZone>,
@@ -120,6 +134,27 @@ impl ServerBuilder {
     /// Adds one agent.
     pub fn agent(mut self, agent: AgentDefinition) -> Self {
         self.agents.push(agent);
+        self
+    }
+
+    /// The user's MCP servers by name, which agents a trusted project
+    /// defines may name (default: none).
+    pub fn user_mcp(mut self, servers: BTreeMap<String, McpServer>) -> Self {
+        self.user_mcp = servers;
+        self
+    }
+
+    /// Driver kinds that enforce an agent file's permission rules, for the
+    /// agents a trusted project defines (data; nothing compares names).
+    pub fn rule_enforcing(mut self, kinds: Vec<DriverKind>) -> Self {
+        self.rule_enforcing = kinds;
+        self
+    }
+
+    /// Drivers made for one trusted project (default: none; every project
+    /// uses the registered drivers). See [`ProjectDrivers`].
+    pub fn project_drivers(mut self, drivers: Arc<dyn ProjectDrivers>) -> Self {
+        self.project_drivers = Some(drivers);
         self
     }
 
@@ -204,6 +239,13 @@ impl ServerBuilder {
             .zone
             .unwrap_or(LocalZone::Fixed(self.config.usage_offset));
         let pairing = crate::dispatch::pairing::PairingLimiter::new(&self.config.limits);
+        let projects = ProjectAgents::new(
+            self.registry.clone(),
+            self.user_mcp,
+            self.rule_enforcing,
+            self.project_drivers,
+            (&self.config.limits).into(),
+        );
         let feed = Feed::new(self.services.clock.clone());
         let started_at = self.services.clock.now();
         let shared = Arc::new(Shared {
@@ -214,6 +256,8 @@ impl ServerBuilder {
             store: self.store,
             config: self.config,
             agents,
+            projects,
+            bindings: Bindings::default(),
             services: self.services,
             hub: Hub::default(),
             feed,
@@ -261,6 +305,9 @@ impl Server {
             store,
             registry,
             agents: Vec::new(),
+            user_mcp: BTreeMap::new(),
+            rule_enforcing: Vec::new(),
+            project_drivers: None,
             services: Services::default(),
             config: ServerConfig::default(),
             zone: None,

@@ -1,9 +1,10 @@
-//! `config.toml`: loading, merging and checking.
+//! `config.toml`: loading and checking the user's configuration.
 //!
-//! Two files are read, both optional: `<config dir>/config.toml` and, when
-//! a project is given, `<project>/.agentcode/config.toml`. The project's
-//! values win, table by table and key by key. This crate owns four
-//! top-level tables:
+//! One file is read, optionally: `<config dir>/config.toml`. A project's own
+//! `.agentcode/config.toml` is never merged into it: the server reads a
+//! project's files separately, for that project only and only when it is
+//! trusted, and they may set agents and MCP servers and nothing else (see
+//! [`super::project`]). This crate owns four top-level tables:
 //!
 //! ```toml
 //! [server]
@@ -46,7 +47,7 @@
 //! `AGENTCODE_TELEMETRY`) are read by `ac-telemetry`.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use ac_protocol::driver::McpServer;
 use ac_protocol::{AgentId, DriverKind};
@@ -54,9 +55,9 @@ use serde::Deserialize;
 use toml::Table;
 
 use super::agent_file::{self, AgentFile, AgentFileError};
-use super::paths::{AGENTS_DIR, CONFIG_FILE, ConfigPaths, PROJECT_DIR, UsageTimeZone};
+use super::paths::{ConfigPaths, UsageTimeZone};
 use super::tables::{
-    McpServerConfig, OWNED, agent_table, invalid, limits, merge, opt_str, read_file, sub_table,
+    McpServerConfig, OWNED, agent_table, invalid, limits, opt_str, read_file, sub_table,
 };
 use super::{AgentDefinition, Limits};
 
@@ -136,15 +137,13 @@ pub struct LoadedConfig {
     /// The directories in use (`data_dir` as overridden by
     /// `server.data_dir`).
     pub paths: ConfigPaths,
-    /// The project whose `.agentcode/` was read, if any.
-    pub project: Option<PathBuf>,
     /// `[server]`.
     pub server: ServerSettings,
     /// MCP servers by name.
     pub mcp_servers: BTreeMap<String, McpServer>,
     /// Agents from `[agents.*]` tables, in id order.
     pub config_agents: Vec<AgentDefinition>,
-    /// Agent files: the user's, then the project's (a later one wins).
+    /// The user's agent files.
     pub agent_files: Vec<AgentFile>,
     /// Agent files that could not be loaded; the others were.
     pub problems: Vec<AgentFileError>,
@@ -152,33 +151,13 @@ pub struct LoadedConfig {
     pub other: Table,
 }
 
-/// Loads configuration: the user's `config.toml`, then the project's on
-/// top, then agent files. Missing files are fine. Synchronous: call it
-/// before the async runtime starts, or on a blocking thread.
-pub fn load(paths: ConfigPaths, project: Option<&Path>) -> Result<LoadedConfig, ConfigError> {
+/// Loads the user's configuration: `config.toml`, then agent files. A
+/// missing file is fine. Synchronous: call it before the async runtime
+/// starts, or on a blocking thread.
+pub fn load(paths: ConfigPaths) -> Result<LoadedConfig, ConfigError> {
     let user_file = paths.config_file();
-    let project_file = project.map(|p| p.join(PROJECT_DIR).join(CONFIG_FILE));
-    let mut merged = Table::new();
-    // Which file last defined each owned key, for error messages.
-    let mut origin: BTreeMap<String, PathBuf> = BTreeMap::new();
-    for file in std::iter::once(&user_file).chain(project_file.as_ref()) {
-        let Some(t) = read_file(file)? else { continue };
-        for (table, v) in &t {
-            if let toml::Value::Table(inner) = v {
-                for k in inner.keys() {
-                    origin.insert(format!("{table}.{k}"), file.clone());
-                }
-            }
-            origin.insert(table.clone(), file.clone());
-        }
-        merge(&mut merged, t);
-    }
-    let from = |key: &str| {
-        origin
-            .get(key)
-            .cloned()
-            .unwrap_or_else(|| user_file.clone())
-    };
+    let merged = read_file(&user_file)?.unwrap_or_default();
+    let from = |_: &str| user_file.clone();
 
     let empty = Table::new();
     let server = sub_table(&user_file, &merged, "server")?.unwrap_or(&empty);
@@ -252,13 +231,9 @@ pub fn load(paths: ConfigPaths, project: Option<&Path>) -> Result<LoadedConfig, 
 
     let mut agent_files = Vec::new();
     let mut problems = Vec::new();
-    let dirs = std::iter::once(paths.agents_dir())
-        .chain(project.map(|p| p.join(PROJECT_DIR).join(AGENTS_DIR)));
-    for dir in dirs {
-        let (files, errs) = agent_file::load_dir(&dir, &mcp_servers);
-        agent_files.extend(files);
-        problems.extend(errs);
-    }
+    let (files, errs) = agent_file::load_dir(&paths.agents_dir(), &mcp_servers);
+    agent_files.extend(files);
+    problems.extend(errs);
 
     let other: Table = merged
         .into_iter()
@@ -266,7 +241,6 @@ pub fn load(paths: ConfigPaths, project: Option<&Path>) -> Result<LoadedConfig, 
         .collect();
     Ok(LoadedConfig {
         paths,
-        project: project.map(Path::to_path_buf),
         server: settings,
         mcp_servers,
         config_agents,
@@ -281,7 +255,6 @@ impl LoadedConfig {
     pub fn defaults(paths: ConfigPaths) -> Self {
         Self {
             paths,
-            project: None,
             server: ServerSettings::default(),
             mcp_servers: BTreeMap::new(),
             config_agents: Vec::new(),

@@ -36,7 +36,7 @@ pub fn run(args: ServeArgs, dirs: Dirs) -> CliResult {
             tracing::debug!(error = %e, "setsid failed; already a group leader");
         }
     }
-    let config = load(dirs.config_paths(), None).map_err(|e| CliError::new(e.to_string()))?;
+    let config = load(dirs.config_paths()).map_err(|e| CliError::new(e.to_string()))?;
     let zone = config.server.usage_time_zone.resolve();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
