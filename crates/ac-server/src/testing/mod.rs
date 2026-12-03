@@ -266,6 +266,8 @@ impl TestServerBuilder {
                     root,
                     git: false,
                     created_at: clock.now(),
+                    trusted: false,
+                    local_config: false,
                 };
                 s.insert_project(p.clone()).await?;
                 Ok(p)

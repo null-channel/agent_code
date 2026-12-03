@@ -92,6 +92,24 @@
     },
     {
       "before_initialize": false,
+      "doc": "Mark a project trusted, so its `.agentcode/` files are loaded, or\nuntrusted again.",
+      "mutating": true,
+      "name": "project/trust",
+      "params": "ProjectTrustParams",
+      "result": "ProjectTrustResult",
+      "scope": "admin"
+    },
+    {
+      "before_initialize": false,
+      "doc": "What trusting a project would load, read without loading anything.",
+      "mutating": false,
+      "name": "project/config",
+      "params": "ProjectConfigParams",
+      "result": "ProjectConfigResult",
+      "scope": "read"
+    },
+    {
+      "before_initialize": false,
       "doc": "List sessions, paged, filtered by project and status.",
       "mutating": false,
       "name": "session/list",

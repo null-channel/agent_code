@@ -14,12 +14,17 @@ use crate::handle::Store;
 use crate::rows::{self, SUMMARY_COLS, project_from_row, summary_from_row, unique_to_conflict};
 use crate::settings::USAGE_KEEP_AFTER_DELETE;
 
-const PROJECT_COLS: &str = "id, root, name, git, created_ms";
+const PROJECT_COLS: &str = "id, root, name, git, created_ms, trusted";
 
 impl Store {
     // ------------------------------------------------------------ projects
 
     /// Adds a project. [`Error::Conflict`] when its id or root is taken.
+    ///
+    /// The project is stored untrusted whatever its `trusted` field says:
+    /// only [`Store::set_project_trusted`] grants trust, so a project removed
+    /// and added again at the same root starts untrusted. `local_config` is
+    /// not stored.
     pub async fn insert_project(&self, project: Project) -> Result<()> {
         self.write(move |c| {
             c.execute(
@@ -42,7 +47,9 @@ impl Store {
         .await
     }
 
-    /// Replaces a project's root, name and git flag.
+    /// Replaces a project's root, name and git flag. Its trusted flag is left
+    /// as it is (see [`Store::set_project_trusted`]); `local_config` is not
+    /// stored.
     pub async fn update_project(&self, project: Project) -> Result<()> {
         self.write(move |c| {
             let n = c
@@ -59,6 +66,34 @@ impl Store {
                 return Err(Error::not_found("project", &project.id));
             }
             Ok(())
+        })
+        .await
+    }
+
+    /// Sets a project's trusted flag and returns the updated project.
+    /// [`Error::NotFound`] when it does not exist. Setting the value it
+    /// already has succeeds and changes nothing. The returned project's
+    /// `local_config` is `false`: it is not stored.
+    pub async fn set_project_trusted(
+        &self,
+        project_id: ProjectId,
+        trusted: bool,
+    ) -> Result<Project> {
+        self.write(move |c| {
+            let n = c.execute(
+                "UPDATE project SET trusted = ?2 WHERE id = ?1",
+                params![project_id.as_str(), trusted],
+            )?;
+            if n == 0 {
+                return Err(Error::not_found("project", &project_id));
+            }
+            let sql = format!("SELECT {PROJECT_COLS} FROM project WHERE id = ?1");
+            let mut st = c.prepare_cached(&sql)?;
+            let mut rows = st.query([project_id.as_str()])?;
+            match rows.next()? {
+                Some(r) => project_from_row(r),
+                None => Err(Error::not_found("project", &project_id)),
+            }
         })
         .await
     }

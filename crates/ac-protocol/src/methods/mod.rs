@@ -19,6 +19,7 @@
 
 pub mod agents;
 pub mod auth;
+pub mod project;
 pub mod server;
 pub mod session;
 pub mod turn;
@@ -27,6 +28,7 @@ pub mod workspace;
 
 pub use agents::*;
 pub use auth::*;
+pub use project::*;
 pub use server::*;
 pub use session::*;
 pub use turn::*;
@@ -275,6 +277,13 @@ client_methods! {
     /// Remove a project root. Files are not touched.
     ProjectRemove = "project/remove" as PROJECT_REMOVE,
         scope Operate, mutating true, pre_init false, ProjectRemoveParams => ProjectRemoveResult;
+    /// Mark a project trusted, so its `.agentcode/` files are loaded, or
+    /// untrusted again.
+    ProjectTrust = "project/trust" as PROJECT_TRUST,
+        scope Admin, mutating true, pre_init false, ProjectTrustParams => ProjectTrustResult;
+    /// What trusting a project would load, read without loading anything.
+    ProjectConfig = "project/config" as PROJECT_CONFIG,
+        scope Read, mutating false, pre_init false, ProjectConfigParams => ProjectConfigResult;
     /// List sessions, paged, filtered by project and status.
     SessionList = "session/list" as SESSION_LIST,
         scope Read, mutating false, pre_init false, SessionListParams => SessionListResult;

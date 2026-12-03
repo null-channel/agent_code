@@ -196,11 +196,17 @@ ALTER TABLE turn ADD COLUMN driver_turn_id TEXT;
 ALTER TABLE request ADD COLUMN driver_request_id TEXT;
 "#;
 
-const MIGRATION_LIST: &[M<'static>] = &[M::up(V1).foreign_key_check(), M::up(V2)];
+/// Whether a person has marked a project trusted, so the server loads its
+/// own `.agentcode/` files. Every existing project starts untrusted.
+const V3: &str = r#"
+ALTER TABLE project ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0;
+"#;
+
+const MIGRATION_LIST: &[M<'static>] = &[M::up(V1).foreign_key_check(), M::up(V2), M::up(V3)];
 
 /// The schema version this build writes. Databases with a higher
 /// `user_version` are refused with [`Error::SchemaTooNew`].
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// Every table the store creates, for documentation and tests.
 pub const TABLES: &[&str] = &[
@@ -275,5 +281,37 @@ mod tests {
             )
             .unwrap();
         assert_eq!(ids, (None, None));
+    }
+
+    /// A version 2 database upgrades in place and every existing project is
+    /// untrusted.
+    #[test]
+    fn v2_database_upgrades_with_every_project_untrusted() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        Migrations::from_slice(MIGRATION_LIST)
+            .to_version(&mut conn, 2)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO project VALUES ('prj_1', '/p', 'p', 1, 0);
+             INSERT INTO project VALUES ('prj_2', '/q', 'q', 0, 1);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        let trusted: Vec<(String, bool)> = conn
+            .prepare("SELECT id, trusted FROM project ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            trusted,
+            [("prj_1".to_owned(), false), ("prj_2".to_owned(), false)]
+        );
     }
 }

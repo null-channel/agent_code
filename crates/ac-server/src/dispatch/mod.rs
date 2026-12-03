@@ -196,6 +196,10 @@ async fn run_call(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObj
         ClientCall::ProjectList(_) => info::project_list(ctx).await,
         ClientCall::ProjectAdd(p) => info::project_add(ctx, p).await,
         ClientCall::ProjectRemove(p) => info::project_remove(ctx, p).await,
+        // The server package implements `project/trust` and `project/config`
+        // next; until then they answer `unsupported`.
+        ClientCall::ProjectTrust(_) => Err(ErrorObject::unsupported("project/trust")),
+        ClientCall::ProjectConfig(_) => Err(ErrorObject::unsupported("project/config")),
         ClientCall::SessionList(p) => sessions::list(ctx, p).await,
         ClientCall::SessionCreate(p) => sessions::create(ctx, p).await,
         ClientCall::SessionGet(p) => sessions::get(ctx, p).await,

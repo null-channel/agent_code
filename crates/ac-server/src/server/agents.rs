@@ -61,6 +61,9 @@ impl AgentEntry {
             config,
             capabilities,
             permission_rules_enforced: self.def.permission_rules_enforced,
+            // The server package fills this in next (built in, user or
+            // project configuration).
+            origin: None,
         }
     }
 

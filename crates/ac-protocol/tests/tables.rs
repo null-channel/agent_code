@@ -61,6 +61,8 @@ const ADDED_CLIENT: &[(&str, RequiredScope)] = &[
     ("server/unsubscribe", RequiredScope::Read),
     ("telemetry/reset_id", RequiredScope::Admin),
     ("session/item", RequiredScope::Read),
+    ("project/trust", RequiredScope::Admin),
+    ("project/config", RequiredScope::Read),
 ];
 
 /// agents.md section 6.

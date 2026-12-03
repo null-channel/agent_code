@@ -106,6 +106,28 @@ pub struct Project {
     pub git: bool,
     /// When it was added.
     pub created_at: Timestamp,
+    /// True when a person has marked this project trusted (`project/trust`),
+    /// so the server loads its own configuration and agent files (the
+    /// root's `.agentcode/` directory). Absent means not trusted: those files
+    /// are ignored. A project always starts untrusted, including one removed
+    /// and added again.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub trusted: bool,
+    /// True when the root has a `.agentcode/` directory holding a
+    /// configuration file or agent files, so there is something that
+    /// trusting the project would load (`project/config` shows what).
+    /// Computed by the server when it answers, never stored. Absent means
+    /// none was found or the server did not look.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub local_config: bool,
 }
 
 /// An agent as `agent/list` describes it.
@@ -146,6 +168,25 @@ pub struct AgentInfo {
     /// native loop). Absent when the agent defines no rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_rules_enforced: Option<bool>,
+    /// Where the agent's definition comes from. Absent when the server does
+    /// not say (treat it as unknown, not as built in).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<AgentOrigin>,
+}
+
+open_enum! {
+    /// Where an agent's definition comes from, so a client can show it.
+    pub enum AgentOrigin {
+        /// One of the server's built-in agents, with no configuration.
+        BuiltIn = "built_in",
+        /// The user's own configuration: `config.toml` or an agent file in
+        /// the user's configuration directory.
+        User = "user",
+        /// A trusted project's own configuration: its `.agentcode/config.toml`
+        /// or `.agentcode/agents/*.md`. Only listed when `agent/list` or
+        /// `agent/probe` is given that project.
+        Project = "project",
+    }
 }
 
 open_enum! {
