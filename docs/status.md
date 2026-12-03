@@ -23,8 +23,9 @@ included.
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,200 Rust tests, 613 TypeScript tests, and the Neovim plugin's 185
-  unit tests and 32 end-to-end tests.
+  denied, 1,214 Rust tests, 632 TypeScript tests, and the Neovim plugin's 185
+  unit tests and 32 end-to-end tests. The desktop app's own Rust tests and its
+  walk-through on a virtual display run separately.
 - One test failed once under load during the build (a test client's timeout
   ran on a paused clock and could pass while a storage thread was still
   working). The cause was fixed in the test clients and the test then passed
@@ -70,6 +71,14 @@ included.
 - Project trust decides whether a repository's files may define agents and
   commands before you have looked at them. It does not protect against an
   agent you are already running with permission to run commands.
+- Checking an agent starts its program. The server refuses to start a
+  program for a check when it cannot tell that a session would start the same
+  one (a relative command with no project directory), but that test is a
+  heuristic: a tool that picks up code from its working directory, such as
+  `npx`, can still behave differently in a check and in a session.
+- In the desktop app, script running in the page could add a server address
+  and connect to it. The page loads no remote content and renders agent output
+  as text, so this needs a flaw elsewhere first; the app's README describes it.
 - Using Neovim against a remote server means running Neovim on that machine.
 - The Claude agent uses whatever your Claude Code is signed in with. Whether
   Anthropic is content for a tool like this to be used with a subscription
