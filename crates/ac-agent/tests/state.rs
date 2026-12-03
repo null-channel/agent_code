@@ -129,3 +129,21 @@ async fn compacts_when_over_the_budget() {
     assert_eq!(last.messages.len(), 1);
     s.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stops_calling_the_model_when_the_server_drops_the_events() {
+    let provider = FakeProvider::new(|_| call("c", "glob", json!({"pattern": "*.txt"})));
+    let bed = Bed::new(provider.clone());
+    let mut s = bed.open(json!({"permission_mode": "full_access"})).await;
+    s.start("loop forever").await;
+    // The server goes away: its end of the event channel is dropped.
+    drop(std::mem::replace(
+        &mut s.rx,
+        tokio::sync::mpsc::channel(1).1,
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let n = provider.requests().len();
+    assert!(n < 5, "the loop went on unseen for {n} model requests");
+    let session = s.session.take().unwrap();
+    session.close().await.unwrap();
+}

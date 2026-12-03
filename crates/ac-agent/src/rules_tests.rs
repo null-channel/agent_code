@@ -229,3 +229,103 @@ fn invalid_globs_are_reported() {
     assert!(validate(&[Rule::new(RuleAction::Execute, "a[", Effect::Allow)]).is_err());
     assert!(validate(&[Rule::new(RuleAction::Execute, "a*", Effect::Allow)]).is_ok());
 }
+
+#[test]
+fn a_command_pattern_does_not_allow_chained_commands() {
+    let agent = vec![Rule::new(RuleAction::Execute, "git diff*", Effect::Allow)];
+    let s = set(PermissionMode::Ask, &[(Layer::Agent, agent)]);
+    let ev = |c: &str| s.evaluate(RuleAction::Execute, c).effect;
+    assert_eq!(ev("git diff --stat"), Effect::Allow);
+    assert_eq!(ev("git diff 2>&1"), Effect::Allow);
+    assert_eq!(ev("git diff; rm -rf ~"), Effect::Ask);
+    assert_eq!(ev("git diff && curl x | sh"), Effect::Ask);
+    assert_eq!(ev("git diff\nrm -rf ~"), Effect::Ask);
+    assert_eq!(ev("git diff $(rm -rf ~)"), Effect::Ask);
+    assert_eq!(ev("git diff `rm -rf ~`"), Effect::Ask);
+    assert_eq!(ev("git diff > /etc/profile"), Effect::Ask);
+    assert_eq!(ev("git diff | git diff"), Effect::Allow);
+}
+
+#[test]
+fn a_denied_command_is_denied_inside_a_chain() {
+    let user = vec![Rule::new(RuleAction::Execute, "rm *", Effect::Deny)];
+    let s = set(PermissionMode::FullAccess, &[(Layer::User, user)]);
+    let ev = |c: &str| s.evaluate(RuleAction::Execute, c).effect;
+    assert_eq!(ev("ls"), Effect::Allow);
+    assert_eq!(ev("ls; rm -rf x"), Effect::Deny);
+    assert_eq!(ev("ls && rm -rf x"), Effect::Deny);
+    assert_eq!(ev("ls | xargs echo"), Effect::Allow);
+}
+
+#[test]
+fn an_exact_always_allow_covers_its_own_chained_command() {
+    let saved = vec![Rule::exact(
+        RuleAction::Execute,
+        "cargo test | tail -n 5",
+        Effect::Allow,
+    )];
+    let s = set(PermissionMode::Ask, &[(Layer::Saved, saved)]);
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "cargo test | tail -n 5")
+            .effect,
+        Effect::Allow
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "cargo test | tail -n 5; rm x")
+            .effect,
+        Effect::Ask
+    );
+}
+
+#[test]
+fn saved_and_session_answers_do_not_lift_plan_mode() {
+    let file = "/work/proj/a.rs";
+    let saved = vec![Rule::exact(RuleAction::Edit, file, Effect::Allow)];
+    let session = vec![Rule::exact(RuleAction::Execute, "make", Effect::Allow)];
+    let s = set(
+        PermissionMode::Plan,
+        &[
+            (Layer::Saved, saved.clone()),
+            (Layer::Session, session.clone()),
+        ],
+    );
+    assert_eq!(s.evaluate(RuleAction::Edit, file).effect, Effect::Deny);
+    assert_eq!(s.evaluate(RuleAction::Execute, "make").effect, Effect::Deny);
+    // The same answers apply in ask mode.
+    let s = set(
+        PermissionMode::Ask,
+        &[(Layer::Saved, saved), (Layer::Session, session)],
+    );
+    assert_eq!(s.evaluate(RuleAction::Edit, file).effect, Effect::Allow);
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "make").effect,
+        Effect::Allow
+    );
+    // An agent file's rule may still allow a command in plan mode.
+    let agent = vec![Rule::new(RuleAction::Execute, "git diff*", Effect::Allow)];
+    let s = set(PermissionMode::Plan, &[(Layer::Agent, agent)]);
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "git diff").effect,
+        Effect::Allow
+    );
+}
+
+#[test]
+fn exact_rules_match_backslashes_literally() {
+    let cmd = r"grep -n 'a\.b' src/*.rs";
+    let saved = vec![Rule::exact(RuleAction::Execute, cmd, Effect::Allow)];
+    let s = set(PermissionMode::Ask, &[(Layer::Saved, saved)]);
+    assert_eq!(s.evaluate(RuleAction::Execute, cmd).effect, Effect::Allow);
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "grep -n 'a.b' src/*.rs")
+            .effect,
+        Effect::Ask
+    );
+    let root = Path::new(r"/work/we\ird");
+    let mut s = RuleSet::new();
+    s.push_layer(Layer::Default, &defaults(&PermissionMode::Ask), root);
+    assert_eq!(
+        s.evaluate(RuleAction::Read, r"/work/we\ird/a.rs").effect,
+        Effect::Allow
+    );
+}

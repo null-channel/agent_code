@@ -224,6 +224,11 @@ impl Loop {
             if self.cancel.is_cancelled() {
                 return LoopEnd::new(StopReason::Interrupted);
             }
+            // The server dropped the event channel: the session is
+            // abandoned, so stop instead of calling the model unseen.
+            if self.core.emitter.is_dead().await {
+                return LoopEnd::new(StopReason::Interrupted);
+            }
             if calls >= max_calls {
                 let text = format!("Stopped after {calls} model requests in one turn.");
                 self.core

@@ -12,7 +12,11 @@
 //!
 //! When nothing matches the answer is `ask`. A `deny` that wins within the
 //! user and project layers is final: no agent rule, saved rule or session
-//! rule can override it.
+//! rule can override it. Likewise a `deny` from the permission mode's
+//! defaults (plan mode is read-only) is not lifted by a saved or session
+//! answer; an agent file's rule may still lift it (`git diff*` in a
+//! planning agent). A compound command line is also checked command by
+//! command (see [`RuleSet::evaluate`]).
 //!
 //! Resources are globs. For `read` and `edit` the resource is an absolute
 //! path; a relative pattern is taken relative to the workspace root, so
@@ -100,8 +104,14 @@ impl Rule {
 
     /// A rule matching exactly one resource (glob characters escaped).
     pub fn exact(action: RuleAction, resource: &str, effect: Effect) -> Self {
-        Self::new(action, globset::escape(resource), effect)
+        Self::new(action, escape(resource), effect)
     }
+}
+
+/// Escapes every glob metacharacter of `s`, backslash included (rules are
+/// compiled with backslash escapes on), so the pattern matches exactly `s`.
+pub fn escape(s: &str) -> String {
+    globset::escape(&s.replace('\\', "\\\\"))
 }
 
 /// Where a rule came from.
@@ -184,7 +194,7 @@ fn is_universal(pattern: &str) -> bool {
 
 fn compile(rule: &Rule, root: &Path) -> Option<GlobMatcher> {
     let pattern = if rule.action.is_path() && !rule.resource.starts_with('/') {
-        let root = globset::escape(&root.to_string_lossy());
+        let root = escape(&root.to_string_lossy());
         let rel = rule.resource.trim_start_matches("./");
         if rel == "*" || rel == "**" {
             // The root itself as well as everything under it.
@@ -246,8 +256,49 @@ impl RuleSet {
     }
 
     /// Decides an action on a resource. See the module documentation.
+    ///
+    /// For `execute`, a command line that chains commands (`;`, `&&`,
+    /// `||`, `|`, `&`, a newline) or substitutes or redirects (`` ` ``,
+    /// `$(`, `<`, `>`) is checked part by part as well: a part that a rule
+    /// denies denies the whole line, and an `allow` from a pattern (such as
+    /// `git diff*`) holds only when every part is allowed on its own, so
+    /// `git diff; rm -rf ~` does not pass as `git diff*`. An `allow` from
+    /// `*` or from a rule naming exactly this command line (an "always
+    /// allow" answer) holds as it is.
     pub fn evaluate(&self, action: RuleAction, resource: &str) -> Decision {
+        let (whole, rule) = self.evaluate_one(action, resource);
+        if action != RuleAction::Execute {
+            return whole;
+        }
+        let Some((parts, special)) = command_parts(resource) else {
+            return whole;
+        };
+        let mut all_allowed = !special;
+        for part in &parts {
+            let (d, _) = self.evaluate_one(action, part);
+            match d.effect {
+                Effect::Deny => return d,
+                Effect::Allow => {}
+                Effect::Ask => all_allowed = false,
+            }
+        }
+        if whole.effect == Effect::Allow
+            && !all_allowed
+            && !rule.is_some_and(|c| c.universal || c.rule.resource == escape(resource))
+        {
+            return Decision {
+                effect: Effect::Ask,
+                layer: whole.layer,
+            };
+        }
+        whole
+    }
+
+    /// Last match wins, with the final config denies and the plan-mode
+    /// guard described in the module documentation.
+    fn evaluate_one(&self, action: RuleAction, resource: &str) -> (Decision, Option<&Compiled>) {
         let mut config_win: Option<&Compiled> = None;
+        let mut default_win: Option<&Compiled> = None;
         let mut last: Option<&Compiled> = None;
         for c in &self.rules {
             if c.rule.action != action {
@@ -259,26 +310,52 @@ impl RuleSet {
             if c.layer <= Layer::Project {
                 config_win = Some(c);
             }
+            if c.layer == Layer::Default {
+                default_win = Some(c);
+            }
             last = Some(c);
         }
         if let Some(c) = config_win
             && c.rule.effect == Effect::Deny
             && c.layer >= Layer::User
         {
-            return Decision {
-                effect: Effect::Deny,
-                layer: Some(c.layer),
-            };
+            return (
+                Decision {
+                    effect: Effect::Deny,
+                    layer: Some(c.layer),
+                },
+                Some(c),
+            );
+        }
+        // A mode's built-in deny (plan mode is read-only) is not lifted by
+        // an answer saved in another mode or given for the session.
+        if let (Some(d), Some(l)) = (default_win, last)
+            && d.rule.effect == Effect::Deny
+            && l.layer >= Layer::Saved
+        {
+            return (
+                Decision {
+                    effect: Effect::Deny,
+                    layer: Some(Layer::Default),
+                },
+                Some(d),
+            );
         }
         match last {
-            Some(c) => Decision {
-                effect: c.rule.effect,
-                layer: Some(c.layer),
-            },
-            None => Decision {
-                effect: Effect::Ask,
-                layer: None,
-            },
+            Some(c) => (
+                Decision {
+                    effect: c.rule.effect,
+                    layer: Some(c.layer),
+                },
+                Some(c),
+            ),
+            None => (
+                Decision {
+                    effect: Effect::Ask,
+                    layer: None,
+                },
+                None,
+            ),
         }
     }
 
@@ -300,6 +377,44 @@ impl RuleSet {
             denied
         };
         fold(true) || fold(false)
+    }
+}
+
+/// Redirections that only join or drop output streams; they do not make a
+/// command line compound.
+const HARMLESS_REDIRECTS: [&str; 6] = [
+    "2>&1",
+    "1>&2",
+    ">&2",
+    "2>/dev/null",
+    ">/dev/null",
+    "&>/dev/null",
+];
+
+/// The commands of a compound command line, split at `;`, `&&`, `||`,
+/// `|`, `&` and newlines, and whether the line also substitutes commands
+/// or redirects to or from a file (which no pattern allow covers); `None`
+/// for a simple command line. Quoting is not understood, so a quoted
+/// separator splits too (which only ever asks more).
+fn command_parts(line: &str) -> Option<(Vec<String>, bool)> {
+    let mut cleaned = line.to_owned();
+    for r in HARMLESS_REDIRECTS {
+        cleaned = cleaned.replace(r, " ");
+    }
+    let special = cleaned.contains('`')
+        || cleaned.contains("$(")
+        || cleaned.contains('<')
+        || cleaned.contains('>');
+    let parts: Vec<String> = cleaned
+        .split([';', '&', '|', '\n'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if parts.len() > 1 || special {
+        Some((parts, special))
+    } else {
+        None
     }
 }
 

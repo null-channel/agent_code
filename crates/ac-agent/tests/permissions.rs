@@ -290,9 +290,15 @@ async fn agent_rules_apply_in_order() {
         ]
     });
     let mut s = bed.open(settings).await;
-    let events = s.turn("bash:echo fine > e.txt").await;
+    let events = s.turn("bash:echo fine").await;
     assert_eq!(requests_in(&events), 0);
-    assert!(bed.read("e.txt").is_some());
+    assert_eq!(tool_items(&events)[0].status, ItemStatus::Completed);
+    // `echo *` does not cover a redirection into a file: that asks.
+    s.start("bash:echo fine > e.txt").await;
+    let req = s.wait_request().await;
+    s.resolve(&req.id, option("deny", None)).await;
+    s.turn_end().await;
+    assert!(bed.read("e.txt").is_none());
     let events = s.turn("bash:touch f.txt").await;
     assert_eq!(requests_in(&events), 0);
     assert!(bed.read("f.txt").is_none());
