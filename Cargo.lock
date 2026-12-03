@@ -35,6 +35,7 @@ dependencies = [
  "ac-protocol",
  "agent-client-protocol",
  "async-trait",
+ "nix",
  "pretty_assertions",
  "serde",
  "serde_json",

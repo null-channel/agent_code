@@ -121,9 +121,21 @@ Derived from `initialize` and the session's config, never assumed:
 
 Unknown update variants, update fields that do not parse and unknown tool
 content blocks are skipped, never fatal. A dead agent process is exactly one
-`fatal` event (with its exit status and the tail of its stderr); so is an
-agent that closes its input, since nothing more can reach it. When the server
-drops the session's event channel the driver stops the agent at once.
+`fatal` event (with its exit status and a bounded tail of its stderr,
+labelled as what the agent printed); so is an agent that closes its input,
+since nothing more can reach it. The agent's exit is noticed even while
+something it started still holds its stdout. When the server drops the
+session's event channel the driver stops the agent at once.
+
+The agent runs as the leader of a process group of its own. Stopping it
+(session dropped or closed, a failed open, the event channel dropped, a
+probe finished) stops the whole group: `SIGTERM`, then `SIGKILL` two seconds
+later, so shells, MCP servers and an agent started through `npx` or `sh -c`
+are not left behind. An agent that exits by itself has the rest of its group
+stopped too.
+
+An image in the input without its data (left out of a stored item) is
+refused with `invalid_params` rather than dropped.
 
 ### Config keys
 

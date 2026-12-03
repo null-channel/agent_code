@@ -2,13 +2,14 @@
 //! [`ProcessConnector`], which spawns the configured command.
 
 use std::io::ErrorKind;
-use std::sync::{Arc, Mutex, PoisonError};
 
 use ac_protocol::driver::DriverError;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 
+use crate::process::{self, Control};
 use crate::settings::AcpSettings;
+use crate::shown;
 
 /// What to start: the settings and the directory to start it in.
 #[derive(Debug, Clone)]
@@ -54,26 +55,25 @@ pub trait AgentConnector: Send + Sync {
 }
 
 /// Spawns the configured command with piped stdio in the session's working
-/// directory. The child is killed when its handle is dropped or killed.
+/// directory, as the leader of a process group of its own. Killing or
+/// dropping its handle stops the whole group (`SIGTERM`, then `SIGKILL`
+/// after a grace period), so nothing the agent started is left behind. Its
+/// output ends shortly after it exits, even while something it started
+/// still holds the pipe, so its death is always noticed.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ProcessConnector;
 
 struct ProcessHandle {
-    child: Arc<Mutex<Child>>,
+    control: Control,
 }
 
 impl AgentHandle for ProcessHandle {
     fn kill(&self) {
-        let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = child.start_kill();
+        self.control.stop();
     }
 
     fn exit_status(&self) -> Option<String> {
-        let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
-        match child.try_wait() {
-            Ok(Some(status)) => Some(status.to_string()),
-            _ => None,
-        }
+        self.control.exit_status()
     }
 }
 
@@ -87,36 +87,31 @@ impl AgentConnector for ProcessConnector {
         let mut cmd = Command::new(program);
         cmd.args(args)
             .envs(&launch.settings.env)
-            .current_dir(&launch.cwd)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| match e.kind() {
-            ErrorKind::NotFound => DriverError::NotInstalled {
-                message: format!("`{program}` was not found; install the agent or fix `command`"),
-            },
-            _ => DriverError::Crashed {
-                message: format!("could not start `{program}`: {e}"),
-            },
+            .current_dir(&launch.cwd);
+        let spawned = process::spawn(cmd).map_err(|e| {
+            // From the agent's settings: shown bounded.
+            let program = shown::command(program);
+            match e.kind() {
+                ErrorKind::NotFound => DriverError::NotInstalled {
+                    message: format!(
+                        "`{program}` was not found; install the agent or fix `command`"
+                    ),
+                },
+                _ => DriverError::Crashed {
+                    message: format!("could not start `{program}`: {e}"),
+                },
+            }
         })?;
-        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            let _ = child.start_kill();
-            return Err(DriverError::Crashed {
-                message: "the agent's stdio could not be captured".into(),
-            });
-        };
-        let stderr = child
+        let stderr = spawned
             .stderr
-            .take()
             .map(|s| Box::new(s) as Box<dyn AsyncRead + Send + Unpin>);
         let io = AgentIo {
-            writer: Box::new(stdin),
-            reader: Box::new(stdout),
+            writer: Box::new(spawned.stdin),
+            reader: Box::new(spawned.stdout),
             stderr,
         };
         let handle = ProcessHandle {
-            child: Arc::new(Mutex::new(child)),
+            control: spawned.control,
         };
         Ok((io, Box::new(handle)))
     }

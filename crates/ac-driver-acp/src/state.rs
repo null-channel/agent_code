@@ -204,7 +204,7 @@ impl Inner {
     }
 
     /// A message for an agent that stopped: why, its exit status and the
-    /// tail of its stderr.
+    /// tail of its stderr (bounded, and labelled as the agent's).
     pub async fn crash_message(&self, why: &str) -> String {
         let mut status = None;
         for _ in 0..20 {
@@ -218,10 +218,7 @@ impl Inner {
         if let Some(s) = status {
             msg.push_str(&format!(" ({s})"));
         }
-        let tail = self.io.stderr_tail();
-        if !tail.is_empty() {
-            msg.push_str(&format!("; stderr: {tail}"));
-        }
+        msg.push_str(&crate::shown::stderr_suffix(&self.io.stderr_tail()));
         msg
     }
 

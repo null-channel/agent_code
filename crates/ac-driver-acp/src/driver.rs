@@ -19,6 +19,7 @@ use crate::connect::{AgentConnector, Launch, ProcessConnector};
 use crate::rpc::{self, Connection, RpcError};
 use crate::session::{AcpSession, apply_plan, rpc_error};
 use crate::settings::AcpSettings;
+use crate::shown;
 use crate::state::{Inner, Phase};
 use crate::usage::declares_per_turn;
 use crate::{KIND, pump};
@@ -169,13 +170,18 @@ async fn authenticate(inner: &Inner, init: &acp::InitializeResponse) -> Result<(
                     .chain(t.args.iter())
                     .cloned()
                     .collect::<Vec<_>>();
+                // The arguments and the name come from the agent: bounded.
                 message.push_str(&format!(
-                    "; {}: run `{}` in a terminal",
-                    t.name,
-                    cmd.join(" ")
+                    "; {}: run `{}` in a terminal (as the agent suggests)",
+                    shown::command(&t.name),
+                    shown::command(&cmd.join(" "))
                 ));
             } else {
-                message.push_str(&format!("; method `{}` ({})", m.id(), m.name()));
+                message.push_str(&format!(
+                    "; method `{}` ({})",
+                    shown::command(&m.id().to_string()),
+                    shown::command(m.name())
+                ));
             }
         }
         return Err(DriverError::NotAuthenticated { message });
