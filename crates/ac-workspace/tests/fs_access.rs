@@ -385,3 +385,27 @@ async fn read_at_a_checkpoint() {
         .unwrap_err();
     assert_eq!(e.to_error_object().code, ErrorCode::UNSUPPORTED);
 }
+
+/// A submodule entry in a checkpoint reads as "not a file", not as an
+/// internal error.
+#[tokio::test]
+async fn read_at_a_checkpoint_refuses_a_submodule() {
+    let r = TestRepo::new();
+    std::fs::create_dir(r.path("nested")).unwrap();
+    r.write("nested/x", "x\n");
+    r.git_in(&r.path("nested"), &["init", "-q"]);
+    r.git_in(&r.path("nested"), &["add", "x"]);
+    r.git_in(&r.path("nested"), &["commit", "-q", "-m", "x"]);
+    let ws = r.ws().await;
+    let (s, t) = (session(), turn());
+    ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+    let e = ws
+        .read_at(&s, Point::Start, "nested", None)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, WorkspaceError::WrongKind { .. }), "{e:?}");
+    assert_eq!(
+        field_of(&e),
+        (ErrorCode::INVALID_PARAMS, Some("path".into()))
+    );
+}

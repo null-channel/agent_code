@@ -45,30 +45,44 @@ pub(crate) fn read_capped(
             Ok((buf, truncated))
         }
         Some(r) => {
+            // Streams buffer by buffer rather than line by line, so a very
+            // long line (before or inside the range) never sits in memory
+            // whole: only up to `cap` bytes are ever kept.
             let mut reader = BufReader::new(reader);
             let mut out = Vec::new();
-            let mut line = Vec::new();
-            let mut n: u32 = 0;
+            let mut line_no: u32 = 1;
             let mut truncated = false;
-            loop {
-                line.clear();
-                if reader.read_until(b'\n', &mut line)? == 0 {
+            let mut done = false;
+            while !done {
+                let buf = reader.fill_buf()?;
+                if buf.is_empty() {
                     break;
                 }
-                n = n.saturating_add(1);
-                if n < r.start_line {
-                    continue;
+                let mut consumed = 0;
+                while consumed < buf.len() {
+                    let rest = &buf[consumed..];
+                    let newline = rest.iter().position(|b| *b == b'\n');
+                    let seg = &rest[..newline.map_or(rest.len(), |i| i + 1)];
+                    if line_no >= r.start_line {
+                        let room = cap_usize - out.len();
+                        if seg.len() > room {
+                            out.extend_from_slice(&seg[..room]);
+                            truncated = true;
+                            done = true;
+                            break;
+                        }
+                        out.extend_from_slice(seg);
+                    }
+                    consumed += seg.len();
+                    if newline.is_some() {
+                        if line_no >= r.end_line {
+                            done = true;
+                            break;
+                        }
+                        line_no = line_no.saturating_add(1);
+                    }
                 }
-                if out.len() + line.len() > cap_usize {
-                    let room = cap_usize - out.len();
-                    out.extend_from_slice(&line[..room]);
-                    truncated = true;
-                    break;
-                }
-                out.extend_from_slice(&line);
-                if n >= r.end_line {
-                    break;
-                }
+                reader.consume(consumed);
             }
             Ok((out, truncated))
         }
@@ -153,6 +167,41 @@ mod tests {
         assert_eq!((b.as_slice(), t), (&b"two\nthree\n"[..], false));
         let (b, t) = read_capped(&data[..], Some(&r), 6).unwrap();
         assert_eq!((b.as_slice(), t), (&b"two\nth"[..], true));
+        let r = LineRange {
+            start_line: 4,
+            end_line: 9,
+        };
+        let (b, t) = read_capped(&data[..], Some(&r), 100).unwrap();
+        assert_eq!((b.as_slice(), t), (&b"four\n"[..], false));
+        // A range that ends exactly at the cap is not truncated.
+        let r = LineRange {
+            start_line: 1,
+            end_line: 1,
+        };
+        let (b, t) = read_capped(&data[..], Some(&r), 4).unwrap();
+        assert_eq!((b.as_slice(), t), (&b"one\n"[..], false));
+    }
+
+    /// A line far longer than the cap is never held whole: an endless line
+    /// still returns at the cap, and one before the range is skipped
+    /// without being buffered.
+    #[test]
+    fn long_lines_stay_within_the_cap() {
+        let r = LineRange {
+            start_line: 1,
+            end_line: 1,
+        };
+        let (b, t) = read_capped(std::io::repeat(b'a'), Some(&r), 10).unwrap();
+        assert_eq!((b.len(), t), (10, true));
+        let long = std::io::repeat(b'a')
+            .take(64 * 1024 * 1024)
+            .chain(&b"\nsecond\n"[..]);
+        let r = LineRange {
+            start_line: 2,
+            end_line: 2,
+        };
+        let (b, t) = read_capped(long, Some(&r), 100).unwrap();
+        assert_eq!((b.as_slice(), t), (&b"second\n"[..], false));
     }
 
     #[test]

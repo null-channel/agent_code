@@ -241,3 +241,54 @@ async fn revert_refuses_nested_repositories() {
     );
     assert!(r.exists("vendor/lib/x.txt"));
 }
+
+/// A root below the top level reverts only what is under it, with names
+/// that need care on the command line and in pathspecs.
+#[tokio::test]
+async fn revert_in_a_subdirectory_root_and_of_type_changes() {
+    let r = TestRepo::new();
+    r.write("sub/a.txt", "a\n");
+    r.write("sub/f", "one\n");
+    r.write("other/b.txt", "b\n");
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "x"]);
+    symlink("a.txt", &r.path("sub/l"));
+    let ws = r.ws_at(&r.path("sub")).await;
+    let (s, t) = (session(), turn());
+    ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+    let index = std::fs::read(r.root.join(".git/index")).unwrap();
+
+    r.write("sub/a.txt", "changed\n");
+    r.write("sub/new\nline.txt", "n\n");
+    r.write("sub/-dash", "n\n");
+    r.write("sub/*.txt", "glob\n");
+    std::fs::remove_file(r.path("sub/f")).unwrap();
+    symlink("a.txt", &r.path("sub/f"));
+    std::fs::remove_file(r.path("sub/l")).unwrap();
+    r.write("sub/l", "now a file\n");
+    r.write("other/b.txt", "changed\n");
+
+    let out = ws.revert_to_turn(&s, &t, None).await.unwrap();
+    assert_eq!(
+        out.files,
+        vec!["*.txt", "-dash", "a.txt", "f", "l", "new\nline.txt"]
+    );
+    assert_eq!(r.read("sub/a.txt"), b"a\n");
+    assert_eq!(r.read("sub/f"), b"one\n");
+    assert!(
+        r.path("sub/l")
+            .symlink_metadata()
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    for gone in ["sub/new\nline.txt", "sub/-dash", "sub/*.txt"] {
+        assert!(!r.exists(gone), "{gone}");
+    }
+    assert_eq!(r.read("other/b.txt"), b"changed\n", "outside the root");
+    assert_eq!(
+        std::fs::read(r.root.join(".git/index")).unwrap(),
+        index,
+        "the user's index changed"
+    );
+}

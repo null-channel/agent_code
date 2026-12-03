@@ -43,6 +43,11 @@ pub(crate) fn read_blob(
         .args(["cat-file", "--batch-check"])
         .stdin(format!("{oid}\n").into_bytes())
         .text()?;
+    // A submodule entry names a commit of another repository, which this
+    // object store does not hold: git reports it as missing.
+    if check.ends_with(" missing") {
+        return Err(not_file());
+    }
     let mut f = check.split(' ');
     let (Some(_), Some(kind), Some(size)) = (f.next(), f.next(), f.next()) else {
         return Err(GitError::Parse {

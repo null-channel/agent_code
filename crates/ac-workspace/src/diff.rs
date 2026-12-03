@@ -139,6 +139,40 @@ fn split_patch(out: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// The file type bits (`S_IFMT`) of an octal mode from `--raw` output.
+fn mode_type(mode: &str) -> Option<u32> {
+    u32::from_str_radix(mode, 8).ok().map(|m| m & 0o170_000)
+}
+
+/// True when git prints this entry's patch as two (a deletion and a
+/// creation), which it does when a path changes type between file, symbolic
+/// link and submodule.
+fn patch_is_split(e: &RawEntry) -> bool {
+    match (mode_type(&e.old_mode), mode_type(&e.new_mode)) {
+        (Some(a), Some(b)) => a != 0 && b != 0 && a != b,
+        _ => false,
+    }
+}
+
+/// Pairs patch chunks with raw entries, joining the two chunks of a type
+/// change into one. Leftover chunks are kept so the caller's count check
+/// still catches a mismatch.
+fn group_patches(raw: &[RawEntry], chunks: Vec<String>) -> Vec<String> {
+    let mut chunks = chunks.into_iter();
+    let mut out = Vec::with_capacity(raw.len());
+    for e in raw {
+        let Some(mut c) = chunks.next() else { break };
+        if patch_is_split(e)
+            && let Some(second) = chunks.next()
+        {
+            c.push_str(&second);
+        }
+        out.push(c);
+    }
+    out.extend(chunks);
+    out
+}
+
 fn change_of(status: u8) -> FileChange {
     match status {
         b'A' => FileChange::Added,
@@ -168,7 +202,7 @@ pub(crate) fn file_diffs(
         "--dst-prefix=b/",
     ]);
     let patch = with_paths(patch_git, a, b, paths).output()?;
-    let chunks = split_patch(&patch);
+    let chunks = group_patches(&raw, split_patch(&patch));
     if stats.len() != raw.len() || chunks.len() != raw.len() {
         return Err(GitError::Parse {
             command: "diff-tree -p".to_owned(),

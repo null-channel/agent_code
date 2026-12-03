@@ -261,3 +261,68 @@ async fn missing_points_are_not_found() {
         }
     );
 }
+
+/// A path that changes type (file, symbolic link, submodule) gets one
+/// entry whose patch holds both halves git prints for it, and the other
+/// entries keep their own patches.
+#[tokio::test]
+async fn type_changes_pair_with_their_patches() {
+    let r = TestRepo::new();
+    r.write("a file", "one\n");
+    r.write("b link", "unused\n");
+    r.write("c sub", "file\n");
+    r.write("d plain.txt", "plain\n");
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "x"]);
+    std::fs::remove_file(r.path("b link")).unwrap();
+    symlink("README.md", &r.path("b link"));
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "y"]);
+    let ws = r.ws().await;
+    let (s, t) = (session(), turn());
+    ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+
+    std::fs::remove_file(r.path("a file")).unwrap();
+    symlink("README.md", &r.path("a file"));
+    std::fs::remove_file(r.path("b link")).unwrap();
+    r.write("b link", "now a file\n");
+    std::fs::remove_file(r.path("c sub")).unwrap();
+    std::fs::create_dir(r.path("c sub")).unwrap();
+    r.write("c sub/x", "x\n");
+    r.git_in(&r.path("c sub"), &["init", "-q"]);
+    r.git_in(&r.path("c sub"), &["add", "x"]);
+    r.git_in(&r.path("c sub"), &["commit", "-q", "-m", "x"]);
+    r.write("d plain.txt", "changed\n");
+
+    let files = ws
+        .diff(&s, Point::Start, Point::Now, None)
+        .await
+        .unwrap()
+        .files;
+    assert_eq!(
+        summary(&files),
+        vec![
+            "modified a file +1 -1",
+            "modified b link +1 -1",
+            "modified c sub +1 -1",
+            "modified d plain.txt +1 -1",
+        ]
+    );
+    for f in &files[..3] {
+        assert_eq!(f.unified.matches("diff --git ").count(), 2, "{}", f.path);
+        assert!(f.unified.contains("deleted file mode"), "{}", f.path);
+        assert!(f.unified.contains("new file mode"), "{}", f.path);
+    }
+    assert!(files[0].unified.contains("-one\n") && files[0].unified.contains("+README.md"));
+    assert!(files[1].unified.contains("+now a file"));
+    assert!(files[2].unified.contains("+Subproject commit"));
+    assert_eq!(files[3].unified.matches("diff --git ").count(), 1);
+    assert!(files[3].unified.contains("-plain\n+changed\n"));
+    assert_eq!(
+        ws.changes(&s, Point::Start, Point::Now)
+            .await
+            .unwrap()
+            .files,
+        4
+    );
+}
