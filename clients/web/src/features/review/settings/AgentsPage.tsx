@@ -5,7 +5,7 @@
 import type { AgentInfo } from "@agentcode/protocol";
 import { useState } from "react";
 import { Button, cx, formatRelativeTime, Markdown, useServerView } from "../../../common";
-import type { SettingsPageProps } from "../../../extensions/types";
+import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
 import { ErrorLine, Muted } from "../shared/ui";
 import {
   availabilityLabel,
@@ -24,9 +24,14 @@ function newer(a: AgentInfo, b: AgentInfo | undefined): AgentInfo {
 }
 
 export function AgentsPage({ connection }: SettingsPageProps) {
+  if (connection === null) return <Muted>Not connected.</Muted>;
+  // Keyed by server: a probe answered by one server is never shown for another's agent.
+  return <Agents key={connection.server.server.id} connection={connection} />;
+}
+
+function Agents({ connection }: { readonly connection: ConnectionInfo }) {
   const server = useServerView();
   const [probed, setProbed] = useState<Readonly<Record<string, AgentInfo>>>({});
-  if (connection === null) return <Muted>Not connected.</Muted>;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">
@@ -61,6 +66,9 @@ function AgentCard({
   const [error, setError] = useState<unknown>(null);
   const caps = agent.probe?.capabilities ?? agent.capabilities;
   const flags = flagLines(caps);
+  // Before the first check the server knows nothing of what the agent can do, and its empty
+  // capabilities would read as "cannot".
+  const checked = agent.probe !== undefined || agent.probed_at !== undefined;
   const check = () => {
     setBusy(true);
     setError(null);
@@ -122,16 +130,25 @@ function AgentCard({
         </dd>
         <dt className="text-muted">Last checked</dt>
         <dd>{agent.probed_at !== undefined ? formatRelativeTime(agent.probed_at) : "Never"}</dd>
-        {levelLines(caps).map(([name, line]) => (
-          <div key={name} className="contents">
-            <dt className="text-muted">{name}</dt>
-            <dd>{line}</dd>
-          </div>
-        ))}
-        <dt className="text-muted">Permission modes</dt>
-        <dd>{modesLine(caps)}</dd>
-        <dt className="text-muted">Also</dt>
-        <dd>{flags.length > 0 ? flags.join(" · ") : "—"}</dd>
+        {checked ? (
+          <>
+            {levelLines(caps).map(([name, line]) => (
+              <div key={name} className="contents">
+                <dt className="text-muted">{name}</dt>
+                <dd>{line}</dd>
+              </div>
+            ))}
+            <dt className="text-muted">Permission modes</dt>
+            <dd>{modesLine(caps)}</dd>
+            <dt className="text-muted">Also</dt>
+            <dd>{flags.length > 0 ? flags.join(" · ") : "—"}</dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-muted">What it can do</dt>
+            <dd data-capabilities="unknown">Not known until the agent has been checked.</dd>
+          </>
+        )}
       </dl>
       {agent.permission_rules_enforced === false ? (
         <p

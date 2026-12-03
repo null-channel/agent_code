@@ -6,7 +6,7 @@ import type { UsageGroup, UsageGroupBy } from "@agentcode/protocol";
 import { useMemo, useState } from "react";
 import { Button, cx, formatDate, SelectField, TextField } from "../../../common";
 import type { RouteProps } from "../../../extensions/types";
-import { useLoad } from "../shared/load";
+import { connectionKey, useLoad } from "../shared/load";
 import { LoadState, Muted, TotalNotes } from "../shared/ui";
 import { download, groupsToCsv, toJson } from "./export";
 import {
@@ -26,11 +26,12 @@ export function UsagePage({ connection, serverView }: RouteProps) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [now, setNow] = useState(() => Date.now());
-  const [open, setOpen] = useState<UsageGroup | null>(null);
+  const [chosen, setOpen] = useState<UsageGroup | null>(null);
   const call = connection?.call;
 
   const bounds = useMemo(() => boundsOf(preset, from, to, now), [preset, from, to, now]);
-  const key = call === undefined ? null : JSON.stringify({ groupBy, bounds });
+  const conn = connectionKey(connection);
+  const key = conn === null ? null : JSON.stringify({ groupBy, bounds, conn });
   const [summary, reload] = useLoad(key, () => {
     if (call === undefined) return Promise.reject(new Error("Not connected."));
     return call("usage/summary", { group_by: groupBy, ...bounds });
@@ -55,6 +56,13 @@ export function UsagePage({ connection, serverView }: RouteProps) {
     return g.key;
   };
 
+  // The open group, while the summary shown still has it (another server's may not).
+  const open =
+    chosen !== null &&
+    summary.state === "ok" &&
+    summary.value.groups.some((g) => g.key === chosen.key)
+      ? chosen
+      : null;
   const drill = open !== null ? drillDownOf(groupBy, open.key, bounds) : null;
   const canDrill = drillDownOf(groupBy, "2000-01-01", bounds) !== null;
   const stamp = new Date(now).toISOString().slice(0, 10);
@@ -189,6 +197,7 @@ export function UsagePage({ connection, serverView }: RouteProps) {
           <TotalNotes mixed={summary.value.total.usage.billing === "mixed"} />
           {open !== null && drill !== null ? (
             <TurnsPanel
+              key={conn ?? ""}
               call={connection.call}
               title={`Turns behind ${nameOf(open)}`}
               drill={drill}

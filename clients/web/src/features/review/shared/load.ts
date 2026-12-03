@@ -3,6 +3,7 @@
 
 import { isRpcError } from "@agentcode/client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ConnectionInfo } from "../../../extensions/types";
 
 /** The state of one load. */
 export type Loaded<T> =
@@ -54,6 +55,26 @@ export function useLoad<T>(
   const reload = useCallback(() => setNonce((n) => n + 1), []);
   const set = useCallback((value: T) => setState({ state: "ok", value }), []);
   return [state, reload, set];
+}
+
+const handshakes = new WeakMap<object, number>();
+let nextHandshake = 0;
+
+/**
+ * A key for one connection: the server's id and the handshake. It changes when the person
+ * switches to another server and when the connection is made again, so what a page loaded
+ * from one server is never shown (or acted on) under another, and a load that failed while
+ * disconnected runs again once connected. Null while not connected.
+ */
+export function connectionKey(connection: ConnectionInfo | null): string | null {
+  if (connection === null) return null;
+  let n = handshakes.get(connection.server);
+  if (n === undefined) {
+    nextHandshake += 1;
+    n = nextHandshake;
+    handshakes.set(connection.server, n);
+  }
+  return `${connection.server.server.id}#${n}`;
 }
 
 /** A sentence for an error from a call. Never the raw stack. */

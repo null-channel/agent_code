@@ -20,7 +20,7 @@ import {
   TextField,
 } from "../../../common";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
-import { useLoad } from "../shared/load";
+import { connectionKey, useLoad } from "../shared/load";
 import { ErrorLine, LoadState, Muted } from "../shared/ui";
 
 const SCOPES: readonly (readonly [Scope, string])[] = [
@@ -54,7 +54,8 @@ export function AccessPage({ connection }: SettingsPageProps) {
       </Muted>
     );
   }
-  return <Access connection={connection} />;
+  // Keyed by server: nothing loaded from one server is shown or acted on under another.
+  return <Access key={connection.server.server.id} connection={connection} />;
 }
 
 function ScopePicker({
@@ -109,7 +110,9 @@ function Secret({ label, value }: { readonly label: string; readonly value: stri
 
 function Access({ connection }: { readonly connection: ConnectionInfo }) {
   const { call } = connection;
-  const [tokens, reload] = useLoad("tokens", () => call("auth/token/list", {}));
+  const [tokens, reload] = useLoad(`tokens|${connectionKey(connection)}`, () =>
+    call("auth/token/list", {}),
+  );
   const [revoking, setRevoking] = useState<TokenInfo | null>(null);
   const [revokeError, setRevokeError] = useState<unknown>(null);
 

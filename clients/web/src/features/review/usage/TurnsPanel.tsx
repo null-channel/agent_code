@@ -2,7 +2,7 @@
 // call), newest first, paged, with an export of the rows loaded.
 
 import type { UsageRow } from "@agentcode/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   DASH,
@@ -53,6 +53,10 @@ export function TurnsPanel({
   readonly onClose: () => void;
 }) {
   const key = JSON.stringify(drill);
+  // The key shown now: an answer for another key (a page asked for before the drill-down
+  // changed) is dropped.
+  const current = useRef(key);
+  current.current = key;
   const [page, setPage] = useState<Page | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -61,18 +65,23 @@ export function TurnsPanel({
     setBusy(true);
     setError(null);
     let live = true;
+    const { withoutModel, ...params } = drill;
     call("usage/turns", {
-      ...drill,
+      ...params,
       limit: TURNS_PAGE,
       ...(cursor !== undefined ? { cursor } : {}),
     }).then(
       (r) => {
-        if (!live) return;
-        setPage({ key, rows: [...prev, ...r.items], cursor: r.next_cursor ?? undefined });
+        if (!live || current.current !== key) return;
+        const items =
+          withoutModel === true
+            ? r.items.filter((x) => x.model === undefined || x.model === null || x.model === "")
+            : r.items;
+        setPage({ key, rows: [...prev, ...items], cursor: r.next_cursor ?? undefined });
         setBusy(false);
       },
       (e: unknown) => {
-        if (!live) return;
+        if (!live || current.current !== key) return;
         setError(e);
         setBusy(false);
       },

@@ -84,6 +84,11 @@ function earlier(a: Timestamp | undefined, b: Timestamp | undefined): Timestamp 
 /** What `usage/turns` needs to list the rows behind one group of a summary. */
 export interface DrillDown extends Bounds {
   readonly filter?: UsageFilter;
+  /**
+   * Only rows without a model. The server groups those under the empty key, but its
+   * `model` filter cannot select them, so the rows are filtered here.
+   */
+  readonly withoutModel?: true;
 }
 
 /**
@@ -97,7 +102,7 @@ export function drillDownOf(groupBy: UsageGroupBy, key: string, bounds: Bounds):
     case "agent":
       return { ...bounds, filter: { agent_id: key } };
     case "model":
-      return { ...bounds, filter: { model: key } };
+      return key === "" ? { ...bounds, withoutModel: true } : { ...bounds, filter: { model: key } };
     case "project":
       return { ...bounds, filter: { project_id: key as ProjectId } };
     case "session":

@@ -6,12 +6,13 @@ import { PROTOCOL_VERSION } from "@agentcode/protocol";
 import { APP_VERSION } from "../../../app/version";
 import { formatDateTime } from "../../../common";
 import type { SettingsPageProps } from "../../../extensions/types";
-import { useLoad } from "../shared/load";
+import { connectionKey, useLoad } from "../shared/load";
 import { LoadState } from "../shared/ui";
 
 export function AboutPage({ connection }: SettingsPageProps) {
   const call = connection?.call;
-  const [info] = useLoad(call === undefined ? null : "info", () => {
+  const conn = connectionKey(connection);
+  const [info] = useLoad(conn === null ? null : `info|${conn}`, () => {
     if (call === undefined) return Promise.reject(new Error("Not connected."));
     return call("server/info", {});
   });

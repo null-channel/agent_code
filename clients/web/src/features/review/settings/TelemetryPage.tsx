@@ -7,7 +7,7 @@ import type { TelemetryLogEntry, TelemetryStatusResult } from "@agentcode/protoc
 import { useState } from "react";
 import { Button, CodeBlock, Dialog, formatDateTime, hasScope } from "../../../common";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
-import { useLoad } from "../shared/load";
+import { connectionKey, useLoad } from "../shared/load";
 import { ErrorLine, LoadState, Muted } from "../shared/ui";
 
 /** The one sentence said before turning telemetry on. */
@@ -23,14 +23,18 @@ function json(value: unknown): string {
 
 export function TelemetryPage({ connection }: SettingsPageProps) {
   if (connection === null) return <Muted>Not connected.</Muted>;
-  return <Telemetry connection={connection} />;
+  // Keyed by server: nothing loaded from one server is shown or acted on under another.
+  return <Telemetry key={connection.server.server.id} connection={connection} />;
 }
 
 function Telemetry({ connection }: { readonly connection: ConnectionInfo }) {
   const { call } = connection;
   const admin = hasScope(connection.scopes, "admin");
-  const [status, reloadStatus, setStatus] = useLoad("status", () => call("telemetry/status", {}));
-  const [preview, reloadPreview] = useLoad("preview", () => call("telemetry/preview", {}));
+  const conn = connectionKey(connection);
+  const [status, reloadStatus, setStatus] = useLoad(`status|${conn}`, () =>
+    call("telemetry/status", {}),
+  );
+  const [preview, reloadPreview] = useLoad(`preview|${conn}`, () => call("telemetry/preview", {}));
   const [asking, setAsking] = useState<"on" | "off" | "reset" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -188,7 +192,9 @@ function Telemetry({ connection }: { readonly connection: ConnectionInfo }) {
 }
 
 function TelemetryLog({ connection }: { readonly connection: ConnectionInfo }) {
-  const [first] = useLoad("log", () => connection.call("telemetry/log", { limit: LOG_PAGE }));
+  const [first] = useLoad(`log|${connectionKey(connection)}`, () =>
+    connection.call("telemetry/log", { limit: LOG_PAGE }),
+  );
   const [older, setOlder] = useState<{ items: TelemetryLogEntry[]; cursor?: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const items =

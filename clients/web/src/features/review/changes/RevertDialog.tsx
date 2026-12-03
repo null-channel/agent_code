@@ -97,7 +97,7 @@ export function RevertDialog({
           ) : null}
           <p>
             {r.conversation_rewound
-              ? `The conversation was rewound: ${namesOf(view, r.rewound_turn_ids).join(", ") || "no turns"} undone. They stay in the history, and their usage stays counted.`
+              ? `The conversation was rewound: ${namesOf(view, r.rewound_turn_ids).join(", ") || "no turns"} undone. ${r.rewound_turn_ids.length === 1 ? "It stays in the history, and its usage stays counted." : "They stay in the history, and their usage stays counted."}`
               : "The conversation was not rewound. The agent is told at the start of the next turn that the files were reverted."}
           </p>
         </div>
@@ -105,15 +105,20 @@ export function RevertDialog({
     );
   }
 
+  // While the revert runs the dialog stays open, so its result or error is not lost.
+  const close = phase.state === "running" ? () => {} : onClose;
+
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={close}
       title={title}
       description={`Restores the files as they were before ${turnName(turn).toLowerCase()}.`}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close} disabled={phase.state === "running"}>
+            Cancel
+          </Button>
           <Button variant="danger" disabled={phase.state === "running" || running} onClick={revert}>
             {rewinds ? "Revert files and conversation" : "Revert files only"}
           </Button>
