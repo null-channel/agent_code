@@ -261,6 +261,59 @@ async fn idempotency(store: Store) {
     );
 }
 
+/// The same params in two key orders, nested objects included, are the
+/// same call. `json!` keeps the written order when serde_json preserves
+/// insertion order (as it does when the whole workspace is built), so this
+/// exercises both orders there.
+async fn idempotency_ignores_key_order(store: Store) {
+    let first = json!({
+        "idempotency_key": "k2",
+        "session_id": "ses_1",
+        "input": [{"type": "text", "text": "hi"}],
+        "config": {"model": "m", "effort": {"level": "high", "budget": 3}},
+    });
+    let second = json!({
+        "config": {"effort": {"budget": 3, "level": "high"}, "model": "m"},
+        "input": [{"text": "hi", "type": "text"}],
+        "session_id": "ses_1",
+        "idempotency_key": "k2",
+    });
+    let result = json!({"turn_id": "trn_2"});
+    assert_eq!(
+        store
+            .idempotency_record(
+                "k2".into(),
+                "turn/start".into(),
+                first,
+                result.clone(),
+                ts(1_000)
+            )
+            .await
+            .unwrap(),
+        Recorded::Stored
+    );
+    assert_eq!(
+        store
+            .idempotency_lookup("k2".into(), "turn/start".into(), second.clone())
+            .await
+            .unwrap(),
+        Idempotency::Hit(result.clone())
+    );
+    assert_eq!(
+        store
+            .idempotency_record(
+                "k2".into(),
+                "turn/start".into(),
+                second,
+                json!({"other": 1}),
+                ts(1_001)
+            )
+            .await
+            .unwrap(),
+        Recorded::AlreadyRecorded(result)
+    );
+}
+
 async fn settings_and_telemetry(store: Store) {
     assert_eq!(store.setting(TELEMETRY_ENABLED).await.unwrap(), None);
     store.set_setting(TELEMETRY_ENABLED, true).await.unwrap();
@@ -334,10 +387,90 @@ async fn settings_and_telemetry(store: Store) {
     assert!(rest.next_cursor.is_none());
 }
 
+const LAST_DAY: SettingKey<String> = SettingKey::new("telemetry.last_reported_day");
+
+async fn telemetry_report_and_day_are_recorded_together(store: Store) {
+    store
+        .record_telemetry_report(
+            ts(2_000),
+            json!({"schema": 1, "day": "2026-11-29"}),
+            LAST_DAY,
+            "2026-11-29".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        store.setting(LAST_DAY).await.unwrap().as_deref(),
+        Some("2026-11-29")
+    );
+    assert_eq!(
+        store.last_telemetry_report_at().await.unwrap(),
+        Some(ts(2_000))
+    );
+    store
+        .record_telemetry_report(
+            ts(3_000),
+            json!({"schema": 1, "day": "2026-11-30"}),
+            LAST_DAY,
+            "2026-11-30".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        store.setting(LAST_DAY).await.unwrap().as_deref(),
+        Some("2026-11-30")
+    );
+    let log = store.telemetry_log(None, None).await.unwrap();
+    assert_eq!(log.items.len(), 2);
+    assert_eq!(
+        log.items[0].report,
+        json!({"schema": 1, "day": "2026-11-30"})
+    );
+}
+
 both!(
     tokens,
     secrets_are_never_stored,
     pairing_codes_are_single_use,
     idempotency,
+    idempotency_ignores_key_order,
     settings_and_telemetry,
+    telemetry_report_and_day_are_recorded_together,
 );
+
+/// When marking the day fails, the report is not logged either.
+#[tokio::test]
+async fn telemetry_report_rolls_back_when_the_day_cannot_be_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agentcode.db");
+    drop(Store::open(&path).await.unwrap());
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER no_day BEFORE INSERT ON setting \
+             WHEN NEW.key = 'telemetry.last_reported_day' \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    }
+    let store = Store::open(&path).await.unwrap();
+    let res = store
+        .record_telemetry_report(
+            ts(2_000),
+            json!({"schema": 1}),
+            LAST_DAY,
+            "2026-11-29".into(),
+        )
+        .await;
+    assert!(res.is_err());
+    assert_eq!(store.last_telemetry_report_at().await.unwrap(), None);
+    assert!(
+        store
+            .telemetry_log(None, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(store.setting(LAST_DAY).await.unwrap(), None);
+}
