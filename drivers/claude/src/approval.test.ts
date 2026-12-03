@@ -346,3 +346,50 @@ describe("the message size limit", () => {
     });
   });
 });
+
+describe("variations found in verification", () => {
+  it("keeps Claude's whole title in the description when the title is cut", async () => {
+    const { h, sdk } = await setup();
+    const title = `Claude wants to deploy ${"x".repeat(250)}\nto production`;
+    const { request } = await ask(h, sdk, "Deploy", { a: 1 }, { title });
+    if (request.kind !== "permission") throw new Error("not a permission request");
+    expect(request.permission.title.endsWith("…")).toBe(true);
+    expect(description(request)).toContain(title);
+  });
+
+  it("warns about invisible characters in an MCP server's or a tool's name", async () => {
+    const { h, sdk } = await setup();
+    const { request } = await ask(
+      h,
+      sdk,
+      "mcp__gi‮th__x",
+      { a: 1 },
+      {
+        mcpServer: { name: "gi‮th", source: "project" },
+      },
+    );
+    expect(description(request)).toMatch(/^Warning: .*U\+202E/);
+  });
+
+  it("warns about separators, fillers and tag characters", async () => {
+    const { h, sdk } = await setup();
+    const content = "ok xㅤ\u{E0041}";
+    const { request } = await ask(h, sdk, "Write", { file_path: "/w/a", content });
+    expect(description(request)).toMatch(/^Warning: .*U\+2028, U\+3164, U\+E0041/);
+  });
+
+  it("still sends the linked item when its input is many small parts", async () => {
+    const { h, sdk } = await setup();
+    const edits = Array.from({ length: 40000 }, (_, i) => ({
+      old_string: `o${i}${"a".repeat(200)}`,
+      new_string: `n${i}${"b".repeat(200)}`,
+    }));
+    const { request } = await ask(h, sdk, "MultiEdit", { file_path: "/w/f", edits });
+    expect(description(request).startsWith(SHORTENED_NOTICE)).toBe(true);
+    expect(request.item_id).toBe("t1");
+    const item = itemAtRequest(h, request.id, "t1");
+    expect(JSON.stringify(item).length).toBeLessThan(MAX_EVENT_PAYLOAD_BYTES);
+    expect(item.content.at(-1)).toMatchObject({ type: "text", truncated: true });
+    expect(h.logs.filter((l) => l.includes("larger than the message size limit"))).toEqual([]);
+  });
+});

@@ -159,8 +159,10 @@ function permissionRequest(
   const own = toolTitle(toolName, input);
   const sdkTitle = options.title === undefined ? undefined : oneLine(options.title, 200).text;
   const title = own ?? sdkTitle ?? oneLine(`Use ${options.displayName ?? toolName}`, 200).text;
+  // Claude's own sentence goes in full in the description whenever the title is not exactly it
+  // (our title was used, or its sentence was flattened or cut to one line).
   const details = [
-    own !== undefined && sdkTitle !== undefined ? options.title : undefined,
+    options.title !== undefined && title !== options.title ? options.title : undefined,
     options.description,
     options.decisionReason,
     options.blockedPath && `Path: ${options.blockedPath}`,

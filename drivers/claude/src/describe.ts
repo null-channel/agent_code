@@ -105,7 +105,8 @@ export function mcpParts(name: string, server?: McpServerInfo): { server: string
 /** Everything the call will do, as text. */
 export function describeCall(name: string, input: Input, server?: McpServerInfo): string {
   const parts: string[] = [];
-  const hidden = invisibleCharacters(input);
+  // The tool and server names are untrusted text too (an MCP server's name comes from config).
+  const hidden = invisibleCharacters({ name, server, input });
   if (hidden.length > 0) {
     parts.push(
       `Warning: the input contains invisible or control characters (${hidden.join(", ")}). ` +
@@ -181,15 +182,32 @@ function json(v: unknown): string {
   return JSON.stringify(v, null, 2) ?? "null";
 }
 
-/** Characters a screen may not show as they are: controls (but newline and tab), bidi, zero-width. */
+/**
+ * Characters a screen may not show as they are: controls (but newline and tab), bidi marks,
+ * zero-width and blank-looking characters, line and paragraph separators, and the tag and
+ * variation-selector blocks that can carry text no one sees.
+ */
 function isInvisible(code: number): boolean {
   return (
     (code < 0x20 && code !== 0x0a && code !== 0x09) ||
     (code >= 0x7f && code <= 0x9f) ||
+    code === 0xad ||
+    code === 0x34f ||
+    code === 0x61c ||
+    code === 0x115f ||
+    code === 0x1160 ||
+    code === 0x17b4 ||
+    code === 0x17b5 ||
+    (code >= 0x180b && code <= 0x180f) ||
     (code >= 0x200b && code <= 0x200f) ||
-    (code >= 0x202a && code <= 0x202e) ||
-    (code >= 0x2060 && code <= 0x2069) ||
-    code === 0xfeff
+    (code >= 0x2028 && code <= 0x202e) ||
+    (code >= 0x2060 && code <= 0x206f) ||
+    code === 0x3164 ||
+    code === 0xfeff ||
+    code === 0xffa0 ||
+    (code >= 0xfff9 && code <= 0xfffb) ||
+    (code >= 0xe0000 && code <= 0xe007f) ||
+    (code >= 0xe0100 && code <= 0xe01ef)
   );
 }
 

@@ -24,6 +24,29 @@ export function fitToolBody(body: ToolCallItem): ToolCallItem {
   if (body.input !== undefined) out.input = fitJson(body.input, ITEM_BUDGET / 4).value;
   const per = Math.floor(ITEM_BUDGET / 2 / Math.max(1, body.content.length));
   out.content = body.content.map((block) => fitBlock(block, per));
+  if (jsonBytes(out) <= ITEM_BUDGET) return out;
+  // Still too large: many small strings or blocks, which shortening each one cannot fit. An item
+  // that is dropped on the wire would leave a request linked to nothing, so leave out what does
+  // not fit and say so.
+  const notes: string[] = [];
+  if (out.input !== undefined && jsonBytes(out.input) > ITEM_BUDGET / 4) {
+    delete out.input;
+    notes.push("The tool's input is too large for one protocol message and is not shown here.");
+  }
+  const kept: ToolContent[] = [];
+  let used = 0;
+  for (const block of out.content) {
+    const size = jsonBytes(block);
+    if (used + size > ITEM_BUDGET / 2) break;
+    kept.push(block);
+    used += size;
+  }
+  const left = out.content.length - kept.length;
+  if (left > 0) {
+    notes.push(`${left} more blocks are not shown: too large for one protocol message.`);
+  }
+  if (notes.length > 0) kept.push({ type: "text", text: notes.join("\n"), truncated: true });
+  out.content = kept;
   return out;
 }
 
