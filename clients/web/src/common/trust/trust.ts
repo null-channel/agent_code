@@ -1,0 +1,115 @@
+// Trusting a project: what a project's trust looks like to the person, and small helpers.
+//
+// A project's own files (`.agentcode/config.toml`, `.agentcode/agents/*.md`) define agents,
+// the commands the server runs for them and MCP servers. The server ignores them until a
+// person trusts the project (`project/trust`, admin scope), after reviewing what trusting
+// would load (`project/config`). Nothing here decides anything from a message's text.
+
+import { isClientError, isRpcError } from "@agentcode/client";
+import type { AgentOrigin, Project, ProjectConfigResult } from "@agentcode/protocol";
+
+/** Whether the project has its own configuration that is not loaded: something to trust. */
+export function needsTrust(project: Project | null | undefined): boolean {
+  return project != null && project.local_config === true && project.trusted !== true;
+}
+
+/** Whether the project is trusted. */
+export function isTrusted(project: Project | null | undefined): boolean {
+  return project?.trusted === true;
+}
+
+/** JSON with every object's keys sorted, so two equal values give the same text. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => {
+    if (v === null || typeof v !== "object" || Array.isArray(v)) return v;
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(v as Record<string, unknown>).sort()) {
+      sorted[k] = (v as Record<string, unknown>)[k];
+    }
+    return sorted;
+  });
+}
+
+/**
+ * Whether two previews describe the same configuration: the same files, agents, MCP
+ * servers and problems. The `trusted` flag is not part of what was reviewed.
+ */
+export function samePreview(a: ProjectConfigResult, b: ProjectConfigResult): boolean {
+  const { trusted: _a, ...ra } = a;
+  const { trusted: _b, ...rb } = b;
+  const norm = (r: Omit<ProjectConfigResult, "trusted">) => ({
+    files: r.files ?? [],
+    agents: r.agents ?? [],
+    mcp_servers: r.mcp_servers ?? [],
+    problems: r.problems ?? [],
+  });
+  return canonicalJson(norm(ra)) === canonicalJson(norm(rb));
+}
+
+let counter = 0;
+
+/** A fresh idempotency key for one `project/trust` attempt. */
+export function newIdempotencyKey(): string {
+  const c = globalThis.crypto;
+  if (c !== undefined && typeof c.randomUUID === "function") return `trust-${c.randomUUID()}`;
+  counter += 1;
+  return `trust-${Date.now().toString(36)}-${counter}-${Math.random().toString(36).slice(2)}`;
+}
+
+/**
+ * Whether a refused call is the server saying the project is not trusted: an
+ * `invalid_state` error while the project has configuration of its own that is not loaded.
+ * Decided from the error's code and the project's state, never from the message.
+ */
+export function isTrustRefusal(error: unknown, project: Project | null | undefined): boolean {
+  return isRpcError(error, "invalid_state") && needsTrust(project);
+}
+
+/** Whether a call was refused for lack of a scope. */
+export function isForbidden(error: unknown): boolean {
+  return isRpcError(error, "forbidden");
+}
+
+/** One line for a failed call. */
+export function errorMessage(error: unknown): string {
+  if (isRpcError(error)) {
+    return error.message.trim() === "" ? `Error ${error.code}` : error.message;
+  }
+  if (isClientError(error)) return error.message || error.kind;
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+/** A path quoted for a POSIX shell, unquoted when it needs no quoting. */
+export function shellQuote(text: string): string {
+  if (/^[A-Za-z0-9_./:=@%+-]+$/.test(text)) return text;
+  return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The command that trusts (or untrusts) the project on the server's machine. */
+export function cliCommand(action: "trust" | "untrust" | "config", root: string): string {
+  return `agentcode projects ${action} ${shellQuote(root)}`;
+}
+
+const ORIGIN_LABELS: Readonly<Record<string, string>> = {
+  built_in: "Built in",
+  user: "Your configuration",
+  project: "This project",
+};
+
+/** A short label for where an agent comes from. Absent means the server did not say. */
+export function originLabel(origin: AgentOrigin | undefined): string {
+  if (origin === undefined) return "Origin unknown";
+  return ORIGIN_LABELS[origin] ?? origin;
+}
+
+const REPLACES_LABELS: Readonly<Record<string, string>> = {
+  built_in: "the built-in agent",
+  user: "the agent from your configuration",
+  project: "another agent of this project",
+};
+
+/** What a project agent replaces, as words: "the built-in agent". */
+export function replacesLabel(origin: AgentOrigin): string {
+  return REPLACES_LABELS[origin] ?? `the agent from ${origin}`;
+}

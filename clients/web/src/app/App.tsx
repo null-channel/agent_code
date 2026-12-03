@@ -1,8 +1,9 @@
-// The app: services, the server feed and the frame.
+// The app: services, the server feed, the trust dialog and the frame.
 
 import type { Backoff } from "@agentcode/client";
 import type { ClientInfo } from "@agentcode/protocol";
 import { StrictMode } from "react";
+import { TrustProvider } from "../common/trust/context";
 import { loadRegistry, type Registry } from "../extensions/registry";
 import { Connection, type ConnectorFor } from "./connection/connection";
 import { type HostAddresses, pageServer, type SavedServer, ServerList } from "./connection/servers";
@@ -92,7 +93,9 @@ export function App({
   const app = (
     <AppContext.Provider value={services}>
       <ServerFeedProvider>
-        <Frame />
+        <TrustProvider>
+          <Frame />
+        </TrustProvider>
       </ServerFeedProvider>
     </AppContext.Provider>
   );

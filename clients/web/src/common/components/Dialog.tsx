@@ -1,6 +1,7 @@
 // A modal dialog: rendered over the page, closed by Escape, the close button or a click on
 // the backdrop. Focus moves into it on open (to the first field, or the dialog itself) and
-// back to where it was on close; Tab stays inside.
+// back to where it was on close; Tab stays inside. Dialogs stack: one opened from another
+// (the trust dialog from the new-session dialog) takes the keys until it closes.
 
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -18,6 +19,9 @@ export interface DialogProps {
   readonly footer?: ReactNode;
   readonly className?: string;
 }
+
+/** Open dialogs, oldest first; only the last one answers keys. */
+const stack: object[] = [];
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -41,11 +45,14 @@ export function Dialog({
     if (!open) return;
     const before = document.activeElement as HTMLElement | null;
     const el = panel.current;
+    const self = {};
+    stack.push(self);
     const first = el?.querySelector<HTMLElement>(
       "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
     );
     (first ?? el)?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (stack[stack.length - 1] !== self) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onCloseRef.current();
@@ -67,6 +74,8 @@ export function Dialog({
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      const at = stack.indexOf(self);
+      if (at >= 0) stack.splice(at, 1);
       before?.focus?.();
     };
   }, [open]);

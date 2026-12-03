@@ -72,3 +72,4 @@ export {
   revealPlain,
   SPACE_RUN,
 } from "./text/reveal";
+export * from "./trust";

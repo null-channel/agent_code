@@ -29,7 +29,7 @@ export const SLOT_OWNERS: Readonly<Record<keyof SessionSlots, string>> = {
 };
 
 /** Paths the frame owns. */
-export const RESERVED_PREFIXES = ["/s/", "/settings"] as const;
+export const RESERVED_PREFIXES = ["/s/", "/p/", "/settings"] as const;
 
 /** Every contribution, merged and ordered. */
 export interface Registry {
