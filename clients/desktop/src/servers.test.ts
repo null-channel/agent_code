@@ -6,6 +6,7 @@ import {
   isShellUrl,
   LOCAL_URL,
   linkTargetFor,
+  parseAddress,
   sshUrl,
 } from "./servers";
 import { FakeHost, installBridge } from "./test/fake-host";
@@ -26,6 +27,18 @@ describe("desktop server addresses", () => {
     for (const bad of ["", "-oProxyCommand=sh", "a b", "a\tb", "a/b", "x".repeat(256)]) {
       expect(checkSshDestination(bad), bad).toBeNull();
       expect(sshUrl(bad)).toBeNull();
+    }
+  });
+
+  it("reads typed ssh and local addresses for the web app's server dialog", () => {
+    expect(parseAddress(" ssh://me@lab ")).toBe("ssh://me@lab");
+    expect(parseAddress("ssh me@lab")).toBe("ssh://me@lab");
+    expect(parseAddress(LOCAL_URL)).toBe(LOCAL_URL);
+    // Not ours: the web app reads these as WebSocket addresses, or refuses them.
+    expect(parseAddress("devbox:7433")).toBeNull();
+    expect(parseAddress("wss://devbox/ws")).toBeNull();
+    for (const bad of ["ssh://", "ssh://-oProxyCommand=sh", "ssh://a b", "ssh://a/b"]) {
+      expect(parseAddress(bad), bad).toBeNull();
     }
   });
 

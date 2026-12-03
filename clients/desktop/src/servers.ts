@@ -8,6 +8,7 @@
 // `connectorFor` maps each to a transport.
 
 import { type Connector, webSocketConnector } from "@agentcode/client";
+import type { HostAddresses } from "@agentcode/web";
 import type { Host } from "./host";
 import { type LinkTarget, linkConnector } from "./transport";
 
@@ -54,6 +55,26 @@ export function linkTargetFor(url: string): LinkTarget | null {
 export function isShellUrl(url: string): boolean {
   return linkTargetFor(url) !== null;
 }
+
+/**
+ * What a person may type as a server address besides WebSocket ones: `ssh://<destination>`
+ * (also `ssh <destination>`) and the local server's address. Null when the text is neither,
+ * so the web app reads it as a WebSocket address (and refuses it if it is not one either).
+ */
+export function parseAddress(input: string): string | null {
+  const text = input.trim();
+  if (text === LOCAL_URL) return LOCAL_URL;
+  if (text.startsWith(SSH_PREFIX)) return sshUrl(text.slice(SSH_PREFIX.length));
+  if (/^ssh\s/.test(text)) return sshUrl(text.slice(4));
+  return null;
+}
+
+/** The desktop's own addresses, for the web app's server dialog and Servers page. */
+export const desktopAddresses: HostAddresses = {
+  parse: parseAddress,
+  needsNoToken: isShellUrl,
+  hint: `ssh://user@host or ${LOCAL_URL}`,
+};
 
 /** The web app's `connectorFor`: the shell for local and ssh, WebSocket otherwise. */
 export function desktopConnectorFor(

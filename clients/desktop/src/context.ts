@@ -13,7 +13,8 @@ export interface DesktopInfo {
   readonly searched: readonly string[];
   readonly socket: string;
   readonly dataDir: string;
-  readonly secretStore: "keychain" | "file";
+  /** Where tokens go: the credential store, or the private file when none answered in time. */
+  readonly secretStore: "keychain" | "file" | "checking";
   readonly notificationClick: boolean;
 }
 
@@ -49,4 +50,6 @@ export interface DesktopContext {
   readonly services: AppServices;
   readonly info: DesktopInfo;
   readonly prefs: Prefs;
+  /** The app's settings, kept by the shell (the web app's storage). */
+  readonly storage: StorageLike;
 }

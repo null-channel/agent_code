@@ -14,7 +14,7 @@ import { type DesktopContext, type DesktopInfo, Prefs } from "./context";
 import { DesktopReactContext, withDesktopFeature } from "./feature";
 import { errorText, type Host } from "./host";
 import { MissingBinary } from "./missing";
-import { desktopConnectorFor, LOCAL_NAME, LOCAL_URL } from "./servers";
+import { desktopAddresses, desktopConnectorFor, LOCAL_NAME, LOCAL_URL } from "./servers";
 import { DesktopStorage, SERVERS_KEY } from "./storage";
 import { linkConnector } from "./transport";
 
@@ -72,8 +72,10 @@ function showMissing(element: HTMLElement, info: DesktopInfo, reason: string): P
 /** Starts the app in `element`. */
 export async function boot(options: BootOptions): Promise<Booted> {
   const { host, element } = options;
-  const info = await host.invoke<DesktopInfo>("desktop_info");
+  // The server list first: loading it waits for the credential store's check, after which
+  // `desktop_info` says where tokens went.
   const storage = await DesktopStorage.load(host);
+  const info = await host.invoke<DesktopInfo>("desktop_info");
   if (info.binary === null) {
     const reason = await probeLocal(host);
     if (reason !== null) await showMissing(element, info, reason);
@@ -82,6 +84,7 @@ export async function boot(options: BootOptions): Promise<Booted> {
     storage: storage as unknown as Storage,
     pageServer: null,
     initialServers: [{ name: LOCAL_NAME, url: LOCAL_URL }],
+    addresses: desktopAddresses,
     connectorFor: desktopConnectorFor(host, options.webSocket),
     clientInfo: { name: "agentcode.desktop", version: info.version, kind: "desktop" },
     ...(options.backoff !== undefined ? { backoff: options.backoff } : {}),
@@ -89,7 +92,7 @@ export async function boot(options: BootOptions): Promise<Booted> {
   // The list may have gained "This computer" on the way in; keep it from the first launch.
   const list = JSON.stringify(services.servers.getSnapshot());
   if (list !== storage.getItem(SERVERS_KEY)) storage.setItem(SERVERS_KEY, list);
-  const context: DesktopContext = { host, services, info, prefs: new Prefs(storage) };
+  const context: DesktopContext = { host, services, info, prefs: new Prefs(storage), storage };
   const withDesktop: AppServices = {
     ...services,
     registry: withDesktopFeature(services.registry),

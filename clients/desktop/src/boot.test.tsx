@@ -1,133 +1,17 @@
 // The whole page against a fake shell: the app mounts with "This computer" reached through
 // the bridge without a token, as a desktop client; status changes become notifications and
-// the waiting count; a clicked notification opens its session; the Desktop settings page
-// adds ssh servers and turns notifications off; and a missing program gets its own screen.
+// the waiting count; a clicked notification opens its session; the web app's own server
+// dialog takes ssh addresses without a token; the Desktop settings page turns notifications
+// off; and a missing program gets its own screen. The first-launch question: telemetry.test.tsx.
 
-import type { SessionSummary } from "@agentcode/protocol";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { type Booted, boot, OPEN_SESSION_EVENT } from "./boot";
-import type { DesktopInfo } from "./context";
+import { boot, OPEN_SESSION_EVENT } from "./boot";
 import { NOTIFICATIONS_KEY } from "./context";
 import { LOCAL_URL } from "./servers";
-import type { StoredServers } from "./storage";
-import { FakeHost, type FakeLink, installBridge } from "./test/fake-host";
+import { desktop, INFO, setBooted, start, stop, summary } from "./test/desktop";
 
-const INFO: DesktopInfo = {
-  version: "0.1.0",
-  binary: { path: "/opt/agentcode/agentcode", source: "bundled" },
-  searched: ["/opt/agentcode/agentcode"],
-  socket: "/run/user/1000/agentcode/agentcode.sock",
-  dataDir: "/home/me/.local/share/dev.agentcode.desktop",
-  secretStore: "keychain",
-  notificationClick: true,
-};
-
-const INIT = {
-  protocol: 1,
-  server: { id: "srv_0001", name: "this machine", version: "0.1.0" },
-  scopes: ["read", "operate", "admin"],
-  capabilities: { workspace: { checkpoints: false, worktrees: false } },
-};
-
-function summary(id: string, title: string, status: string): SessionSummary {
-  return {
-    id,
-    project_id: "prj_0001",
-    agent_id: "helper",
-    archived: false,
-    status,
-    title,
-    created_at: "2026-01-01T00:00:00.000Z",
-    updated_at: "2026-01-01T00:00:00.000Z",
-    workspace: { mode: "in_place", path: "/home/me/p" },
-  } as SessionSummary;
-}
-
-interface Received {
-  link: number;
-  method: string;
-  params: Record<string, unknown>;
-}
-
-/** A shell whose bridge leads to a small scripted server. */
-function desktop(info: DesktopInfo = INFO) {
-  const host = new FakeHost();
-  const saved: { servers: StoredServers; settings: Record<string, string> } = {
-    servers: { servers: [], currentId: null },
-    settings: {},
-  };
-  host.on("desktop_info", () => info);
-  host.on("servers_load", () => saved.servers);
-  host.on("settings_load", () => saved.settings);
-  host.on("servers_save", (a) => {
-    saved.servers = a.list as StoredServers;
-  });
-  host.on("settings_set", (a) => {
-    saved.settings[a.key as string] = a.value as string;
-  });
-  host.on("notify", () => true);
-  host.on("set_attention", () => {});
-  const received: Received[] = [];
-  const links: FakeLink[] = [];
-  const sessions = [summary("ses_1", "Fix the retry test", "running")];
-  installBridge(host, (link) => {
-    links.push(link);
-    link.server.onMessage((text) => {
-      const msg = JSON.parse(text) as {
-        id?: number;
-        method: string;
-        params?: Record<string, unknown>;
-      };
-      if (msg.id === undefined) return;
-      received.push({ link: link.id, method: msg.method, params: msg.params ?? {} });
-      const result =
-        msg.method === "initialize"
-          ? INIT
-          : msg.method === "project/list"
-            ? { projects: [] }
-            : msg.method === "agent/list"
-              ? { agents: [] }
-              : msg.method === "session/list"
-                ? { items: sessions }
-                : {};
-      link.server.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
-    });
-  });
-  const event = (session: SessionSummary) =>
-    links[links.length - 1]?.server.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        method: "event",
-        params: {
-          scope: "server",
-          ts: "2026-01-01T00:10:00.000Z",
-          type: "session.changed",
-          data: { session },
-        },
-      }),
-    );
-  return { host, saved, received, links, event };
-}
-
-let booted: Booted | null = null;
-
-afterEach(() => {
-  booted?.unmount();
-  booted = null;
-});
-
-async function start(d: ReturnType<typeof desktop>): Promise<Booted> {
-  const element = document.createElement("div");
-  document.body.append(element);
-  booted = await boot({
-    host: d.host,
-    element,
-    strict: false,
-    backoff: { initialMs: 5, maxMs: 20, jitter: false },
-  });
-  return booted;
-}
+afterEach(stop);
 
 describe("the desktop page", () => {
   it("connects to this computer through the shell, as a desktop client, without a token", async () => {
@@ -181,31 +65,49 @@ describe("the desktop page", () => {
     expect(window.location.hash).toBe("#/s/ses_1");
   });
 
-  it("the Desktop settings page adds ssh servers and turns notifications off", async () => {
+  it("the web app's server dialog adds an ssh server, asking for no token", async () => {
     const d = desktop();
     await start(d);
-    window.location.hash = "#/settings/desktop";
-    const host = await screen.findByPlaceholderText("user@devbox");
-    fireEvent.change(host, { target: { value: "bad host" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add ssh server" }));
-    expect(screen.getByRole("alert").textContent).toContain("without spaces");
-    fireEvent.change(host, { target: { value: "me@lab" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add ssh server" }));
+    window.location.hash = "#/settings/servers";
+    fireEvent.click(await screen.findByRole("button", { name: /Add server/ }));
+    const address = await screen.findByLabelText("Server address");
+    expect(screen.getByText(/Also: ssh:\/\/user@host or local:\/\/this-computer/)).toBeTruthy();
+    fireEvent.change(address, { target: { value: "ssh://me@lab" } });
+    await screen.findByTestId("server-tokenless");
+    expect(screen.queryByLabelText("Token")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() =>
       expect(d.saved.servers.servers.map((s) => s.url)).toContain("ssh://me@lab"),
     );
-    // Adding makes it current: the app connects to it through the shell.
+    expect(d.saved.servers.servers.find((s) => s.url === "ssh://me@lab")?.token).toBeUndefined();
+    // Checked through the shell, then made current: the app connects to it through the shell.
     await waitFor(() => expect(d.links.at(-1)?.target).toEqual({ kind: "ssh", host: "me@lab" }));
+    const init = d.received.filter((r) => r.method === "initialize").at(-1);
+    expect(init?.params.token).toBeUndefined();
+  });
 
-    const box = screen.getByRole("checkbox", { name: /Notify me/ });
+  it("the web app's server dialog refuses an ssh destination that could be an option", async () => {
+    const d = desktop();
+    await start(d);
+    window.location.hash = "#/settings/servers";
+    fireEvent.click(await screen.findByRole("button", { name: /Add server/ }));
+    fireEvent.change(await screen.findByLabelText("Server address"), {
+      target: { value: "ssh://-oProxyCommand=sh" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("ssh://user@host");
+    expect(d.links.some((l) => l.target.kind === "ssh")).toBe(false);
+  });
+
+  it("the Desktop settings page turns notifications off", async () => {
+    const d = desktop();
+    await start(d);
+    window.location.hash = "#/settings/desktop";
+    const box = await screen.findByRole("checkbox", { name: /Notify me/ });
     expect((box as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(INFO.socket)).toBeTruthy();
     fireEvent.click(box);
     await waitFor(() => expect(d.saved.settings[NOTIFICATIONS_KEY]).toBe("off"));
-    await waitFor(() =>
-      expect(
-        d.received.some((r) => r.method === "session/list" && r.link === d.links.at(-1)?.id),
-      ).toBe(true),
-    );
     d.event(summary("ses_1", "Fix the retry test", "waiting"));
     await new Promise((r) => setTimeout(r, 50));
     expect(d.host.callsOf("notify")).toHaveLength(0);
@@ -227,7 +129,8 @@ describe("the desktop page", () => {
     expect(screen.getByText("/usr/bin/agentcode")).toBeTruthy();
     expect(screen.getByText(/no server is running/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
-    booted = await booting;
+    const booted = await booting;
+    setBooted(booted);
     expect(booted.services.servers.current()?.url).toBe(LOCAL_URL);
   });
 
