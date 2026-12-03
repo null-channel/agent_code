@@ -12,7 +12,7 @@ import { hasScope } from "../hooks/capabilities";
 import { Icon } from "../icons/icons";
 import { Revealed } from "../text/Revealed";
 import { Exact } from "./ConfigPreview";
-import { useTrust } from "./context";
+import { type TrustLoss, useTrust } from "./context";
 import { NoAdmin } from "./TrustDialog";
 import { errorMessage, isForbidden, needsTrust, newIdempotencyKey, originLabel } from "./trust";
 
@@ -22,11 +22,26 @@ export function useProject(projectId: string | null | undefined): Project | unde
   return projectId == null ? undefined : view.projects.find((p) => p.id === projectId);
 }
 
+const LOST_TEXT: Readonly<Record<TrustLoss, string>> = {
+  here: "Trust in this project was revoked. Its own configuration is no longer loaded.",
+  revoked:
+    "Trust in this project was revoked elsewhere while this page was open. Its own configuration is no longer loaded.",
+  suspended:
+    "The server withdrew trust in this project because a turn changed the project's own configuration (.agentcode/). It is no longer loaded; review what it contains now before trusting it again.",
+  suspended_unchecked:
+    "The server withdrew trust in this project because a turn was cut off before the server could check whether it changed the project's own configuration (.agentcode/). It is no longer loaded; review it before trusting it again.",
+  elsewhere:
+    "This project stopped being trusted while this page was open (revoked elsewhere, or withdrawn by the server). Its configuration is no longer loaded.",
+};
+
 /** The sentence for a project that stopped being trusted while the page was open. */
-export function lostText(how: "here" | "elsewhere"): string {
-  return how === "here"
-    ? "Trust in this project was revoked. Its own configuration is no longer loaded."
-    : "This project stopped being trusted while this page was open (revoked elsewhere, or withdrawn by the server after its configuration changed). Its configuration is no longer loaded.";
+export function lostText(how: TrustLoss): string {
+  return LOST_TEXT[how];
+}
+
+/** The label of the button that opens the trust dialog, after a loss of this kind. */
+export function reviewLabel(how: TrustLoss | undefined): string {
+  return how === "suspended" ? "See what it contains now…" : "Review and trust…";
 }
 
 /**
@@ -51,13 +66,17 @@ export function TrustBanner({
       role={how !== undefined ? "alert" : "status"}
       className={cx(
         "flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-1.5 text-xs",
-        how === "elsewhere" ? "border-warn bg-warn/15" : "border-line bg-raised",
+        how !== undefined && how !== "here" ? "border-warn bg-warn/15" : "border-line bg-raised",
         className,
       )}
       data-testid="trust-banner"
       data-trust-lost={how}
     >
-      <Icon name="shield" size={14} className={how === "elsewhere" ? "text-warn" : "text-muted"} />
+      <Icon
+        name="shield"
+        size={14}
+        className={how !== undefined && how !== "here" ? "text-warn" : "text-muted"}
+      />
       <span className="min-w-0 flex-1">
         {how !== undefined
           ? lostText(how)
@@ -65,7 +84,7 @@ export function TrustBanner({
       </span>
       {needsTrust(project) ? (
         <Button size="sm" onClick={() => openTrust(project.id)}>
-          Review and trust…
+          {reviewLabel(how)}
         </Button>
       ) : null}
     </div>

@@ -11,7 +11,7 @@
 // because the project is not trusted says so and offers the same.
 
 import type { AgentInfo, ProjectId, SessionCreateParams } from "@agentcode/protocol";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { Dialog } from "../../common/components/Dialog";
@@ -83,6 +83,11 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
   const canWorktree =
     info?.server.capabilities.workspace.worktrees === true && chosenProject?.git === true;
   const canOperate = info?.scopes.includes("operate") ?? false;
+  // A refusal for lack of trust is over once the project is trusted.
+  const chosenTrusted = chosenProject?.trusted === true;
+  useEffect(() => {
+    if (chosenTrusted) setError((e) => (e?.trust === true ? null : e));
+  }, [chosenTrusted]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();

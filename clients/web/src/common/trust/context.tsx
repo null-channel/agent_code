@@ -4,7 +4,10 @@
 // `TrustProvider` is mounted once by the app, inside the server feed. It watches the
 // projects in the feed: a project that was trusted and is not any more (revoked here,
 // revoked elsewhere, or withdrawn by the server) is remembered for as long as the page is
-// open, so the places showing it can say so in place.
+// open, so the places showing it can say so in place, with why: the `reason` of the
+// `project.changed` event that took the trust away (read from the client's notifications,
+// which arrive before the feed applies them). It also counts the `project.changed` events
+// seen for each project, so views of a project's files can read them again.
 
 import type { ProjectId } from "@agentcode/protocol";
 import {
@@ -17,11 +20,24 @@ import {
   useRef,
   useState,
 } from "react";
-import { useServerView } from "../hooks/app";
+import { useConnectionInfo, useServerView } from "../hooks/app";
 import { TrustDialog } from "./TrustDialog";
 
-/** How a project stopped being trusted while the page was open. */
-export type TrustLoss = "here" | "elsewhere";
+/**
+ * How a project stopped being trusted while the page was open: revoked from this page
+ * (`here`), revoked by a person elsewhere (`revoked`), withdrawn by the server because a
+ * turn changed the project's own configuration (`suspended`) or because a turn was cut
+ * off before the server could check (`suspended_unchecked`), or for a reason the server did
+ * not give or this version does not know (`elsewhere`).
+ */
+export type TrustLoss = "here" | "revoked" | "suspended" | "suspended_unchecked" | "elsewhere";
+
+/** The loss for a `project.changed` reason; anything unknown or absent is `elsewhere`. */
+export function lossOf(reason: string | undefined): TrustLoss {
+  if (reason === "untrusted") return "revoked";
+  if (reason === "suspended" || reason === "suspended_unchecked") return reason;
+  return "elsewhere";
+}
 
 export interface TrustApi {
   /** Opens the trust dialog for a project. */
@@ -33,12 +49,15 @@ export interface TrustApi {
    * elsewhere. Returns a function that takes it back (when the call fails).
    */
   readonly revokingHere: (projectId: string) => () => void;
+  /** How many `project.changed` events this page has seen for each project. */
+  readonly changes: ReadonlyMap<string, number>;
 }
 
 const NO_TRUST: TrustApi = {
   openTrust: () => {},
   lost: new Map(),
   revokingHere: () => () => {},
+  changes: new Map(),
 };
 
 const TrustContext = createContext<TrustApi>(NO_TRUST);
@@ -54,25 +73,40 @@ export function TrustProvider({ children }: { readonly children: ReactNode }) {
   const [lost, setLost] = useState<ReadonlyMap<string, TrustLoss>>(() => new Map());
   const previous = useRef<Map<string, boolean>>(new Map());
   const here = useRef<Set<string>>(new Set());
+  // The reason of the latest `project.changed` event for each project.
+  const reasons = useRef<Map<string, string | undefined>>(new Map());
+  const [changes, setChanges] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const client = useConnectionInfo()?.client;
+
+  useEffect(() => {
+    if (client === undefined) return;
+    return client.onNotification((method, params) => {
+      const id = projectChangedId(method, params);
+      if (id === null) return;
+      const reason = (params as { data: { reason?: unknown } }).data.reason;
+      reasons.current.set(id, typeof reason === "string" ? reason : undefined);
+      setChanges((current) => new Map(current).set(id, (current.get(id) ?? 0) + 1));
+    });
+  }, [client]);
 
   useEffect(() => {
     const before = previous.current;
     const now = new Map<string, boolean>();
-    const changes: [string, TrustLoss | null][] = [];
+    const updates: [string, TrustLoss | null][] = [];
     for (const p of view.projects) {
       const trusted = p.trusted === true;
       now.set(p.id, trusted);
       if (before.get(p.id) === true && !trusted) {
-        changes.push([p.id, here.current.has(p.id) ? "here" : "elsewhere"]);
+        updates.push([p.id, here.current.has(p.id) ? "here" : lossOf(reasons.current.get(p.id))]);
         here.current.delete(p.id);
       } else if (trusted) {
-        changes.push([p.id, null]);
+        updates.push([p.id, null]);
       }
     }
     previous.current = now;
     setLost((current) => {
       let next: Map<string, TrustLoss> | null = null;
-      for (const [id, loss] of changes) {
+      for (const [id, loss] of updates) {
         if (loss === null ? !current.has(id) : current.get(id) === loss) continue;
         next ??= new Map(current);
         if (loss === null) next.delete(id);
@@ -90,8 +124,8 @@ export function TrustProvider({ children }: { readonly children: ReactNode }) {
     };
   }, []);
   const api = useMemo<TrustApi>(
-    () => ({ openTrust, lost, revokingHere }),
-    [openTrust, lost, revokingHere],
+    () => ({ openTrust, lost, revokingHere, changes }),
+    [openTrust, lost, revokingHere, changes],
   );
 
   return (
@@ -106,4 +140,17 @@ export function TrustProvider({ children }: { readonly children: ReactNode }) {
       ) : null}
     </TrustContext.Provider>
   );
+}
+
+/** The project id of a `project.changed` event notification; null for anything else. */
+function projectChangedId(method: string, params: unknown): string | null {
+  if (method !== "event" || params === null || typeof params !== "object") return null;
+  const ev = params as { type?: unknown; data?: unknown };
+  if (ev.type !== "project.changed" || ev.data === null || typeof ev.data !== "object") {
+    return null;
+  }
+  const project = (ev.data as { project?: unknown }).project;
+  if (project === null || typeof project !== "object") return null;
+  const id = (project as { id?: unknown }).id;
+  return typeof id === "string" ? id : null;
 }

@@ -1,7 +1,8 @@
 // What a project's own files define, as `project/config` describes it: the problems first
 // (some are settings that change what runs without being shown as a command line), then
 // the files, each agent with its driver and the command line it would run, and each MCP
-// server with its command or URL, with what each replaces.
+// server with its command or URL, with what each replaces. The permission rules come right
+// after the problems, allow rules first (Rules.tsx).
 //
 // Everything here comes from files in the repository, so every value is drawn exactly:
 // in character order, hidden characters, line breaks and tabs marked (`Revealed exact
@@ -15,23 +16,13 @@ import type {
   ProjectConfigResult,
 } from "@agentcode/protocol";
 import type { ReactNode } from "react";
-import { cx } from "../components/cx";
 import { Icon } from "../icons/icons";
 import { Revealed } from "../text/Revealed";
+import { Exact } from "./Exact";
+import { PermissionRules } from "./Rules";
 import { replacesLabel } from "./trust";
 
-/** A value from a project's files, drawn exactly. */
-export function Exact({ text, className }: { readonly text: string; readonly className?: string }) {
-  return (
-    <code className={cx("font-mono text-xs break-all", className)}>
-      {text === "" ? (
-        <span className="text-muted italic">(empty)</span>
-      ) : (
-        <Revealed exact breaks text={text} />
-      )}
-    </code>
-  );
-}
+export { Exact };
 
 /** A command line, one numbered entry per argument, program first. */
 export function CommandLine({
@@ -320,6 +311,7 @@ export function ConfigPreview({
   return (
     <div className="flex flex-col gap-4" data-testid="config-preview">
       <Problems preview={preview} loaded={loaded} />
+      <PermissionRules preview={preview} loaded={loaded} />
       <Section title="Files" count={files.length} empty="No configuration files.">
         <ul className="flex flex-col gap-1">
           {files.map((f) => (

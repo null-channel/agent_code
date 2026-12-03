@@ -10,6 +10,7 @@ import { StatusBadge } from "../../common/components/StatusBadge";
 import { TabPanel, Tabs } from "../../common/components/Tabs";
 import { useApp, useConnectionInfo, useServerView, useSessionView } from "../../common/hooks/app";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
+import { useAgentNames } from "../../common/trust/agents";
 import { TrustBanner } from "../../common/trust/TrustBanner";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
@@ -69,7 +70,8 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
   const { registry } = useApp();
   const server = useServerView();
   const { session, view } = props;
-  const agent = server.agents.find((a) => a.id === session.agent_id);
+  // The agent's name as the session's project sees the agents.
+  const agentNames = useAgentNames(server.projects.find((p) => p.id === session.project_id));
   const tabs = useMemo(
     () => registry.tabs.filter((t) => t.visible?.(props) ?? true),
     [registry.tabs, props],
@@ -103,7 +105,9 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
           ))}
         </div>
         <p className="text-xs text-muted">
-          <span data-testid="session-agent">{agent?.name ?? session.agent_id}</span>
+          <span data-testid="session-agent">
+            {agentNames.get(session.agent_id) ?? session.agent_id}
+          </span>
           {session.config.model !== undefined && session.config.model !== null
             ? ` · ${session.config.model}`
             : ""}

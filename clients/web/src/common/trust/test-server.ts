@@ -1,17 +1,20 @@
 // Test helpers for trusting a project: a scripted server with one project that has its own
-// configuration, one session in it, and answers for `project/config`, `project/trust` and
-// `agent/list`. Not a test file itself.
+// configuration, one session in it, and answers for `project/config`, `project/trust` (which
+// refuses a digest that no longer matches the files, as the server does) and `agent/list`.
+// Not a test file itself.
 
-import type {
-  AgentInfo,
-  Capabilities,
-  Project,
-  ProjectConfigResult,
-  ProjectId,
-  Session,
-  SessionId,
+import {
+  type AgentInfo,
+  type Capabilities,
+  ERROR_CODES,
+  type Project,
+  type ProjectChangeReason,
+  type ProjectConfigResult,
+  type ProjectId,
+  type Session,
+  type SessionId,
 } from "@agentcode/protocol";
-import { FakeServer, INIT_RESULT, type Received } from "../../test/fake-server";
+import { FakeServer, INIT_RESULT, type Received, rpcError } from "../../test/fake-server";
 import { renderApp, savedServer } from "../../test/render";
 
 export const TS = "2026-01-01T00:00:00.000Z";
@@ -114,6 +117,11 @@ export interface TrustServerOptions {
   readonly scopes?: ("read" | "operate" | "admin")[];
   /** `project/config` answers in turn; the last one repeats. */
   readonly previews?: ProjectConfigResult[];
+  /**
+   * The digest of the project's files as they are now. `project/trust` with another digest
+   * fails with `conflict`. Default: the digest of the last preview served.
+   */
+  readonly digest?: string;
   readonly agents?: AgentInfo[];
   /** `agent/list` with a `project_id`. Default: `agents`. */
   readonly projectAgents?: AgentInfo[];
@@ -124,19 +132,27 @@ export interface TrustServerOptions {
 
 export class TrustServer extends FakeServer {
   project: Project;
+  /** The files' digest now; undefined: the last preview served's. */
+  digestNow: string | undefined;
+  /** The digest of the last preview served. */
+  lastDigest: string | undefined;
   constructor(initial: Project) {
     super();
     this.project = initial;
   }
 
-  /** Sends `project.changed` for the project with these fields changed. */
-  changeProject(over: Partial<Project>): void {
+  /** Sends `project.changed` for the project with these fields changed, and the reason. */
+  changeProject(over: Partial<Project>, reason?: ProjectChangeReason): void {
     this.project = { ...this.project, ...over };
     this.event({
       scope: "server",
       ts: TS,
       type: "project.changed",
-      data: { project: this.project, removed: false },
+      data: {
+        project: this.project,
+        removed: false,
+        ...(reason !== undefined ? { reason } : {}),
+      },
     });
   }
 
@@ -148,6 +164,7 @@ export class TrustServer extends FakeServer {
 /** Starts the app at `hash` on a scripted server. */
 export function startTrustApp(options: TrustServerOptions = {}, hash = "#/"): TrustServer {
   const server = new TrustServer(options.project ?? project());
+  server.digestNow = options.digest;
   const scopes = options.scopes ?? ["read", "operate", "admin"];
   server.handshake = () => ({ ...INIT_RESULT, scopes });
   const sessions = options.sessions ?? [session()];
@@ -184,14 +201,23 @@ export function startTrustApp(options: TrustServerOptions = {}, hash = "#/"): Tr
         const list = options.previews ?? [preview()];
         const answer = list[Math.min(previews, list.length - 1)];
         previews += 1;
+        server.lastDigest = answer?.digest;
         return answer;
       }
       case "project/trust": {
         const trusted = req.params.trusted === true;
+        const digest = req.params.digest;
+        const now = server.digestNow ?? server.lastDigest;
+        if (trusted && typeof digest === "string" && digest !== now) {
+          throw rpcError(
+            ERROR_CODES.conflict,
+            "the project's configuration changed since it was previewed",
+          );
+        }
         const changed = (server.project.trusted === true) !== trusted;
         server.project = { ...server.project, trusted };
         if (changed) {
-          setTimeout(() => server.changeProject({}), 0);
+          setTimeout(() => server.changeProject({}, trusted ? "trusted" : "untrusted"), 0);
         }
         return { project: server.project };
       }
