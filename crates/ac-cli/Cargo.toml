@@ -12,6 +12,36 @@ name = "agentcode"
 path = "src/main.rs"
 
 [dependencies]
+ac-agent = { path = "../ac-agent" }
+ac-client = { path = "../ac-client" }
+ac-driver-acp = { path = "../ac-driver-acp" }
+ac-driver-api = { path = "../ac-driver-api" }
+ac-driver-codex = { path = "../ac-driver-codex" }
+ac-driver-ext = { path = "../ac-driver-ext" }
+ac-llm = { path = "../ac-llm" }
+ac-net = { path = "../ac-net" }
+ac-protocol = { path = "../ac-protocol" }
+ac-server = { path = "../ac-server" }
+ac-store = { path = "../ac-store" }
+ac-usage = { path = "../ac-usage" }
+axum = { workspace = true }
+clap = { workspace = true }
+futures = { workspace = true }
+nix = { workspace = true, features = ["signal", "process", "fs"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std", "net", "fs", "process", "signal"] }
+toml = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+nix = { workspace = true, features = ["signal", "process", "fs"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true
