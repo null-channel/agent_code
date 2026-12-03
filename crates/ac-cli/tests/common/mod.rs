@@ -135,6 +135,12 @@ impl Env {
 
     /// Starts `serve` with extra arguments and waits for its socket.
     pub fn serve(&mut self, extra: &[&str]) -> usize {
+        let dir = self.project.clone();
+        self.serve_from(&dir, extra)
+    }
+
+    /// [`Env::serve`] with the server's working directory `dir`.
+    pub fn serve_from(&mut self, dir: &Path, extra: &[&str]) -> usize {
         let log =
             std::fs::File::create(self.root.join(format!("serve-{}.log", self.children.len())))
                 .unwrap();
@@ -142,6 +148,7 @@ impl Env {
         args.extend_from_slice(extra);
         let child = self
             .cmd(&args)
+            .current_dir(dir)
             .stdout(Stdio::from(log.try_clone().unwrap()))
             .stderr(Stdio::from(log))
             .spawn()

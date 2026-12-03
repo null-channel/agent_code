@@ -72,7 +72,8 @@ pub(crate) struct ProjectAgents {
     rule_enforcing: Vec<DriverKind>,
     drivers: Option<Arc<dyn ProjectDrivers>>,
     limits: ProjectFileLimits,
-    /// Entries made for each trusted project, reused while unchanged.
+    /// Entries made for each project (a trusted one's, and the server's
+    /// agents probed in its root), reused while unchanged.
     cache: Mutex<HashMap<ProjectId, Vec<Arc<AgentEntry>>>>,
     /// What each running turn started with (see [`super::trust`]).
     watch: ConfigWatch,
@@ -250,27 +251,56 @@ impl ProjectAgents {
     /// project is trusted.
     pub(crate) async fn view(&self, agents: &Agents, project: &Project) -> ProjectView {
         if !project.trusted {
-            return ProjectView {
-                global: agents.all().to_vec(),
-                project: Vec::new(),
-            };
+            return self.servers_only(agents, project);
         }
         // A turn running in the project changed its files: they are not
         // loaded (the turn suspends trust when it ends). Checked before and
         // after reading: what could still slip through is a change made
         // and undone again within the read itself.
-        let servers_only = ProjectView {
-            global: agents.all().to_vec(),
-            project: Vec::new(),
-        };
         if self.changed_under_turn(project).await {
-            return servers_only;
+            return self.servers_only(agents, project);
         }
         let read = self.read(agents, &project.root).await;
         if self.changed_under_turn(project).await {
-            return servers_only;
+            return self.servers_only(agents, project);
         }
         self.build(agents, project, &read)
+    }
+
+    /// The server's agents as they run in `project` without its own
+    /// configuration: each as it is, except one whose command line is
+    /// relative, which a session there resolves in its own directory: that
+    /// one gets an entry probed in the project's root, kept with its probe
+    /// result among the project's entries. It does not depend on the
+    /// project's configuration, so it has no `scope`.
+    fn servers_only(&self, agents: &Agents, project: &Project) -> ProjectView {
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = cache.entry(project.id.clone()).or_default();
+        let global = agents
+            .all()
+            .iter()
+            .map(|e| {
+                if !e.needs_directory() {
+                    return e.clone();
+                }
+                if let Some(k) = kept
+                    .iter()
+                    .find(|k| k.def == e.def && Arc::ptr_eq(&k.driver, &e.driver))
+                {
+                    return k.clone();
+                }
+                let entry = Arc::new(
+                    AgentEntry::new(e.def.clone(), e.driver.clone(), None)
+                        .with_cwd(project.root.clone()),
+                );
+                kept.push(entry.clone());
+                entry
+            })
+            .collect();
+        ProjectView {
+            global,
+            project: Vec::new(),
+        }
     }
 
     /// True when a turn running in the project, while it was trusted, saw
@@ -323,23 +353,33 @@ impl ProjectAgents {
                 .or_insert_with(|| self.drivers.as_ref().and_then(|d| d.driver(kind, ctx)))
                 .clone()
         };
-        let mut plan: Vec<(bool, AgentDefinition, Arc<dyn Driver>)> = Vec::new();
+        // (the project's own agent, depends on the project's configuration,
+        // definition, driver)
+        let mut plan: Vec<(bool, bool, AgentDefinition, Arc<dyn Driver>)> = Vec::new();
         let mut global_plain: Vec<Option<Arc<AgentEntry>>> = Vec::new();
         for e in agents.all() {
             let def = with_project_mcp(&e.def, &read.config.mcp);
             let own = made_for(&e.def.driver);
-            if def == e.def && own.is_none() {
+            let unchanged = def == e.def && own.is_none();
+            if unchanged && !e.needs_directory() {
                 global_plain.push(Some(e.clone()));
             } else {
+                // Changed by the project, or with a relative command line
+                // (a program found in the directory): as it runs here.
                 global_plain.push(None);
-                plan.push((false, def, own.unwrap_or_else(|| e.driver.clone())));
+                plan.push((
+                    false,
+                    !unchanged,
+                    def,
+                    own.unwrap_or_else(|| e.driver.clone()),
+                ));
             }
         }
         for a in &read.agents {
             let driver =
                 made_for(&a.def.driver).or_else(|| self.registry.get(a.def.driver.as_str()));
             if let Some(driver) = driver {
-                plan.push((true, a.def.clone(), driver));
+                plan.push((true, true, a.def.clone(), driver));
             }
         }
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
@@ -347,17 +387,15 @@ impl ProjectAgents {
         let mut kept: Vec<Arc<AgentEntry>> = Vec::new();
         let mut scoped_global = Vec::new();
         let mut own = Vec::new();
-        for (is_project, def, driver) in plan {
+        for (is_project, depends, def, driver) in plan {
             let entry = old
                 .iter()
                 .find(|e| e.def == def && Arc::ptr_eq(&e.driver, &driver))
                 .cloned()
                 .unwrap_or_else(|| {
                     // Probed in the project's root, as it runs there.
-                    Arc::new(
-                        AgentEntry::new(def, driver, Some(project.id.clone()))
-                            .with_cwd(project.root.clone()),
-                    )
+                    let scope = depends.then(|| project.id.clone());
+                    Arc::new(AgentEntry::new(def, driver, scope).with_cwd(project.root.clone()))
                 });
             kept.push(entry.clone());
             if is_project {

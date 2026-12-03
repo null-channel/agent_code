@@ -85,8 +85,9 @@ pub(super) async fn agent_probe(
     let timeout = ctx.shared.config.limits.probe_timeout;
     let (agent, changed) = entry.probe_for_client(ctx.shared.now(), timeout).await;
     // A project's agent is announced only to those who ask with the
-    // project; the feed carries the server's agents.
-    if changed && entry.scope.is_none() {
+    // project (as is the server's agent probed in a project's root); the
+    // feed carries the server's agents.
+    if changed && entry.is_servers_own() {
         ctx.shared
             .feed
             .publish(EventPayload::AgentChanged(AgentChangedData {
