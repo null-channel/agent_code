@@ -130,6 +130,12 @@ pub(crate) async fn open(
             }
         }
     });
+    // The project's trust as stored now (the caller's copy may be older):
+    // a driver must not load the project's own harness files unless a
+    // person trusts the project.
+    let project_trusted = crate::server::session_agent::current_project(shared, &ctx.project.id)
+        .await
+        .is_ok_and(|p| p.trusted);
     let params = OpenParams {
         agent_id: agent.def.id.clone(),
         agent_settings: agent.def.settings.clone(),
@@ -138,6 +144,7 @@ pub(crate) async fn open(
         config: config.clone(),
         system_prompt: agent.def.system_prompt.clone(),
         mcp_servers: agent.def.mcp_servers.clone(),
+        project_trusted,
     };
     let host = shared.services.workspace.driver_host(ctx);
     let opened = timed(

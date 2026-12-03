@@ -19,10 +19,11 @@ use ac_protocol::model::Project;
 use ac_protocol::{AgentId, DriverKind, ProjectId};
 
 use super::agents::{AgentEntry, Agents};
+use super::trust::ConfigWatch;
 use crate::config::project_agents::{ProjectAgent, with_project_mcp};
 use crate::config::{
-    AgentDefinition, AgentFile, ProjectConfig, ProjectFileLimits, has_project_config, read_project,
-    resolve_project_agents,
+    AgentDefinition, AgentFile, ConfigDigest, ProjectConfig, ProjectFileLimits, has_project_config,
+    project_config_digest, read_project, resolve_project_agents,
 };
 use crate::services::{ProjectDriverContext, ProjectDrivers};
 
@@ -71,6 +72,8 @@ pub(crate) struct ProjectAgents {
     limits: ProjectFileLimits,
     /// Entries made for each trusted project, reused while unchanged.
     cache: Mutex<HashMap<ProjectId, Vec<Arc<AgentEntry>>>>,
+    /// What each running turn started with (see [`super::trust`]).
+    watch: ConfigWatch,
 }
 
 /// A project's files as read, with the agents they define over the
@@ -95,7 +98,24 @@ impl ProjectAgents {
             drivers,
             limits,
             cache: Mutex::new(HashMap::new()),
+            watch: ConfigWatch::default(),
         }
+    }
+
+    /// The running turns' baselines.
+    pub(crate) fn watch(&self) -> &ConfigWatch {
+        &self.watch
+    }
+
+    /// The digest of the project's own configuration files under `root`
+    /// (on a blocking thread). When it cannot be worked out, a value no
+    /// files produce, so a comparison fails closed.
+    pub(crate) async fn digest(&self, root: &str) -> ConfigDigest {
+        let root = root.to_owned();
+        let limits = self.limits;
+        tokio::task::spawn_blocking(move || project_config_digest(Path::new(&root), limits))
+            .await
+            .unwrap_or([0xff; 32])
     }
 
     /// The user's MCP servers, by name.
@@ -139,6 +159,21 @@ impl ProjectAgents {
             };
         }
         let read = self.read(agents, &project.root).await;
+        // A turn running in the project changed its files: they are not
+        // loaded (the turn suspends trust when it ends).
+        if self.watch.watching(&project.id) {
+            let now = self.digest(&project.root).await;
+            if self.watch.changed_under_turn(&project.id, &now) {
+                tracing::warn!(
+                    project = %project.id,
+                    "the project's own configuration changed during a turn; not loading it"
+                );
+                return ProjectView {
+                    global: agents.all().to_vec(),
+                    project: Vec::new(),
+                };
+            }
+        }
         self.build(agents, project, &read)
     }
 

@@ -23,6 +23,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # Front matter of agent files (agents.md section 9) is YAML.
 serde_yaml_ng = "0.10.0"
+# A digest of a project's own configuration files, to notice a turn changing them.
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "fs"] }

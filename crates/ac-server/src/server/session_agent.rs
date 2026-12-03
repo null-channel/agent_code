@@ -16,7 +16,7 @@ use super::Shared;
 use super::agents::AgentEntry;
 
 /// How to trust a project, for error messages.
-fn how_to_trust(project: &Project) -> String {
+pub(crate) fn how_to_trust(project: &Project) -> String {
     format!(
         "review what it loads with `agentcode projects config {root}` and trust it with \
          `agentcode projects trust {root}` (project/trust)",

@@ -7,6 +7,7 @@ pub(crate) mod memory;
 pub(crate) mod projects;
 pub(crate) mod repair;
 pub(crate) mod session_agent;
+pub(crate) mod trust;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -199,7 +199,11 @@ impl Actor {
             tracing::warn!(error = %e.message, "forgetting a deleted session's project binding");
         }
         memory::lock(&self.notes).pending_notices.clear();
-        self.turn = None;
+        // A turn still running may have changed the project's files; the
+        // session is gone, so only the project's trust is settled.
+        if let Some(mut rt) = self.turn.take() {
+            let _ = self.settle_config(rt.config.take()).await;
+        }
         self.requests.clear();
         self.stop = true;
         Ok(())
