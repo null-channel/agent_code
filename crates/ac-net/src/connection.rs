@@ -2,10 +2,13 @@
 
 use std::fmt;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 
 use ac_protocol::jsonrpc::Message;
 use futures::{Sink, SinkExt, Stream, StreamExt};
+use tokio::sync::watch;
 
 use crate::error::{RecvError, SendError};
 use crate::peer::PeerInfo;
@@ -31,6 +34,17 @@ pub type MessageSink = Pin<Box<dyn Sink<Message, Error = SendError> + Send>>;
 /// then closes the sending side: a line transport shuts down its write half
 /// (the peer reads end of file, and this side can still read), a WebSocket
 /// sends a Close frame. Dropping the connection closes it abruptly.
+///
+/// # When a send completes
+///
+/// A completed send means the message was accepted for sending, not that it
+/// reached the peer or even the socket. On a WebSocket it is queued for the
+/// connection's task, which writes it later; on line transports it has been
+/// handed to the operating system. A caller that must know everything was
+/// written before it goes on (for example before the process exits) calls
+/// [`Connection::wait_written`], or closes the connection: [`Connection::close`]
+/// returns after everything queued has been written or the connection has
+/// failed.
 pub struct Connection {
     peer: PeerInfo,
     reader: ConnectionReader,
@@ -52,8 +66,18 @@ impl Connection {
         Self {
             peer,
             reader: ConnectionReader { inner: incoming },
-            writer: ConnectionWriter { inner: outgoing },
+            writer: ConnectionWriter {
+                inner: outgoing,
+                written: None,
+            },
         }
+    }
+
+    /// Attaches the counter of messages written by a transport whose sink
+    /// only queues (WebSocket).
+    pub(crate) fn with_written_tracker(mut self, tracker: WrittenTracker) -> Self {
+        self.writer.written = Some(tracker);
+        self
     }
 
     /// Facts about the peer.
@@ -72,9 +96,17 @@ impl Connection {
         self.reader.next().await
     }
 
-    /// Sends one message and flushes it.
+    /// Sends one message and flushes it. Completing means the message was
+    /// queued or handed to the operating system, not that it was delivered
+    /// (see [When a send completes](Connection#when-a-send-completes)).
     pub async fn send(&mut self, message: Message) -> Result<(), SendError> {
         self.writer.send(message).await
+    }
+
+    /// Waits until every message sent so far has been written to the
+    /// underlying socket or pipe. See [`ConnectionWriter::wait_written`].
+    pub async fn wait_written(&mut self) -> Result<(), SendError> {
+        self.writer.wait_written().await
     }
 
     /// Flushes and closes the sending side. The receiving side stays open
@@ -132,8 +164,54 @@ impl Stream for ConnectionReader {
 }
 
 /// The sending half of a [`Connection`].
+///
+/// A completed send means the message was queued, not that it reached the
+/// socket; see [`ConnectionWriter::wait_written`].
 pub struct ConnectionWriter {
     inner: MessageSink,
+    written: Option<WrittenTracker>,
+}
+
+impl ConnectionWriter {
+    /// Waits until every message sent so far has been written to the
+    /// underlying socket or pipe (on a WebSocket: framed, written and
+    /// flushed by the connection's task). It does not wait for the peer to
+    /// read them.
+    ///
+    /// Fails with [`SendError::Closed`] when the connection ended before
+    /// everything was written; such messages were lost. Messages sent while
+    /// this waits are not waited for.
+    pub async fn wait_written(&mut self) -> Result<(), SendError> {
+        self.flush().await?;
+        if let Some(tracker) = self.written.as_mut() {
+            tracker.wait().await?;
+        }
+        Ok(())
+    }
+}
+
+/// Counts messages a queueing sink accepted against those its task wrote.
+pub(crate) struct WrittenTracker {
+    queued: Arc<AtomicU64>,
+    written: watch::Receiver<u64>,
+}
+
+impl WrittenTracker {
+    /// `queued` is raised by the sink for each accepted message; `written`
+    /// by the task for each message written. The task drops its sender when
+    /// it ends.
+    pub(crate) fn new(queued: Arc<AtomicU64>, written: watch::Receiver<u64>) -> Self {
+        Self { queued, written }
+    }
+
+    async fn wait(&mut self) -> Result<(), SendError> {
+        let target = self.queued.load(Ordering::SeqCst);
+        self.written
+            .wait_for(|n| *n >= target)
+            .await
+            .map(|_| ())
+            .map_err(|_| SendError::Closed)
+    }
 }
 
 impl fmt::Debug for ConnectionWriter {

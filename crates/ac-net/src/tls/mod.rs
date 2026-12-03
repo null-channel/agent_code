@@ -37,6 +37,10 @@ pub enum TlsError {
         /// The error.
         source: io::Error,
     },
+    /// A file (or symbolic link) is already at the destination and the
+    /// caller did not ask to overwrite it. Nothing was written.
+    #[error("{0} already exists; refusing to overwrite it")]
+    Exists(PathBuf),
     /// The PEM data holds no certificate.
     #[error("no certificate found in {0}")]
     NoCertificate(String),
@@ -267,35 +271,84 @@ pub fn generate_self_signed(names: &[String]) -> Result<SelfSigned, TlsError> {
 
 /// Generates a self-signed certificate and writes it to `cert_path` (mode
 /// 0644) and its key to `key_path` (mode 0600). Returns the fingerprint.
+///
+/// Each file is created new with its final mode, so the key is never
+/// readable by others, not even briefly. A symbolic link at either
+/// destination is never followed.
+///
+/// With `overwrite` false, an existing file (or symlink) at either path is
+/// refused with [`TlsError::Exists`] and nothing is written. With
+/// `overwrite` true, each file is written to a new temporary file next to
+/// it and renamed over the destination, which replaces a symlink there
+/// rather than writing through it.
 pub fn write_self_signed(
     names: &[String],
     cert_path: &Path,
     key_path: &Path,
+    overwrite: bool,
 ) -> Result<CertFingerprint, TlsError> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-
     let generated = generate_self_signed(names)?;
-    let write = |path: &Path, mode: u32, data: &str| -> Result<(), TlsError> {
-        let err = |source| TlsError::WriteFile {
-            path: path.to_path_buf(),
-            source,
-        };
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(mode)
-            .open(path)
-            .map_err(err)?;
-        // `mode` applies only to a new file; fix an existing one too.
-        file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))
-            .map_err(err)?;
-        file.write_all(data.as_bytes()).map_err(err)
-    };
-    write(key_path, 0o600, &generated.key_pem)?;
-    write(cert_path, 0o644, &generated.cert_pem)?;
+    if !overwrite {
+        for path in [key_path, cert_path] {
+            if fs::symlink_metadata(path).is_ok() {
+                return Err(TlsError::Exists(path.to_path_buf()));
+            }
+        }
+    }
+    write_new(key_path, 0o600, &generated.key_pem, overwrite)?;
+    if let Err(e) = write_new(cert_path, 0o644, &generated.cert_pem, overwrite) {
+        if !overwrite {
+            // Do not leave a key without its certificate.
+            let _ = fs::remove_file(key_path);
+        }
+        return Err(e);
+    }
     Ok(generated.fingerprint)
+}
+
+/// Writes `data` to a file created new at `path` with `mode`, or (with
+/// `overwrite`) to a new temporary file renamed over `path`.
+fn write_new(path: &Path, mode: u32, data: &str, overwrite: bool) -> Result<(), TlsError> {
+    let err = |source| TlsError::WriteFile {
+        path: path.to_path_buf(),
+        source,
+    };
+    if !overwrite {
+        return create_new(path, mode, data).map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => TlsError::Exists(path.to_path_buf()),
+            _ => err(e),
+        });
+    }
+    let mut name = path
+        .file_name()
+        .ok_or_else(|| err(io::Error::other("the path has no file name")))?
+        .to_owned();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = path.with_file_name(name);
+    // A leftover from a crashed run (removing a symlink removes the link).
+    let _ = fs::remove_file(&tmp);
+    let result = create_new(&tmp, mode, data).and_then(|()| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result.map_err(err)
+}
+
+/// Creates `path` (failing if anything, even a dangling symlink, is there)
+/// with `mode` from the start, and writes `data`.
+fn create_new(path: &Path, mode: u32, data: &str) -> io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(path)?;
+    // The umask may have taken bits away from a public certificate.
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
+    file.write_all(data.as_bytes())?;
+    file.sync_all()
 }
 
 #[cfg(test)]
@@ -345,7 +398,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cert = dir.path().join("cert.pem");
         let key = dir.path().join("key.pem");
-        let fp = write_self_signed(&["localhost".into()], &cert, &key).unwrap();
+        let fp = write_self_signed(&["localhost".into()], &cert, &key, false).unwrap();
         let mode = fs::metadata(&key).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         assert_eq!(
@@ -354,5 +407,71 @@ mod tests {
                 .fingerprint(),
             fp
         );
+    }
+
+    #[test]
+    fn existing_files_are_kept_unless_overwrite_is_asked() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let cert = dir.path().join("cert.pem");
+        let key = dir.path().join("key.pem");
+        let names = ["localhost".to_owned()];
+        let first = write_self_signed(&names, &cert, &key, false).unwrap();
+        let key_before = fs::read(&key).unwrap();
+        match write_self_signed(&names, &cert, &key, false) {
+            Err(TlsError::Exists(p)) => assert_eq!(p, key),
+            other => panic!("expected Exists, got {other:?}"),
+        }
+        assert_eq!(fs::read(&key).unwrap(), key_before, "key untouched");
+
+        // A loose existing key is replaced by a new file with mode 0600.
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
+        let second = write_self_signed(&names, &cert, &key, true).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(
+            fs::metadata(&key).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            TlsServerConfig::from_pem_files(&cert, &key)
+                .unwrap()
+                .fingerprint(),
+            second
+        );
+        let leftovers: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| n.to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
+    #[test]
+    fn symlinks_at_the_destination_are_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        fs::write(&target, b"precious").unwrap();
+        let cert = dir.path().join("cert.pem");
+        let key = dir.path().join("key.pem");
+        std::os::unix::fs::symlink(&target, &key).unwrap();
+        let names = ["localhost".to_owned()];
+
+        assert!(matches!(
+            write_self_signed(&names, &cert, &key, false),
+            Err(TlsError::Exists(_))
+        ));
+        assert_eq!(fs::read(&target).unwrap(), b"precious");
+        assert!(!cert.exists(), "nothing written");
+
+        // A dangling link is refused too (it would create the target).
+        let dangling = dir.path().join("dangling-key.pem");
+        std::os::unix::fs::symlink(dir.path().join("nowhere"), &dangling).unwrap();
+        assert!(write_self_signed(&names, &cert, &dangling, false).is_err());
+        assert!(!dir.path().join("nowhere").exists());
+
+        // Overwriting replaces the link itself, not the file it points to.
+        write_self_signed(&names, &cert, &key, true).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"precious");
+        assert!(!fs::symlink_metadata(&key).unwrap().file_type().is_symlink());
     }
 }

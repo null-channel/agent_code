@@ -4,6 +4,8 @@
 
 use std::future::Future as _;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -11,7 +13,7 @@ use ac_protocol::framing::{FrameError, MAX_MESSAGE_BYTES};
 use ac_protocol::jsonrpc::Message;
 use futures::{Sink, SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot, watch};
 use tokio::time::{Instant, Interval, MissedTickBehavior};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -19,7 +21,7 @@ use tokio_tungstenite::tungstenite::{self, Message as WsMessage};
 use tokio_util::sync::PollSender;
 
 use super::Keepalive;
-use crate::connection::Connection;
+use crate::connection::{Connection, WrittenTracker};
 use crate::error::{RecvError, SendError};
 use crate::line::id_of;
 use crate::peer::PeerInfo;
@@ -40,11 +42,24 @@ pub(crate) fn ws_config() -> WebSocketConfig {
         .max_frame_size(Some(MAX_MESSAGE_BYTES))
 }
 
+/// How the pump sends: keepalive, the send timeout, and the count of
+/// messages written to the socket.
+struct Settings {
+    keepalive: Option<Keepalive>,
+    send_timeout: Duration,
+    written: watch::Sender<u64>,
+}
+
 /// Starts the pump for `ws` and returns the connection that talks to it.
+///
+/// `slot` (a place under the server's connection cap) is held until the
+/// pump ends.
 pub(crate) fn spawn_connection<S>(
     ws: WebSocketStream<S>,
     peer: PeerInfo,
     keepalive: Option<Keepalive>,
+    send_timeout: Duration,
+    slot: Option<OwnedSemaphorePermit>,
 ) -> Connection
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -52,13 +67,25 @@ where
     let (in_tx, mut in_rx) = mpsc::channel(CHANNEL);
     let (out_tx, out_rx) = mpsc::channel(CHANNEL);
     let (done_tx, done_rx) = oneshot::channel();
-    tokio::spawn(pump(ws, keepalive, in_tx, out_rx, done_tx));
+    let (written_tx, written_rx) = watch::channel(0);
+    let settings = Settings {
+        keepalive,
+        send_timeout,
+        written: written_tx,
+    };
+    tokio::spawn(async move {
+        pump(ws, settings, in_tx, out_rx, done_tx).await;
+        drop(slot);
+    });
     let incoming = futures::stream::poll_fn(move |cx| in_rx.poll_recv(cx));
+    let queued = Arc::new(AtomicU64::new(0));
     let outgoing = WsSink {
         tx: PollSender::new(out_tx),
         done: Some(done_rx),
+        queued: Arc::clone(&queued),
     };
     Connection::new(peer, Box::pin(incoming), Box::pin(outgoing))
+        .with_written_tracker(WrittenTracker::new(queued, written_rx))
 }
 
 /// Decodes one text frame. Unlike line framing, a text frame may contain
@@ -116,23 +143,54 @@ async fn sleep_until(deadline: Option<Instant>) {
     }
 }
 
-/// Sends one frame. With keepalive set, a peer that has not taken the frame
-/// within the keepalive timeout (it stopped reading and the socket buffers
-/// are full) is gone: the pump cannot ping or notice silence while it waits.
+/// How long one frame may take to send, and how running out is reported.
+#[derive(Debug, Clone, Copy)]
+struct SendLimit {
+    timeout: Duration,
+    /// The limit is the keepalive timeout (shorter than the send timeout).
+    keepalive: bool,
+}
+
+impl SendLimit {
+    /// The send timeout, or the keepalive timeout when that is shorter: a
+    /// peer silent for that long is gone anyway.
+    fn new(send_timeout: Duration, keepalive: Option<Keepalive>) -> Self {
+        match keepalive {
+            Some(k) if k.timeout < send_timeout => Self {
+                timeout: k.timeout,
+                keepalive: true,
+            },
+            _ => Self {
+                timeout: send_timeout,
+                keepalive: false,
+            },
+        }
+    }
+
+    fn error(self) -> RecvError {
+        if self.keepalive {
+            RecvError::KeepaliveTimeout(self.timeout)
+        } else {
+            RecvError::SendTimeout(self.timeout)
+        }
+    }
+}
+
+/// Sends and flushes one frame. A peer that has not taken it within the
+/// limit (it stopped reading and the socket buffers are full) is gone: the
+/// pump cannot ping, read or close while it waits. The limit applies
+/// whether or not keepalive is on.
 async fn send_frame<K>(
     sink: &mut K,
     frame: WsMessage,
-    keepalive: Option<Keepalive>,
+    limit: SendLimit,
 ) -> Result<(), Option<RecvError>>
 where
     K: Sink<WsMessage, Error = tungstenite::Error> + Unpin,
 {
-    let Some(k) = keepalive else {
-        return sink.send(frame).await.map_err(|e| Some(map_ws_error(e)));
-    };
-    match tokio::time::timeout(k.timeout, sink.send(frame)).await {
+    match tokio::time::timeout(limit.timeout, sink.send(frame)).await {
         Ok(result) => result.map_err(|e| Some(map_ws_error(e))),
-        Err(_) => Err(Some(RecvError::KeepaliveTimeout(k.timeout))),
+        Err(_) => Err(Some(limit.error())),
     }
 }
 
@@ -146,14 +204,14 @@ type Incoming = mpsc::Sender<Item>;
 /// reader never blocks a writer or [`WsSink::poll_close`].
 async fn pump<S>(
     ws: WebSocketStream<S>,
-    keepalive: Option<Keepalive>,
+    settings: Settings,
     in_tx: Incoming,
     out_rx: mpsc::Receiver<String>,
     done: oneshot::Sender<()>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    if let Some(error) = run(ws, keepalive, &in_tx, out_rx, done).await {
+    if let Some(error) = run(ws, settings, &in_tx, out_rx, done).await {
         // Fails at once if the reader is gone.
         let _ = in_tx.send(Err(error)).await;
     }
@@ -167,7 +225,7 @@ async fn pump<S>(
 /// the reader, as on a socket.
 async fn run<S>(
     ws: WebSocketStream<S>,
-    keepalive: Option<Keepalive>,
+    settings: Settings,
     in_tx: &Incoming,
     mut out_rx: mpsc::Receiver<String>,
     _done: oneshot::Sender<()>,
@@ -175,6 +233,12 @@ async fn run<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let Settings {
+        keepalive,
+        send_timeout,
+        written,
+    } = settings;
+    let limit = SendLimit::new(send_timeout, keepalive);
     let (mut sink, mut stream) = ws.split();
     let mut ticker = keepalive.map(|k| {
         // A zero period would panic in `interval_at`.
@@ -198,14 +262,15 @@ where
         tokio::select! {
             out = out_rx.recv(), if closing.is_none() => match out {
                 Some(text) => {
-                    if let Err(e) = send_frame(&mut sink, WsMessage::text(text), keepalive).await {
+                    if let Err(e) = send_frame(&mut sink, WsMessage::text(text), limit).await {
                         break e;
                     }
+                    written.send_modify(|n| *n += 1);
                 }
                 None => {
                     // The writer closed: start the close handshake.
                     closing = Some(Instant::now() + CLOSE_GRACE);
-                    if send_frame(&mut sink, WsMessage::Close(None), keepalive).await.is_err() {
+                    if send_frame(&mut sink, WsMessage::Close(None), limit).await.is_err() {
                         break None;
                     }
                 }
@@ -249,7 +314,7 @@ where
                 if last_seen.elapsed() >= timeout {
                     break Some(RecvError::KeepaliveTimeout(timeout));
                 }
-                if let Err(e) = send_frame(&mut sink, WsMessage::Ping(Default::default()), keepalive).await {
+                if let Err(e) = send_frame(&mut sink, WsMessage::Ping(Default::default()), limit).await {
                     break e;
                 }
             },
@@ -258,16 +323,23 @@ where
     };
     drop(permit);
     // Flush a pending Close reply, then drop the socket.
-    let _ = tokio::time::timeout(Duration::from_secs(1), sink.close()).await;
+    let _ = tokio::time::timeout(limit.timeout.min(Duration::from_secs(1)), sink.close()).await;
     fatal
 }
 
 /// The outgoing half: encodes and checks the size here, so an oversize
 /// message is refused without reaching the pump.
+///
+/// A send completes once the message is in the pump's queue, not when it
+/// reaches the socket; flushing does not wait for the pump either. Use
+/// [`Connection::wait_written`] to wait for the socket, or close, which
+/// returns after the pump has written everything queued (or given up).
 struct WsSink {
     tx: PollSender<String>,
     /// Resolves when the pump has finished.
     done: Option<oneshot::Receiver<()>>,
+    /// Messages handed to the pump so far.
+    queued: Arc<AtomicU64>,
 }
 
 impl Sink<Message> for WsSink {
@@ -285,7 +357,9 @@ impl Sink<Message> for WsSink {
                 max: MAX_MESSAGE_BYTES,
             });
         }
-        self.tx.send_item(text).map_err(|_| SendError::Closed)
+        self.tx.send_item(text).map_err(|_| SendError::Closed)?;
+        self.queued.fetch_add(1, Ordering::SeqCst);
+        Ok(())
     }
 
     fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Result<(), SendError>> {

@@ -60,5 +60,6 @@ pub use tls::{
 };
 pub use unix::{UnixListener, connect_unix};
 pub use ws::{
-    HEALTHZ_PATH, Keepalive, WS_PATH, WsConnectOptions, WsListener, WsServerConfig, connect_ws,
+    DEFAULT_MAX_CONNECTIONS, DEFAULT_SEND_TIMEOUT, HEALTHZ_PATH, Keepalive, WS_PATH,
+    WsConnectOptions, WsListener, WsServerConfig, connect_ws,
 };

@@ -539,3 +539,160 @@ async fn zero_keepalive_interval_does_not_kill_the_connection() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     round_trip(&mut client, &mut server, &[request(1, "alive")]).await;
 }
+
+/// With keepalive off, a peer that stops reading still cannot block a send
+/// or a close forever: the send timeout ends the connection.
+#[tokio::test]
+async fn send_timeout_applies_without_keepalive() {
+    let mut config = WsServerConfig::new(loopback());
+    config.keepalive = None;
+    config.send_timeout = Duration::from_millis(500);
+    let mut listener = listen(config).await;
+    let (_raw, server) = tokio::join!(raw_client(listener.local_addr()), listener.accept());
+    let (_, mut reader, mut writer) = server.unwrap().split();
+    let big = message_of_len(1 << 20);
+    let writing = tokio::spawn(async move {
+        for _ in 0..256 {
+            if writer.send(big.clone()).await.is_err() {
+                break;
+            }
+        }
+        writer.close().await
+    });
+    let item = tokio::time::timeout(
+        Duration::from_secs(10),
+        futures::StreamExt::next(&mut reader),
+    )
+    .await
+    .expect("a wedged peer was never dropped");
+    match item {
+        Some(Err(e @ RecvError::SendTimeout(_))) => assert!(e.is_fatal()),
+        other => panic!("expected SendTimeout, got {other:?}"),
+    }
+    tokio::time::timeout(Duration::from_secs(10), writing)
+        .await
+        .expect("the writer stayed blocked")
+        .unwrap()
+        .unwrap();
+}
+
+/// A completed send only queues; `wait_written` waits for the socket, and
+/// fails when the connection ends with messages still unwritten.
+#[tokio::test]
+async fn wait_written_waits_for_the_socket() {
+    let mut config = WsServerConfig::new(loopback());
+    config.keepalive = None;
+    config.send_timeout = Duration::from_secs(1);
+    let mut listener = listen(config).await;
+    let url = plain_url(&listener);
+
+    // A reading peer: everything is written.
+    let (mut server, mut client) = connect(&mut listener, &url, &WsConnectOptions::default()).await;
+    for i in 0..10 {
+        server.send(request(i, "written")).await.unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(5), server.wait_written())
+        .await
+        .expect("wait_written hung")
+        .unwrap();
+    for i in 0..10 {
+        assert_eq!(next_ok(&mut client).await, request(i, "written"));
+    }
+
+    // A peer that never reads: sends complete (queued), the socket does not
+    // take them, and the wait fails once the send timeout ends the
+    // connection.
+    let (_raw, server) = tokio::join!(raw_client(listener.local_addr()), listener.accept());
+    let mut server = server.unwrap();
+    let big = message_of_len(1 << 20);
+    for _ in 0..30 {
+        tokio::time::timeout(Duration::from_secs(5), server.send(big.clone()))
+            .await
+            .expect("a queued send waited for the socket")
+            .unwrap();
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), server.wait_written())
+            .await
+            .is_err(),
+        "30 MiB cannot all be written to a peer that does not read"
+    );
+    let result = tokio::time::timeout(Duration::from_secs(10), server.wait_written())
+        .await
+        .expect("wait_written hung after the connection ended");
+    assert!(matches!(result, Err(SendError::Closed)), "{result:?}");
+}
+
+/// Upgrades that would wait for a full accept queue are refused, so
+/// unaccepted connections cannot pile up.
+#[tokio::test]
+async fn upgrade_is_refused_when_the_accept_queue_is_full() {
+    let mut listener = listen(WsServerConfig::new(loopback())).await;
+    let url = plain_url(&listener);
+    let quiet = WsConnectOptions {
+        keepalive: None,
+        ..Default::default()
+    };
+    // Fill the queue without accepting.
+    let mut waiting = Vec::new();
+    let refused = loop {
+        match connect_ws(&url, &quiet).await {
+            Ok(conn) => waiting.push(conn),
+            Err(e) => break e,
+        }
+        assert!(waiting.len() <= 64, "the accept queue is unbounded");
+    };
+    assert!(
+        matches!(refused, ConnectError::Rejected { status: 503 }),
+        "{refused:?}"
+    );
+    assert!(!waiting.is_empty());
+    // Accepting one makes room again.
+    let _first = listener.accept().await.unwrap();
+    let mut late = connect_ws(&url, &quiet).await.unwrap();
+    let mut last = None;
+    for _ in 0..waiting.len() {
+        last = listener.accept().await;
+    }
+    let mut server = last.unwrap();
+    round_trip(&mut late, &mut server, &[request(1, "late")]).await;
+}
+
+/// No more than `max_connections` connections are served at once; a slot
+/// frees when a WebSocket ends.
+#[tokio::test]
+async fn connection_cap_is_enforced() {
+    let mut config = WsServerConfig::new(loopback());
+    config.max_connections = 2;
+    let mut listener = listen(config).await;
+    let url = plain_url(&listener);
+    let quiet = WsConnectOptions {
+        keepalive: None,
+        connect_timeout: Duration::from_secs(2),
+        ..Default::default()
+    };
+    let (server_a, mut client_a) = connect(&mut listener, &url, &quiet).await;
+    let (mut server_b, mut client_b) = connect(&mut listener, &url, &quiet).await;
+    assert!(
+        connect_ws(&url, &quiet).await.is_err(),
+        "a third connection was served"
+    );
+    // The two connections still work.
+    round_trip(&mut client_b, &mut server_b, &[request(1, "alive")]).await;
+
+    // End one; its slot frees once the close handshake is done.
+    drop(server_a);
+    assert!(next(&mut client_a).await.is_none_or(|r| r.is_err()));
+    drop(client_a);
+    let mut admitted = None;
+    for _ in 0..100 {
+        if let Ok(conn) = connect_ws(&url, &quiet).await {
+            admitted = Some(conn);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let mut client_c = admitted.expect("the freed slot was never reused");
+    let mut server_c = listener.accept().await.unwrap();
+    round_trip(&mut client_c, &mut server_c, &[request(2, "third")]).await;
+}

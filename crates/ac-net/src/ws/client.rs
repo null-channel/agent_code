@@ -11,9 +11,9 @@ use tokio_tungstenite::tungstenite;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use url::{Host, Url};
 
-use super::Keepalive;
 use super::pump::{spawn_connection, ws_config};
 use super::server::WS_PATH;
+use super::{DEFAULT_SEND_TIMEOUT, Keepalive};
 use crate::connection::Connection;
 use crate::error::ConnectError;
 use crate::peer::{PeerInfo, TransportKind};
@@ -32,6 +32,10 @@ pub struct WsConnectOptions {
     pub connect_timeout: Duration,
     /// An `Origin` header to send. Non-browser clients normally send none.
     pub origin: Option<String>,
+    /// The longest one outgoing frame may wait for the server to take it,
+    /// whether or not keepalive is on (see
+    /// [`super::WsServerConfig::send_timeout`]).
+    pub send_timeout: Duration,
 }
 
 impl Default for WsConnectOptions {
@@ -41,6 +45,7 @@ impl Default for WsConnectOptions {
             keepalive: Some(Keepalive::default()),
             connect_timeout: Duration::from_secs(10),
             origin: None,
+            send_timeout: DEFAULT_SEND_TIMEOUT,
         }
     }
 }
@@ -139,5 +144,11 @@ where
                 tungstenite::Error::Io(e) => ConnectError::Io(e),
                 other => ConnectError::Handshake(other.to_string()),
             })?;
-    Ok(spawn_connection(ws, peer, options.keepalive))
+    Ok(spawn_connection(
+        ws,
+        peer,
+        options.keepalive,
+        options.send_timeout,
+        None,
+    ))
 }

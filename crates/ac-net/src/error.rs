@@ -43,6 +43,10 @@ pub enum RecvError {
     /// No frame arrived from the peer within the keepalive timeout. Fatal.
     #[error("no reply to keepalive pings within {0:?}")]
     KeepaliveTimeout(Duration),
+    /// The peer did not take an outgoing frame within the send timeout (it
+    /// stopped reading and the socket buffers are full). Fatal.
+    #[error("the peer took no data for {0:?}")]
+    SendTimeout(Duration),
     /// The child process of a command transport exited unsuccessfully.
     /// Always the last item. Fatal.
     #[error("the child process exited with {0}")]
@@ -144,8 +148,9 @@ pub enum BindError {
         /// The socket path.
         path: PathBuf,
     },
-    /// The socket's directory is unsafe: a symlink, not a directory, or
-    /// owned by another user.
+    /// The socket's directory is unsafe: a symlink, not a directory, owned
+    /// by another user, or an existing directory that group or others can
+    /// write to. `reason` says which.
     #[error("unsafe socket directory {path}: {reason}")]
     UnsafeDirectory {
         /// The directory.

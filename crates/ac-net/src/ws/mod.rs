@@ -7,7 +7,12 @@ mod server;
 use std::time::Duration;
 
 pub use client::{WsConnectOptions, connect_ws};
-pub use server::{HEALTHZ_PATH, WS_PATH, WsListener, WsServerConfig};
+pub use server::{DEFAULT_MAX_CONNECTIONS, HEALTHZ_PATH, WS_PATH, WsListener, WsServerConfig};
+
+/// The default limit on how long one outgoing frame may wait for the peer
+/// to take it ([`WsServerConfig::send_timeout`],
+/// [`WsConnectOptions::send_timeout`]).
+pub const DEFAULT_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Keepalive pings on a WebSocket.
 ///
