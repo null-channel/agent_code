@@ -113,6 +113,9 @@ impl<'a> Streamer<'a> {
         let ItemBody::ToolCall(mut body) = item.body else {
             return;
         };
+        if body.input.as_ref() == Some(input) {
+            return;
+        }
         body.input = Some(input.clone());
         body.tool.title = self.core.tools.title(&body.tool.name, input);
         let patch = ItemPatch {
