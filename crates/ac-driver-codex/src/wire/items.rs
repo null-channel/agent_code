@@ -1,0 +1,273 @@
+//! `ThreadItem`: the items of a turn, with a fallback for item types this
+//! version does not know.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+/// A `ThreadItem`, by its `type` tag. Fields the driver does not read are
+/// ignored; an unknown type is kept as [`ThreadItem::Unknown`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum ThreadItem {
+    /// `userMessage`: the server records its own; ignored.
+    UserMessage {
+        /// Item id.
+        id: String,
+    },
+    /// `agentMessage`.
+    AgentMessage {
+        /// Item id.
+        id: String,
+        /// The text so far (final on completion).
+        text: String,
+    },
+    /// `plan`: a proposed plan as text (shown as an agent message).
+    Plan {
+        /// Item id.
+        id: String,
+        /// The text.
+        text: String,
+    },
+    /// `reasoning`.
+    Reasoning {
+        /// Item id.
+        id: String,
+        /// Summary parts.
+        summary: Vec<String>,
+        /// Raw reasoning parts.
+        content: Vec<String>,
+    },
+    /// `commandExecution`.
+    CommandExecution(CommandExecution),
+    /// `fileChange`.
+    FileChange(FileChange),
+    /// `mcpToolCall`.
+    McpToolCall(McpToolCall),
+    /// `webSearch`.
+    WebSearch {
+        /// Item id.
+        id: String,
+        /// The query.
+        query: String,
+    },
+    /// `imageView`.
+    ImageView {
+        /// Item id.
+        id: String,
+        /// The image's path.
+        path: String,
+    },
+    /// `contextCompaction`.
+    ContextCompaction {
+        /// Item id.
+        id: String,
+    },
+    /// `enteredReviewMode` / `exitedReviewMode`.
+    ReviewMode {
+        /// Item id.
+        id: String,
+        /// True when entering.
+        entered: bool,
+        /// What is reviewed.
+        review: String,
+    },
+    /// Item types with no user-visible meaning for us (`hookPrompt`,
+    /// `functionCallOutput`).
+    Hidden {
+        /// Item id.
+        id: String,
+    },
+    /// Any other type (`dynamicToolCall`, `collabAgentToolCall`,
+    /// `subAgentActivity`, `sleep`, `imageGeneration`, and types added
+    /// later), shown as a generic tool call.
+    Unknown {
+        /// Item id.
+        id: String,
+        /// The `type` tag.
+        kind: String,
+        /// The whole item.
+        raw: Value,
+    },
+}
+
+/// `commandExecution` fields.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CommandExecution {
+    /// Item id.
+    pub id: String,
+    /// The command line.
+    pub command: String,
+    /// Working directory.
+    pub cwd: Option<String>,
+    /// `inProgress`, `completed`, `failed`, `declined`.
+    pub status: String,
+    /// Combined output, on completion.
+    pub aggregated_output: Option<String>,
+    /// Exit code, on completion.
+    pub exit_code: Option<i32>,
+    /// Parsed actions (`read`, `listFiles`, `search`, `unknown`).
+    pub command_actions: Vec<Value>,
+}
+
+/// `fileChange` fields.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileChange {
+    /// Item id.
+    pub id: String,
+    /// The changes.
+    pub changes: Vec<FileUpdateChange>,
+    /// `inProgress`, `completed`, `failed`, `declined`.
+    pub status: String,
+}
+
+/// `FileUpdateChange`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FileUpdateChange {
+    /// The file.
+    pub path: String,
+    /// `{type: add | delete | update, move_path?}`.
+    pub kind: Value,
+    /// The unified diff.
+    pub diff: String,
+}
+
+impl FileUpdateChange {
+    /// `add`, `delete`, `update` or whatever Codex sent.
+    pub fn kind_tag(&self) -> &str {
+        self.kind.get("type").and_then(Value::as_str).unwrap_or("")
+    }
+
+    /// The destination of a move.
+    pub fn move_path(&self) -> Option<&str> {
+        self.kind.get("move_path").and_then(Value::as_str)
+    }
+}
+
+/// `mcpToolCall` fields.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct McpToolCall {
+    /// Item id.
+    pub id: String,
+    /// The MCP server.
+    pub server: String,
+    /// The tool.
+    pub tool: String,
+    /// The arguments.
+    pub arguments: Value,
+    /// `inProgress`, `completed`, `failed`.
+    pub status: String,
+    /// The result (`{content: [...]}`).
+    pub result: Option<Value>,
+    /// The error (`{message}`).
+    pub error: Option<Value>,
+}
+
+fn str_field(v: &Value, k: &str) -> String {
+    v.get(k).and_then(Value::as_str).unwrap_or("").to_owned()
+}
+
+fn str_list(v: &Value, k: &str) -> Vec<String> {
+    v.get(k)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl ThreadItem {
+    /// Reads an item from its JSON. `None` when it is not an object with
+    /// an `id`.
+    pub fn from_value(v: Value) -> Option<Self> {
+        let id = v.get("id").and_then(Value::as_str)?.to_owned();
+        let kind = str_field(&v, "type");
+        Some(match kind.as_str() {
+            "userMessage" => Self::UserMessage { id },
+            "agentMessage" => Self::AgentMessage {
+                id,
+                text: str_field(&v, "text"),
+            },
+            "plan" => Self::Plan {
+                id,
+                text: str_field(&v, "text"),
+            },
+            "reasoning" => Self::Reasoning {
+                id,
+                summary: str_list(&v, "summary"),
+                content: str_list(&v, "content"),
+            },
+            "commandExecution" => match serde_json::from_value(v.clone()) {
+                Ok(c) => Self::CommandExecution(c),
+                Err(_) => Self::Unknown { id, kind, raw: v },
+            },
+            "fileChange" => match serde_json::from_value(v.clone()) {
+                Ok(c) => Self::FileChange(c),
+                Err(_) => Self::Unknown { id, kind, raw: v },
+            },
+            "mcpToolCall" => match serde_json::from_value(v.clone()) {
+                Ok(c) => Self::McpToolCall(c),
+                Err(_) => Self::Unknown { id, kind, raw: v },
+            },
+            "webSearch" => Self::WebSearch {
+                id,
+                query: str_field(&v, "query"),
+            },
+            "imageView" => Self::ImageView {
+                id,
+                path: str_field(&v, "path"),
+            },
+            "contextCompaction" => Self::ContextCompaction { id },
+            "enteredReviewMode" | "exitedReviewMode" => Self::ReviewMode {
+                id,
+                entered: kind == "enteredReviewMode",
+                review: str_field(&v, "review"),
+            },
+            "hookPrompt" | "functionCallOutput" => Self::Hidden { id },
+            _ => Self::Unknown { id, kind, raw: v },
+        })
+    }
+
+    /// The item's id.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::UserMessage { id }
+            | Self::AgentMessage { id, .. }
+            | Self::Plan { id, .. }
+            | Self::Reasoning { id, .. }
+            | Self::WebSearch { id, .. }
+            | Self::ImageView { id, .. }
+            | Self::ContextCompaction { id }
+            | Self::ReviewMode { id, .. }
+            | Self::Hidden { id }
+            | Self::Unknown { id, .. } => id,
+            Self::CommandExecution(c) => &c.id,
+            Self::FileChange(c) => &c.id,
+            Self::McpToolCall(c) => &c.id,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn reads_known_and_unknown_items() {
+        let c = ThreadItem::from_value(json!({
+            "type": "commandExecution", "id": "c1", "command": "ls", "cwd": "/w",
+            "status": "inProgress", "commandActions": [], "newField": 1
+        }));
+        assert!(matches!(c, Some(ThreadItem::CommandExecution(ref x)) if x.command == "ls"));
+        let u = ThreadItem::from_value(json!({"type": "hologram", "id": "h"}));
+        assert!(matches!(u, Some(ThreadItem::Unknown { ref kind, .. }) if kind == "hologram"));
+        assert_eq!(ThreadItem::from_value(json!({"type": "x"})), None);
+    }
+}

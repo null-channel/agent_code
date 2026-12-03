@@ -1,0 +1,4 @@
+codex-cli 0.173.0
+generated with: codex app-server generate-json-schema --out <dir>   (stable API, no --experimental)
+vendored file: codex_app_server_protocol.schemas.json (the bundle; the per-type files were not kept)
+generated on: 2026-12-02

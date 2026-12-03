@@ -1,0 +1,17 @@
+{"comment": "HAND-WRITTEN, NOT recorded. What a newer Codex might send: notifications, item types, fields and a server request this version does not know, plus messages for another thread and for unknown items. The driver must ignore or tolerate all of it and finish the turn normally."}
+{"send": {"method": "thread/realtime/sdp", "params": {"threadId": "$THREAD", "sdp": "v=0"}}}
+{"send": {"method": "some/futureNotification", "params": {"anything": [1, 2, 3]}, "emittedAtMs": 1}}
+{"send": {"method": "hook/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "run": {}}}}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 1, "item": {"type": "hologram", "id": "holo-1", "status": "inProgress", "shimmer": true}}}}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 2, "item": {"type": "hologram", "id": "holo-1", "status": "completed", "shimmer": false}}}}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 3, "item": {"type": "userMessage", "id": "user-1", "content": [{"type": "text", "text": "hi"}]}}}}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 3, "item": {"type": "userMessage", "id": "user-1", "content": [{"type": "text", "text": "hi"}]}}}}
+{"send": {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "never-started", "delta": "lost"}}}
+{"send": {"method": "item/started", "params": {"threadId": "other-thread", "turnId": "other-turn", "startedAtMs": 4, "item": {"type": "agentMessage", "id": "foreign", "text": ""}}}}
+{"send": {"method": "turn/completed", "params": {"threadId": "other-thread", "turn": {"id": "other-turn", "items": [], "status": "completed"}}}}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 5, "item": {"type": "agentMessage", "id": "msg-1", "text": "", "brandNewField": {"nested": true}}}}}
+{"send": {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "msg-1", "delta": "Still here.", "extra": 1}}}
+{"request": {"method": "item/tool/call", "params": {"threadId": "$THREAD", "turnId": "$TURN", "callId": "dyn-1", "tool": "lookup", "arguments": {}}}}
+{"request": {"method": "future/serverRequest", "params": {"what": "ever"}}}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 6, "item": {"type": "agentMessage", "id": "msg-1", "text": "Still here.", "phase": "final_answer"}}}}
+{"send": {"method": "thread/tokenUsage/updated", "params": {"threadId": "other-thread", "turnId": "other-turn", "tokenUsage": {"total": {"inputTokens": 999999, "cachedInputTokens": 0, "outputTokens": 999999, "reasoningOutputTokens": 0, "totalTokens": 1999998}, "last": {"inputTokens": 1, "cachedInputTokens": 0, "outputTokens": 1, "reasoningOutputTokens": 0, "totalTokens": 2}}}}}

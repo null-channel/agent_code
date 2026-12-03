@@ -1,0 +1,4 @@
+{"comment": "HAND-WRITTEN, NOT recorded. A turn that fails: a retried error, a final error, then turn/completed with status failed."}
+{"send": {"method": "error", "params": {"threadId": "$THREAD", "turnId": "$TURN", "willRetry": true, "error": {"message": "Reconnecting... 1/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": 502}}}}}}
+{"send": {"method": "error", "params": {"threadId": "$THREAD", "turnId": "$TURN", "willRetry": false, "error": {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"}}}}
+{"complete": {"status": "failed", "error": {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null}}}

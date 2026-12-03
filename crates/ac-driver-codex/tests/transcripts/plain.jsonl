@@ -1,0 +1,6 @@
+{"comment": "HAND-WRITTEN from the Codex CLI 0.173.0 app-server schema and docs; NOT recorded from a real Codex. A turn that answers with one streamed message and reports usage."}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 1764700000000, "item": {"type": "agentMessage", "id": "msg-1", "text": "", "phase": null}}}}
+{"send": {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "msg-1", "delta": "Hello"}}}
+{"send": {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "msg-1", "delta": " there."}}}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 1764700000500, "item": {"type": "agentMessage", "id": "msg-1", "text": "Hello there."}}}}
+{"usage": {"input": 1000, "cached": 200, "output": 50, "reasoning": 10}}
