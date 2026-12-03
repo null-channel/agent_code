@@ -1,0 +1,28 @@
+-- Runs the agentcode.nvim test suite in headless Neovim:
+--   nvim --headless -u NONE -l clients/nvim/tests/run.lua [filter]
+-- `filter` keeps only tests whose name or file contains it.
+-- Exits 1 when any test fails.
+
+local tests_dir = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h")
+local plugin_dir = vim.fn.fnamemodify(tests_dir, ":h")
+vim.opt.runtimepath:prepend(plugin_dir)
+package.path = tests_dir .. "/?.lua;" .. package.path
+
+vim.o.swapfile = false
+vim.o.shadafile = "NONE"
+-- Leave 'columns' and 'lines' alone: changing them without a UI trips an
+-- assertion in Neovim's grid code (seen on 0.12.6 debug builds).
+
+vim.cmd.runtime("plugin/agentcode.lua")
+
+local t = require("helpers")
+
+local files = vim.fn.glob(tests_dir .. "/*_spec.lua", false, true)
+table.sort(files)
+for _, file in ipairs(files) do
+  t.current_file = vim.fn.fnamemodify(file, ":t")
+  dofile(file)
+end
+
+local failures = t.run(arg[1])
+os.exit(failures > 0 and 1 or 0)

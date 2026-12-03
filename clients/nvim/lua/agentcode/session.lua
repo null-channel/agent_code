@@ -1,0 +1,288 @@
+-- One session as the plugin holds it: the reducer, the subscription and the
+-- calls that act on the session (send, interrupt, respond, page back).
+--
+-- Listeners (`session:on(name, fn)`):
+--   "change"          the state changed; the UI redraws on its own timer
+--   "request_opened"  fn(request): a live request.opened event
+--   "gone"            the server does not know the session (any more)
+--   <event type>      fn(payload) for every applied event, for example
+--                     "turn.completed" with the turn; the payload is the
+--                     event's turn, item or request when it has one,
+--                     otherwise its data
+
+local client = require("agentcode.client")
+local state_mod = require("agentcode.state")
+
+local M = {}
+
+local NOT_FOUND = -32003
+
+---@class agentcode.Session
+---@field id string
+---@field state agentcode.State
+---@field listeners table<string, function[]>
+---@field subscribing boolean
+---@field resubscribe_after boolean
+---@field answering table<string, boolean> requests answered here, awaiting the server
+local Session = {}
+Session.__index = Session
+M.Session = Session
+
+local function notify(msg, level)
+  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+end
+
+local counter = 0
+--- A fresh idempotency key.
+---@return string
+function M.idempotency_key()
+  counter = counter + 1
+  local uv = vim.uv or vim.loop
+  return string.format(
+    "nvim-%x-%x-%d-%d",
+    uv.hrtime(),
+    uv.os_getpid(),
+    counter,
+    math.random(1, 1e9)
+  )
+end
+
+--- A session object, registered with the connection so it gets events.
+--- Call :subscribe() to load it.
+---@param id string
+---@return agentcode.Session
+function M.new(id)
+  local self = setmetatable({
+    id = id,
+    state = state_mod.new(id),
+    listeners = {},
+    subscribing = false,
+    resubscribe_after = false,
+    answering = {},
+  }, Session)
+  client.register(self)
+  return self
+end
+
+--- Adds a listener; returns a function that removes it.
+---@param name string
+---@param fn function
+---@return fun()
+function Session:on(name, fn)
+  local list = self.listeners[name] or {}
+  self.listeners[name] = list
+  list[#list + 1] = fn
+  return function()
+    for i, f in ipairs(list) do
+      if f == fn then
+        table.remove(list, i)
+        return
+      end
+    end
+  end
+end
+
+function Session:emit(name, ...)
+  for _, fn in ipairs(self.listeners[name] or {}) do
+    local ok, err = pcall(fn, ...)
+    if not ok then
+      notify(tostring(err), vim.log.levels.ERROR)
+    end
+  end
+end
+
+--- Subscribes (or resubscribes with the last seq seen). `opts.full` asks for
+--- a snapshot. `cb(err)` runs once the result is applied.
+---@param opts {full: boolean|nil}|nil
+---@param cb fun(err: table|nil)|nil
+function Session:subscribe(opts, cb)
+  opts = opts or {}
+  cb = cb or function() end
+  if self.subscribing then
+    self.resubscribe_after = true
+    cb(nil)
+    return
+  end
+  self.subscribing = true
+  local params = { session_id = self.id }
+  if not opts.full and self.state.cursor ~= nil then
+    params.after_seq = self.state.cursor
+  end
+  client.call("session/subscribe", params, function(err, result)
+    self.subscribing = false
+    if err then
+      if err.code == NOT_FOUND then
+        notify("the server does not know session " .. self.id, vim.log.levels.WARN)
+        self:emit("gone")
+      else
+        notify(
+          "could not subscribe to " .. self.id .. ": " .. tostring(err.message),
+          vim.log.levels.WARN
+        )
+      end
+      cb(err)
+      return
+    end
+    local r = self.state:apply_subscribe(result)
+    self:emit("change")
+    if r == "resync" then
+      self:subscribe()
+    elseif r == "resync_full" or r == "not_synced" then
+      self:subscribe({ full = true })
+    elseif self.resubscribe_after then
+      self.resubscribe_after = false
+      if self.state.sync ~= "synced" then
+        self:subscribe()
+      end
+    end
+    cb(nil)
+  end, { timeout_ms = 120000 })
+end
+
+--- Resubscribes with the last seq seen, after a reconnect or a lost sync.
+function Session:resubscribe()
+  self:subscribe()
+end
+
+local function payload(ev)
+  local d = ev.data
+  if type(d) ~= "table" then
+    return d
+  end
+  return d.turn or d.item or d.request or d
+end
+
+--- Applies an event from the session feed.
+---@param ev table
+function Session:on_event(ev)
+  local r = self.state:apply_event(ev)
+  if r == "resync" then
+    self:emit("change")
+    self:resubscribe()
+    return
+  end
+  if r == "changed" then
+    if ev.type == "request.opened" then
+      self:emit("request_opened", ev.data.request)
+    elseif ev.type == "request.resolved" and ev.data.request then
+      self.answering[ev.data.request.id] = nil
+    end
+    self:emit(ev.type, payload(ev))
+  end
+  if r == "changed" or r == "skipped" then
+    self:emit("change")
+  end
+end
+
+---@return table|nil
+function Session:info()
+  return self.state.session
+end
+
+---@return table
+function Session:capabilities()
+  return self.state:capabilities()
+end
+
+--- Sends a prompt: content blocks (or plain text). Starts a turn, or adds
+--- to the running turn when the session can be steered.
+---@param input table[]|string
+---@param cb fun(err: table|nil, result: table|nil)|nil
+function Session:send(input, cb)
+  cb = cb
+    or function(err)
+      if err then
+        notify("could not send: " .. tostring(err.message), vim.log.levels.ERROR)
+      end
+    end
+  if type(input) == "string" then
+    input = { { type = "text", text = input } }
+  end
+  local method = "turn/start"
+  if self.state:running_turn() then
+    if self:capabilities().steer then
+      method = "turn/steer"
+    else
+      cb({
+        code = -32004,
+        message = "a turn is running; stop it first (this agent cannot take input mid-turn)",
+      })
+      return
+    end
+  end
+  client.call(method, {
+    session_id = self.id,
+    input = input,
+    idempotency_key = M.idempotency_key(),
+  }, cb)
+end
+
+--- Asks the agent to stop the running turn.
+---@param cb fun(err: table|nil, result: table|nil)|nil
+function Session:interrupt(cb)
+  client.call("turn/interrupt", { session_id = self.id }, cb)
+end
+
+--- Answers a request. The reply and the request.resolved event may arrive in
+--- either order; both update the request.
+---@param request_id string
+---@param resolution table
+---@param cb fun(err: table|nil, result: table|nil)|nil
+function Session:respond(request_id, resolution, cb)
+  self.answering[request_id] = true
+  self:emit("change")
+  client.call("request/respond", {
+    session_id = self.id,
+    request_id = request_id,
+    resolution = resolution,
+    idempotency_key = M.idempotency_key(),
+  }, function(err, result)
+    self.answering[request_id] = nil
+    if err then
+      notify("could not answer the request: " .. tostring(err.message), vim.log.levels.WARN)
+    elseif type(result) == "table" and type(result.request) == "table" then
+      local held = self.state:request(request_id)
+      if held and held.status == "open" then
+        self.state:upsert_request(result.request)
+      end
+    end
+    self:emit("change")
+    if cb then
+      cb(err, result)
+    end
+  end)
+end
+
+--- Loads the next page of older items, when there is one.
+---@param limit integer|nil
+---@param cb fun(err: table|nil)|nil
+function Session:load_older(limit, cb)
+  local params = self.state:older_page_params(limit)
+  if not params then
+    if cb then
+      cb(nil)
+    end
+    return
+  end
+  client.call("session/items", params, function(err, result)
+    if not err and type(result) == "table" then
+      self.state:apply_page(result)
+      self:emit("change")
+    elseif err then
+      notify("could not load older items: " .. tostring(err.message), vim.log.levels.WARN)
+    end
+    if cb then
+      cb(err)
+    end
+  end)
+end
+
+--- Stops receiving events for the session.
+function Session:unsubscribe()
+  client.unregister(self.id)
+  if client.state == "ready" then
+    client.call("session/unsubscribe", { session_id = self.id }, function() end)
+  end
+end
+
+return M
