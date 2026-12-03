@@ -2,6 +2,37 @@
 
 Date: 2026-12-03. Three independent, read-only reviews of the merged tree, one per area. Each finding has a concrete scenario; "confirmed" means the reviewer demonstrated it, "by reading" means it follows from the code. Fixes are tracked in the commits that follow this file.
 
+## Resolution
+
+Every finding was fixed on its own branch, and each branch was then attacked
+by an independent verifier who re-ran the original scenario and variations of
+it, and fixed what was still open. The web branch was verified twice. All
+seven branches are merged.
+
+| Finding | State | What remains |
+|---------|-------|--------------|
+| SEC-A-1 disk growth before authentication | closed | |
+| SEC-A-2 unauthenticated peers holding every slot | closed | On loopback only, a local process opening connections faster than a client completes its handshake could still evict it; not achieved at about 10,000 connections a second. |
+| SEC-A-3 large frames before authentication | closed | |
+| SEC-A-4 pairing blocked for everyone | partly | All loopback peers share one bucket, so another user on the same machine can keep pairing blocked. Remote sources are unaffected, and `agentcode token create` over the Unix socket still works. |
+| SEC-A-5 pin ignored on `ws://` | closed | |
+| SEC-A-6 data files readable by others | closed | |
+| SEC-B-1 writes into the git directory, and git running planted code | closed | Two narrow races that need write access to `.git` already. |
+| SEC-B-2 allow rules stretched to any command | closed | A prefix allow on a general-purpose program still lets that program do what it does: `cat*` reads any file, `find*` and `xargs*` can run what follows. The rule documentation says so. |
+| SEC-B-3 deny rules sidestepped | closed as a guard rail | A deny sees programs named on the command line. An interpreter (`python -c`) can still start a denied program. Documented: a deny on execute is not a sandbox. |
+| SEC-B-4 search revealing denied files | closed | |
+| SEC-B-5 fetch rules and internal addresses | closed | DNS rebinding through a configured proxy was not tested. |
+| SEC-B-6 subagent dropping the caller's denies | closed | |
+| SEC-B-7 reading git configuration unasked | closed | |
+| SEC-C-1 Ex command injection in Neovim | closed | |
+| SEC-C-2 approvals showing one line of a command | closed in Neovim, the web UI, `agentcode run` and the Claude driver | In Neovim a single value longer than 2,000 lines is cut, and the card says so. Question cards keep normal right-to-left layout so such questions stay readable. |
+| SEC-C-3 escape sequences in terminal output | closed | |
+| SEC-C-4 newline faking a choice list | closed | |
+
+Not yet reviewed: the desktop shell, the native agent loop end to end against
+a real model provider, and anything on macOS (case-insensitive file systems
+matter for the protected-directory checks).
+
 ## SEC-A: network, authentication and authorisation
 
 ### SEC-A-1 (high, confirmed): Unauthenticated peers can fill the disk through idempotency records written by auth/pair/redeem
