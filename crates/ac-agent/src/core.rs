@@ -17,9 +17,10 @@ use ac_tools::ToolRegistry;
 use ac_tools::mcp::{McpClient, McpSettings};
 use tokio::sync::oneshot;
 
+use crate::journal::{SessionLog, SessionStore};
 use crate::rules::{Layer, Rule, RuleSet, defaults};
 use crate::settings::{AgentDefinition, NativeSettings};
-use crate::store::{RuleStore, SessionRecord, SessionStore};
+use crate::store::{Entry, RuleStore, SessionRecord};
 
 /// How long listing a provider's models may take.
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -72,10 +73,10 @@ impl DriverInner {
             .get_or_init(|| async {
                 let names: Vec<String> = self.registry.names().map(str::to_owned).collect();
                 let lists = futures::future::join_all(names.iter().map(|name| async move {
-                    let Ok(r) = self.registry.resolve(&format!("{name}/-")) else {
+                    let Some(provider) = self.registry.provider(name) else {
                         return Vec::new();
                     };
-                    match tokio::time::timeout(LIST_TIMEOUT, r.provider.models()).await {
+                    match tokio::time::timeout(LIST_TIMEOUT, provider.models()).await {
                         Ok(Ok(models)) => models
                             .into_iter()
                             .map(|m| ModelEntry {
@@ -149,6 +150,16 @@ pub(crate) struct Pending {
     pub options: Option<Vec<String>>,
 }
 
+/// Steering input waiting for the running turn.
+#[derive(Debug, Default)]
+pub(crate) struct Steer {
+    pub blocks: Vec<ac_llm::ContentBlock>,
+    /// Set when the turn has decided to complete: steering is refused from
+    /// then until the next turn starts, so none is accepted for a turn that
+    /// will not read it.
+    pub closed: bool,
+}
+
 /// One session's state, shared with its running turn.
 pub(crate) struct Core {
     pub driver: Arc<DriverInner>,
@@ -165,9 +176,12 @@ pub(crate) struct Core {
     pub subagents: Vec<AgentDefinition>,
     pub session_rules: Mutex<Vec<Rule>>,
     pub record: Mutex<SessionRecord>,
-    pub write_lock: tokio::sync::Mutex<()>,
+    /// The session's log, locked for this open; `None` once closed. Held
+    /// while a change is applied and written, so the record and the file
+    /// see changes in one order.
+    pub log: tokio::sync::Mutex<Option<SessionLog>>,
     pub pending: Mutex<HashMap<String, Pending>>,
-    pub steer: Mutex<Vec<ac_llm::ContentBlock>>,
+    pub steer: Mutex<Steer>,
     pub caps: Mutex<Capabilities>,
 }
 
@@ -190,14 +204,27 @@ impl Core {
         self.config().permission_mode.unwrap_or_default()
     }
 
-    /// Writes the session record. Failures are logged: the conversation
-    /// goes on in memory.
-    pub async fn save(&self) {
-        let _guard = self.write_lock.lock().await;
-        let record = lock(&self.record).clone();
-        if let Err(e) = self.driver.sessions.save(&record).await {
-            tracing::error!(session = %record.id, "saving the session failed: {e}");
+    /// Applies changes to the session record and appends them to its log.
+    /// Write failures are logged: the conversation goes on in memory.
+    pub async fn commit(&self, entries: Vec<Entry>) {
+        let mut log = self.log.lock().await;
+        let id = {
+            let mut rec = lock(&self.record);
+            for e in &entries {
+                rec.apply(e);
+            }
+            rec.id.clone()
+        };
+        if let Some(l) = log.as_mut()
+            && let Err(e) = l.append(&entries).await
+        {
+            tracing::error!(session = %id, "saving the session failed: {e}");
         }
+    }
+
+    /// Closes the log, releasing the session for another open.
+    pub async fn close_log(&self) {
+        self.log.lock().await.take();
     }
 
     /// The rules for a loop running in `mode` with the agent rules given.

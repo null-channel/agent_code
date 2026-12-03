@@ -4,24 +4,36 @@
 //! count the provider reported for the previous request plus a rough count
 //! (four characters a token, a flat amount per image) of what was appended
 //! since, or a rough count of everything when there is no report yet. When
-//! it exceeds the budget, the oldest turns are summarised by the model and
-//! the conversation continues from a new history: one user message holding
-//! the summary, then the most recent turns verbatim (cut only at the start
-//! of a user turn, so tool calls and their results stay together). The old
-//! history is never edited; for a session it stays on disk as an earlier
-//! generation, which rewind and fork still use. A `compaction` notice tells
-//! the person.
+//! it exceeds the budget, the older part of the conversation is summarised
+//! by the model and the conversation continues from a new history: one user
+//! message holding the summary, then the most recent messages verbatim.
+//!
+//! The cut (see `cut`) prefers the start of a user turn, keeping the last
+//! `keep_recent_turns` turns. When those do not fit half the budget, or the
+//! conversation is one long turn of tool calls, it cuts inside the turn at
+//! an assistant message whose earlier tool calls all have their results;
+//! the summary message then restates the turn's own request, so its intent
+//! survives, and the same turn goes on. Whole messages are kept or
+//! summarised, so reasoning a provider must see unchanged is never edited.
+//!
+//! The old history is never edited; for a session it stays on disk as an
+//! earlier generation, which rewind and fork still use. A `compaction`
+//! notice tells the person.
 //!
 //! The budget is `limits.context_tokens` when set, otherwise 90% of the
 //! model's context window less the output reserve. With neither known, the
-//! loop does not compact.
+//! loop compacts only when the provider says the request was too long.
 
 use ac_llm::{ContentBlock, Message, ToolResultContent};
 use ac_protocol::model::{NoticeCode, NoticeLevel};
 use futures::StreamExt as _;
 
 use crate::agent_loop::{Loop, message_text};
+use crate::cut;
 use crate::toolset::ToolSet;
+
+/// The most characters of the turn's request restated after a summary.
+const TASK_CHARS: usize = 8000;
 
 /// Tokens counted for one image.
 const IMAGE_TOKENS: u64 = 1600;
@@ -29,8 +41,9 @@ const IMAGE_TOKENS: u64 = 1600;
 const SUMMARY_PROMPT: &str = "The conversation above is getting too long for the context \
 window and will be replaced by a summary. Write that summary now, for yourself to continue \
 from: the task and the person's requests, decisions made, files read and changed, commands \
-run and their results, what is done, what is left, and anything else you will need. Be \
-specific (paths, names, numbers). Do not call any tools; answer with the summary only.";
+run and their results, what is done, what is left, and anything else you will need. If a \
+task is in progress, say exactly where it stands and what the next step is. Be specific \
+(paths, names, numbers). Do not call any tools; answer with the summary only.";
 
 fn block_tokens(b: &ContentBlock) -> u64 {
     let chars = match b {
@@ -69,17 +82,20 @@ impl Loop {
         ctx.map(|c| c.saturating_sub(reserve) * 9 / 10)
     }
 
+    /// A rough token count of the system prompt and the tool list.
+    fn overhead(&self, tools: &ToolSet) -> u64 {
+        let tools_chars: usize = tools
+            .definitions()
+            .iter()
+            .map(|t| t.name.len() + t.description.len() + t.input_schema.to_string().len())
+            .sum();
+        ((self.system.len() + tools_chars) as u64).div_ceil(4)
+    }
+
     fn estimate_request(&self, history: &[Message], tools: &ToolSet) -> u64 {
         match self.last_size {
             Some((len, tokens)) if len <= history.len() => tokens + estimate(&history[len..]),
-            _ => {
-                let tools_chars: usize = tools
-                    .definitions()
-                    .iter()
-                    .map(|t| t.name.len() + t.description.len() + t.input_schema.to_string().len())
-                    .sum();
-                estimate(history) + ((self.system.len() + tools_chars) as u64).div_ceil(4)
-            }
+            _ => estimate(history) + self.overhead(tools),
         }
     }
 
@@ -88,36 +104,44 @@ impl Loop {
     pub(crate) async fn maybe_compact(&mut self, tools: &ToolSet) {
         let history = self.history();
         let forced = std::mem::take(&mut self.force_compact);
+        let budget = self.budget().await;
         if !forced {
-            let Some(budget) = self.budget().await else {
+            let Some(budget) = budget else {
                 return;
             };
             if self.estimate_request(&history, tools) <= budget {
                 return;
             }
         }
-        let starts: Vec<usize> = history
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| Self::is_user_turn_start(m))
-            .map(|(i, _)| i)
-            .collect();
-        let keep = self.core.settings.limits.keep_recent_turns.max(1);
-        let split = if starts.len() > keep {
-            starts[starts.len() - keep]
-        } else {
-            match starts.last() {
-                Some(&s) if s > 0 => s,
-                _ => return,
-            }
+        // The kept messages get half of what the system prompt and tools
+        // leave of the budget (and at most half the history, so a forced
+        // compaction always makes room); the rest is for the summary and
+        // what comes next.
+        let room = budget.map_or(u64::MAX, |b| b.saturating_sub(self.overhead(tools)));
+        let tail_budget = room.min(estimate(&history)) / 2;
+        let keep = self.core.settings.limits.keep_recent_turns;
+        let Some(cut) = cut::choose(&history, keep, tail_budget) else {
+            return;
         };
+        let split = cut.index;
         let Some(summary) = self.summarise(&history[..split], tools).await else {
             return;
         };
-        let mut new_history = vec![Message::user_text(format!(
+        let mut text = format!(
             "<summary>\nThe earlier part of this conversation was replaced by this summary:\n\n\
              {summary}\n</summary>"
-        ))];
+        );
+        if cut.inside_turn
+            && let Some(task) = &self.task
+        {
+            text.push_str(&format!(
+                "\n\n<current-request>\nThe request for the task in progress, as it was \
+                 written:\n\n{}\n</current-request>\n\nContinue that task from where the summary \
+                 and the messages below leave off.",
+                clip(task, TASK_CHARS)
+            ));
+        }
+        let mut new_history = vec![Message::user_text(text)];
         new_history.extend_from_slice(&history[split..]);
         let before = history.len();
         self.replace_history(new_history).await;
@@ -163,9 +187,23 @@ impl Loop {
     }
 }
 
+/// At most `max` characters of `text`, marked when cut.
+fn clip(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        None => text.to_owned(),
+        Some((at, _)) => format!("{}\n[... the rest was cut ...]", &text[..at]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clips_on_char_boundaries() {
+        assert_eq!(clip("héllo", 10), "héllo");
+        assert!(clip("héllo", 2).starts_with("hé\n["));
+    }
 
     #[test]
     fn estimates_roughly() {

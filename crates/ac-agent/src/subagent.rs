@@ -114,6 +114,7 @@ impl Loop {
             depth,
             plan_item: tokio::sync::Mutex::new(None),
             force_compact: false,
+            task: Some(input.prompt.clone()),
             last_size: None,
         };
         let end = run_boxed(&mut child).await;
