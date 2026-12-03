@@ -52,9 +52,14 @@ fn stage_and_rewrite_within_one_second(r: &TestRepo) {
         r.write(FILE, NEW);
         let edited = std::fs::metadata(r.path(FILE)).unwrap();
         let second = staged.mtime();
-        let same_second = [staged.ctime(), index.mtime(), edited.mtime(), edited.ctime()]
-            .iter()
-            .all(|s| *s == second);
+        let same_second = [
+            staged.ctime(),
+            index.mtime(),
+            edited.mtime(),
+            edited.ctime(),
+        ]
+        .iter()
+        .all(|s| *s == second);
         if same_second && staged.ino() == edited.ino() && staged.len() == edited.len() {
             // Let that second pass: only then does the index look trustworthy.
             sleep_to_next_second();
@@ -96,10 +101,7 @@ async fn a_same_size_edit_in_the_same_second_is_never_missed() {
     assert_eq!(r.git(&["show", &format!("{}:{FILE}", after.id)]), NEW);
 
     // Revert sees the difference too, and puts the old content back.
-    let out = ws
-        .revert(&s, Point::Before(t.clone()), None)
-        .await
-        .unwrap();
+    let out = ws.revert(&s, Point::Before(t.clone()), None).await.unwrap();
     assert_eq!(out.files, [FILE]);
     assert_eq!(r.read(FILE), OLD.as_bytes());
     assert!(ws.matches_checkpoint(&s, Point::Before(t)).await.unwrap());

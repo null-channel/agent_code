@@ -169,6 +169,27 @@ impl Workspace {
         self.with_repo(move |r| r.delete_session(&s)).await
     }
 
+    /// Makes the checkpoints `ids` (commit ids, as in `Turn.checkpoint`) of
+    /// session `from` belong to session `to` as well, for a fork whose copied
+    /// turns name them: `to` gets its own hidden ref for each, so they live
+    /// as long as either session, and [`Workspace::delete_checkpoints`] of
+    /// one never removes a commit the other still holds. `to` reaches them
+    /// by id ([`Point::Checkpoint`]). When `from`'s `start` is among them
+    /// and `to` has none yet, it also becomes `to`'s `start`. An id that is
+    /// not a checkpoint `from` holds is
+    /// [`WorkspaceError::CheckpointNotFound`], and then nothing is shared.
+    /// Sharing again is harmless. Returns the new refs.
+    pub async fn share_checkpoints(
+        &self,
+        from: &SessionId,
+        to: &SessionId,
+        ids: Vec<String>,
+    ) -> Result<Vec<Checkpoint>> {
+        let (from, to) = (from.clone(), to.clone());
+        self.with_repo(move |r| r.share_checkpoints(&from, &to, &ids))
+            .await
+    }
+
     // ---- diffs -------------------------------------------------------
 
     /// Per-file diffs from `from` to `to`, optionally only under `paths`
@@ -312,8 +333,32 @@ impl Workspace {
         request: WorktreeRequest,
     ) -> Result<WorktreeWorkspace> {
         let dir = data_dir.into();
-        self.with_repo(move |r| worktree::create(r, &dir, &request))
+        self.with_repo(move |r| worktree::create(r, &dir, &request, None))
             .await
+    }
+
+    /// Like [`Workspace::create_worktree`], but the worktree's files start
+    /// as the state at `at` (a checkpoint of `session`, or any checkpoint by
+    /// id; `Point::Now` is the working tree as it is) instead of the base
+    /// commit's. For a fork of a worktree session: the new worktree starts
+    /// from the files of the turn it forks at. The new branch still points
+    /// at the base commit and its index matches it, so the files that differ
+    /// show as uncommitted changes and untracked files. When the files cannot
+    /// be written the worktree and branch are removed again.
+    pub async fn create_worktree_at(
+        &self,
+        data_dir: impl Into<PathBuf>,
+        request: WorktreeRequest,
+        session: &SessionId,
+        at: Point,
+    ) -> Result<WorktreeWorkspace> {
+        let dir = data_dir.into();
+        let s = session.clone();
+        self.with_repo(move |r| {
+            let tree = r.tree_of(&s, &at)?;
+            worktree::create(r, &dir, &request, Some(&tree))
+        })
+        .await
     }
 
     /// Every worktree of the repository, the main one first.

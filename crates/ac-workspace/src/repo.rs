@@ -122,6 +122,13 @@ pub(crate) fn turn_ref(session: &SessionId, turn: &TurnId, side: &str) -> Result
     ))
 }
 
+/// The ref by which a session holds a checkpoint another session took (or
+/// shared with it): `refs/agentcode/checkpoints/<session>/shared/<commit>`.
+/// `commit` is a full commit id.
+pub(crate) fn shared_ref(session: &SessionId, commit: &str) -> Result<String> {
+    Ok(format!("{}shared/{commit}", session_ref_dir(session)?))
+}
+
 /// `refs/agentcode/checkpoints/<session>/safety/`
 pub(crate) fn safety_ref_dir(session: &SessionId) -> Result<String> {
     Ok(format!("{}safety/", session_ref_dir(session)?))

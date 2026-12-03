@@ -134,7 +134,7 @@ impl<'a> Repo<'a> {
     }
 
     /// Runs `update-ref --stdin` with reflogs off.
-    fn update_refs(&self, script: String) -> Result<()> {
+    pub(crate) fn update_refs(&self, script: String) -> Result<()> {
         self.top_cmd()
             .args(["-c", "core.logAllRefUpdates=false", "update-ref", "--stdin"])
             .stdin(script.into_bytes())
@@ -178,7 +178,7 @@ impl<'a> Repo<'a> {
         Ok(cp)
     }
 
-    fn ref_commit(&self, git_ref: &str) -> Result<Option<String>> {
+    pub(crate) fn ref_commit(&self, git_ref: &str) -> Result<Option<String>> {
         Ok(self
             .top_cmd()
             .args([

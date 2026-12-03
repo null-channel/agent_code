@@ -184,9 +184,9 @@ impl<'a> Repo<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::SystemTime;
     use crate::git::GitConfig;
     use crate::repo::{Discovery, discover};
+    use std::time::SystemTime;
 
     fn isolated(dir: &Path) -> GitConfig {
         let cfg = dir.join("gitconfig");

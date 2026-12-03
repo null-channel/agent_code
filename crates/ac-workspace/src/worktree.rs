@@ -84,10 +84,13 @@ fn check_name(name: &str) -> Result<()> {
     }
 }
 
+/// Creates the worktree. With `start`, a tree id, its files are then made
+/// that tree's instead of the base commit's (see [`start_files_at`]).
 pub(crate) fn create(
     repo: &Repo<'_>,
     data_dir: &Path,
     req: &WorktreeRequest,
+    start: Option<&str>,
 ) -> Result<WorktreeWorkspace> {
     check_name(&req.name)?;
     let branch = req
@@ -162,8 +165,11 @@ pub(crate) fn create(
         .arg(&path)
         .arg(&base_commit)
         .output()?;
-    if let Err(e) = mark_created_branch(repo, &path, &branch) {
-        // Without the record the branch would never be cleaned up; undo.
+    let set_up = mark_created_branch(repo, &path, &branch)
+        .and_then(|()| start.map_or(Ok(()), |tree| start_files_at(repo, &path, tree)));
+    if let Err(e) = set_up {
+        // Without the record the branch would never be cleaned up, and a
+        // worktree without the files asked for is not what was asked; undo.
         let _ = repo
             .top_cmd()
             .args(["worktree", "remove", "--force", "--force"])
@@ -180,6 +186,25 @@ pub(crate) fn create(
         branch,
         base_ref: base_name,
     })
+}
+
+/// Makes the files of the freshly created worktree at `path` those of
+/// `tree` (a checkpoint's): files are written, changed and removed as a
+/// checkout from the base commit to `tree` would, and the index is then put
+/// back to the base commit, so the worktree's branch and index are unchanged
+/// and the difference shows as uncommitted changes and untracked files, as
+/// in the working tree the checkpoint was taken from.
+fn start_files_at(repo: &Repo<'_>, path: &Path, tree: &str) -> Result<()> {
+    let git = || crate::git::Git::new(repo.git, path);
+    git()
+        .args(["read-tree", "-m", "-u", "HEAD", tree])
+        .output()?;
+    git().args(["read-tree", "HEAD"]).output()?;
+    // `read-tree` dropped the stat data; record it again so later commands
+    // need not hash every file. The exit status only reports that some files
+    // differ from the index, which they are meant to.
+    let _ = git().args(["update-index", "-q", "--refresh"]).output();
+    Ok(())
 }
 
 /// Records in the new worktree's administrative directory that this service
