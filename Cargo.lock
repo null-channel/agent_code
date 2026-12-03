@@ -134,6 +134,7 @@ dependencies = [
  "http",
  "hyper",
  "hyper-util",
+ "nix",
  "rcgen",
  "rustix",
  "rustls",

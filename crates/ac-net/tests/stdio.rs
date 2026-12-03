@@ -106,3 +106,103 @@ async fn reader_writer_pair_wraps_any_pipe() {
     )
     .await;
 }
+
+/// Whether `pid` is gone (or a zombie waiting to be reaped). Reads Linux's
+/// `/proc`; where there is none it always says yes.
+fn process_gone(pid: u32) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => stat
+            .rsplit_once(')')
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z')),
+        Err(_) => true,
+    }
+}
+
+/// Waits until `pidfile` holds a pid and returns it.
+async fn read_pid(pidfile: &std::path::Path) -> u32 {
+    for _ in 0..200 {
+        if let Ok(text) = std::fs::read_to_string(pidfile)
+            && let Ok(pid) = text.trim().parse()
+        {
+            return pid;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no pid written to {}", pidfile.display());
+}
+
+async fn assert_gone_soon(pid: u32) {
+    for _ in 0..300 {
+        if process_gone(pid) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("process {pid} is still running");
+}
+
+/// A background process that keeps stdout open does not keep the stream
+/// alive: the exit is reported promptly and the helper is stopped.
+#[tokio::test]
+async fn child_exit_ends_the_stream_while_a_helper_holds_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    let pidfile = dir.path().join("helper.pid");
+    let script = format!(
+        r#"sleep 60 & echo $! > '{}'; printf '{{"jsonrpc":"2.0","method":"bye"}}\n'; exit 3"#,
+        pidfile.display()
+    );
+    let mut conn = connect_command(sh(&script)).unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(next_ok(&mut conn).await.method(), Some("bye"));
+    match next(&mut conn).await {
+        Some(Err(RecvError::ChildExited(status))) => assert_eq!(status.code(), Some(3)),
+        other => panic!("expected ChildExited, got {other:?}"),
+    }
+    assert!(next(&mut conn).await.is_none());
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert_gone_soon(read_pid(&pidfile).await).await;
+}
+
+#[tokio::test]
+async fn clean_exit_with_a_helper_ends_the_stream() {
+    let mut conn = connect_command(sh("sleep 60 & exit 0")).unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(3), conn.recv())
+        .await
+        .expect("the stream did not end");
+    assert!(end.is_none(), "{end:?}");
+}
+
+/// Dropping the connection stops the child and everything in its group.
+#[tokio::test]
+async fn dropping_the_connection_stops_the_process_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let pidfile = dir.path().join("helper.pid");
+    let script = format!("sleep 60 & echo $! > '{}'; exec cat", pidfile.display());
+    let mut conn = connect_command(sh(&script)).unwrap();
+    // cat is running: an echo comes back.
+    conn.send(request(1, "echo")).await.unwrap();
+    assert_eq!(next_ok(&mut conn).await.method(), Some("echo"));
+    let helper = read_pid(&pidfile).await;
+    assert!(!process_gone(helper));
+    drop(conn);
+    assert_gone_soon(helper).await;
+}
+
+/// A child that ignores the end of its stdin is stopped after the close
+/// grace period, and the stream reports how it ended.
+#[tokio::test]
+async fn closing_stops_a_child_that_does_not_exit() {
+    let mut conn = connect_command(sh("exec sleep 60")).unwrap();
+    conn.close().await.unwrap();
+    let item = tokio::time::timeout(Duration::from_secs(15), conn.recv())
+        .await
+        .expect("the child was not stopped after close");
+    match item {
+        Some(Err(RecvError::ChildExited(status))) => assert!(!status.success()),
+        other => panic!("expected ChildExited, got {other:?}"),
+    }
+}

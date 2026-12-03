@@ -17,14 +17,14 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
-use super::Keepalive;
 use super::pump::{spawn_connection, ws_config};
+use super::{DEFAULT_SEND_TIMEOUT, Keepalive};
 use crate::connection::Connection;
 use crate::error::BindError;
 use crate::peer::{PeerInfo, TransportKind};
@@ -38,8 +38,12 @@ pub const WS_PATH: &str = "/ws";
 /// nothing else.
 pub const HEALTHZ_PATH: &str = "/healthz";
 
-/// Upgraded connections waiting for [`WsListener::accept`].
+/// Upgraded connections waiting for [`WsListener::accept`]. An upgrade
+/// that finds the queue full is refused with 503.
 const ACCEPT_QUEUE: usize = 32;
+
+/// The default for [`WsServerConfig::max_connections`].
+pub const DEFAULT_MAX_CONNECTIONS: usize = 256;
 
 /// The longest a client may take to finish the TLS handshake.
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -64,11 +68,22 @@ pub struct WsServerConfig {
     /// Serves every path other than `/ws` and `/healthz` (the web UI).
     /// `None` answers 404.
     pub fallback: Option<Router>,
+    /// The most TCP connections served at once, counting both plain HTTP
+    /// connections and upgraded WebSockets until they end. A connection
+    /// over the cap is closed as soon as it is accepted. Zero is raised to
+    /// one. Default [`DEFAULT_MAX_CONNECTIONS`].
+    pub max_connections: usize,
+    /// The longest one outgoing frame (a message, a ping or the Close
+    /// frame) may wait for the peer to take it, whether or not keepalive is
+    /// on. A peer that stops reading ends the connection after this long
+    /// with [`crate::RecvError::SendTimeout`], and closing cannot hang on
+    /// it. Default [`DEFAULT_SEND_TIMEOUT`].
+    pub send_timeout: Duration,
 }
 
 impl WsServerConfig {
-    /// Plaintext, the default Origin policy and default keepalive, no
-    /// fallback.
+    /// Plaintext, the default Origin policy, default keepalive, send
+    /// timeout and connection cap, no fallback.
     pub fn new(addr: SocketAddr) -> Self {
         Self {
             addr,
@@ -77,6 +92,8 @@ impl WsServerConfig {
             origins: OriginPolicy::new(),
             keepalive: Some(Keepalive::default()),
             fallback: None,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
+            send_timeout: DEFAULT_SEND_TIMEOUT,
         }
     }
 }
@@ -95,14 +112,18 @@ pub struct WsListener {
 struct AppState {
     origins: Arc<OriginPolicy>,
     keepalive: Option<Keepalive>,
+    send_timeout: Duration,
     conns: mpsc::Sender<Connection>,
 }
 
 /// Per-TCP-connection facts, injected into each request.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct ConnMeta {
     remote: SocketAddr,
     tls: bool,
+    /// This TCP connection's place under the connection cap. An upgrade
+    /// takes it so that it lives as long as the WebSocket.
+    slot: Arc<Mutex<Option<OwnedSemaphorePermit>>>,
 }
 
 impl WsListener {
@@ -119,6 +140,7 @@ impl WsListener {
         let state = AppState {
             origins: Arc::new(config.origins),
             keepalive: config.keepalive,
+            send_timeout: config.send_timeout,
             conns: tx,
         };
         let mut router = Router::new()
@@ -130,7 +152,8 @@ impl WsListener {
         }
         let tls = config.tls.is_some();
         let acceptor = config.tls.map(|t| t.acceptor());
-        let task = tokio::spawn(accept_loop(listener, acceptor, router));
+        let slots = Arc::new(Semaphore::new(config.max_connections.max(1)));
+        let task = tokio::spawn(accept_loop(listener, acceptor, router, slots));
         Ok(Self {
             local_addr,
             tls,
@@ -166,6 +189,7 @@ async fn accept_loop(
     listener: TcpListener,
     acceptor: Option<tokio_rustls::TlsAcceptor>,
     router: Router,
+    slots: Arc<Semaphore>,
 ) {
     loop {
         let (tcp, remote) = match listener.accept().await {
@@ -177,10 +201,16 @@ async fn accept_loop(
                 continue;
             }
         };
+        let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+            tracing::warn!(%remote, "connection limit reached; closing new connection");
+            drop(tcp);
+            continue;
+        };
         let _ = tcp.set_nodelay(true);
         let meta = ConnMeta {
             remote,
             tls: acceptor.is_some(),
+            slot: Arc::new(Mutex::new(Some(slot))),
         };
         let service = router.clone().layer(Extension(meta));
         let acceptor = acceptor.clone();
@@ -281,6 +311,13 @@ async fn upgrade(
     let Ok(accept) = HeaderValue::from_str(&accept) else {
         return reject(StatusCode::INTERNAL_SERVER_ERROR, "bad accept key");
     };
+    // Hold a place in the accept queue before upgrading, so the number of
+    // upgraded connections waiting for `accept` is bounded.
+    let Ok(queued) = state.conns.clone().try_reserve_owned() else {
+        tracing::warn!(remote = %meta.remote, "accept queue full; refusing WebSocket upgrade");
+        return reject(StatusCode::SERVICE_UNAVAILABLE, "server busy");
+    };
+    let slot = meta.slot.lock().await.take();
     let on_upgrade = hyper::upgrade::on(&mut request);
 
     let mut peer = PeerInfo::new(TransportKind::WebSocket);
@@ -301,9 +338,9 @@ async fn upgrade(
             Some(ws_config()),
         )
         .await;
-        let conn = spawn_connection(ws, peer, state.keepalive);
+        let conn = spawn_connection(ws, peer, state.keepalive, state.send_timeout, slot);
         // If the listener is gone the connection is dropped, which closes it.
-        let _ = state.conns.send(conn).await;
+        queued.send(conn);
     });
 
     let mut response = Response::new(Body::empty());

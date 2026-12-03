@@ -2,7 +2,8 @@
 //! permissions (architecture.md section 7).
 //!
 //! The listener creates the socket's directory with mode 0700 and the socket
-//! with mode 0600. It holds an exclusive lock on `<socket>.lock` while it
+//! with mode 0600. A directory that already exists is never changed: it must
+//! belong to this user and be writable by nobody else, or binding fails. It holds an exclusive lock on `<socket>.lock` while it
 //! runs, so a second server refuses to start ([`BindError::AlreadyRunning`])
 //! instead of stealing the socket; a socket left behind by a server that
 //! died is removed. Dropping the listener removes the socket.
@@ -38,7 +39,9 @@ impl UnixListener {
     /// Fails with [`BindError::AlreadyRunning`] when a live server holds the
     /// socket, [`BindError::NotASocket`] when something else is at `path`,
     /// and [`BindError::UnsafeDirectory`] when the directory is a symlink,
-    /// not a directory or owned by another user. Must be called inside a
+    /// not a directory, owned by another user, or (when it already existed)
+    /// writable by group or others. Only a directory created here gets mode
+    /// 0700; an existing one is never changed. Must be called inside a
     /// Tokio runtime.
     pub fn bind(path: impl AsRef<Path>) -> Result<Self, BindError> {
         let path = path.as_ref().to_path_buf();
@@ -131,14 +134,15 @@ fn unsafe_dir(dir: &Path, reason: impl Into<String>) -> BindError {
     }
 }
 
-/// Creates `dir` (mode 0700) or checks an existing one, then makes sure it
-/// is a real directory owned by `uid` with mode 0700.
+/// Creates `dir` with mode 0700, or checks an existing one without
+/// changing it.
+///
+/// Only a directory this call created has its mode set. An existing
+/// directory (which may be the user's home or any other directory they
+/// chose) is left exactly as it is, and must be a real directory owned by
+/// `uid` that neither group nor others can write to.
 fn prepare_dir(dir: &Path, uid: u32) -> Result<(), BindError> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-        .map_err(BindError::io(format!("creating {}", dir.display())))?;
+    let created = create_dir(dir)?;
     let meta =
         fs::symlink_metadata(dir).map_err(BindError::io(format!("reading {}", dir.display())))?;
     if meta.file_type().is_symlink() {
@@ -153,11 +157,42 @@ fn prepare_dir(dir: &Path, uid: u32) -> Result<(), BindError> {
             format!("it is owned by uid {}, not {uid}", meta.uid()),
         ));
     }
-    if meta.mode() & 0o777 != 0o700 {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-            .map_err(BindError::io(format!("setting mode of {}", dir.display())))?;
+    if created {
+        if meta.mode() & 0o777 != 0o700 {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+                .map_err(BindError::io(format!("setting mode of {}", dir.display())))?;
+        }
+    } else if meta.mode() & 0o022 != 0 {
+        return Err(unsafe_dir(
+            dir,
+            format!(
+                "it already exists with mode {:o}, which lets group or others write to it; \
+                 remove their write permission or choose another socket path",
+                meta.mode() & 0o777
+            ),
+        ));
     }
     Ok(())
+}
+
+/// Creates `dir` (and any missing parents, mode 0700). Returns whether
+/// `dir` itself was created by this call; `false` when it already existed.
+fn create_dir(dir: &Path) -> Result<bool, BindError> {
+    if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)
+            .map_err(BindError::io(format!("creating {}", parent.display())))?;
+    }
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(BindError::Io {
+            context: format!("creating {}", dir.display()),
+            source: e,
+        }),
+    }
 }
 
 fn check_client_dir(dir: &Path, uid: u32) -> Result<(), ConnectError> {

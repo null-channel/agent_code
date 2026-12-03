@@ -40,16 +40,47 @@ async fn round_trips_small_multibyte_and_maximum_messages() {
 #[tokio::test]
 async fn socket_and_directory_permissions() {
     let dir = tempfile::tempdir().unwrap();
-    let sock_dir = dir.path().join("agentcode");
-    // A pre-existing directory with loose permissions is tightened.
-    std::fs::create_dir(&sock_dir).unwrap();
-    std::fs::set_permissions(&sock_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A directory the listener creates (with its missing parent) is 0700.
+    let sock_dir = dir.path().join("run/agentcode");
     let path = sock_dir.join("agentcode.sock");
     let listener = UnixListener::bind(&path).unwrap();
     assert_eq!(mode(&sock_dir), 0o700);
     assert_eq!(mode(&path), 0o600);
     drop(listener);
     assert!(!path.exists(), "socket removed on drop");
+}
+
+#[tokio::test]
+async fn existing_directory_is_left_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    // Like a home directory: readable by others, writable only by its owner.
+    let home = dir.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = home.join("agentcode.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    assert_eq!(mode(&home), 0o755, "an existing directory is not changed");
+    assert_eq!(mode(&path), 0o600);
+    drop(listener);
+}
+
+#[tokio::test]
+async fn existing_directory_writable_by_others_is_refused_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    for loose in [0o775, 0o757, 0o1777] {
+        let shared = dir.path().join(format!("shared-{loose:o}"));
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(loose)).unwrap();
+        match UnixListener::bind(shared.join("agentcode.sock")) {
+            Err(e @ BindError::UnsafeDirectory { .. }) => {
+                assert!(e.to_string().contains("write"), "{e}");
+            }
+            other => panic!("expected UnsafeDirectory for {loose:o}, got {other:?}"),
+        }
+        let after = std::fs::metadata(&shared).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(after, loose, "a refused directory is not changed");
+        assert!(!shared.join("agentcode.sock").exists());
+    }
 }
 
 #[tokio::test]
