@@ -7,12 +7,14 @@
 //! messages in a deterministic order with cache breakpoints; client tools
 //! request eager input streaming; all tool results for one assistant
 //! message go back in one user message; assistant content is replayed
-//! unchanged.
+//! unchanged. The body is encoded canonically (see `crate::canonical`):
+//! keys sorted at every depth, with stored native blocks and reasoning
+//! payloads embedded verbatim.
 
 use serde::Serialize;
-use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use crate::canonical::{self, Node};
 use crate::config::ThinkingDisplay;
 use crate::error::LlmError;
 use crate::types::{
@@ -86,12 +88,6 @@ struct SystemBlock<'a> {
 }
 
 #[derive(Serialize)]
-struct WireMessage {
-    role: &'static str,
-    content: Vec<Box<RawValue>>,
-}
-
-#[derive(Serialize)]
 struct Body<'a> {
     model: &'a str,
     max_tokens: u32,
@@ -107,7 +103,6 @@ struct Body<'a> {
     tools: Vec<WireTool<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     system: Option<Vec<SystemBlock<'a>>>,
-    messages: Vec<WireMessage>,
 }
 
 /// A built request: the JSON body and the beta header values it needs.
@@ -178,10 +173,11 @@ pub(crate) fn build(req: &ModelRequest, s: Settings) -> Result<Built, LlmError> 
         cache_control: breakpoint(),
         tools,
         system,
-        messages: messages(&req.messages)?,
     };
-    let body = serde_json::to_string(&body)
-        .map_err(|e| LlmError::InvalidRequest(format!("could not encode request: {e}")))?;
+    let body = canonical::to_string(&Node::object_with(
+        &body,
+        vec![("messages", Node::Array(messages(&req.messages)?))],
+    )?)?;
     let betas = if fallback {
         vec![FALLBACK_BETA]
     } else {
@@ -190,12 +186,14 @@ pub(crate) fn build(req: &ModelRequest, s: Settings) -> Result<Built, LlmError> 
     Ok(Built { body, betas })
 }
 
-fn raw(v: &Value) -> Result<Box<RawValue>, LlmError> {
-    serde_json::value::to_raw_value(v)
-        .map_err(|e| LlmError::InvalidRequest(format!("could not encode content: {e}")))
+fn wire_message(role: &str, content: Vec<Node>) -> Node {
+    Node::Object(vec![
+        ("role".to_owned(), Node::Value(Value::from(role))),
+        ("content".to_owned(), Node::Array(content)),
+    ])
 }
 
-fn messages(msgs: &[Message]) -> Result<Vec<WireMessage>, LlmError> {
+fn messages(msgs: &[Message]) -> Result<Vec<Node>, LlmError> {
     if let Some(last) = msgs.last()
         && last.role == Role::Assistant
         && last.native_for(Dialect::AnthropicMessages).is_none()
@@ -211,15 +209,13 @@ fn messages(msgs: &[Message]) -> Result<Vec<WireMessage>, LlmError> {
     while i < msgs.len() {
         let m = &msgs[i];
         if m.role == Role::Assistant {
+            // Native blocks are replayed byte-for-byte (`Node::Raw`).
             let content = match m.native_for(Dialect::AnthropicMessages) {
-                Some(items) => items.to_vec(),
+                Some(items) => items.iter().cloned().map(Node::Raw).collect(),
                 None => assistant_blocks(&m.content)?,
             };
             if !content.is_empty() {
-                out.push(WireMessage {
-                    role: "assistant",
-                    content,
-                });
+                out.push(wire_message("assistant", content));
             }
             i += 1;
             continue;
@@ -243,16 +239,13 @@ fn messages(msgs: &[Message]) -> Result<Vec<WireMessage>, LlmError> {
         }
         results.extend(rest);
         if !results.is_empty() {
-            out.push(WireMessage {
-                role: "user",
-                content: results,
-            });
+            out.push(wire_message("user", results));
         }
     }
     Ok(out)
 }
 
-fn user_block(b: &ContentBlock) -> Result<Box<RawValue>, LlmError> {
+fn user_block(b: &ContentBlock) -> Result<Node, LlmError> {
     user_block_opt(b)?.ok_or_else(|| LlmError::InvalidRequest("empty content block".to_owned()))
 }
 
@@ -260,7 +253,7 @@ fn image(media_type: &str, data: &str) -> Value {
     json!({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}})
 }
 
-fn user_block_opt(b: &ContentBlock) -> Result<Option<Box<RawValue>>, LlmError> {
+fn user_block_opt(b: &ContentBlock) -> Result<Option<Node>, LlmError> {
     let v = match b {
         ContentBlock::Text { text } if text.is_empty() => return Ok(None),
         ContentBlock::Text { text } => json!({"type": "text", "text": text}),
@@ -289,16 +282,16 @@ fn user_block_opt(b: &ContentBlock) -> Result<Option<Box<RawValue>>, LlmError> {
         }
         ContentBlock::Reasoning { .. } => return Ok(None),
     };
-    raw(&v).map(Some)
+    Ok(Some(Node::Value(v)))
 }
 
-fn assistant_blocks(blocks: &[ContentBlock]) -> Result<Vec<Box<RawValue>>, LlmError> {
+fn assistant_blocks(blocks: &[ContentBlock]) -> Result<Vec<Node>, LlmError> {
     let mut out = Vec::new();
     for b in blocks {
         match b {
             ContentBlock::Reasoning {
                 opaque: Some(o), ..
-            } if o.dialect == Dialect::AnthropicMessages => out.push(o.payload.clone()),
+            } if o.dialect == Dialect::AnthropicMessages => out.push(Node::Raw(o.payload.clone())),
             // Reasoning from another provider cannot be replayed here.
             ContentBlock::Reasoning { .. } | ContentBlock::ToolResult { .. } => {}
             other => {

@@ -1,9 +1,12 @@
 //! Builds a Chat Completions request body (`POST /chat/completions`).
+//!
+//! The body is encoded canonically (see `crate::canonical`): keys sorted at
+//! every depth, with stored native assistant messages embedded verbatim.
 
 use serde::Serialize;
-use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use crate::canonical::{self, Node};
 use crate::error::LlmError;
 use crate::types::{ContentBlock, Dialect, Message, ModelRequest, Role, ToolResultContent};
 
@@ -45,7 +48,6 @@ struct Body<'a> {
     reasoning_effort: Option<&'static str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<WireTool<'a>>,
-    messages: Vec<Box<RawValue>>,
 }
 
 pub(crate) fn build(req: &ModelRequest, s: Settings) -> Result<String, LlmError> {
@@ -53,7 +55,7 @@ pub(crate) fn build(req: &ModelRequest, s: Settings) -> Result<String, LlmError>
     defs.sort_by(|a, b| a.name.cmp(&b.name));
     let mut messages = Vec::new();
     if let Some(sys) = req.system.as_deref().filter(|t| !t.is_empty()) {
-        messages.push(raw(&json!({"role": "system", "content": sys}))?);
+        messages.push(Node::Value(json!({"role": "system", "content": sys})));
     }
     convert(&req.messages, &mut messages)?;
     let body = Body {
@@ -75,24 +77,21 @@ pub(crate) fn build(req: &ModelRequest, s: Settings) -> Result<String, LlmError>
                 },
             })
             .collect(),
-        messages,
     };
-    serde_json::to_string(&body)
-        .map_err(|e| LlmError::InvalidRequest(format!("could not encode request: {e}")))
+    canonical::to_string(&Node::object_with(
+        &body,
+        vec![("messages", Node::Array(messages))],
+    )?)
 }
 
-fn raw(v: &Value) -> Result<Box<RawValue>, LlmError> {
-    serde_json::value::to_raw_value(v)
-        .map_err(|e| LlmError::InvalidRequest(format!("could not encode content: {e}")))
-}
-
-fn convert(msgs: &[Message], out: &mut Vec<Box<RawValue>>) -> Result<(), LlmError> {
+fn convert(msgs: &[Message], out: &mut Vec<Node>) -> Result<(), LlmError> {
     let mut i = 0;
     while i < msgs.len() {
         let m = &msgs[i];
         if m.role == Role::Assistant {
             match m.native_for(Dialect::ChatCompletions) {
-                Some(items) => out.extend(items.iter().cloned()),
+                // Stored native messages are replayed byte-for-byte.
+                Some(items) => out.extend(items.iter().cloned().map(Node::Raw)),
                 None => {
                     if let Some(v) = assistant(&m.content)? {
                         out.push(v);
@@ -119,11 +118,11 @@ fn convert(msgs: &[Message], out: &mut Vec<Box<RawValue>>) -> Result<(), LlmErro
                                 ToolResultContent::Image { .. } => "[image omitted]",
                             })
                             .collect();
-                        tools.push(raw(&json!({
+                        tools.push(Node::Value(json!({
                             "role": "tool",
                             "tool_call_id": call_id,
                             "content": text.join("\n"),
-                        }))?);
+                        })));
                     }
                     ContentBlock::Text { text } if !text.is_empty() => {
                         parts.push(json!({"type": "text", "text": text}));
@@ -147,7 +146,7 @@ fn convert(msgs: &[Message], out: &mut Vec<Box<RawValue>>) -> Result<(), LlmErro
             } else {
                 Value::Array(parts)
             };
-            out.push(raw(&json!({"role": "user", "content": content}))?);
+            out.push(Node::Value(json!({"role": "user", "content": content})));
         }
     }
     Ok(())
@@ -177,14 +176,14 @@ pub(crate) fn assistant_value(text: &str, calls: &[(String, String, String)]) ->
     Value::Object(m)
 }
 
-fn assistant(blocks: &[ContentBlock]) -> Result<Option<Box<RawValue>>, LlmError> {
+fn assistant(blocks: &[ContentBlock]) -> Result<Option<Node>, LlmError> {
     let mut text = String::new();
     let mut calls = Vec::new();
     for b in blocks {
         match b {
             ContentBlock::Text { text: t } => text.push_str(t),
             ContentBlock::ToolCall { id, name, input } => {
-                calls.push((id.clone(), name.clone(), input.to_string()));
+                calls.push((id.clone(), name.clone(), canonical::value_to_string(input)?));
             }
             _ => {}
         }
@@ -192,5 +191,5 @@ fn assistant(blocks: &[ContentBlock]) -> Result<Option<Box<RawValue>>, LlmError>
     if text.is_empty() && calls.is_empty() {
         return Ok(None);
     }
-    raw(&assistant_value(&text, &calls)).map(Some)
+    Ok(Some(Node::Value(assistant_value(&text, &calls))))
 }

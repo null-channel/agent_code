@@ -370,8 +370,10 @@ async fn history_replay_is_byte_identical_and_results_grouped() {
         .await
         .unwrap();
     let sent = mock.last().body;
+    // The message wrapper is canonical (sorted keys); the items inside it
+    // are the stored bytes.
     let expected_assistant = format!(
-        "{{\"role\":\"assistant\",\"content\":[{}]}}",
+        "{{\"content\":[{}],\"role\":\"assistant\"}}",
         native
             .items
             .iter()

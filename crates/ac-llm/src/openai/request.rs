@@ -4,11 +4,15 @@
 //! (fetched 2026-11-29): `instructions`, `input` items (`EasyInputMessage`,
 //! `function_call`, `function_call_output`, `reasoning`), function tools,
 //! `reasoning.effort` / `reasoning.summary`, `store`, `include`.
+//!
+//! The body is encoded canonically (see `crate::canonical`): keys sorted at
+//! every depth, with stored output items and reasoning items embedded
+//! verbatim.
 
 use serde::Serialize;
-use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use crate::canonical::{self, Node};
 use crate::error::LlmError;
 use crate::types::{ContentBlock, Dialect, Message, ModelRequest, Role, ToolResultContent};
 
@@ -48,7 +52,6 @@ struct Body<'a> {
     reasoning: Option<Reasoning<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<WireTool<'a>>,
-    input: Vec<Box<RawValue>>,
 }
 
 pub(crate) fn build(req: &ModelRequest, s: &Settings) -> Result<String, LlmError> {
@@ -77,29 +80,26 @@ pub(crate) fn build(req: &ModelRequest, s: &Settings) -> Result<String, LlmError
                 strict: false,
             })
             .collect(),
-        input: input(&req.messages)?,
     };
-    serde_json::to_string(&body)
-        .map_err(|e| LlmError::InvalidRequest(format!("could not encode request: {e}")))
-}
-
-fn raw(v: &Value) -> Result<Box<RawValue>, LlmError> {
-    serde_json::value::to_raw_value(v)
-        .map_err(|e| LlmError::InvalidRequest(format!("could not encode content: {e}")))
+    canonical::to_string(&Node::object_with(
+        &body,
+        vec![("input", Node::Array(input(&req.messages)?))],
+    )?)
 }
 
 fn data_url(media_type: &str, data: &str) -> String {
     format!("data:{media_type};base64,{data}")
 }
 
-fn input(msgs: &[Message]) -> Result<Vec<Box<RawValue>>, LlmError> {
+fn input(msgs: &[Message]) -> Result<Vec<Node>, LlmError> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < msgs.len() {
         let m = &msgs[i];
         if m.role == Role::Assistant {
             match m.native_for(Dialect::OpenAiResponses) {
-                Some(items) => out.extend(items.iter().cloned()),
+                // Stored output items are replayed byte-for-byte.
+                Some(items) => out.extend(items.iter().cloned().map(Node::Raw)),
                 None => assistant_items(&m.content, &mut out)?,
             }
             i += 1;
@@ -112,11 +112,11 @@ fn input(msgs: &[Message]) -> Result<Vec<Box<RawValue>>, LlmError> {
                 match b {
                     ContentBlock::ToolResult {
                         call_id, content, ..
-                    } => results.push(raw(&json!({
+                    } => results.push(Node::Value(json!({
                         "type": "function_call_output",
                         "call_id": call_id,
                         "output": tool_output(content),
-                    }))?),
+                    }))),
                     ContentBlock::Text { text } if !text.is_empty() => {
                         parts.push(json!({"type": "input_text", "text": text}));
                     }
@@ -131,7 +131,7 @@ fn input(msgs: &[Message]) -> Result<Vec<Box<RawValue>>, LlmError> {
         }
         out.extend(results);
         if !parts.is_empty() {
-            out.push(raw(&json!({"role": "user", "content": parts}))?);
+            out.push(Node::Value(json!({"role": "user", "content": parts})));
         }
     }
     Ok(out)
@@ -164,21 +164,22 @@ fn tool_output(content: &[ToolResultContent]) -> Value {
     )
 }
 
-fn assistant_items(blocks: &[ContentBlock], out: &mut Vec<Box<RawValue>>) -> Result<(), LlmError> {
+fn assistant_items(blocks: &[ContentBlock], out: &mut Vec<Node>) -> Result<(), LlmError> {
     for b in blocks {
         match b {
             ContentBlock::Reasoning {
                 opaque: Some(o), ..
-            } if o.dialect == Dialect::OpenAiResponses => out.push(o.payload.clone()),
+            } if o.dialect == Dialect::OpenAiResponses => out.push(Node::Raw(o.payload.clone())),
             ContentBlock::Text { text } if !text.is_empty() => {
-                out.push(raw(&json!({"role": "assistant", "content": text}))?);
+                out.push(Node::Value(json!({"role": "assistant", "content": text})));
             }
-            ContentBlock::ToolCall { id, name, input } => out.push(raw(&json!({
+            // `arguments` is a JSON string; it is encoded canonically too.
+            ContentBlock::ToolCall { id, name, input } => out.push(Node::Value(json!({
                 "type": "function_call",
                 "call_id": id,
                 "name": name,
-                "arguments": input.to_string(),
-            }))?),
+                "arguments": canonical::value_to_string(input)?,
+            }))),
             _ => {}
         }
     }

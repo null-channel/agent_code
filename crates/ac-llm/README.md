@@ -44,6 +44,13 @@ Rules for the caller:
 - Retrying is the caller's choice: `LlmError::is_retryable`,
   `LlmError::retry_after`, `Backoff::delay_for`.
 
+Request bodies are canonical JSON: object keys sorted at every depth, array
+order kept, no whitespace. The bytes do not depend on the order a caller
+built a value (a tool schema from an MCP server) in, nor on whether
+`serde_json`'s `preserve_order` feature is on in the build, so the prompt
+cache sees a stable prefix. Stored native items and reasoning payloads are
+the exception: they are embedded verbatim, never re-ordered or re-encoded.
+
 ## Configuration
 
 ```toml
@@ -110,5 +117,8 @@ as Markdown from developers.openai.com:
 `catalog/models.json` (schema 1). Prices are US dollars per million tokens;
 `cache_write` is the default cache lifetime (Anthropic 5 minutes, OpenAI 30
 minutes) and `cache_write_long` the longer one (1 hour, 12 hours). A
-`long_context` tier applies when total input tokens exceed its threshold.
+`long_context` tier applies when one request's total input tokens exceed
+its threshold: `Catalog::estimate_cost` prices one request's usage and
+chooses the tier; `Catalog::estimate_cost_summed` prices usage summed over
+several requests (a turn's totals) and never applies the tier.
 Missing prices are `null`; an estimate that needs one returns `None`.

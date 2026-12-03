@@ -76,14 +76,15 @@ fn always_streams_with_adaptive_thinking_and_effort() {
     );
     assert_eq!(v["output_config"], json!({"effort": "high"}));
     assert_eq!(v["max_tokens"], 64000);
-    // Field order puts tools before system before messages.
+    // Keys are sorted (canonical encoding). The cache prefix order (tools,
+    // system, messages) is the API's, not the JSON key order.
     let raw = provider().request_body(&request()).unwrap().0;
-    let (t, s, m) = (
-        raw.find("\"tools\"").unwrap(),
-        raw.find("\"system\"").unwrap(),
+    let (m, s, t) = (
         raw.find("\"messages\"").unwrap(),
+        raw.find("\"system\"").unwrap(),
+        raw.find("\"tools\"").unwrap(),
     );
-    assert!(t < s && s < m);
+    assert!(m < s && s < t);
 }
 
 #[test]
