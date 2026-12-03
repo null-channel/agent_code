@@ -1,14 +1,54 @@
-//! `ac-driver-ext`: Host for out-of-process drivers speaking the stdio driver protocol, with crash restart.
+//! `ac-driver-ext`: the host for out-of-process drivers.
 //!
-//! Owner: C6 (see `docs/build-plan.md` and `AGENTS.md`).
-//! Governed by: `docs/agents.md` sections 5.2 and 6.
+//! Owner: C6 (see `docs/build-plan.md` and `AGENTS.md`). Governed by
+//! `docs/agents.md` sections 2, 3, 5.2 and 6.
 //!
-//! This is a skeleton created by work package F1. It contains no logic yet.
+//! [`ExtDriver`] implements [`ac_driver_api::Driver`] by running a separate
+//! program that speaks the stdio driver protocol
+//! ([`ac_protocol::driver::methods`]) and proxying every call to it:
+//!
+//! - The program is named by the agent's settings: `command` (an array:
+//!   program then arguments) and optional `env` (an object of strings added
+//!   to the server's environment). [`ExtDriverOptions::default_command`]
+//!   covers agents whose settings name none, for a bundled bridge. The
+//!   settings are also passed to the driver unchanged in `session/open` and
+//!   `driver/probe`.
+//! - One process serves every session with the same command and
+//!   environment. The host chooses each driver-side session id, sends it in
+//!   `session/open`, and routes `driver/event` notifications by it. Events
+//!   for unknown sessions are logged and dropped.
+//! - A new process gets `driver/initialize` first; a driver speaking a
+//!   protocol version this host does not is refused. `driver/shutdown` stops
+//!   a process cleanly (when idle, on [`ExtDriver::shutdown`], after a
+//!   probe), followed by a kill after the grace period.
+//! - If `session/open` succeeds and the driver sent no `ready`, the host
+//!   sends one built from the open result. Events the driver sends while
+//!   opening are held until then, and dropped if the open fails.
+//! - Each method returns only after the events the driver wrote before its
+//!   answer are on the session's channel, so `turn_started` precedes the
+//!   return of `start_turn` and nothing follows the return of `close`.
+//! - A process that exits, stops answering (any call past its timeout),
+//!   writes a malformed or oversized line, or closes its output is dead:
+//!   every live session gets exactly one `fatal` (code `crashed`), pending
+//!   and later calls return `crashed`, and the next `open` starts a fresh
+//!   process. Restarting sessions on it is the server's job (resume tokens).
+//! - The driver's stderr is logged line by line under the
+//!   `ac_driver_ext::stderr` target and never interpreted. Environment
+//!   values are never logged.
+//! - Optional methods (`steer`, `fork`, `rewind`) and image input are
+//!   refused as `unsupported` without a round trip when the session's
+//!   capabilities do not declare them.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn skeleton_builds() {
-        assert_eq!(env!("CARGO_PKG_NAME"), "ac-driver-ext");
-    }
-}
+#![warn(missing_docs)]
+
+mod driver;
+mod lines;
+mod options;
+mod process;
+mod route;
+mod rpc;
+mod session;
+
+pub use driver::ExtDriver;
+pub use options::{EXT_KIND, ExtDriverOptions, LaunchSpec, SETTINGS_COMMAND, SETTINGS_ENV};
+pub use session::ExtSession;
