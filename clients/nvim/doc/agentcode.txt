@@ -635,13 +635,33 @@ its action, then the resource it matches in backquotes, exactly as written
 this plugin does not know (from a newer server) is shown next, highlighted,
 never counted as ask or deny. Ask and deny rules follow.
 
+Each agent also lists its own permission rules under it, numbered in its
+order (the last rule that matches decides): allow rules first, highlighted,
+under a heading that says this agent may do them without asking you; then
+rules with an effect this plugin does not know, highlighted; then ask and
+deny rules. An agent whose default permission mode is full access or auto
+gets a highlighted warning that it acts without asking you (a mode this
+plugin does not know gets one too). A server older than these lists sends
+only whether an agent has rules: the window then says its rules cannot be
+listed here and names its file to read. When the server cannot read some of
+an agent's rules (named among the problems), the agent says, highlighted,
+that those are not listed, and never that all are. An agent with many rules
+lists every one and says where its list ends; nothing is folded, and the
+window scrolls.
+
+The counts come at the top of the window and again at its end, right above
+the question: allow rules (the project's own and its agents'), agents that
+default to full access or auto, rules with an unknown effect, agents with a
+permission mode this plugin does not know, and agents whose rules cannot be
+listed.
+
 The window has line numbers, and a row that only continues a wrapped line
 starts with `↪`, so a long or padded value cannot pass for a line of its
 own. An agent's command line comes right after its driver, before its name
 and description.
 
 |:AgentCode-trust| shows the same window and asks, with No as the default;
-when the project has allow rules, the question says how many. When the
+the question starts with the same counts, when there are any. When the
 preview is longer than the window, it asks only once you have scrolled it to
 the end: the first time it focuses the window and says so; read it (`G` goes
 to the end) and run |:AgentCode-trust| again. After a yes it asks the server

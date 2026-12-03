@@ -2,7 +2,8 @@
 --
 -- trust    shows what trusting the current project would load
 --          (`project/config`) in a scratch window, then asks, with No as
---          the default (naming the allow rules, when there are any). After
+--          the default (counting the allow rules, the project's and its
+--          agents', and the agents that default to full access or auto). After
 --          a yes it calls `project/trust` with the preview's digest, so
 --          the server trusts exactly what was shown or refuses (conflict)
 --          when the files changed since; then the new preview is shown and
@@ -275,19 +276,18 @@ local function set_trust(project, value, cb, digest)
   end)
 end
 
---- The question `:AgentCode trust` asks about `cfg`: one line, naming the
---- allow rules when there are any. Their count comes before the project's
---- name: a prompt cut to the screen's width (agentcode.pickers.fit_rows)
---- cuts the server's text, not the count.
+--- The question `:AgentCode trust` asks about `cfg`: one line, counting
+--- the allow rules (the project's own and its agents'), the agents that
+--- default to full access or auto, and anything that cannot be listed,
+--- when there are any. The counts come before the project's name: a
+--- prompt cut to the screen's width (agentcode.pickers.fit_rows) cuts the
+--- server's text, not the counts. The preview ends with the same counts
+--- in full, right above the question.
 ---@param project table
 ---@param cfg table a ProjectConfigResult
 ---@return string
 function M.question(project, cfg)
-  local q = "agentcode: "
-  local allow = require("agentcode.trust.rules").allow_count(cfg)
-  if allow > 0 then
-    q = q .. string.format("%d allow rule(s) would let agents act without asking. ", allow)
-  end
+  local q = "agentcode: " .. require("agentcode.trust.rules").question_counts(cfg)
   return q
     .. "Trust project "
     .. tostring(project.name)

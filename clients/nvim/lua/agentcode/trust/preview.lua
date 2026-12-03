@@ -151,14 +151,30 @@ function M.render(project, cfg)
       #problems
     )
   )
+  local rules = require("agentcode.trust.rules")
+  local agent_rules = 0
+  for _, a in ipairs(agents) do
+    agent_rules = agent_rules + #(type(a.rules) == "table" and a.rules or {})
+  end
   add(
     string.format(
-      "Permission rules: %d, of which %d allow an agent to act without asking.",
+      "Permission rules: %d in the project's own rules, %d in its agents' own rules.",
       #(cfg.permission_rules or {}),
-      require("agentcode.trust.rules").allow_count(cfg)
+      agent_rules
     )
   )
-  add("Nothing here is shortened: long lines wrap. Text from the files is shown as")
+  local function summary()
+    for _, s in ipairs(rules.summary(cfg)) do
+      if s[2] then
+        problem(s[1])
+      else
+        add(s[1])
+      end
+    end
+  end
+  summary()
+  add("Nothing here is shortened or folded: long lines wrap and long lists are listed")
+  add("in full; the window scrolls (G goes to the end). Text from the files is shown as")
   add("written, with control characters as symbols and line breaks as ⏎.")
   add("Values of environment variables and headers are never shown, only their names.")
 
@@ -182,7 +198,7 @@ function M.render(project, cfg)
   end
 
   -- What agents may do without asking, before what defines them.
-  require("agentcode.trust.rules").render(cfg, add, problem)
+  rules.render(cfg, add, problem)
 
   add("")
   add(string.format("## Files (%d)", #files))
@@ -226,9 +242,8 @@ function M.render(project, cfg)
     if a.permission_mode then
       add("    permission mode: " .. u(a.permission_mode))
     end
-    if a.permission_rules then
-      add("    has permission rules (they allow, ask for or deny actions)")
-    end
+    -- Its own rules and the warning for a mode that does not ask.
+    rules.render_agent(a, add, problem, cfg)
     if a.mcp and #a.mcp > 0 then
       add("    MCP servers: " .. list(a.mcp))
     end
@@ -285,6 +300,11 @@ function M.render(project, cfg)
       add("    replaces your own MCP server `" .. u(s.name) .. "` whenever this project is used")
     end
   end
+
+  -- The counts again, right above the question.
+  add("")
+  add("## Summary")
+  summary()
   return { lines = lines, problems = marked }
 end
 
