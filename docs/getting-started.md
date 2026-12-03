@@ -73,6 +73,23 @@ is not running. There is nothing else to launch.
 `:'<,'>AgentCode ask explain this` sends a selection as context.
 `:AgentCode sessions` switches session. `:help agentcode` has the rest.
 
+## The desktop app
+
+A window like the web UI, connected to this computer's server with no port or
+token. For your user, without root:
+
+```sh
+pnpm install
+clients/desktop/scripts/build-app.sh
+clients/desktop/scripts/install.sh
+```
+
+Then start **agentcode** from your application launcher. It installs under
+`~/.local/share/agentcode-desktop/` with its own copy of the `agentcode`
+program; `~/.local/share/agentcode-desktop/uninstall.sh` removes exactly what
+was installed. The first launch asks once whether to turn telemetry on, with
+No as the default. Details are in `clients/desktop/README.md`.
+
 ## What the agents use
 
 - **Codex** uses your existing `codex` sign-in.

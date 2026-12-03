@@ -23,8 +23,16 @@ included.
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,200 Rust tests, 599 TypeScript tests, and the Neovim plugin's 185
+  denied, 1,200 Rust tests, 613 TypeScript tests, and the Neovim plugin's 185
   unit tests and 32 end-to-end tests.
+- One test failed once under load during the build (a test client's timeout
+  ran on a paused clock and could pass while a storage thread was still
+  working). The cause was fixed in the test clients and the test then passed
+  120 runs under load.
+- The desktop app was launched on a virtual display by its builder and again
+  by an independent reviewer, and has an automated walk-through that drives
+  the real app: connect, add a project, trust it, run a session, approve a
+  command, revert, settings.
 - The Neovim end-to-end tests drive the real binary from headless Neovim:
   real plugin, real bridge, real server, with a scripted mock agent.
 - The web UI was walked through in headless Chrome against a real server at
@@ -38,14 +46,8 @@ included.
 
 ## Not verified
 
-- After the desktop app was merged, the full check was not re-run to the end
-  on the merged tree: the Rust suite stopped on one server test
-  (`telemetry_methods_off_on_and_preview_with_observer_counts` in
-  `crates/ac-server/tests/setup.rs`), which timed out once and then passed
-  three times in a row. It is a timing-dependent test that needs fixing. The
-  merge itself changed only `clients/desktop`.
-- In the desktop app, links in agent output do nothing when clicked (the shell
-  refuses new windows and nothing hands them to the system browser yet).
+- The desktop app has run only on a virtual display, never on a real desktop
+  session, and only on Linux.
 
 - **No turn has been run against a real agent.** Codex and Claude are detected
   as installed and ready, but their drivers were tested only on hand-written
