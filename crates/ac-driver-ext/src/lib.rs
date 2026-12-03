@@ -54,6 +54,7 @@ mod group;
 mod lines;
 mod options;
 mod process;
+mod program;
 mod route;
 mod rpc;
 mod session;

@@ -209,13 +209,17 @@ impl Shared {
 }
 
 impl DriverProcess {
-    /// Spawns the program and runs `driver/initialize`.
+    /// Spawns the program (in `spec.cwd` when set) and runs
+    /// `driver/initialize`.
     pub(crate) async fn start(
         spec: &LaunchSpec,
         opts: Arc<ExtDriverOptions>,
-    ) -> Result<Arc<Self>, DriverError> {
+    ) -> Result<Arc<Self>, StartError> {
         let label = spec.label();
         let mut cmd = Command::new(&spec.program);
+        if let Some(cwd) = &spec.cwd {
+            cmd.current_dir(cwd);
+        }
         cmd.args(&spec.args)
             .envs(&spec.env)
             .stdin(Stdio::piped())
@@ -224,14 +228,18 @@ impl DriverProcess {
             .kill_on_drop(true);
         #[cfg(unix)]
         cmd.process_group(0);
-        let mut child = cmd.spawn().map_err(|e| spawn_error(&spec.program, &e))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| StartError::NotStarted(spawn_error(&spec.program, &e)))?;
         let pid = child.id();
         // From here on, an early return drops the group, which kills it.
         let group = Group::new(pid);
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
-            return Err(internal("driver process has no piped stdio"));
+            return Err(StartError::NotStarted(internal(
+                "driver process has no piped stdio",
+            )));
         };
         tracing::info!(
             driver = %label,
@@ -267,13 +275,14 @@ impl DriverProcess {
         };
         let result: DriverInitializeResult = shared
             .call(names::DRIVER_INITIALIZE, &init, opts.initialize_timeout)
-            .await?;
+            .await
+            .map_err(StartError::Failed)?;
         if result.protocol == 0 || result.protocol > DRIVER_PROTOCOL_VERSION {
             shared.fail("incompatible driver protocol version".to_owned());
-            return Err(internal(&format!(
+            return Err(StartError::Failed(internal(&format!(
                 "`{label}` speaks driver protocol version {}; this host speaks version {}",
                 result.protocol, DRIVER_PROTOCOL_VERSION
-            )));
+            ))));
         }
         tracing::info!(
             driver = %label,
@@ -289,6 +298,24 @@ impl DriverProcess {
             descriptor: result.driver,
             _guard: guard_tx,
         }))
+    }
+}
+
+/// Why [`DriverProcess::start`] failed.
+#[derive(Debug)]
+pub(crate) enum StartError {
+    /// The program could not be found or started.
+    NotStarted(DriverError),
+    /// It started, then failed: it exited, did not answer
+    /// `driver/initialize`, or speaks another protocol version.
+    Failed(DriverError),
+}
+
+impl From<StartError> for DriverError {
+    fn from(e: StartError) -> Self {
+        match e {
+            StartError::NotStarted(e) | StartError::Failed(e) => e,
+        }
     }
 }
 

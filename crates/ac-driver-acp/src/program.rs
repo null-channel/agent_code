@@ -20,12 +20,7 @@ pub(crate) fn resolve(program: &str, cwd: &Path, path: Option<&OsStr>) -> io::Re
     if p.is_absolute() {
         return Ok(p.to_path_buf());
     }
-    let mut parts = p.components();
-    let bare = matches!(
-        (parts.next(), parts.next()),
-        (Some(Component::Normal(_)), None)
-    );
-    if !bare {
+    if !is_bare(program) {
         return Ok(cwd.join(p));
     }
     path.into_iter()
@@ -36,7 +31,17 @@ pub(crate) fn resolve(program: &str, cwd: &Path, path: Option<&OsStr>) -> io::Re
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "not found on PATH"))
 }
 
-/// The `PATH` a program gets: `PATH` from `env` when it sets one, else the
+/// True for a bare program name (`agent`), looked up on `PATH`; false for
+/// a path, absolute or relative (`/bin/agent`, `./agent`, `bin/agent`).
+pub(crate) fn is_bare(program: &str) -> bool {
+    let mut parts = Path::new(program).components();
+    matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(_)), None)
+    )
+}
+
+/// The `PATH` a program gets:`PATH` from `env` when it sets one, else the
 /// server's.
 pub(crate) fn path_for<'a>(
     mut env: impl Iterator<Item = (&'a String, &'a String)>,

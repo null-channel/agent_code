@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 
 use crate::options::{ExtDriverOptions, LaunchSpec};
-use crate::process::DriverProcess;
+use crate::process::{DriverProcess, StartError};
 use crate::route::{RouteMsg, SessionState, spawn_forwarder};
 use crate::session::ExtSession;
 
@@ -203,11 +203,21 @@ impl Driver for ExtDriver {
         }
     }
 
+    /// Probes through the driver program, passing `params` (with its `cwd`)
+    /// through unchanged. With a `cwd`, the program is resolved for that
+    /// directory ([`LaunchSpec::for_dir`]), and a relative one starts
+    /// there. A program that could not be found or started is not
+    /// installed; one that started and then failed (exited, hung, broke the
+    /// protocol, refused the handshake or the probe) is failing: installed,
+    /// with the reason and nothing learned.
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
-        let spec = match LaunchSpec::from_settings(
-            &params.agent_settings,
-            self.opts.default_command.as_deref(),
-        ) {
+        let spec =
+            LaunchSpec::from_settings(&params.agent_settings, self.opts.default_command.as_deref())
+                .and_then(|s| match &params.cwd {
+                    Some(cwd) => s.for_dir(cwd),
+                    None => Ok(s),
+                });
+        let spec = match spec {
             Ok(s) => s,
             Err(e) => return not_installed(e),
         };
@@ -217,7 +227,8 @@ impl Driver for ExtDriver {
             Some(p) => (p, false),
             None => match DriverProcess::start(&spec, self.opts.clone()).await {
                 Ok(p) => (p, true),
-                Err(e) => return not_installed(e),
+                Err(StartError::NotStarted(e)) => return not_installed(e),
+                Err(StartError::Failed(e)) => return failing(e),
             },
         };
         let r: Result<ProbeReport, _> = process
@@ -227,7 +238,7 @@ impl Driver for ExtDriver {
         if temporary {
             process.shared.shutdown().await;
         }
-        r.unwrap_or_else(not_installed)
+        r.unwrap_or_else(failing)
     }
 
     async fn open(
@@ -240,10 +251,13 @@ impl Driver for ExtDriver {
         // driver-to-host calls, so out-of-process drivers cannot use the
         // host's file and terminal services yet.
         let _ = host;
+        // Resolved for the session's directory, as a probe given that
+        // directory resolves it.
         let spec = LaunchSpec::from_settings(
             &params.agent_settings,
             self.opts.default_command.as_deref(),
-        )?;
+        )?
+        .for_dir(&params.cwd)?;
         // A process found usable can start retiring (idle shutdown) before
         // the session registers; then start a fresh one and try once more.
         for _ in 0..2 {
@@ -291,9 +305,20 @@ impl Drop for OpenGuard<'_> {
     }
 }
 
+/// The program could not be found or started (or the settings name none).
 fn not_installed(e: DriverError) -> ProbeReport {
     ProbeReport {
         installed: false,
+        message: Some(e.to_string()),
+        ..ProbeReport::default()
+    }
+}
+
+/// The program started, then failed: the shape the server shows as an
+/// error (installed, a message, no sign-in state, no capabilities).
+fn failing(e: DriverError) -> ProbeReport {
+    ProbeReport {
+        installed: true,
         message: Some(e.to_string()),
         ..ProbeReport::default()
     }
