@@ -1,0 +1,177 @@
+//! Resolving tool paths against the workspace root.
+//!
+//! A path is joined to the root when relative, normalised, and then every
+//! existing prefix is canonicalised, so a symlink that points out of the
+//! workspace counts as outside. File tools ask permission for every path
+//! and refuse a path outside the workspace unless the answer is allow.
+
+use std::path::{Component, Path, PathBuf};
+
+use crate::context::{Action, Permission, PermissionAsk, ToolContext};
+use crate::result::ToolResult;
+
+/// A path after resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedPath {
+    /// Absolute, with symlinks in its existing part followed.
+    pub path: PathBuf,
+    /// For display and content blocks: relative to the workspace root when
+    /// inside it, absolute otherwise.
+    pub display: String,
+    /// True when the path is outside the workspace root.
+    pub outside: bool,
+}
+
+/// Resolve `input` against `root`. Fails only on an empty path or an
+/// unreadable root.
+pub fn resolve(root: &Path, input: &str) -> Result<ResolvedPath, String> {
+    if input.is_empty() {
+        return Err("The path is empty.".to_owned());
+    }
+    let root = std::fs::canonicalize(root)
+        .map_err(|e| format!("Cannot open the workspace root {}: {e}", root.display()))?;
+    let joined = if Path::new(input).is_absolute() {
+        PathBuf::from(input)
+    } else {
+        root.join(input)
+    };
+    let path = canonicalize_existing(&normalize(&joined));
+    let outside = !path.starts_with(&root);
+    let display = match path.strip_prefix(&root) {
+        Ok(rel) if !outside => {
+            let s = rel.to_string_lossy().into_owned();
+            if s.is_empty() { ".".to_owned() } else { s }
+        }
+        _ => path.to_string_lossy().into_owned(),
+    };
+    Ok(ResolvedPath {
+        path,
+        display,
+        outside,
+    })
+}
+
+/// Remove `.` and resolve `..` lexically.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Canonicalise the longest existing ancestor and append the rest, so
+/// symlinks in the existing part are followed even for a file that does not
+/// exist yet.
+fn canonicalize_existing(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(canon) = std::fs::canonicalize(&existing) {
+            let mut out = canon;
+            for part in rest.iter().rev() {
+                out.push(part);
+            }
+            return out;
+        }
+        match (existing.file_name(), existing.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name.to_os_string());
+                existing = parent.to_path_buf();
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// Resolve a path and ask permission for `action` on it. Returns the
+/// resolved path, or an error result for the model.
+pub async fn resolve_and_permit(
+    cx: &dyn ToolContext,
+    action: Action,
+    input: &str,
+    verb: &str,
+) -> Result<ResolvedPath, ToolResult> {
+    let resolved = resolve(cx.workspace_root(), input).map_err(ToolResult::error)?;
+    let ask = PermissionAsk {
+        action,
+        resource: resolved.path.to_string_lossy().into_owned(),
+        outside_workspace: resolved.outside,
+        title: format!("{verb} {}", resolved.display),
+    };
+    match cx.permit(ask).await {
+        Permission::Allow => Ok(resolved),
+        Permission::Deny { reason } => Err(denied(&resolved, reason)),
+    }
+}
+
+fn denied(resolved: &ResolvedPath, reason: Option<String>) -> ToolResult {
+    let mut msg = if resolved.outside {
+        format!(
+            "Refused: {} is outside the workspace and access was not allowed.",
+            resolved.path.display()
+        )
+    } else {
+        format!("Permission denied for {}.", resolved.display)
+    };
+    if let Some(r) = reason {
+        msg.push_str(&format!(" Reason: {r}"));
+    }
+    ToolResult::error(msg)
+}
+
+/// The text for a permission denial that is not about a path.
+pub fn denial_text(what: &str, reason: Option<String>) -> String {
+    match reason {
+        Some(r) => format!("Permission denied: {what}. Reason: {r}"),
+        None => format!("Permission denied: {what}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_inside() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+        let r = resolve(dir.path(), "a.txt").unwrap();
+        assert!(!r.outside);
+        assert_eq!(r.display, "a.txt");
+        let r = resolve(dir.path(), "sub/../new.txt").unwrap();
+        assert!(!r.outside);
+        assert_eq!(r.display, "new.txt");
+    }
+
+    #[test]
+    fn dotdot_escape_is_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = resolve(dir.path(), "../x").unwrap();
+        assert!(r.outside);
+        let r = resolve(dir.path(), "/etc/passwd").unwrap();
+        assert!(r.outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escape_is_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(other.path(), dir.path().join("link")).unwrap();
+        let r = resolve(dir.path(), "link/new.txt").unwrap();
+        assert!(r.outside, "{r:?}");
+    }
+
+    #[test]
+    fn empty_path_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(resolve(dir.path(), "").is_err());
+    }
+}
