@@ -95,19 +95,16 @@ local function choose_permission(session, request, cb)
     items[#items + 1] = READ
   end
   items[#items + 1] = { id = false, label = DECLINE }
-  local prompt = "agentcode: " .. text.one_line(p.title or "Permission", PROMPT_TITLE)
+  -- Our words first and short, the title last: a prompt cut to the
+  -- screen's width (agentcode.pickers.fit_rows) cuts the server's text, not
+  -- the hint. When the window is too small, the "Read the whole request
+  -- first" choice says so too.
+  local prompt = "agentcode: "
   if pv then
-    prompt = prompt
-      .. " · the whole request is in the window above"
-      .. (
-        pv.shortened
-          and string.format(
-            " (%d lines, more than fit: choose “Read the whole request first”)",
-            #lines
-          )
-        or ""
-      )
+    prompt = pv.shortened and string.format("agentcode (all %d lines above): ", #lines)
+      or "agentcode (all of it above): "
   end
+  prompt = prompt .. text.one_line(p.title or "Permission", PROMPT_TITLE)
   pickers.select(items, {
     prompt = prompt,
     format_item = function(o)

@@ -400,9 +400,10 @@ function M.relative_path(session, path)
   if not root then
     return nil
   end
-  root = vim.fs.normalize(root)
+  local plain = { expand_env = false }
+  root = vim.fs.normalize(root, plain)
   local real = (vim.uv or vim.loop).fs_realpath(path) or path
-  for _, p in ipairs({ vim.fs.normalize(path), vim.fs.normalize(real) }) do
+  for _, p in ipairs({ vim.fs.normalize(path, plain), vim.fs.normalize(real, plain) }) do
     if p:sub(1, #root + 1) == root .. "/" then
       return p:sub(#root + 2)
     end

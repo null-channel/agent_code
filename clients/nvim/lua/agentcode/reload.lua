@@ -18,7 +18,8 @@ end
 
 local function norm(path)
   local real = (vim.uv or vim.loop).fs_realpath(path) or path
-  return vim.fs.normalize(real)
+  -- No `$VAR` expansion: a name is a name.
+  return vim.fs.normalize(real, { expand_env = false })
 end
 
 --- The loaded buffer holding `path`, if any.

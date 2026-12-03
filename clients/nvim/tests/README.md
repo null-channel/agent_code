@@ -16,6 +16,7 @@ Unit and replayer suite (`tests/*_spec.lua`):
 | `review_spec.lua` | Unified diffs, completion contexts, attachments (failed send, removal), diagnostics and quickfix blocks, the statusline in every embedding, window options, the session handle, pretty JSON; reconnect rules against `fake_bridge.lua` (retry with the same key, a subscribe cut by a reconnect) |
 | `untrusted_spec.lua` | Server text is untrusted (security review SEC-C): crafted file names in the diff view and the quickfix list run nothing (SEC-C-1), hostile strings through every display path (session buffer, statusline, winbar, pickers, prompts, inputs, notifications, usage, telemetry, completion), `agentcode.text` |
 | `approvals_spec.lua` | A permission shows exactly what will run (SEC-C-2): the whole command and edit in the card and the respond preview, long bodies folded behind a line that says so; one-line prompts and choices (SEC-C-4); turns that ended while the connection was down; undoing a CRLF diff |
+| `wrap_spec.lua` | With the built-in `vim.ui.select`, a title or label padded to the screen's width cannot start a fake choice row (prompt and choices cut to one row, the cut said); server paths are not `$VAR`-expanded |
 | `docs_spec.lua` | The help file builds tags, its links resolve, every subcommand, key and event is documented |
 
 End-to-end suite against the real binary (`tests/real/*_spec.lua`, harness in

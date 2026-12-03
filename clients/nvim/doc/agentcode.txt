@@ -563,8 +563,11 @@ labels, question text, model names. The plugin shows it and never runs it:
   Neovim shows inertly (^[ for ESC), with 'modeline' off.
 - Prompts, picker items, input prompts, notifications, the statusline and
   the winbar hold it on one line: a newline shows as ⏎, so a title cannot
-  fake a list of choices under a prompt. A prompt that cuts a long title
-  says how much it left out; the whole of it is in the request's card.
+  fake a list of choices under a prompt. With Neovim's own |vim.ui.select|,
+  which wraps long lines, the prompt and each choice are also cut to one
+  screen row, so padded text cannot start a row of its own either. A prompt
+  that cuts a long title says how much it left out; the whole of it is in
+  the request's card.
 - Completion offers no file name or value with control characters in it.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

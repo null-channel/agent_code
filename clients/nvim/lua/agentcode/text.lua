@@ -136,6 +136,49 @@ function M.one_line(s, max)
   return s
 end
 
+--- One-line text cut to at most `cells` screen cells, ending with
+--- "… (N more characters)" when cut (or a bare "…" when even that does not
+--- fit). For a line printed where the screen wraps it, such as the built-in
+--- vim.ui.select's list: text that fits on one screen row cannot put other
+--- text at the start of a row of its own (a fake choice), however it is
+--- padded.
+---@param s string one line (see one_line)
+---@param cells integer
+---@return string
+function M.fit(s, cells)
+  local width = vim.fn.strdisplaywidth
+  if cells < 1 then
+    return ""
+  end
+  if width(s) <= cells then
+    return s
+  end
+  local total = vim.fn.strchars(s)
+  local function cut(k)
+    return vim.fn.strcharpart(s, 0, k) .. "… (" .. (total - k) .. " more characters)"
+  end
+  -- The longest head whose cut form fits.
+  local lo, hi = -1, total - 1
+  while lo < hi do
+    local mid = math.floor((lo + hi + 1) / 2)
+    if width(cut(mid)) <= cells then
+      lo = mid
+    else
+      hi = mid - 1
+    end
+  end
+  if lo >= 0 then
+    return cut(lo)
+  end
+  -- Too narrow for the words: a bare ellipsis.
+  local k = total
+  while k > 0 and width(vim.fn.strcharpart(s, 0, k) .. "…") > cells do
+    k = k - 1
+  end
+  local out = vim.fn.strcharpart(s, 0, k) .. "…"
+  return width(out) <= cells and out or ""
+end
+
 --- Shows a message, flattened to one line: `agentcode: <msg>`.
 ---@param msg any
 ---@param level integer|nil

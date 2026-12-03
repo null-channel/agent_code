@@ -47,7 +47,8 @@ function M.abs(session, rel)
     return rel
   end
   local root = M.root(session) or vim.fn.getcwd()
-  return vim.fs.normalize(root .. "/" .. rel)
+  -- No `$VAR` expansion: a file named `$HOME` is that file.
+  return vim.fs.normalize(root .. "/" .. rel, { expand_env = false })
 end
 
 --- The first line of the turn's prompt, for pickers.
