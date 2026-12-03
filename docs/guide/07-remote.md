@@ -51,7 +51,9 @@ fingerprint = "sha256:EF:E4:C8:E8:7E:DB:5D:88:59:A8:EB:F5:5A:1D:1B:2D:8F:43:5B:D
 | `ca_file` | With `url`: a PEM file of extra certificate authorities to trust. |
 | `fingerprint` | With `url`: accept only a server certificate with this SHA-256 fingerprint (see TLS below). |
 
-Each entry needs exactly one of `ssh` and `url`. Then:
+Each entry needs exactly one of `ssh` and `url`. An entry with `fingerprint`
+or `ca_file` must have a `wss://` URL ([below](#tls)). The file itself must be
+yours and private ([below](#private-files)). Then:
 
 ```sh
 agentcode --server devbox sessions
@@ -94,6 +96,29 @@ agentcode: refusing to listen on 0.0.0.0:7433 without TLS: only loopback address
 `/healthz` on the listener answers without a token (`{"protocol":1}`), for
 health checks.
 
+### Before a client authenticates
+
+Anyone who can reach the listener can open a connection, so a connection
+that has not yet authenticated is kept on a short leash:
+
+- It may only authenticate (`initialize` with a token) or redeem a pairing
+  code. Anything else closes it.
+- It may send at most 64 KiB in all before authenticating, so no message
+  larger than that. A frame that announces more is refused at its header.
+- It must authenticate within about ten seconds of connecting, or it is
+  closed.
+- Unauthenticated connections have their own small pool: 64 at a time, and
+  at most 16 from one address (an IPv6 address counts by its /64). When the
+  pool or an address's share is full, the oldest unauthenticated connection
+  of the address holding the most is closed to make room. A peer that opens
+  connections and never authenticates therefore pushes out its own, not
+  yours.
+- Authenticated connections (up to 256) are counted apart and are never
+  closed to make room for unauthenticated ones.
+
+None of this applies to the Unix socket or to `connect --stdio`. These
+limits are fixed; there are no settings for them.
+
 ## Tokens and scopes
 
 Create a token on the server machine (through its Unix socket):
@@ -127,7 +152,7 @@ exactly what its scopes list.
 |-------|--------|
 | `read` | Listing and reading: sessions, projects, agents, diffs, usage. |
 | `operate` | Working: creating sessions, starting and interrupting turns, answering requests, reverting. |
-| `admin` | Managing: tokens, pairing codes, the telemetry setting. |
+| `admin` | Managing: tokens, pairing codes, the telemetry setting, trusting or untrusting a project ([chapter 10](10-project-trust.md)). |
 
 `token create` gives `read` and `operate` unless you name scopes with
 `--scope` (repeatable, or comma-separated: `--scope read,admin`).
@@ -183,8 +208,23 @@ It works once and expires at 2026-12-03T10:55:31.518Z.
 
 The code is valid for five minutes unless you give `--ttl SECS` (at most one
 hour). The token it turns into gets `read` and `operate`, or the scopes you
-name with `--scope`, and the name from `--name`. Wrong codes are limited: a
-connection that tries five wrong codes is closed.
+name with `--scope`, and the name from `--name`.
+
+Wrong codes are limited three ways:
+
+- a connection that tries five wrong codes is closed (`pairing_attempts` in
+  `[server.limits]`);
+- one source address that gets ten codes wrong within a minute is refused
+  until the minute has passed;
+- after twenty wrong codes within a minute from anywhere, only an address
+  with no failure in that minute may try.
+
+A refused attempt gets `too many failed pairing attempts; try again later`.
+So a peer guessing codes locks out only itself, and you can still pair from
+another address. All loopback addresses count as one source, though, so a
+process on the server's own machine can keep pairing over a loopback
+listener blocked; `agentcode token create` over the Unix socket always
+works.
 
 A client redeems the code when it connects. The web UI's "add server" dialog
 has a pairing-code option for this. The command-line program has no
@@ -229,6 +269,14 @@ refused:
 agentcode: cannot reach server work: transport error: cannot reach wss://work.example.com:7433: TLS handshake failed: invalid peer certificate: ...
 ```
 
+A pin or a `ca_file` on an entry whose URL is `ws://` is refused before
+anything is sent, because a plaintext connection would never check the
+certificate and would send the token unencrypted:
+
+```
+agentcode: server `pinned`: `fingerprint` pins the server's certificate, but its url `ws://devbox:7433` is not wss://, so the connection would not use TLS: the certificate would never be checked and the token would be sent in plaintext. Use a wss:// url, or remove `fingerprint` and `ca_file` if this server really has no TLS
+```
+
 ## Plaintext on a VPN
 
 On a private network that already encrypts traffic, such as Tailscale or
@@ -240,6 +288,26 @@ agentcode serve --listen 100.64.0.7:7433 --allow-plaintext
 
 Tokens are still required. Use this only on an address that is reachable
 through the VPN alone.
+
+## Private files
+
+Files that hold secrets, or say where they are, must be yours and readable
+by you alone. The command-line program refuses a token file (`--token-file`,
+`token_file`) or a `servers.toml` that another user can read or change, or
+that belongs to someone else, and says how to fix it:
+
+```
+agentcode: servers file /home/you/.config/agentcode/servers.toml can be read or changed by other users (mode 644); refusing to use it. Make it private with `chmod 600 /home/you/.config/agentcode/servers.toml`
+agentcode: token file /home/you/laptop.token can be read or changed by other users (mode 644); refusing to use it. Make it private with `chmod 600 /home/you/laptop.token`
+```
+
+Files agentcode writes are private from the start: `token create --save`
+and `usage export -o` write a new file with mode 0600 and rename it into
+place (replacing, not following, a link at that path). On the server, the
+data directory is made 0700 even if it already existed with a looser mode,
+and the database, its side files, the server log and the pid file are 0600
+([chapter 4](04-configuration.md#where-things-live)). The database holds
+every session transcript, so this matters on a machine you share.
 
 ## Browsers
 

@@ -25,6 +25,21 @@ An agent that is offered is not necessarily ready. `agentcode agents` shows
 each agent's state, and `agentcode agents --probe` checks again, for example
 after you install an agent or sign in.
 
+## Where an agent comes from
+
+`agentcode agents` says where each agent comes from in its `ORIGIN` column:
+
+| Origin | Defined by |
+|--------|------------|
+| `built in` | agentcode itself: the agents in the table above. |
+| `your config` | an `[agents.<id>]` table in your `config.toml`, or an agent file in `~/.config/agentcode/agents/`. |
+| `project` | a trusted project's own `.agentcode/` files. Such an agent exists only for sessions in that project ([chapter 10](10-project-trust.md)). |
+
+An agent of yours with the id of a built-in one replaces it everywhere; a
+project's agent with the id of one of yours, or of a built-in one, replaces
+it in that project only. `agentcode agents --project DIR` shows the list as
+one project sees it.
+
 Everything an agent program does runs as you, on the server's machine, in the
 session's project directory, with the server's environment.
 
@@ -144,6 +159,10 @@ between `---` lines, and the agent's instructions in the body. Put it in
 `~/.config/agentcode/agents/`. The file name without `.md` is the agent's id:
 `tidy.md` defines the agent `tidy`.
 
+A project can carry agent files of its own in `.agentcode/agents/`, written
+the same way. The server ignores them until you trust the project;
+[chapter 10](10-project-trust.md) explains how, and what to check first.
+
 ### A native agent
 
 This is a complete, working agent file for the native driver. It looks at the
@@ -176,9 +195,9 @@ agentcode agents
 ```
 
 ```
-ID      NAME    DRIVER  STATE      NOTES
+ID      NAME    DRIVER  ORIGIN       STATE      NOTES
 ...
-tidy    Tidy    native  available
+tidy    Tidy    native  your config  available
 ```
 
 ```sh
@@ -206,6 +225,7 @@ native driver these are:
 | Key | Meaning |
 |-----|---------|
 | `permissions` | A list of permission rules ([below](#permission-rules)). |
+| `mode` | Whether the `task` tool of other native agents may run this agent as a subagent: `subagent` or `all` (yes), `primary` (no, the default). The agent is listed for you to start either way. |
 | `limits` | A table: `max_model_calls` (per turn, default 100; the turn then ends with stop reason `max_turns`), `max_output_tokens` (per model request), `context_tokens` (the context budget before older turns are summarised; default about 90% of the model's window), `keep_recent_turns` (turns kept word for word when summarising, default 2). |
 
 The native driver rejects a setting it does not know, naming it, when a
@@ -238,7 +258,9 @@ table takes, so `command` goes in the front matter.
 
 Agent files and `[agents.*]` tables can define the same id; the file wins.
 A file that cannot be read (bad front matter, an unknown `mcp` name) is
-skipped, and `agentcode doctor` lists it as an `agent file` warning.
+skipped, and `agentcode doctor` lists it as an `agent file` warning. (For a
+project's files, `agentcode projects config` shows such a file as
+`not loaded`, with the reason.)
 
 ## Permission rules
 
@@ -252,27 +274,159 @@ asks you, or is refused. A rule has three parts:
 | Part | Values |
 |------|--------|
 | `action` | `read` and `edit` (files; the `read`, `glob` and `grep` tools read, `write` and `edit` edit), `execute` (a command line, the `bash` tool), `fetch` (a URL, the `web_fetch` tool), `mcp` (an MCP tool, written `server:tool`), `task` (running another agent, by its id). |
-| `resource` | A glob. For `read` and `edit` it is a path: a relative pattern is taken relative to the project, so `**` means anything in the project, `src/**` everything under `src`, and `/**` any path at all; `*` stays within one directory. For the other actions `*` matches any text, so `git diff*` matches `git diff` and `git diff --stat`. |
+| `resource` | A pattern; how it is matched depends on the action, below. |
 | `effect` | `allow` (go ahead), `ask` (ask you), `deny` (refuse). |
 
 Rules are checked **last match wins**, over these layers in order:
 
 1. the defaults of the session's permission mode (below);
-2. the agent file's `permissions`;
-3. rules saved when you answered **always allow** (kept per project);
-4. answers of **allow for this session**.
+2. for a subagent started with the `task` tool, the rules of each agent that
+   started it: only their `deny` and `ask` decisions count, so a subagent
+   cannot do what its caller's file forbids;
+3. the agent file's `permissions`;
+4. rules saved when you answered **always allow** (kept per project);
+5. answers of **allow for this session**.
 
 When no rule matches, the agent asks. A `deny` from the mode's defaults
 (`plan` mode refuses edits and commands) is not lifted by an "always" or
 "for this session" answer, but an agent file's rule may lift it: a planning
-agent may still be allowed `git diff*`.
+agent may still be allowed `git diff`.
 
-A command line that chains commands (`;`, `&&`, `||`, `|`, `&`, a newline),
-substitutes (`$(...)`, backquotes) or redirects to a file is also checked
-part by part: a pattern such as `git diff*` allows the line only if every part
-is allowed on its own, so `git diff; rm -rf ~` still asks.
+### Paths: `read` and `edit`
 
-The defaults of each mode, for the native driver:
+The resource is a path glob. A relative pattern is taken relative to the
+project, so `**` means anything in the project, `src/**` everything under
+`src`, and `/**` any path at all; `*` stays within one directory. A `deny`
+or `ask` pattern matches regardless of case (on a case-insensitive file
+system `SECRETS/key` is `secrets/key`); an `allow` matches case exactly.
+
+The `grep` and `glob` tools check every file they would list or search
+against the read rules and skip the ones they deny, so a search cannot
+reveal a file you denied reading. The `edit` tool refuses a file whose
+reading is denied.
+
+### Paths that always ask
+
+Some paths are protected whatever the patterns say:
+
+- **Anything inside a git directory** (a path component `.git`, in any case):
+  reading there asks, and so does writing. A repository's configuration can
+  hold tokens, and can make git run commands (hooks, filters) the next time
+  agentcode or you run git.
+- **Writing a file named `HEAD`**, or anything inside a directory shaped like
+  a git directory (holding `HEAD` and `objects`), asks: git recognises a
+  repository by that shape, not by its name.
+- **Writing the agent's own configuration** asks: anything under a
+  `.agentcode` directory (a project's own agents and settings), the
+  project's `AGENTS.md`, your configuration directory
+  (`~/.config/agentcode`), and the native driver's state directory (which
+  holds the saved "always allow" rules). Otherwise an agent could widen its
+  own rules.
+
+Mode defaults, `**` and `/**`, and an agent file's `allow` rules never cover
+these paths; `accept_edits` asks for them like any other mode. Only your own
+answer for that exact path (allow for the session, or always allow) lifts
+it, or the `full_access` mode. `plan` mode refuses such writes as it refuses
+any write.
+
+### Commands: `execute`
+
+The resource is the command line, which the native driver reads the way
+bash does: it splits it into simple commands at `;`, `&&`, `||`, `|`, `&`
+and newlines, and looks inside `$( … )`, backquotes, `<( … )`, subshells,
+`if` and `while` bodies, `bash -c` and `eval` strings, `find -exec`, and
+commands behind wrappers such as `env`, `sudo`, `xargs`, `nice` or
+`timeout`. It never runs or expands anything to do so. Rules apply to each
+simple command.
+
+**What a prefix allow covers.** A pattern ending in a word and `*`, such as
+`git diff*`, allows that word followed by nothing or by a space: `git diff`
+and `git diff --stat HEAD~1`, not `git difftool`. It allows a line only when
+every simple command in it is allowed, and only when a command has nothing
+the pattern cannot account for. Each of these asks under `git diff*`:
+
+- another command in the line: `git diff; make`, `git diff && rm -rf build`;
+- an expansion or substitution: `git diff $(cat list)`, `git diff $REF`;
+- a redirection that writes a file: `git diff > out.patch` (redirections to
+  `/dev/null` and between the standard streams, such as `2>&1`, are fine);
+- a variable assignment in front: `GIT_EXTERNAL_DIFF=./x git diff`;
+- an argument that turns a reading command into one that writes files or
+  runs other commands: `git diff --output=FILE`, `git diff --no-index`,
+  `git -c …`, `find -exec`, `sed -i` or a `sed` script with `e` or `w`,
+  `awk` programs that call `system` or write files, `sort -o`, `curl -o`
+  and others. Such an argument is allowed only when the pattern spells it
+  out: `sort -o sorted.txt *` allows `sort -o sorted.txt in.txt`.
+
+A glob that could expand to an option asks too (`ls *` under `ls*`), while
+one that cannot (`ls src/*.rs`) is fine. In `plan` mode a command the
+pattern cannot cover is refused rather than asked, since the mode refuses
+commands.
+
+**What a prefix allow does not promise.** It does not limit the command's
+other arguments. `cat*` reads any file the server can read, anywhere on the
+machine. A command that runs the project's own files (`make`, `cargo test`,
+`npm test`) runs whatever the agent last wrote into them. Prefer exact
+rules (`git diff --stat`, `cargo check`) where you can, and allow
+general-purpose programs (`cat`, `find`, `xargs`, `python`) only if you
+would let the agent do anything they can do.
+
+**A deny is a guard rail, not a sandbox.** A `deny` (or `ask`) for a command
+is checked against every simple command in the line, including those in
+substitutions, `bash -c` strings and behind wrappers, with leading
+assignments removed and the program also taken by its base name and in
+lower case. So with `rm *` denied, ` rm -rf build`, `\rm -rf build`,
+`/bin/rm -rf build`, `env rm -rf build`, `x=1 rm -rf build`,
+`sudo rm -rf build` and `echo build | xargs rm -rf` are all refused. A line
+whose program is only known when bash runs it (`$(echo rm) -rf build`,
+`{rm,-rf} build`, `/bin/r? -rf build`) asks instead of slipping past. But
+any program can start any other: `python3 -c 'import shutil;
+shutil.rmtree("build")'`, a script the agent wrote, or a `Makefile` target
+does what `rm` does without the word `rm` appearing. No rule over command
+text sees that. If an agent may run arbitrary programs, a command deny
+cannot contain it; use `plan` or `ask` mode, or run the agent where it can
+do no harm.
+
+A line the reader cannot account for (a `case` statement, a function
+definition, unclosed quotes) is allowed only by a plain `*` allow, and only
+when no rule other than the mode's defaults denies or asks for a command;
+otherwise it asks.
+
+### URLs: `fetch`
+
+The resource is a URL pattern, matched part by part:
+`scheme://host[:port][/path]`.
+
+- In the host, `*` matches within one label: `https://*.github.com/*`
+  matches `api.github.com`, but not `github.com`, `a.b.github.com` or
+  `attacker.example/.github.com`. `**.` matches any number of labels
+  (`https://**.example.org/*` matches `example.org` and `a.b.example.org`).
+  A host of just `*` matches any host.
+- Without a port the URL must use the scheme's default port;
+  `http://localhost:3000/api/*` names one.
+- In the path `*` does cross `/`: `https://docs.rs/*` is everything on
+  docs.rs. Without a path only the root matches.
+- A URL carrying a user name or password is never matched by an `allow`.
+- A `deny` or `ask` pattern is matched more broadly (any port when it names
+  none, any path when it has none, the path without case), so it covers
+  more than the same pattern would as an `allow`.
+
+Fetching a **private address** (loopback such as `localhost` and
+`127.0.0.1`, link-local, private ranges, cloud metadata addresses such as
+`169.254.169.254`) is refused, without asking, unless an `allow` names that
+host literally: `http://localhost:3000/*` allows a local development server
+on port 3000, but neither `*`, nor a host glob, nor `full_access` mode
+reaches a private address. Host names are not looked up before a fetch is
+allowed, and a public name that turns out to resolve to a private address is
+refused when the request connects.
+
+### `mcp` and `task`
+
+For `mcp` (`server:tool`) and `task` (an agent id), `*` matches any text:
+`github:*` covers every tool of the `github` server.
+
+### The defaults of each mode
+
+For the native driver:
 
 | Mode | Reads | Edits | Commands | Fetches, MCP tools | Other agents (`task`) |
 |------|-------|-------|----------|--------------------|-----------------------|
@@ -280,6 +434,11 @@ The defaults of each mode, for the native driver:
 | `accept_edits` | allowed in the project, asked outside | allowed in the project, asked outside | asked | asked | allowed |
 | `plan` | allowed in the project, asked outside | refused | refused | asked | allowed |
 | `full_access` | allowed | allowed | allowed | allowed | allowed |
+
+Two things hold in every mode but `full_access`, whatever the table says:
+the [paths that always ask](#paths-that-always-ask) ask (or are refused in
+`plan`), and a fetch of a private address is refused unless a rule names the
+host, in `full_access` too.
 
 A native permission request offers **Allow once**, **Allow for this
 session**, **Always allow** and **Deny**.

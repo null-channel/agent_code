@@ -10,20 +10,28 @@ configure model providers for the native agent, or change where things live.
 |------|---------------|
 | `~/.config/agentcode/config.toml` | The server's configuration (this chapter). |
 | `~/.config/agentcode/agents/*.md` | Agent files ([chapter 5](05-agents.md)). |
-| `~/.config/agentcode/servers.toml` | Named remote servers, for clients ([chapter 7](07-remote.md)). |
+| `~/.config/agentcode/servers.toml` | Named remote servers, for clients ([chapter 7](07-remote.md)). It must be readable by you alone (mode 0600). |
+| `<project>/.agentcode/config.toml` | A project's own agents and MCP servers. Read only for a project you trust ([chapter 10](10-project-trust.md)). |
+| `<project>/.agentcode/agents/*.md` | A project's own agent files. Read only for a project you trust. |
 
 `~/.config` is `$XDG_CONFIG_HOME` when that is set to an absolute path.
 
-These are the only configuration files the server reads. It does not read a
-configuration file or agent files from inside your projects (a project's
-`.agentcode/` directory); put everything in the files above.
-
-The server reads `config.toml` and the agent files once, when it starts.
+The server reads your `config.toml` and agent files once, when it starts.
 After editing them, restart the server ([chapter 1](01-install.md)). Every
 file is optional; a missing file is the same as an empty one.
 
-A mistake stops the server from starting, with a message naming the file and
-the key:
+A project's own files are never merged into your configuration. They are
+ignored until you trust the project with `agentcode projects trust`. For a
+trusted project the server reads them again whenever it works out that
+project's agents, so changes there apply without a restart, and only to
+sessions in that project. They may set `[agents.<id>]` and `[mcp.<name>]`
+tables and nothing else; a `[server]`, `[providers]`, `[drivers]` or any
+other table in them is ignored and reported. A mistake in a project's file
+never stops the server: the file is skipped and `agentcode projects config`
+says why. [Chapter 10](10-project-trust.md) covers all of this.
+
+A mistake in your own `config.toml` stops the server from starting, with a
+message naming the file and the key:
 
 ```
 agentcode: /home/you/.config/agentcode/config.toml: unknown key `server.nmae`
@@ -115,6 +123,10 @@ want to keep its display name.
 | `permission_mode` | The permission mode new sessions start with: `ask`, `accept_edits`, `plan`, `auto` or `full_access`. |
 | `mcp` | A list of names from `[mcp]`: the MCP servers this agent gets. |
 
+The same table in a trusted project's `.agentcode/config.toml` defines an
+agent for that project only; an id you already use is replaced in that
+project ([chapter 10](10-project-trust.md)).
+
 Every other key is passed to the driver as the agent's settings. Each driver's
 settings are listed in [chapter 5](05-agents.md); for example `command` for an
 ACP agent:
@@ -153,6 +165,11 @@ mcp = ["tickets", "docs"]
 | `cwd` | For `stdio`: the working directory. |
 | `url` | For `http` and `sse`: the server's URL. |
 | `headers` | For `http` and `sse`: extra HTTP headers. |
+
+A trusted project's `.agentcode/config.toml` may define `[mcp.<name>]`
+tables too. They reach only sessions in that project, and a project server
+with the same name as one of yours replaces yours there
+([chapter 10](10-project-trust.md)).
 
 ## `[providers.<name>]`
 
@@ -230,6 +247,7 @@ which one it found.
 |------|-------|
 | Configuration | `~/.config/agentcode/` (`$XDG_CONFIG_HOME/agentcode`) |
 | Data | `~/.local/share/agentcode/` (`$XDG_DATA_HOME/agentcode`), or `[server] data_dir` |
+| Which projects are trusted | in the database |
 | The database: sessions, events, usage, tokens, settings | `<data>/agentcode.db` |
 | The log of a server started in the background | `<data>/server.log` |
 | A downloaded model catalog | `<data>/models.json` |
@@ -238,8 +256,19 @@ which one it found.
 | The socket | `$XDG_RUNTIME_DIR/agentcode/agentcode.sock`; without `XDG_RUNTIME_DIR`, `<temp dir>/agentcode-<uid>/agentcode.sock` |
 | The running server's process id | `agentcode.sock.pid`, next to the socket |
 
-The data directory is created with mode 0700 and the socket with mode 0600.
-The socket's directory must belong to you and must not be writable by anyone
-else, or the server refuses to use it ([chapter 9](09-troubleshooting.md)).
+The data directory is private to you. The server creates it with mode 0700,
+and when it finds an existing one that others can read (for example a
+`data_dir` an administrator created with mode 0755), it makes it 0700 and
+logs a warning:
+
+```
+WARN the data directory /srv/agentcode could be read by other users (mode 755); it is now 700
+```
+
+The database and the files SQLite keeps beside it (`agentcode.db-wal`,
+`agentcode.db-shm`), the server log and the pid file are mode 0600. The
+socket is mode 0600, and its directory must belong to you and must not be
+writable by anyone else, or the server refuses to use it
+([chapter 9](09-troubleshooting.md)).
 Checkpoints are stored in your project's own git repository, under hidden
 refs (`refs/agentcode/checkpoints/`) that no branch, tag or log shows.

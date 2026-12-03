@@ -6,10 +6,12 @@ does the same from the plugin's side.
 
 Two facts explain many problems:
 
-- **The server reads its configuration once, when it starts,** and checks the
-  agents then. After changing `config.toml`, an agent file, or anything about
-  an agent's installation, restart the server, or at least run
-  `agentcode agents --probe`.
+- **The server reads your configuration once, when it starts,** and checks
+  the agents then. After changing `config.toml`, an agent file in
+  `~/.config/agentcode/agents/`, or anything about an agent's installation,
+  restart the server, or at least run `agentcode agents --probe`. (A trusted
+  project's own `.agentcode/` files are the exception: they are read again
+  as they change.)
 - **The server runs with the environment of whatever started it.** A server
   started by Neovim has Neovim's `PATH` and variables; one started by systemd
   has the `PATH` saved at `agentcode service install` and little else.
@@ -59,8 +61,8 @@ program when it is not on the server's `PATH`.
 ## An agent is not installed, though it is
 
 ```
-claude  Claude  claude  not installed: Claude is not installed: no `claude` program on PATH. Insta…
-codex   Codex   codex   not installed: Codex is not installed or not on PATH. Install it (for exam…
+claude  Claude  claude  built in  not installed: Claude is not installed: no `claude` program on PATH. Insta…
+codex   Codex   codex   built in  not installed: Codex is not installed or not on PATH. Install it (for exam…
 ```
 
 The server looks for `claude` and `codex` on **its own** `PATH`, which may
@@ -147,6 +149,61 @@ the key ([chapter 4](04-configuration.md)).
 a server was already running without it. Stop it, and run the command again
 with the variable set.
 
+## A project's own agents are missing
+
+The repository has agents in `.agentcode/agents/` or `.agentcode/config.toml`,
+but `agentcode run --agent helper` says:
+
+```
+agentcode: no agent `helper`; `agentcode agents --project .` lists them
+```
+
+and `run` printed a note first:
+
+```
+agentcode: note: this project has its own agent configuration (.agentcode/) that is not trusted, so it is ignored; `agentcode projects trust /home/you/code/proj` shows it and trusts it
+```
+
+The project is not trusted, so its files are ignored. Read what they define
+with `agentcode projects config`, and if you are content to let them define
+programs that run as you, trust it with `agentcode projects trust`
+([chapter 10](10-project-trust.md)).
+
+If the project is trusted and the agent is still missing, check:
+
+- `agentcode projects config`: the file may be listed as `not loaded` with
+  the reason (bad front matter, an unknown `mcp` name), or the Problems list
+  may say the agent names a driver this server does not have.
+- `agentcode agents --project .`: plain `agentcode agents` lists only the
+  server's own agents, never a project's.
+- That you are in the right project. `agentcode projects` lists each
+  project's root; a session belongs to the deepest project holding the
+  current directory.
+
+`agentcode projects trust` itself can refuse:
+
+```
+agentcode: not trusting: there is no terminal to confirm on; read the above and run `agentcode projects trust --yes /home/you/code/proj` to trust without asking
+agentcode: this needs the `admin` scope
+```
+
+The first comes from a script or pipe: read the preview it printed and run
+the command it suggests. The second comes from a network token without the
+`admin` scope: run the command on the server's machine, or with a token that
+has it.
+
+## A session stopped after its project was untrusted
+
+```
+this session runs on agent `helper` from project `proj`'s own configuration (.agentcode/), and the project is no longer trusted, so the session cannot start another turn or reopen; ...
+```
+
+The session runs on one of the project's own agents, and someone ran
+`agentcode projects untrust`. The turn that was running was allowed to
+finish; no further turn starts. Trust the project again to continue the
+session, or start a new session on one of your own agents. The transcript is
+kept either way.
+
 ## The project is not a git repository
 
 Sessions work, but the server takes no checkpoints, so:
@@ -231,3 +288,45 @@ agentcode: cannot reach server work: transport error: cannot reach wss://work.ex
 The client does not trust the server's certificate. For a self-signed
 certificate, add its `fingerprint` to the server's entry in `servers.toml`;
 for a private authority, add `ca_file`.
+
+```
+agentcode: server `pinned`: `fingerprint` pins the server's certificate, but its url `ws://devbox:7433` is not wss://, ...
+```
+
+A pinned certificate or a `ca_file` needs a `wss://` URL. Change the URL to
+`wss://`, or, if the server really has no TLS (a VPN), remove the pin.
+
+```
+agentcode: servers file /home/you/.config/agentcode/servers.toml can be read or changed by other users (mode 644); refusing to use it. Make it private with `chmod 600 /home/you/.config/agentcode/servers.toml`
+```
+
+The servers file and token files must be yours and private. Run the `chmod`
+the message gives ([chapter 7](07-remote.md#private-files)).
+
+```
+too many failed pairing attempts; try again later
+```
+
+Too many wrong pairing codes came from your address, or from everywhere,
+within the last minute. Wait a minute and type the code carefully, or create
+a token on the server machine with `agentcode token create` instead.
+
+A client that connects but never completes its handshake is closed after
+about ten seconds, and one that sends more than 64 KiB before
+authenticating is closed at once ([chapter 7](07-remote.md#before-a-client-authenticates)).
+A real client does neither; if one is closed this way, look for a proxy that
+delays or alters the connection.
+
+## The server warns about the data directory
+
+```
+WARN the data directory /srv/agentcode could be read by other users (mode 755); it is now 700
+```
+
+The server found its data directory open to other users and made it private.
+Nothing more is needed. If other people or programs relied on reading it,
+they no longer can: the database holds every session transcript, so that is
+intended. If the server cannot change the mode (the directory belongs to
+someone else), it refuses to start:
+`cannot make the data directory ... private (mode 700): ...`. Make the
+directory yours, or point `data_dir` elsewhere.
