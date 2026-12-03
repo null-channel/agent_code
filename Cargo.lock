@@ -108,6 +108,22 @@ dependencies = [
 [[package]]
 name = "ac-telemetry"
 version = "0.1.0"
+dependencies = [
+ "ac-protocol",
+ "ac-store",
+ "async-trait",
+ "axum",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "ac-tools"
