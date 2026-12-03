@@ -7,7 +7,8 @@
 // - a private D-Bus session bus with no service files, so no credential store or
 //   notification server of the person's is reached (or started); a stand-in notification
 //   server (notifications.py) runs on it when python3 with PyGObject is there;
-// - WebKitWebDriver on a free local port, which starts the app with automation on.
+// - WebKitWebDriver on a free local port, which starts the app with automation on;
+// - stand-ins for the agent programs (codex, claude) first on PATH, so no real agent runs.
 //
 // The environment is built from nothing but PATH and the locale, not inherited.
 
@@ -47,6 +48,10 @@ const BUS_CONFIG = (dir: string) => `<!DOCTYPE busconfig PUBLIC
   </policy>
 </busconfig>
 `;
+
+/** Agent programs the server's built-in drivers would find on PATH and check. */
+const AGENT_PROGRAMS = ["codex", "claude"];
+const STAND_IN = '#!/bin/sh\necho "not available in the end-to-end walk" >&2\nexit 127\n';
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -131,8 +136,14 @@ export async function startSandbox(options: {
     mkdirSync(p, { recursive: true, mode });
     return p;
   };
+  // Real agent programs installed on this machine are hidden behind stand-ins that fail, so
+  // the server's agent checks run nothing real (no model, no network) during the walk.
+  const shims = dir("shims");
+  for (const program of AGENT_PROGRAMS) {
+    writeFileSync(join(shims, program), STAND_IN, { mode: 0o755 });
+  }
   const env: Record<string, string> = {
-    PATH: [...options.pathPrepend, process.env.PATH ?? "/usr/bin:/bin"].join(":"),
+    PATH: [shims, ...options.pathPrepend, process.env.PATH ?? "/usr/bin:/bin"].join(":"),
     LANG: process.env.LANG ?? "C.UTF-8",
     HOME: dir("home"),
     XDG_CONFIG_HOME: dir("config"),

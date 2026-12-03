@@ -67,10 +67,16 @@ impl Notifier {
         let this = Arc::clone(self);
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = this.send(&app, note).await {
-                tracing::warn!(error = %e, "could not show a notification");
-                // Reconnect on the next one (the bus or the server may be back).
-                *this.connection.lock().await = None;
+            match this.send(&app, note).await {
+                Ok(()) => {}
+                // The bus connection broke: connect again for the next one
+                // (its listener ends with it). Other errors (no notification
+                // server) keep the connection and its one listener.
+                Err(e @ zbus::Error::InputOutput(_)) => {
+                    tracing::warn!(error = %e, "lost the session bus");
+                    *this.connection.lock().await = None;
+                }
+                Err(e) => tracing::warn!(error = %e, "could not show a notification"),
             }
         });
     }
