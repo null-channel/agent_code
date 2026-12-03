@@ -24,6 +24,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
+regex = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["test-util", "net"] }
 
