@@ -117,6 +117,7 @@ fn params(mode: &str, dir: &Path) -> OpenParams {
         config: Default::default(),
         system_prompt: None,
         mcp_servers: vec![],
+        project_trusted: false,
     }
 }
 

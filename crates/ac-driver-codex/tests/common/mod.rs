@@ -35,6 +35,7 @@ pub fn open_params() -> OpenParams {
         config: Default::default(),
         system_prompt: None,
         mcp_servers: vec![],
+        project_trusted: false,
     }
 }
 

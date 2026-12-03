@@ -106,6 +106,22 @@ unwrap_used = "deny"
 expect_used = "deny"
 dbg_macro = "warn"
 
+# Every builder compiles in its own worktree with its own target directory.
+# With full debug info each of those grew to tens of gigabytes and the fleet
+# filled the disk. Line tables keep backtraces readable for our own crates;
+# dependencies carry no debug info.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = "line-tables-only"
+
+[profile.test.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
