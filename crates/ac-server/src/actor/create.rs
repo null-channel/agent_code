@@ -11,10 +11,11 @@ use ac_driver_api::protocol::{DriverError, ResumeToken};
 use ac_protocol::events::{EventPayload, SessionCreatedData};
 use ac_protocol::methods::{SessionCreateParams, SessionForkParams, SessionForkResult};
 use ac_protocol::model::{
-    ForkOrigin, InPlaceWorkspace, Item, Project, Session, SessionConfig, SessionStatus,
-    SessionSummary, Turn, TurnStatus, Usage, Workspace, WorkspaceMode, WorkspaceSpec,
+    ForkOrigin, InPlaceWorkspace, Item, Project, Request, RequestStatus, Session, SessionConfig,
+    SessionStatus, SessionSummary, Turn, TurnStatus, Usage, Workspace, WorkspaceMode,
+    WorkspaceSpec,
 };
-use ac_protocol::{ErrorObject, ItemId, SessionId, Timestamp, TurnId};
+use ac_protocol::{ErrorObject, ItemId, RequestId, SessionId, Timestamp, TurnId};
 use ac_store::SessionBatch;
 
 use super::Actor;
@@ -22,7 +23,6 @@ use super::link::{self, timed};
 use crate::error::driver_error;
 use crate::server::Shared;
 use crate::server::agents::AgentEntry;
-use crate::server::memory;
 use crate::services::WorkspaceCtx;
 
 /// Overlays `over` on `base`, member by member.
@@ -77,6 +77,33 @@ async fn make_workspace(
     }
 }
 
+/// What a fork copies.
+struct History {
+    turns: Vec<Turn>,
+    items: Vec<Item>,
+    requests: Vec<Request>,
+    /// New turn id by old turn id.
+    map: HashMap<TurnId, TurnId>,
+}
+
+fn copy_request(
+    mut r: Request,
+    session: &SessionId,
+    turn: TurnId,
+    items: &HashMap<ItemId, ItemId>,
+    now: Timestamp,
+) -> Request {
+    r.id = RequestId::generate();
+    r.session_id = session.clone();
+    r.turn_id = Some(turn);
+    r.item_id = r.item_id.and_then(|i| items.get(&i).cloned());
+    if r.status == RequestStatus::Open {
+        r.status = RequestStatus::Expired;
+        r.resolved_at = Some(now);
+    }
+    r
+}
+
 /// Extra operations for a new session's first batch (a fork's copies).
 type BatchExtra = Box<dyn FnOnce(&mut SessionBatch) + Send>;
 
@@ -88,6 +115,21 @@ struct NewSession {
     batch_extra: Option<BatchExtra>,
     next_index: u32,
     last_turn: Option<TurnId>,
+    driver_turns: HashMap<TurnId, String>,
+}
+
+/// Removes a worktree the server just made for a session that will not
+/// exist.
+async fn cleanup(shared: &Arc<Shared>, project: &Project, ws: &Workspace) {
+    if let Workspace::Worktree(_) = ws
+        && let Err(e) = shared
+            .services
+            .workspace
+            .remove_worktree(project, ws, true)
+            .await
+    {
+        tracing::warn!(error = %e, "removing a worktree after a failed create");
+    }
 }
 
 /// Opens the driver, stores the session and starts its actor. On failure
@@ -101,27 +143,17 @@ async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObj
         batch_extra,
         next_index,
         last_turn,
+        driver_turns,
     } = n;
     let ctx = WorkspaceCtx {
         project: project.clone(),
         session_id: Some(session.id.clone()),
         path: session.workspace.path().unwrap_or(&project.root).to_owned(),
     };
-    let cleanup = |shared: Arc<Shared>, project: Project, ws: Workspace| async move {
-        if let Workspace::Worktree(_) = ws
-            && let Err(e) = shared
-                .services
-                .workspace
-                .remove_worktree(&project, &ws)
-                .await
-        {
-            tracing::warn!(error = %e, "removing a worktree after a failed create");
-        }
-    };
     let opened = match link::open(shared, &agent, &ctx, session.config.clone(), resume).await {
         Ok(o) => o,
         Err(e) => {
-            cleanup(shared.clone(), project, session.workspace).await;
+            cleanup(shared, &project, &session.workspace).await;
             return Err(driver_error(&e));
         }
     };
@@ -143,7 +175,7 @@ async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObj
                 .link
                 .close(shared.config.limits.driver_call_timeout)
                 .await;
-            cleanup(shared.clone(), project, session.workspace).await;
+            cleanup(shared, &project, &session.workspace).await;
             return Err(e);
         }
     };
@@ -156,6 +188,7 @@ async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObj
         opened.link,
         next_index,
         last_turn,
+        driver_turns,
     );
     if shared.hub.install(actor, tx).is_err() {
         return Err(ErrorObject::internal("session id collision"));
@@ -231,6 +264,7 @@ pub(crate) async fn create_session(
             batch_extra: None,
             next_index: 0,
             last_turn: None,
+            driver_turns: HashMap::new(),
         },
     )
     .await
@@ -277,10 +311,10 @@ impl Actor {
                 .ok_or_else(|| ErrorObject::invalid_state("there is no completed turn to fork"))?,
         };
         let is_latest = latest.is_some_and(|l| l.id == at.id);
-        let driver_at = memory::lock(&self.notes).driver_turns.get(&at.id).cloned();
+        let driver_at = self.driver_turns.get(&at.id).cloned();
         if driver_at.is_none() && !is_latest {
             return Err(ErrorObject::invalid_state(
-                "the agent's id for that turn is not known (it predates a server restart)",
+                "the agent never named that turn, so it cannot be forked there",
             ));
         }
         self.ensure_driver().await?;
@@ -324,31 +358,38 @@ impl Actor {
             session_id: self.sid.clone(),
             turn_id: at.id.clone(),
         });
-        let (copies, map) = self.copy_history(&turns, &at, &new_id).await?;
-        // The forked conversation keeps the driver's turn ids.
-        {
-            let src = memory::lock(&self.notes).driver_turns.clone();
-            let notes = self.shared.memory.get(&new_id);
-            let mut n = memory::lock(&notes);
-            for (old, new) in &map {
-                if let Some(d) = src.get(old) {
-                    n.driver_turns.insert(new.clone(), d.clone());
-                }
+        let copies = match self.copy_history(&turns, &at, &new_id).await {
+            Ok(c) => c,
+            Err(e) => {
+                cleanup(&self.shared, &self.project, &session.workspace).await;
+                return Err(e);
             }
-        }
+        };
+        // The forked conversation keeps the driver's turn ids.
+        let driver_turns: HashMap<TurnId, String> = copies
+            .map
+            .iter()
+            .filter_map(|(old, new)| self.driver_turns.get(old).map(|d| (new.clone(), d.clone())))
+            .collect();
         let last_turn = copies
-            .0
+            .turns
             .iter()
             .rev()
             .find(|t| !t.is_rewound())
             .map(|t| t.id.clone());
+        let ids = driver_turns.clone();
         let extra: BatchExtra = Box::new(move |b| {
-            let (turns, items) = copies;
-            for t in turns {
+            for t in copies.turns {
                 b.put_turn(t);
             }
-            for i in items {
+            for (tid, d) in ids {
+                b.set_driver_turn_id(tid, Some(d));
+            }
+            for i in copies.items {
                 b.put_item(i);
+            }
+            for r in copies.requests {
+                b.put_request(r);
             }
         });
         let session = launch(
@@ -361,6 +402,7 @@ impl Actor {
                 batch_extra: Some(extra),
                 next_index: at.index + 1,
                 last_turn,
+                driver_turns,
             },
         )
         .await?;
@@ -368,14 +410,16 @@ impl Actor {
         Ok(SessionForkResult { session })
     }
 
-    /// Copies of the turns up to `at` (rewound ones included) and their
-    /// finished items, with new ids, for a fork.
+    /// Copies of the turns up to `at` (rewound ones included), their
+    /// finished items and their requests, with new ids, for a fork. A
+    /// request still open is copied as expired: the fork's driver session
+    /// does not hold it.
     async fn copy_history(
         &mut self,
         turns: &[Turn],
         at: &Turn,
         new_session: &SessionId,
-    ) -> Result<((Vec<Turn>, Vec<Item>), HashMap<TurnId, TurnId>), ErrorObject> {
+    ) -> Result<History, ErrorObject> {
         let mut out_turns = Vec::new();
         let mut out_items = Vec::new();
         let mut map = HashMap::new();
@@ -402,6 +446,32 @@ impl Actor {
                 out_items.push(item);
             }
         }
-        Ok(((out_turns, out_items), map))
+        let sid = self.sid.clone();
+        let all = self
+            .shared
+            .db
+            .rpc(move |s| async move {
+                let w = ac_store::Window {
+                    turns: u32::MAX,
+                    max_bytes: u64::MAX,
+                    images: ac_store::ImageData::Omit,
+                };
+                Ok(s.snapshot(sid, w).await?.requests)
+            })
+            .await?;
+        let now = Timestamp::now();
+        let out_requests = all
+            .into_iter()
+            .filter_map(|r| {
+                let tid = map.get(r.turn_id.as_ref()?)?.clone();
+                Some(copy_request(r, new_session, tid, &item_map, now))
+            })
+            .collect();
+        Ok(History {
+            turns: out_turns,
+            items: out_items,
+            requests: out_requests,
+            map,
+        })
     }
 }

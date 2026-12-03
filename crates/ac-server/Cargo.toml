@@ -10,16 +10,23 @@ publish = false
 [dependencies]
 ac-driver-api = { path = "../ac-driver-api" }
 ac-protocol = { path = "../ac-protocol" }
+ac-llm = { path = "../ac-llm" }
 ac-store = { path = "../ac-store" }
+ac-telemetry = { path = "../ac-telemetry" }
+ac-usage = { path = "../ac-usage" }
+ac-workspace = { path = "../ac-workspace" }
 async-trait = { workspace = true }
 futures = { workspace = true }
 # The operating system's random source, for token secrets and pairing codes.
 getrandom = "0.4.3"
 serde = { workspace = true }
 serde_json = { workspace = true }
+# Front matter of agent files (agents.md section 9) is YAML.
+serde_yaml_ng = "0.10.0"
 thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "fs"] }
+toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

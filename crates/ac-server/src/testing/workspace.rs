@@ -218,6 +218,14 @@ impl WorkspaceService for FakeWorkspace {
         Ok(changed)
     }
 
+    async fn matches_checkpoint(
+        &self,
+        _ctx: &WorkspaceCtx,
+        checkpoint: &str,
+    ) -> Result<bool, WorkspaceError> {
+        Ok(self.snapshot(checkpoint)? == self.files())
+    }
+
     async fn list(&self, _ctx: &WorkspaceCtx, path: &str) -> Result<FsListResult, WorkspaceError> {
         if path.contains("..") {
             return Err(WorkspaceError::InvalidPath {

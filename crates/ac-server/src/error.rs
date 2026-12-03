@@ -21,6 +21,10 @@ pub enum ServerError {
     /// Reading or repairing the store failed.
     #[error("store: {0}")]
     Store(#[from] ac_store::Error),
+    /// A setting could not be applied (for example an invalid telemetry
+    /// endpoint).
+    #[error("{0}")]
+    Config(String),
 }
 
 /// Maps a store failure to the JSON-RPC error a client sees.

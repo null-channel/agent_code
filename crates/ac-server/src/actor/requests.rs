@@ -11,7 +11,6 @@ use tokio::time::Instant;
 use super::Actor;
 use super::link::timed;
 use crate::error::driver_error;
-use crate::server::memory;
 
 /// Checks that a resolution fits the request it answers.
 fn check_fit(request: &Request, resolution: &Resolution) -> Result<(), ErrorObject> {
@@ -47,7 +46,6 @@ impl Actor {
         if let Some(d) = &open.driver_id {
             self.request_ids.remove(d);
         }
-        memory::lock(&self.notes).driver_requests.remove(rid);
         if self.requests.is_empty()
             && let Some(rt) = self.turn.as_mut()
             && let Some(since) = rt.waiting_since.take()
@@ -89,7 +87,7 @@ impl Actor {
         };
         check_fit(&open.request, &resolution)?;
         let Some(driver_id) = open.driver_id.clone() else {
-            // The driver id was lost with a server restart.
+            // The driver never gave it an id the server stored.
             let mut batch = self.batch();
             self.add_request_closed(&mut batch, &rid, RequestStatus::Expired, None, None);
             self.add_status(&mut batch);

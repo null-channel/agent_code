@@ -1,8 +1,8 @@
 //! The workspace seam: checkpoints, diffs, revert, scoped file access and
 //! worktrees (architecture.md D11, agents.md section 10).
 //!
-//! `ac-workspace` implements [`WorkspaceService`] for real; the server wires
-//! it in later (A1). The default, [`NoWorkspace`], has no checkpoints and no
+//! [`super::git::GitWorkspace`] implements [`WorkspaceService`] on
+//! `ac-workspace`. The default, [`NoWorkspace`], has no checkpoints and no
 //! worktrees: everything that needs them answers `unsupported` naming
 //! `workspace.checkpoints` (or `workspace.worktrees`), and the session's
 //! driver gets a [`LocalHost`] rooted at its workspace.
@@ -28,7 +28,7 @@ pub const WORKTREES: &str = "workspace.worktrees";
 pub const FS: &str = "workspace.fs";
 
 /// Why a workspace operation failed.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum WorkspaceError {
     /// The service cannot do this here (no git, no checkpoints, ...).
     #[error("unsupported: {capability}")]
@@ -51,6 +51,10 @@ pub enum WorkspaceError {
     /// Anything else (git failed, I/O error).
     #[error("{0}")]
     Failed(String),
+    /// The exact protocol error to answer with (an implementation that
+    /// already knows the field, id or capability).
+    #[error("{0}")]
+    Protocol(Box<ErrorObject>),
 }
 
 impl WorkspaceError {
@@ -71,6 +75,7 @@ impl WorkspaceError {
             Self::NotFound(what) => ErrorObject::not_found(what.clone()),
             Self::Conflict(m) => ErrorObject::conflict(m.clone()),
             Self::Failed(m) => ErrorObject::internal(m.clone()),
+            Self::Protocol(e) => (**e).clone(),
         }
     }
 }
@@ -138,13 +143,33 @@ pub trait WorkspaceService: Send + Sync {
     }
 
     /// Removes a session's worktree. Called for worktree workspaces only.
+    /// Without `force` a worktree holding uncommitted work is kept (and an
+    /// error returned); `force` is for a worktree the server just made.
     async fn remove_worktree(
         &self,
         project: &Project,
         workspace: &Workspace,
+        force: bool,
     ) -> Result<(), WorkspaceError> {
-        let _ = (project, workspace);
+        let _ = (project, workspace, force);
         Ok(())
+    }
+
+    /// Forgets a deleted session's checkpoints. `ctx` is the project root.
+    async fn forget_session(&self, ctx: &WorkspaceCtx) -> Result<(), WorkspaceError> {
+        let _ = ctx;
+        Ok(())
+    }
+
+    /// True when the workspace's files are exactly those of `checkpoint`
+    /// (used after a driver rewound files by itself).
+    async fn matches_checkpoint(
+        &self,
+        ctx: &WorkspaceCtx,
+        checkpoint: &str,
+    ) -> Result<bool, WorkspaceError> {
+        let _ = (ctx, checkpoint);
+        Err(WorkspaceError::unsupported(CHECKPOINTS))
     }
 
     /// Takes a checkpoint of the session's workspace around a turn. `None`
@@ -184,7 +209,8 @@ pub trait WorkspaceService: Send + Sync {
     }
 
     /// Restores files to a checkpoint (only `paths` when given) and returns
-    /// the files it changed, relative to the workspace root.
+    /// the files it changed, relative to the workspace root. A revert that
+    /// fails part way must put the files back as they were before it.
     async fn revert(
         &self,
         ctx: &WorkspaceCtx,

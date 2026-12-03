@@ -9,8 +9,69 @@ use ac_protocol::model::{Scope, TokenInfo};
 use ac_protocol::{ErrorObject, PROTOCOL_VERSION, Timestamp, TokenId};
 use ac_store::{NewToken, PairingGrant, Redeem, SecretHash, TokenCheck};
 
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use tokio::time::Instant;
+
 use super::{Ctx, Reply, ok};
+use crate::config::Limits;
 use crate::secrets;
+
+/// Failed pairing redemptions across every connection: at most `max` in
+/// any `window`; past that, redemptions are refused without looking at the
+/// code until the window has moved on.
+pub(crate) struct PairingLimiter {
+    max: usize,
+    window: Duration,
+    failures: Mutex<VecDeque<Instant>>,
+}
+
+impl PairingLimiter {
+    pub(crate) fn new(limits: &Limits) -> Self {
+        Self {
+            max: usize::try_from(limits.pairing_attempts_global.max(1)).unwrap_or(usize::MAX),
+            window: limits.pairing_window,
+            failures: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    fn prune(&self, q: &mut VecDeque<Instant>) {
+        let now = Instant::now();
+        while q
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= self.window)
+        {
+            q.pop_front();
+        }
+    }
+
+    /// Takes one attempt from the window, or returns `None` when none is
+    /// left. The check and the count are one step, so connections that
+    /// redeem at the same moment cannot all slip past the limit while their
+    /// codes are being looked up. Give a successful attempt back with
+    /// [`PairingLimiter::succeeded`]; a failed one stays counted.
+    pub(crate) fn begin(&self) -> Option<Instant> {
+        let mut q = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        self.prune(&mut q);
+        if q.len() >= self.max {
+            return None;
+        }
+        let at = Instant::now();
+        q.push_back(at);
+        Some(at)
+    }
+
+    /// Gives back an attempt taken by [`PairingLimiter::begin`] that
+    /// succeeded: only failures count against the limit.
+    pub(crate) fn succeeded(&self, at: Instant) {
+        let mut q = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(i) = q.iter().position(|t| *t == at) {
+            q.remove(i);
+        }
+    }
+}
 
 fn all_scopes() -> Vec<Scope> {
     vec![Scope::Read, Scope::Operate, Scope::Admin]
@@ -52,7 +113,10 @@ pub(super) async fn initialize(
         match check {
             TokenCheck::Valid(info) => {
                 ctx.conn.token = Some(info.id.clone());
-                ctx.shared.conns.set_token(ctx.conn.id, info.id);
+                ctx.conn.token_expires = info.expires_at;
+                ctx.shared
+                    .conns
+                    .set_token(ctx.conn.id, info.id, info.expires_at);
                 // An unknown scope grants nothing.
                 info.scopes.into_iter().filter(Scope::is_known).collect()
             }
@@ -62,10 +126,11 @@ pub(super) async fn initialize(
     };
     ctx.conn.initialized = true;
     ctx.conn.scopes.clone_from(&scopes);
-    ctx.shared
-        .services
-        .observer
-        .client_connected(&p.client.kind);
+    let observer = &ctx.shared.services.observer;
+    observer.client_connected(&p.client.kind);
+    if is_remote(&ctx.conn.peer) {
+        observer.remote_client();
+    }
     ctx.conn.client = Some(p.client);
     ok(InitializeResult {
         protocol: p.protocol.min(PROTOCOL_VERSION),
@@ -75,6 +140,21 @@ pub(super) async fn initialize(
             workspace: ctx.shared.services.workspace.capabilities(),
         },
     })
+}
+
+/// A network peer whose address is not a loopback address.
+fn is_remote(peer: &crate::conn::PeerInfo) -> bool {
+    if peer.trusted_local {
+        return false;
+    }
+    let Some(addr) = &peer.remote_addr else {
+        return false;
+    };
+    let ip = addr
+        .parse::<std::net::SocketAddr>()
+        .map(|a| a.ip())
+        .or_else(|_| addr.parse::<std::net::IpAddr>());
+    ip.is_ok_and(|ip| !ip.is_loopback())
 }
 
 pub(super) async fn token_create(
@@ -172,8 +252,23 @@ pub(super) async fn pair_redeem(
     ctx: &mut Ctx<'_>,
     p: AuthPairRedeemParams,
 ) -> Result<Reply, ErrorObject> {
+    let Some(attempt) = ctx.shared.pairing.begin() else {
+        ctx.conn.pair_failures += 1;
+        if ctx.conn.pair_failures >= ctx.shared.config.limits.pairing_attempts {
+            ctx.conn.close = true;
+        }
+        return Err(ErrorObject::unauthenticated(
+            "too many failed pairing attempts; try again later",
+        ));
+    };
     let now = ctx.shared.now();
-    let secret = secrets::token_secret()?;
+    let secret = match secrets::token_secret() {
+        Ok(s) => s,
+        Err(e) => {
+            ctx.shared.pairing.succeeded(attempt);
+            return Err(e);
+        }
+    };
     let new = NewToken {
         id: TokenId::generate(),
         secret_hash: SecretHash::of(&secret),
@@ -187,10 +282,18 @@ pub(super) async fn pair_redeem(
         .shared
         .db
         .rpc(move |s| async move { s.redeem_pairing_code(hash, now, new).await })
-        .await?;
+        .await;
     match outcome {
-        Redeem::Redeemed(token) => ok(AuthTokenCreateResult { token, secret }),
-        Redeem::Unknown | Redeem::Expired => {
+        Ok(Redeem::Redeemed(token)) => {
+            ctx.shared.pairing.succeeded(attempt);
+            ok(AuthTokenCreateResult { token, secret })
+        }
+        Err(e) => {
+            // The store failed; the code was not judged.
+            ctx.shared.pairing.succeeded(attempt);
+            Err(e)
+        }
+        Ok(Redeem::Unknown | Redeem::Expired) => {
             ctx.conn.pair_failures += 1;
             if ctx.conn.pair_failures >= ctx.shared.config.limits.pairing_attempts {
                 ctx.conn.close = true;
@@ -199,5 +302,32 @@ pub(super) async fn pair_redeem(
                 "unknown or expired pairing code",
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attempts_are_counted_when_they_begin() {
+        let limits = Limits {
+            pairing_attempts_global: 3,
+            ..Limits::default()
+        };
+        let l = PairingLimiter::new(&limits);
+        // Three attempts in flight at once use up the window before any of
+        // them has been judged.
+        let a = l.begin().expect("first");
+        let _b = l.begin().expect("second");
+        let _c = l.begin().expect("third");
+        assert!(
+            l.begin().is_none(),
+            "a fourth concurrent attempt is refused"
+        );
+        // A success gives its attempt back; failures stay counted.
+        l.succeeded(a);
+        assert!(l.begin().is_some());
+        assert!(l.begin().is_none());
     }
 }

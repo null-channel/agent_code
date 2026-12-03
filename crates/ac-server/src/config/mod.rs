@@ -1,8 +1,24 @@
 //! What a [`crate::Server`] is built from: its identity, limits and the agents
-//! it offers.
+//! it offers, and loading them from configuration.
 //!
-//! Loading these from `config.toml` and agent files is a later package (A1);
-//! this crate only defines the values.
+//! - [`file`]: `config.toml` from the user's config directory and a
+//!   project's `.agentcode/config.toml`, merged ([`load`]).
+//! - [`paths`]: the config and data directories.
+//! - [`agent_file`]: agent files (Markdown with front matter).
+//! - [`agents`]: the final agent list: built-in defaults, config tables,
+//!   then files, by precedence.
+
+pub mod agent_file;
+pub mod agents;
+pub mod file;
+pub mod paths;
+mod tables;
+
+pub use agent_file::{AgentFile, AgentFileError};
+pub use agents::{AgentSources, default_agents, resolve_agents};
+pub use file::{ConfigError, LoadedConfig, ServerSettings, load};
+pub use paths::{ConfigPaths, UsageTimeZone};
+pub use tables::McpServerConfig;
 
 use std::time::Duration;
 
@@ -39,6 +55,10 @@ pub struct AgentDefinition {
     /// MCP servers passed through to drivers that declare
     /// `mcp_passthrough`.
     pub mcp_servers: Vec<McpServer>,
+    /// For an agent with permission rules (in `settings`): whether its
+    /// driver enforces them, as `agent/list` reports. Absent when it has
+    /// none.
+    pub permission_rules_enforced: Option<bool>,
 }
 
 impl AgentDefinition {
@@ -53,6 +73,7 @@ impl AgentDefinition {
             system_prompt: None,
             default_config: SessionConfig::default(),
             mcp_servers: Vec::new(),
+            permission_rules_enforced: None,
         }
     }
 
@@ -92,6 +113,39 @@ pub struct Limits {
     pub pairing_ttl_max: Duration,
     /// Failed pairing redemptions a connection may make before it is closed.
     pub pairing_attempts: u32,
+    /// Failed pairing redemptions allowed across all connections within
+    /// [`Limits::pairing_window`]; further attempts are refused until the
+    /// window has passed.
+    pub pairing_attempts_global: u32,
+    /// The window [`Limits::pairing_attempts_global`] counts in.
+    pub pairing_window: Duration,
+    /// The longest an agent probe may take; a slower one reports the agent
+    /// as not installed, saying it timed out.
+    pub probe_timeout: Duration,
+    /// Commands a session actor holds before callers get `conflict` (busy).
+    pub actor_queue: usize,
+    /// Item events held for the next turn (a driver emitting items with no
+    /// turn to attach them to) before more are dropped.
+    pub held_events: usize,
+    /// A request's stored body (title, descriptions, question text) is
+    /// shortened to about this many bytes.
+    pub request_bytes: usize,
+    /// A turn's stored error text is shortened to this many bytes.
+    pub error_bytes: usize,
+    /// `fs/read` content and `workspace/diff` results are bounded to this
+    /// many bytes; what is cut is marked `truncated` (diffs are cut file by
+    /// file).
+    pub result_bytes: usize,
+    /// How often store maintenance runs: pruning old events, idempotency
+    /// records, expired tokens and pairing codes, and closing connections
+    /// whose token expired or was revoked.
+    pub maintenance_interval: Duration,
+    /// Events older than this may be pruned (the tables keep the result).
+    pub event_retention: Duration,
+    /// The newest events of every session kept whatever their age.
+    pub event_keep_latest: u64,
+    /// How long idempotency records are kept (at least 24 hours).
+    pub idempotency_retention: Duration,
 }
 
 impl Default for Limits {
@@ -107,6 +161,18 @@ impl Default for Limits {
             pairing_ttl: Duration::from_secs(300),
             pairing_ttl_max: Duration::from_secs(3600),
             pairing_attempts: 5,
+            pairing_attempts_global: 20,
+            pairing_window: Duration::from_secs(60),
+            probe_timeout: Duration::from_secs(30),
+            actor_queue: 256,
+            held_events: 1024,
+            request_bytes: 64 * 1024,
+            error_bytes: 16 * 1024,
+            result_bytes: 8 * 1024 * 1024,
+            maintenance_interval: Duration::from_secs(600),
+            event_retention: Duration::from_secs(30 * 24 * 3600),
+            event_keep_latest: 2000,
+            idempotency_retention: Duration::from_secs(24 * 3600),
         }
     }
 }

@@ -109,13 +109,14 @@ pub(super) async fn diff(ctx: &mut Ctx<'_>, p: WorkspaceDiffParams) -> Result<Re
     };
     let to = checkpoint(&turns, &to, false)?;
     let wctx = session_ctx(ctx, &session).await?;
-    let files = ctx
+    let mut files = ctx
         .shared
         .services
         .workspace
         .diff(&wctx, &from, to.as_deref(), p.paths.as_deref())
         .await
         .map_err(|e| e.to_error_object())?;
+    crate::fit::fit_diffs(&mut files, ctx.shared.config.limits.result_bytes);
     ok(WorkspaceDiffResult { files })
 }
 
@@ -185,13 +186,15 @@ pub(super) async fn fs_read(ctx: &mut Ctx<'_>, p: FsReadParams) -> Result<Reply,
             checkpoint(&turns, point, false)?
         }
     };
-    ok(ctx
+    let mut r = ctx
         .shared
         .services
         .workspace
         .read(&w, &p.path, p.range, at.as_deref())
         .await
-        .map_err(|e| e.to_error_object())?)
+        .map_err(|e| e.to_error_object())?;
+    crate::fit::fit_read(&mut r, ctx.shared.config.limits.result_bytes);
+    ok(r)
 }
 
 pub(super) async fn fs_search(ctx: &mut Ctx<'_>, p: FsSearchParams) -> Result<Reply, ErrorObject> {

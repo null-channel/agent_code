@@ -1,9 +1,15 @@
-//! Seams for the services wired in later (A1): workspace, cost estimates,
+//! Seams for the services the server uses: workspace, usage accounting,
 //! telemetry, an observer for what telemetry counts, and the clock.
 //!
 //! Each is a trait with a default implementation, so a server built with
-//! [`Services::default`] is complete and testable now.
+//! [`Services::default`] is complete and testable. The real ones live
+//! beside them: [`git::GitWorkspace`] on `ac-workspace`,
+//! [`usage::CatalogUsage`] on `ac-usage` and [`telemetry`] on
+//! `ac-telemetry`.
 
+pub mod git;
+pub mod telemetry;
+pub mod usage;
 pub mod workspace;
 
 use std::sync::Arc;
@@ -11,30 +17,12 @@ use std::sync::Arc;
 use ac_protocol::methods::{
     TelemetryLogParams, TelemetryLogResult, TelemetryPreviewResult, TelemetryStatusResult,
 };
-use ac_protocol::model::{ClientKind, Cost, TurnStatus, Usage};
+use ac_protocol::model::{ClientKind, TurnStatus};
 use ac_protocol::{DriverKind, ErrorObject, Timestamp};
 use async_trait::async_trait;
 
+pub use usage::{CatalogUsage, UsageService};
 pub use workspace::{NoWorkspace, WorkspaceCtx, WorkspaceError, WorkspaceService};
-
-/// Estimates what a turn cost when the agent reports no cost
-/// (metrics.md section 1.2). `ac-usage` implements it from the model
-/// catalog.
-pub trait CostEstimator: Send + Sync {
-    /// The estimated cost of `usage` on `model`, with source `estimated`.
-    /// `None` when it cannot be estimated (shown as a dash, never zero).
-    fn estimate(&self, model: Option<&str>, usage: &Usage) -> Option<Cost>;
-}
-
-/// The default estimator: no estimates.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoCostEstimates;
-
-impl CostEstimator for NoCostEstimates {
-    fn estimate(&self, _model: Option<&str>, _usage: &Usage) -> Option<Cost> {
-        None
-    }
-}
 
 /// The service behind the `telemetry/*` methods (metrics.md section 2).
 /// `ac-telemetry` implements it.
@@ -106,6 +94,9 @@ pub trait Observer: Send + Sync {
     fn client_connected(&self, kind: &ClientKind) {
         let _ = kind;
     }
+    /// A client finished `initialize` over a transport that is not local
+    /// (a network peer whose address is not a loopback address).
+    fn remote_client(&self) {}
     /// A `workspace/revert` succeeded.
     fn revert(&self, driver: &DriverKind, conversation_rewound: bool) {
         let _ = (driver, conversation_rewound);
@@ -124,6 +115,8 @@ pub trait Observer: Send + Sync {
     fn driver_crash(&self, driver: &DriverKind) {
         let _ = driver;
     }
+    /// The database reported busy or locked.
+    fn db_busy(&self) {}
 }
 
 /// The default observer: does nothing.
@@ -154,8 +147,8 @@ impl Clock for SystemClock {
 pub struct Services {
     /// Checkpoints, diffs, revert, files, worktrees.
     pub workspace: Arc<dyn WorkspaceService>,
-    /// Cost estimates for agents that report none.
-    pub cost: Arc<dyn CostEstimator>,
+    /// A turn's final and live usage, with costs completed.
+    pub usage: Arc<dyn UsageService>,
     /// The `telemetry/*` methods.
     pub telemetry: Arc<dyn TelemetryService>,
     /// What telemetry counts.
@@ -168,7 +161,7 @@ impl Default for Services {
     fn default() -> Self {
         Self {
             workspace: Arc::new(NoWorkspace),
-            cost: Arc::new(NoCostEstimates),
+            usage: Arc::new(CatalogUsage::without_prices()),
             telemetry: Arc::new(TelemetryOff),
             observer: Arc::new(NoopObserver),
             clock: Arc::new(SystemClock),

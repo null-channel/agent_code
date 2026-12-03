@@ -49,7 +49,8 @@ pub(super) async fn agent_probe(
         .agents
         .get(&p.agent_id)
         .ok_or_else(|| ErrorObject::not_found(p.agent_id.as_str()))?;
-    let (agent, changed) = entry.probe(ctx.shared.now()).await;
+    let timeout = ctx.shared.config.limits.probe_timeout;
+    let (agent, changed) = entry.probe(ctx.shared.now(), timeout).await;
     if changed {
         ctx.shared
             .feed
@@ -147,11 +148,11 @@ pub(super) async fn usage_summary(
     ctx: &mut Ctx<'_>,
     p: UsageSummaryParams,
 ) -> Result<Reply, ErrorObject> {
-    let tz = ctx.shared.config.usage_offset;
+    let q = ctx.shared.usage.clone();
     ok(ctx
         .shared
         .db
-        .rpc(move |s| async move { s.usage_summary(p, tz).await })
+        .rpc(move |_| async move { q.summary(p).await.map_err(usage_error) })
         .await?)
 }
 
@@ -159,9 +160,17 @@ pub(super) async fn usage_turns(
     ctx: &mut Ctx<'_>,
     p: UsageTurnsParams,
 ) -> Result<Reply, ErrorObject> {
+    let q = ctx.shared.usage.clone();
     ok(ctx
         .shared
         .db
-        .rpc(move |s| async move { s.usage_turns(p).await })
+        .rpc(move |_| async move { q.turns(p).await.map_err(usage_error) })
         .await?)
+}
+
+fn usage_error(e: ac_usage::Error) -> ac_store::Error {
+    match e {
+        ac_usage::Error::Store(s) => s,
+        other => ac_store::Error::Internal(other.to_string()),
+    }
 }

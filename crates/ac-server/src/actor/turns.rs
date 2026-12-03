@@ -6,16 +6,14 @@ use ac_driver_api::protocol::DriverError;
 use ac_protocol::events::{
     CheckpointCreatedData, EventPayload, TurnCompletedData, TurnStartedData,
 };
-use ac_protocol::methods::{
-    TurnInterruptResult, TurnStartResult, TurnSteerResult, UsagePurpose, UsageRow,
-};
+use ac_protocol::methods::{TurnInterruptResult, TurnStartResult, TurnSteerResult, UsagePurpose};
 use ac_protocol::model::{
-    CheckpointPosition, ContentBlock, Durations, Item, ItemBody, ItemStatus, NoticeCode,
-    RequestStatus, SessionPatch, StopReason, Turn, TurnCheckpoint, TurnStatus, Usage,
-    UserMessageItem,
+    CheckpointPosition, ContentBlock, Item, ItemBody, ItemStatus, NoticeCode, RequestStatus,
+    SessionPatch, StopReason, Turn, TurnCheckpoint, TurnStatus, Usage, UserMessageItem,
 };
 use ac_protocol::{ErrorObject, ItemId, Timestamp, TurnId};
 use ac_store::UsageTotals;
+use ac_usage::{Measured, RowContext, Timing, TurnUsageInput};
 use tokio::time::Instant;
 
 use super::link::timed;
@@ -247,6 +245,13 @@ impl Actor {
             if matches!(e, DriverError::Crashed { .. }) {
                 self.on_fatal(e).await;
             } else {
+                // The driver may still be running the turn: close its
+                // session, so no new turn starts on top of it; the next use
+                // opens (resumes) a fresh one.
+                if let Some(link) = self.driver.take() {
+                    link.close(self.timeout()).await;
+                }
+                self.item_ids.clear();
                 self.finish_turn(StopReason::Interrupted, None, None, false)
                     .await;
             }
@@ -324,18 +329,34 @@ impl Actor {
         }
         let total = (end - rt.started).as_millis() as u64;
         let waiting = (rt.waiting.as_millis() as u64).min(total);
-        let mut u = usage.or(rt.usage.take()).unwrap_or_default();
-        u.duration_ms = Some(Durations {
-            total,
-            working: total - waiting,
-            waiting,
-        });
-        u.tool_calls = Some(rt.tool_calls);
-        u.changes = changes;
         let model = rt.turn.model.clone().or(self.session.config.model.clone());
-        if u.cost.is_none() {
-            u.cost = self.shared.services.cost.estimate(model.as_deref(), &u);
-        }
+        let row = self.shared.services.usage.finalize_turn(TurnUsageInput {
+            context: RowContext {
+                turn_id: Some(rt.turn.id.clone()),
+                session_id: self.sid.clone(),
+                project_id: self.session.project_id.clone(),
+                agent_id: self.session.agent_id.clone(),
+                driver: self.driver_kind(),
+                purpose: UsagePurpose::Turn,
+                started_at: rt.turn.started_at,
+            },
+            model,
+            billing: self.billing(),
+            reported: usage.or(rt.usage.take()),
+            measured: Measured {
+                timing: Some(Timing {
+                    total_ms: total,
+                    waiting_ms: waiting,
+                }),
+                tool_calls: Some(rt.tool_calls),
+                changes,
+            },
+        });
+        let u = row.usage.clone();
+        let error = error.map(|mut e| {
+            crate::fit::shorten(&mut e, self.shared.config.limits.error_bytes);
+            e
+        });
         let mut turn = rt.turn;
         let status = turn_status(&stop);
         turn.status = status.clone();
@@ -358,17 +379,7 @@ impl Actor {
         batch.append_event(EventPayload::TurnCompleted(TurnCompletedData {
             turn: turn.clone(),
         }));
-        batch.insert_usage(UsageRow {
-            turn_id: Some(turn.id.clone()),
-            session_id: self.sid.clone(),
-            project_id: self.session.project_id.clone(),
-            agent_id: self.session.agent_id.clone(),
-            driver: self.driver_kind(),
-            model,
-            purpose: UsagePurpose::Turn,
-            started_at: turn.started_at,
-            usage: u.clone(),
-        });
+        batch.insert_usage(row);
         let mut totals = UsageTotals::new();
         if let Some(epoch) = Timestamp::from_unix_millis(0) {
             totals.add(&self.session.usage, epoch);

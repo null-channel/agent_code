@@ -12,13 +12,17 @@ use ac_protocol::{DriverKind, RequestId, Timestamp};
 use tokio::time::Instant;
 
 use super::{Actor, OpenRequest};
-use crate::server::memory;
 
 impl Actor {
     pub(super) fn driver_kind(&self) -> DriverKind {
         self.agent
             .as_ref()
             .map_or_else(|| DriverKind::from("unknown"), |a| a.def.driver.clone())
+    }
+
+    /// How the agent bills, as its last probe said.
+    pub(super) fn billing(&self) -> Option<ac_protocol::model::Billing> {
+        self.agent.as_ref().and_then(|a| a.billing())
     }
 
     /// Handles one event from the driver session.
@@ -32,7 +36,11 @@ impl Actor {
         );
         if item_event && self.item_turn().is_none() {
             // No turn to attach it to yet: hold it until the next one.
-            self.held.push(e);
+            if self.held.len() < self.shared.config.limits.held_events {
+                self.held.push(e);
+            } else {
+                tracing::warn!(session = %self.sid, "too many item events with no turn; dropped");
+            }
             return;
         }
         match e {
@@ -40,9 +48,11 @@ impl Actor {
             DriverEvent::TurnStarted(t) => {
                 if let Some(rt) = self.turn.as_mut() {
                     rt.driver_turn = Some(t.turn_id.clone());
-                    memory::lock(&self.notes)
-                        .driver_turns
-                        .insert(rt.turn.id.clone(), t.turn_id);
+                    let tid = rt.turn.id.clone();
+                    self.driver_turns.insert(tid.clone(), t.turn_id.clone());
+                    let mut batch = self.batch();
+                    batch.set_driver_turn_id(tid, Some(t.turn_id));
+                    self.commit_logged(batch).await;
                 }
             }
             DriverEvent::ItemStarted(i) => {
@@ -120,10 +130,21 @@ impl Actor {
     }
 
     fn on_usage(&mut self, usage: Usage) {
+        let model = self
+            .turn
+            .as_ref()
+            .and_then(|t| t.turn.model.clone())
+            .or_else(|| self.session.config.model.clone());
+        let billing = self.billing();
         let Some(rt) = self.turn.as_mut() else {
             return;
         };
         rt.usage = Some(usage.clone());
+        let usage = self
+            .shared
+            .services
+            .usage
+            .live_usage(usage, model.as_deref(), billing);
         let now = Instant::now();
         let total = (now - rt.started).as_millis() as u64;
         let mut waiting = rt.waiting;
@@ -152,9 +173,8 @@ impl Actor {
         }
         let id = RequestId::generate();
         self.request_ids.insert(d.id.clone(), id.clone());
-        memory::lock(&self.notes)
-            .driver_requests
-            .insert(id.clone(), d.id.clone());
+        let mut body = d.body;
+        crate::fit::fit_request_body(&mut body, self.shared.config.limits.request_bytes);
         let request = Request {
             id: id.clone(),
             session_id: self.sid.clone(),
@@ -162,7 +182,7 @@ impl Actor {
             item_id: d.item_id.and_then(|i| self.item_ids.get(&i).cloned()),
             liveness: d.liveness,
             status: RequestStatus::Open,
-            body: d.body,
+            body,
             resolution: None,
             resolved_by: None,
             created_at: Timestamp::now(),
@@ -174,14 +194,15 @@ impl Actor {
             rt.waiting_since = Some(Instant::now());
         }
         self.requests.insert(
-            id,
+            id.clone(),
             OpenRequest {
                 request: request.clone(),
-                driver_id: Some(d.id),
+                driver_id: Some(d.id.clone()),
             },
         );
         let mut batch = self.batch();
         batch.put_request(request.clone());
+        batch.set_driver_request_id(id, Some(d.id));
         batch.append_event(EventPayload::RequestOpened(RequestOpenedData { request }));
         self.add_status(&mut batch);
         self.commit_logged(batch).await;
@@ -191,7 +212,8 @@ impl Actor {
     /// the session, and drop the driver. The next use reopens it (resuming
     /// with the stored token when the driver declares `resume`).
     pub(super) async fn on_fatal(&mut self, error: DriverError) {
-        let message = error.to_string();
+        let mut message = error.to_string();
+        crate::fit::shorten(&mut message, self.shared.config.limits.error_bytes);
         tracing::warn!(session = %self.sid, error = %message, "driver session died");
         self.shared
             .services
@@ -200,11 +222,28 @@ impl Actor {
         if let Some(link) = self.driver.take() {
             link.close(self.timeout()).await;
         }
-        self.items
-            .retain(|_, i| self.turn.as_ref().is_some_and(|t| t.turn.id == i.turn_id));
         self.item_ids.clear();
         self.error = Some(message.clone());
         let mut batch = self.batch();
+        // Items in progress outside the running turn (emitted after a turn
+        // ended) end here; the running turn's are ended with the turn.
+        let running = self.turn.as_ref().map(|t| t.turn.id.clone());
+        let orphans: Vec<String> = self
+            .items
+            .iter()
+            .filter(|(_, i)| running.as_ref() != Some(&i.turn_id))
+            .map(|(k, _)| k.clone())
+            .collect();
+        let now = ac_protocol::Timestamp::now();
+        for key in orphans {
+            if let Some(mut item) = self.items.remove(&key) {
+                item.status = ac_protocol::model::ItemStatus::Cancelled;
+                item.completed_at = Some(now);
+                crate::fit::fit_body(&mut item.body, self.fit_limits());
+                self.add_item_completed(&mut batch, &item);
+            }
+        }
+        self.held.clear();
         let live: Vec<RequestId> = self
             .requests
             .iter()
@@ -228,7 +267,7 @@ impl Actor {
 
     /// The driver dropped its event channel without `fatal`.
     pub(super) async fn on_driver_gone(&mut self) {
-        if self.turn.is_some() || !self.requests.is_empty() {
+        if self.turn.is_some() || !self.requests.is_empty() || !self.items.is_empty() {
             self.on_fatal(DriverError::Crashed {
                 message: "the driver session ended unexpectedly".into(),
             })

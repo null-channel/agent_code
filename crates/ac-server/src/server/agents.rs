@@ -1,10 +1,11 @@
 //! The configured agents, their drivers and their latest probe results.
 
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use ac_driver_api::protocol::{DriverProbeParams, ProbeReport};
 use ac_driver_api::{Driver, DriverRegistry};
-use ac_protocol::model::{AgentInfo, Availability};
+use ac_protocol::model::{AgentInfo, Availability, Billing};
 use ac_protocol::{AgentId, Timestamp};
 
 use crate::config::AgentDefinition;
@@ -50,21 +51,40 @@ impl AgentEntry {
             models,
             config,
             capabilities,
-            permission_rules_enforced: None,
+            permission_rules_enforced: self.def.permission_rules_enforced,
         }
+    }
+
+    /// How the agent bills, as its last probe said.
+    pub(crate) fn billing(&self) -> Option<Billing> {
+        self.probe
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|(p, _)| p.billing.clone())
     }
 
     /// Probes the agent's harness and remembers the result. Returns the
     /// new description and whether it changed.
-    pub(crate) async fn probe(&self, now: Timestamp) -> (AgentInfo, bool) {
+    /// A probe that takes longer than `timeout` reports the agent as not
+    /// installed, saying it timed out.
+    pub(crate) async fn probe(&self, now: Timestamp, timeout: Duration) -> (AgentInfo, bool) {
         let before = self.info();
-        let report = self
-            .driver
-            .probe(&DriverProbeParams {
-                agent_id: self.def.id.clone(),
-                agent_settings: self.def.settings.clone(),
-            })
-            .await;
+        let params = DriverProbeParams {
+            agent_id: self.def.id.clone(),
+            agent_settings: self.def.settings.clone(),
+        };
+        let report = match tokio::time::timeout(timeout, self.driver.probe(&params)).await {
+            Ok(r) => r,
+            Err(_) => ProbeReport {
+                installed: false,
+                message: Some(format!(
+                    "the check did not finish within {}s",
+                    timeout.as_secs()
+                )),
+                ..ProbeReport::default()
+            },
+        };
         *self.probe.lock().unwrap_or_else(PoisonError::into_inner) = Some((report, now));
         let after = self.info();
         let changed = AgentInfo {

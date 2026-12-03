@@ -3,10 +3,11 @@
 //!
 //! At start-up, every session stored as `running` or `waiting` is fixed in
 //! one batch: items still in progress become `cancelled`, open requests
-//! `expired` (the driver ids needed to answer them died with the process),
-//! running turns `failed` with a usage row, and the session `idle`. Each
-//! change gets its durable event, so a client replaying from an old cursor
-//! sees the same story.
+//! `expired` unless they are `resumable` and their driver id is stored (the
+//! driver can still answer those after it resumes), running turns `failed`
+//! with a usage row, and the session `idle` (or `waiting` while a resumable
+//! request stays open). Each change gets its durable event, so a client
+//! replaying from an old cursor sees the same story.
 
 use std::sync::Arc;
 
@@ -15,8 +16,8 @@ use ac_protocol::events::{
 };
 use ac_protocol::methods::{SessionListParams, UsagePurpose, UsageRow};
 use ac_protocol::model::{
-    Item, ItemStatus, Request, RequestStatus, Session, SessionPatch, SessionStatus, StopReason,
-    Turn, TurnStatus,
+    Item, ItemStatus, Liveness, Request, RequestStatus, Session, SessionPatch, SessionStatus,
+    StopReason, Turn, TurnStatus,
 };
 use ac_protocol::{DriverKind, SessionId, Timestamp};
 use ac_store::{SessionBatch, UsageTotals};
@@ -49,6 +50,7 @@ fn repair_batch(
     running: Vec<Turn>,
     items: Vec<Item>,
     requests: Vec<Request>,
+    still_waiting: bool,
 ) -> SessionBatch {
     let now = Timestamp::now();
     let limits = fit_limits(shared);
@@ -96,8 +98,13 @@ fn repair_batch(
         });
         totals.add(&t.usage, t.started_at);
     }
+    let status = if still_waiting {
+        SessionStatus::Waiting
+    } else {
+        SessionStatus::Idle
+    };
     let patch = SessionPatch {
-        status: (session.status != SessionStatus::Idle).then_some(SessionStatus::Idle),
+        status: (session.status != status).then_some(status),
         usage: Some(totals.total()),
         updated_at: Some(now),
         ..SessionPatch::default()
@@ -118,24 +125,36 @@ async fn repair_session(shared: &Arc<Shared>, sid: SessionId) -> Result<(), ac_s
             };
             let turns = s.session_turns(id.clone()).await?;
             let items = s.in_progress_items(id.clone()).await?;
-            let open = s.open_requests(id).await?;
-            Ok(Some((session, turns, items, open)))
+            let open = s.open_requests(id.clone()).await?;
+            let ids = s.driver_ids(id).await?;
+            Ok(Some((session, turns, items, open, ids)))
         })
         .await?;
-    let Some((session, turns, items, open)) = loaded else {
+    let Some((session, turns, items, open, ids)) = loaded else {
         return Ok(());
     };
     let running: Vec<Turn> = turns
         .into_iter()
         .filter(|t| t.status == TurnStatus::Running)
         .collect();
-    let batch = repair_batch(shared, &session, running, items, open);
+    let (keep, expire) = split_requests(open, |r| ids.requests.contains_key(&r.id));
+    let batch = repair_batch(shared, &session, running, items, expire, !keep.is_empty());
     shared
         .db
         .run(move |s| async move { s.commit(batch).await })
         .await?;
     tracing::info!(session = %sid, "repaired a session interrupted by a restart");
     Ok(())
+}
+
+/// Splits open requests into those that survive a restart (resumable, with
+/// a known driver id) and those that expire.
+fn split_requests(
+    open: Vec<Request>,
+    has_driver_id: impl Fn(&Request) -> bool,
+) -> (Vec<Request>, Vec<Request>) {
+    open.into_iter()
+        .partition(|r| r.liveness == Liveness::Resumable && has_driver_id(r))
 }
 
 /// Repairs every session left `running` or `waiting`.
@@ -183,11 +202,23 @@ impl Actor {
                 return;
             }
         };
-        let requests: Vec<Request> = std::mem::take(&mut self.requests)
-            .into_values()
-            .map(|r| r.request)
-            .collect();
-        let batch = repair_batch(&self.shared, &self.session, vec![turn], items, requests);
+        let all = std::mem::take(&mut self.requests);
+        let (keep, expire): (Vec<_>, Vec<_>) = all
+            .into_iter()
+            .partition(|(_, r)| r.request.liveness == Liveness::Resumable && r.driver_id.is_some());
+        let requests: Vec<Request> = expire.into_iter().map(|(_, r)| r.request).collect();
+        self.requests = keep.into_iter().collect();
+        self.request_ids
+            .retain(|_, rid| self.requests.contains_key(rid));
+        let waiting = !self.requests.is_empty();
+        let batch = repair_batch(
+            &self.shared,
+            &self.session,
+            vec![turn],
+            items,
+            requests,
+            waiting,
+        );
         self.commit_logged(batch).await;
     }
 }
