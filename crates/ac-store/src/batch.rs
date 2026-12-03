@@ -9,10 +9,11 @@ use ac_protocol::driver::{RateLimitInfo, ResumeToken};
 use ac_protocol::events::{Durability, Event, EventPayload};
 use ac_protocol::methods::usage::UsageRow;
 use ac_protocol::model::{Item, Request, Session, SessionPatch, Turn};
-use ac_protocol::{SessionId, Timestamp, TurnId};
+use ac_protocol::{RequestId, SessionId, Timestamp, TurnId};
 use rusqlite::{Transaction, params};
 
 use crate::codec::{byte_len, int, to_json};
+use crate::driver_ids;
 use crate::error::{Error, Result};
 use crate::handle::Store;
 use crate::rows;
@@ -60,6 +61,8 @@ enum Op {
     PutRequest(Box<Request>),
     Event(Timestamp, Box<EventPayload>),
     Usage(Box<UsageRow>),
+    DriverTurnId(TurnId, Option<String>),
+    DriverRequestId(RequestId, Option<String>),
 }
 
 impl SessionBatch {
@@ -183,6 +186,35 @@ impl SessionBatch {
         self.ops.push(Op::Usage(Box::new(row)));
         self
     }
+
+    /// Stores the driver's own id for a turn (`None` clears it). The turn
+    /// must exist in this session (stored earlier, or put earlier in this
+    /// batch). Read it back with [`Store::driver_ids`]; it is not part of
+    /// [`Turn`] and never sent to clients. Replacing the turn with
+    /// [`put_turn`](Self::put_turn) keeps it.
+    pub fn set_driver_turn_id(
+        &mut self,
+        turn_id: TurnId,
+        driver_turn_id: Option<String>,
+    ) -> &mut Self {
+        self.ops.push(Op::DriverTurnId(turn_id, driver_turn_id));
+        self
+    }
+
+    /// Stores the driver's own id for a request (`None` clears it). The
+    /// request must exist in this session (stored earlier, or put earlier in
+    /// this batch). Read it back with [`Store::driver_ids`]; it is not part
+    /// of [`Request`] and never sent to clients. Replacing the request with
+    /// [`put_request`](Self::put_request) keeps it.
+    pub fn set_driver_request_id(
+        &mut self,
+        request_id: RequestId,
+        driver_request_id: Option<String>,
+    ) -> &mut Self {
+        self.ops
+            .push(Op::DriverRequestId(request_id, driver_request_id));
+        self
+    }
 }
 
 /// What a committed batch produced.
@@ -292,6 +324,12 @@ fn apply(tx: &Transaction<'_>, batch: SessionBatch) -> Result<Committed> {
                 )?;
                 usage::insert_row(tx, &row)?;
                 usage_changed = true;
+            }
+            Op::DriverTurnId(tid, driver_id) => {
+                driver_ids::set_turn(tx, &sid, &tid, driver_id.as_deref())?;
+            }
+            Op::DriverRequestId(rid, driver_id) => {
+                driver_ids::set_request(tx, &sid, &rid, driver_id.as_deref())?;
             }
         }
     }

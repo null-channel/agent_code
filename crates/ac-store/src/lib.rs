@@ -49,7 +49,8 @@
 //! # Areas
 //!
 //! - [`SessionBatch`] and [`Store::commit`]: the write path for sessions,
-//!   turns, items, requests, events and usage rows.
+//!   turns, items, requests, events, usage rows and driver-local ids
+//!   ([`Store::driver_ids`] reads the latter back).
 //! - [`history`]: snapshots ([`Store::snapshot`]), pages
 //!   ([`Store::items_page`]) and single items.
 //! - [`events`]: replay after a sequence number ([`Store::events_after`]) and
@@ -65,6 +66,7 @@
 
 mod batch;
 mod codec;
+mod driver_ids;
 mod error;
 mod handle;
 mod lookups;
@@ -82,6 +84,7 @@ pub mod usage;
 
 pub use auth::{NewToken, PairingGrant, Redeem, SecretHash, TokenCheck};
 pub use batch::{Committed, SessionBatch};
+pub use driver_ids::DriverIds;
 pub use error::{DbError, Error, Result};
 pub use events::{EventRetention, Replay};
 pub use handle::{Location, Store, StoreOptions};
