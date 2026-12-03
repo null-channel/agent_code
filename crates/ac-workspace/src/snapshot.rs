@@ -13,13 +13,60 @@
 //! has no skip-worktree bits and would record every file outside the cone as
 //! deleted, so in a sparse checkout that path fails with
 //! [`WorkspaceError::SparseCheckout`] instead.
+//!
+//! The copied index is a stat cache, and a stat cache can lie: an edit that
+//! keeps a file's size and lands in the same second as the moment the index
+//! recorded it leaves the entry's stat data matching (the racy-index
+//! problem). Git guards against this by treating an entry as "racily clean",
+//! and comparing its content, when the entry is not older than the index file
+//! itself; that guard reads the index file's modification time. A plain copy
+//! would carry the time of the copy and switch the guard off, so the copy
+//! gets the original's time less [`RACY_MARGIN`] (see [`copy_index`]): every
+//! entry recorded close to when the index was written is compared by
+//! content. Settings that would make git trust stat data more (a repository's
+//! `core.trustctime=false`, `core.checkStat=minimal`, `core.ignoreStat`, the
+//! untracked cache, fsmonitor) are overridden for snapshot commands, so a
+//! snapshot is right however fast the edits before it were.
 
 use std::collections::BTreeSet;
+use std::fs::OpenOptions;
 use std::path::Path;
+use std::time::{Duration, UNIX_EPOCH};
 
 use crate::checkpoint::Repo;
 use crate::error::{Result, WorkspaceError};
 use crate::git::Git;
+
+/// How long before the user's index was written an entry must have been
+/// recorded for its stat data to be trusted. Entries newer than that are
+/// compared by content. It covers the time between git reading a file's stat
+/// data and writing the index, and file systems that keep times in whole
+/// seconds or two.
+pub(crate) const RACY_MARGIN: Duration = Duration::from_secs(3);
+
+/// The earliest index time that keeps git's racy check on: git skips the
+/// check when the index time is zero.
+const EARLIEST_INDEX_TIME: Duration = Duration::from_secs(1);
+
+/// Copies the user's index to `copy` and gives the copy the original's
+/// modification time less [`RACY_MARGIN`], so git compares by content every
+/// entry it cannot trust (see the module documentation).
+pub(crate) fn copy_index(user: &Path, copy: &Path) -> std::io::Result<()> {
+    // Read the time before copying: if the index is rewritten in between,
+    // the copy is newer than the time it gets, which only makes git compare
+    // more entries by content. The other order could make it compare fewer.
+    let written = std::fs::metadata(user)?.modified()?;
+    std::fs::copy(user, copy)?;
+    let earliest = UNIX_EPOCH + EARLIEST_INDEX_TIME;
+    let stamp = written
+        .checked_sub(RACY_MARGIN)
+        .filter(|t| *t > earliest)
+        .unwrap_or(earliest);
+    OpenOptions::new()
+        .write(true)
+        .open(copy)?
+        .set_modified(stamp)
+}
 
 impl<'a> Repo<'a> {
     /// Writes the working tree (tracked plus untracked, not ignored) as a
@@ -31,7 +78,7 @@ impl<'a> Repo<'a> {
             .map_err(|e| WorkspaceError::io("creating a temporary index", e))?;
         let index = dir.path().join("index");
         let user_index = self.info.git_dir.join("index");
-        if user_index.is_file() && std::fs::copy(&user_index, &index).is_ok() {
+        if user_index.is_file() && copy_index(&user_index, &index).is_ok() {
             match self.snapshot_into(&index, true) {
                 Ok(tree) => return Ok(tree),
                 // A sparse checkout's snapshot is only safe from the copy.
@@ -63,6 +110,15 @@ impl<'a> Repo<'a> {
             "core.splitIndex=false",
             "-c",
             "advice.sparseIndexExpanded=false",
+            // Never trust stat data more than git does by default.
+            "-c",
+            "core.trustctime=true",
+            "-c",
+            "core.checkStat=default",
+            "-c",
+            "core.ignoreStat=false",
+            "-c",
+            "core.untrackedCache=false",
         ])
     }
 
@@ -128,6 +184,7 @@ impl<'a> Repo<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::SystemTime;
     use crate::git::GitConfig;
     use crate::repo::{Discovery, discover};
 
@@ -185,9 +242,35 @@ mod tests {
 
         fn copy_index(&self, name: &str) -> std::path::PathBuf {
             let index = self.tmp.path().join(name);
-            std::fs::copy(self.root.join(".git/index"), &index).unwrap();
+            copy_index(&self.root.join(".git/index"), &index).unwrap();
             index
         }
+    }
+
+    /// The copy of the index is dated before the original, so git's racy
+    /// check covers every entry recorded near the time the index was written;
+    /// a time near the epoch never reaches zero, which would switch the check
+    /// off.
+    #[test]
+    fn the_copied_index_is_dated_before_the_original() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (user, copy) = (tmp.path().join("index"), tmp.path().join("copy"));
+        let mtime = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap();
+        std::fs::write(&user, b"DIRC").unwrap();
+        copy_index(&user, &copy).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"DIRC");
+        assert_eq!(mtime(&copy), mtime(&user) - RACY_MARGIN);
+
+        let old = UNIX_EPOCH + Duration::from_secs(2);
+        std::fs::File::options()
+            .write(true)
+            .open(&user)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        copy_index(&user, &copy).unwrap();
+        assert_eq!(mtime(&copy), UNIX_EPOCH + EARLIEST_INDEX_TIME);
+        assert!(SystemTime::now() > mtime(&copy));
     }
 
     /// The fast path (a copy of the user's index) works on its own, and
