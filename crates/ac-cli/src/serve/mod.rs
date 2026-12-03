@@ -4,6 +4,7 @@
 
 pub mod built;
 pub mod listen;
+pub mod project_native;
 pub mod registry;
 mod web;
 
@@ -36,7 +37,7 @@ pub fn run(args: ServeArgs, dirs: Dirs) -> CliResult {
             tracing::debug!(error = %e, "setsid failed; already a group leader");
         }
     }
-    let config = load(dirs.config_paths(), None).map_err(|e| CliError::new(e.to_string()))?;
+    let config = load(dirs.config_paths()).map_err(|e| CliError::new(e.to_string()))?;
     let zone = config.server.usage_time_zone.resolve();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -152,6 +153,7 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
     setup.catalog = Some(Arc::new(catalog));
     setup.rule_enforcing = drivers.rule_enforcing;
     setup.default_agents = drivers.default_agents;
+    setup.project_drivers = Some(drivers.project_drivers.clone());
     // Accept connections at once; interrupted sessions are repaired in the
     // background and wait until they are.
     setup.background_repair = true;

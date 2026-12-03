@@ -1,6 +1,8 @@
 //! `agentcode doctor`: git, Node and the Claude driver's files, the
-//! directories and their permissions, whether a server is reachable, and
-//! each agent's install and sign-in state as its probe reports it.
+//! directories and their permissions, whether a server is reachable, each
+//! agent's install and sign-in state as its probe reports it, and whether
+//! the current directory's project has its own agent configuration that is
+//! not trusted.
 //!
 //! Like the other commands it starts a local server when none is running,
 //! unless `--no-start` says not to. It exits 1 when a check failed
@@ -16,10 +18,11 @@ use serde::Serialize;
 
 use super::Ctx;
 use super::list::agent_list;
+use super::projects;
 use crate::claude;
 use crate::error::{CliError, CliResult};
 use crate::output::{Table, print_json, println_out, stdout_is_terminal};
-use crate::remote;
+use crate::remote::{self, Target};
 
 /// The oldest Node the Claude driver runs on.
 const NODE_MAJOR: u32 = 18;
@@ -148,6 +151,28 @@ fn agent_line(a: &AgentInfo) -> (Level, String) {
     (level, detail)
 }
 
+/// The current directory's project as `(root, has its own configuration,
+/// trusted)`: the server's project holding the directory or, on the local
+/// server, the directory itself when no project holds it yet (as `run`
+/// would add it). `None` when there is none or it cannot be told.
+async fn current_project(
+    client: &ac_client::Client,
+    target: &Target,
+) -> Option<(String, bool, bool)> {
+    let dir = projects::directory(None).ok()?;
+    if let Ok(Some(p)) = projects::holding(client, &dir).await {
+        return Some((p.root, p.local_config, p.trusted));
+    }
+    match target {
+        Target::Local { .. } => Some((
+            dir.to_string_lossy().into_owned(),
+            ac_server::config::has_project_config(&dir),
+            false,
+        )),
+        _ => None,
+    }
+}
+
 /// `agentcode doctor`.
 pub async fn doctor(ctx: &Ctx) -> CliResult {
     let mut list = Vec::new();
@@ -161,7 +186,7 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
         ),
     }
 
-    let config = ac_server::config::load(ctx.dirs.config_paths(), None);
+    let config = ac_server::config::load(ctx.dirs.config_paths());
     let (other, data_dir) = match &config {
         Ok(c) => (c.other.clone(), c.paths.data_dir.clone()),
         Err(e) => {
@@ -260,7 +285,28 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
                 Level::Ok,
                 format!("{} is reachable (version {version})", target.describe()),
             );
-            match agent_list(&client, true).await {
+            let project = current_project(&client, &target).await;
+            if let Some((root, true, false)) = &project {
+                check(
+                    &mut list,
+                    "project",
+                    Level::Warn,
+                    format!(
+                        "{root} has its own agent configuration (.agentcode/) that is not \
+                         trusted, so it is ignored; `agentcode projects config` shows it and \
+                         `agentcode projects trust` trusts it"
+                    ),
+                );
+            }
+            let pid = match &project {
+                Some((root, _, true)) => projects::holding(&client, Path::new(root))
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|p| p.id),
+                _ => None,
+            };
+            match agent_list(&client, true, pid.as_ref()).await {
                 Ok(agents) => {
                     for a in &agents {
                         let (level, detail) = agent_line(a);

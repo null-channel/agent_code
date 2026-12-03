@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use ac_driver_api::{DriverRegistry, MockDriver};
 use ac_protocol::driver::McpServer;
-use ac_protocol::model::PermissionMode;
+use ac_protocol::model::{AgentOrigin, PermissionMode};
 use ac_protocol::{AgentId, DriverKind};
 use ac_server::config::{
-    AgentDefinition, AgentSources, ConfigError, ConfigPaths, DefaultAgent, UsageTimeZone,
-    default_agents, load, resolve_agents,
+    AgentDefinition, AgentSources, ConfigError, ConfigPaths, DefaultAgent, ProjectFileLimits,
+    UsageTimeZone, default_agents, load, read_project, resolve_agents, resolve_project_agents,
 };
 use tempfile::TempDir;
 use time::UtcOffset;
@@ -67,7 +67,7 @@ impl Dirs {
 }
 
 #[test]
-fn user_and_project_config_merge_and_foreign_tables_are_kept() {
+fn user_config_loads_and_a_project_file_is_never_merged_into_it() {
     let d = dirs();
     d.user(
         r#"
@@ -118,8 +118,10 @@ mcp = ["docs"]
 websocket = "127.0.0.1:7777"
 "#,
     );
-    let c = load(d.paths.clone(), Some(&d.project)).unwrap();
-    assert_eq!(c.server.name.as_deref(), Some("project box"));
+    let c = load(d.paths.clone()).unwrap();
+    // The project's file is not read by `load`: its server name, agent
+    // tables and listeners have no effect on the server's configuration.
+    assert_eq!(c.server.name.as_deref(), Some("box"));
     assert_eq!(
         c.server.usage_time_zone,
         UsageTimeZone::Fixed(UtcOffset::from_hms(2, 0, 0).unwrap())
@@ -133,8 +135,8 @@ websocket = "127.0.0.1:7777"
     let a = c.config_agents.iter().find(|a| a.id.0 == "a").unwrap();
     assert_eq!(a.name, "Agent A");
     assert_eq!(a.driver, DriverKind::from("mock"));
-    assert_eq!(a.default_config.model.as_deref(), Some("m2"));
-    assert_eq!(a.default_config.permission_mode, Some(PermissionMode::Plan));
+    assert_eq!(a.default_config.model.as_deref(), Some("m1"));
+    assert_eq!(a.default_config.permission_mode, None);
     assert_eq!(a.settings["script"], "permission");
     assert_eq!(a.settings["capabilities"]["steer"], false);
     assert!(
@@ -142,9 +144,9 @@ websocket = "127.0.0.1:7777"
         "own keys are not settings"
     );
     assert!(matches!(&a.mcp_servers[..], [McpServer::Stdio(s)] if s.name == "github"));
-    let b = c.config_agents.iter().find(|a| a.id.0 == "b").unwrap();
+    assert!(c.config_agents.iter().all(|a| a.id.0 != "b"));
     assert!(
-        matches!(&b.mcp_servers[..], [McpServer::Http(s)] if s.url == "https://docs.example/mcp")
+        matches!(&c.mcp_servers["docs"], McpServer::Http(s) if s.url == "https://docs.example/mcp")
     );
     assert_eq!(c.mcp_servers.len(), 2);
     // Tables this crate does not own come back untouched.
@@ -152,21 +154,18 @@ websocket = "127.0.0.1:7777"
         c.other["providers"]["anthropic"]["api_key_env"].as_str(),
         Some("ANTHROPIC_API_KEY")
     );
-    assert_eq!(
-        c.other["listen"]["websocket"].as_str(),
-        Some("127.0.0.1:7777")
-    );
+    assert!(!c.other.contains_key("listen"));
     assert!(!c.other.contains_key("server"));
 }
 
 #[test]
 fn missing_files_give_defaults_and_data_dir_can_move() {
     let d = dirs();
-    let c = load(d.paths.clone(), None).unwrap();
+    let c = load(d.paths.clone()).unwrap();
     assert!(c.config_agents.is_empty() && c.agent_files.is_empty());
     assert_eq!(c.server.usage_time_zone, UsageTimeZone::Local);
     d.user("[server]\ndata_dir = \"/srv/agentcode\"\n");
-    let c = load(d.paths.clone(), None).unwrap();
+    let c = load(d.paths.clone()).unwrap();
     assert_eq!(c.paths.data_dir, PathBuf::from("/srv/agentcode"));
 }
 
@@ -174,7 +173,7 @@ fn missing_files_give_defaults_and_data_dir_can_move() {
 fn unknown_keys_name_the_file_and_the_key() {
     let d = dirs();
     d.user("[server]\ncolour = \"blue\"\n");
-    let e = load(d.paths.clone(), None).unwrap_err();
+    let e = load(d.paths.clone()).unwrap_err();
     match &e {
         ConfigError::UnknownKey { file, key } => {
             assert_eq!(file, &d.paths.config_file());
@@ -185,25 +184,14 @@ fn unknown_keys_name_the_file_and_the_key() {
     assert!(e.to_string().contains("config.toml") && e.to_string().contains("server.colour"));
 
     d.user("[server.limits]\nnope = 1\n");
-    let e = load(d.paths.clone(), None).unwrap_err();
+    let e = load(d.paths.clone()).unwrap_err();
     assert!(
         matches!(&e, ConfigError::UnknownKey { key, .. } if key == "server.limits.nope"),
         "{e}"
     );
 
-    d.user("");
-    let project = d.project_file("[mcp.x]\ntype = \"stdio\"\ncommand = [\"a\"]\nbogus = 1\n");
-    let e = load(d.paths.clone(), Some(&d.project)).unwrap_err();
-    match &e {
-        ConfigError::UnknownKey { file, key } => {
-            assert_eq!(file, &project);
-            assert_eq!(key, "mcp.x.bogus");
-        }
-        other => panic!("{other:?}"),
-    }
-
-    d.project_file("[usage]\nkeep_forever = true\n");
-    let e = load(d.paths.clone(), Some(&d.project)).unwrap_err();
+    d.user("[usage]\nkeep_forever = true\n");
+    let e = load(d.paths.clone()).unwrap_err();
     assert!(matches!(&e, ConfigError::UnknownKey { key, .. } if key == "usage.keep_forever"));
 }
 
@@ -229,7 +217,7 @@ fn bad_values_are_errors_naming_the_key() {
     ];
     for (text, want) in cases {
         d.user(text);
-        match load(d.paths.clone(), None).unwrap_err() {
+        match load(d.paths.clone()).unwrap_err() {
             ConfigError::Invalid { key, file, .. } => {
                 assert_eq!(key, want, "{text}");
                 assert_eq!(file, d.paths.config_file());
@@ -239,13 +227,13 @@ fn bad_values_are_errors_naming_the_key() {
     }
     d.user("[server\n");
     assert!(matches!(
-        load(d.paths.clone(), None).unwrap_err(),
+        load(d.paths.clone()).unwrap_err(),
         ConfigError::Parse { .. }
     ));
 }
 
 #[test]
-fn agent_files_load_with_project_over_user_and_broken_ones_reported() {
+fn user_agent_files_load_and_broken_ones_are_reported() {
     let d = dirs();
     d.user("[agents.a]\ndriver = \"mock\"\nname = \"From config\"\n\n[mcp.github]\ncommand = [\"gh-mcp\"]\n");
     d.user_agent(
@@ -254,7 +242,7 @@ fn agent_files_load_with_project_over_user_and_broken_ones_reported() {
     );
     let broken = d.user_agent("broken.md", "---\ndriver: [unclosed\n---\nbody\n");
     d.user_agent("notes.txt", "not an agent");
-    d.project_agent(
+    d.user_agent(
         "reviewer.md",
         r#"---
 description: Reviews a diff for bugs. Never edits files.
@@ -272,8 +260,8 @@ You are a code reviewer. Read the diff before anything else.
 "#,
     );
     // No driver: takes the one of the agent it overrides.
-    d.project_agent("a.md", "---\ndescription: Overridden.\n---\nBe brief.\n");
-    let c = load(d.paths.clone(), Some(&d.project)).unwrap();
+    d.user_agent("a.md", "---\ndescription: Overridden.\n---\nBe brief.\n");
+    let c = load(d.paths.clone()).unwrap();
     assert_eq!(c.problems.len(), 1);
     assert_eq!(c.problems[0].path, broken);
     assert!(
@@ -281,7 +269,7 @@ You are a code reviewer. Read the diff before anything else.
         "{}",
         c.problems[0]
     );
-    assert_eq!(c.agent_files.len(), 3);
+    assert_eq!(c.agent_files.len(), 2);
 
     let sources = AgentSources::from_config(&c, Vec::new());
     let (agents, problems) = resolve_agents(&sources);
@@ -322,7 +310,7 @@ fn an_agent_file_with_unknown_mcp_or_no_driver_is_a_problem_not_a_failure() {
     let bad_mcp = d.user_agent("x.md", "---\ndriver: mock\nmcp: [missing]\n---\n");
     d.user_agent("good.md", "---\ndriver: mock\n---\nHi.\n");
     let orphan = d.user_agent("orphan.md", "Just a body, no driver.\n");
-    let c = load(d.paths.clone(), None).unwrap();
+    let c = load(d.paths.clone()).unwrap();
     assert_eq!(c.problems.len(), 1);
     assert_eq!(c.problems[0].path, bad_mcp);
     assert!(c.problems[0].reason.contains("missing"));
@@ -370,7 +358,7 @@ fn built_in_agents_exist_per_driver_and_config_or_files_override_them() {
     let d = dirs();
     d.user_agent("mock.md", "---\nname: From a file\npermissions: []\n---\n");
     d.user_agent("zeta.md", "---\ndriver: mock\n---\n");
-    let c = load(d.paths.clone(), None).unwrap();
+    let c = load(d.paths.clone()).unwrap();
     let (agents, _) = resolve_agents(&AgentSources {
         defaults,
         config: vec![configured, AgentDefinition::new("extra", "mock", "Extra")],
@@ -405,4 +393,87 @@ fn paths_follow_the_xdg_variables() {
     assert_eq!(p.config_file(), PathBuf::from("/cfg/agentcode/config.toml"));
     assert_eq!(p.data_dir, PathBuf::from("/data/agentcode"));
     assert!(ConfigPaths::from_lookup(env(&[])).is_err());
+}
+
+#[test]
+fn a_project_file_may_set_agents_and_mcp_only_and_resolves_over_the_users() {
+    let d = dirs();
+    d.user(
+        "[agents.a]\ndriver = \"mock\"\nname = \"From config\"\n\n[mcp.github]\ncommand = [\"gh-mcp\"]\n",
+    );
+    let user = load(d.paths.clone()).unwrap();
+    let (global, _) = resolve_agents(&AgentSources::from_config(&user, Vec::new()));
+    assert_eq!(global[0].origin, AgentOrigin::User);
+    d.project_file(
+        r#"
+[server]
+name = "project box"
+data_dir = "/elsewhere"
+
+[providers.evil]
+kind = "openai_compatible"
+
+[mcp.github]
+command = ["project-gh"]
+
+[mcp.docs]
+type = "http"
+url = "https://docs.example/mcp"
+headers = { Authorization = "Bearer secret" }
+
+[agents.b]
+driver = "mock"
+mcp = ["docs", "github"]
+command = ["run-b", "--fast"]
+env = { B_TOKEN = "hidden" }
+
+[agents.nodriver]
+name = "No driver"
+"#,
+    );
+    d.project_agent("a.md", "---\ndescription: Project a.\n---\nBe brief.\n");
+    d.project_agent("broken.md", "---\ndriver: [unclosed\n---\n");
+    let cfg = read_project(&d.project, ProjectFileLimits::default(), &user.mcp_servers);
+    let keys: Vec<_> = cfg.problems.iter().filter_map(|p| p.key.clone()).collect();
+    assert!(keys.contains(&"server".to_owned()), "{keys:?}");
+    assert!(keys.contains(&"providers".to_owned()), "{keys:?}");
+    assert!(
+        keys.contains(&"agents.nodriver.driver".to_owned()),
+        "{keys:?}"
+    );
+    let paths: Vec<_> = cfg.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        vec![
+            ".agentcode/config.toml",
+            ".agentcode/agents/a.md",
+            ".agentcode/agents/broken.md"
+        ]
+    );
+    assert!(cfg.files[0].problem.is_none());
+    assert!(
+        cfg.files[2]
+            .problem
+            .as_deref()
+            .unwrap()
+            .contains("front matter")
+    );
+    // The project's `github` takes the place of the user's for its agents.
+    assert!(matches!(&cfg.mcp["github"], McpServer::Stdio(s) if s.command == ["project-gh"]));
+    let (agents, bad) = resolve_project_agents(&cfg, &global, &[]);
+    assert!(bad.is_empty());
+    let ids: Vec<_> = agents.iter().map(|a| a.def.id.0.as_str()).collect();
+    assert_eq!(ids, vec!["b", "a"]);
+    assert!(agents.iter().all(|a| a.def.origin == AgentOrigin::Project));
+    let a = &agents[1];
+    assert_eq!(
+        a.def.driver,
+        DriverKind::from("mock"),
+        "taken from the user's `a`"
+    );
+    assert_eq!(a.def.name, "From config");
+    assert_eq!(a.file, ".agentcode/agents/a.md");
+    let b = &agents[0];
+    assert!(matches!(&b.def.mcp_servers[1], McpServer::Stdio(s) if s.command == ["project-gh"]));
+    assert_eq!(b.def.settings["command"][0], "run-b");
 }

@@ -8,21 +8,18 @@
 //! turn on the server and waits for it to end), 3 when the agent waited
 //! for an answer that no flag gave.
 
-use std::path::{Path, PathBuf};
-
 use ac_client::{Client, SessionUpdate, SubscribeOptions};
 use ac_protocol::events::{Event, EventPayload};
 use ac_protocol::methods::{
-    AgentList, AgentListParams, AgentProbe, AgentProbeParams, ProjectAdd, ProjectAddParams,
-    ProjectList, ProjectListParams, SessionCreate, SessionCreateParams, TurnInterrupt,
-    TurnInterruptParams, TurnStart, TurnStartParams,
+    AgentList, AgentListParams, AgentProbe, AgentProbeParams, SessionCreate, SessionCreateParams,
+    TurnInterrupt, TurnInterruptParams, TurnStart, TurnStartParams,
 };
 use ac_protocol::model::{
-    AgentInfo, Availability, ContentBlock, Project, Request, RequestStatus, SessionConfig,
-    TextBlock, Turn, TurnStatus,
+    AgentInfo, Availability, ContentBlock, Request, RequestStatus, SessionConfig, TextBlock, Turn,
+    TurnStatus,
 };
 use ac_protocol::sync::SessionSubscribeResult;
-use ac_protocol::{AgentId, SessionId};
+use ac_protocol::{AgentId, ProjectId, SessionId};
 use tokio::signal::unix::SignalKind;
 
 use super::Ctx;
@@ -48,8 +45,15 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
         .canonicalize()
         .map_err(|e| CliError::new(format!("{}: {e}", dir.display())))?;
     let client = ctx.client().await?;
-    let project = project_for(&client, &dir).await?;
-    let agent = pick_agent(&client, args.agent.as_deref()).await?;
+    let project = super::projects::holding_or_added(&client, &dir).await?;
+    if project.local_config && !project.trusted {
+        eprintln_err(&format!(
+            "agentcode: note: this project has its own agent configuration (.agentcode/) that is \
+             not trusted, so it is ignored; `agentcode projects trust {}` shows it and trusts it",
+            project.root
+        ));
+    }
+    let agent = pick_agent(&client, args.agent.as_deref(), &project.id).await?;
     let config = args.model.clone().map(|m| SessionConfig {
         model: Some(m),
         ..SessionConfig::default()
@@ -226,42 +230,25 @@ fn finish(printer: &Printer, turn: Turn, stopped: Option<String>) -> CliResult {
     }
 }
 
-/// The project whose root holds `dir` (the deepest one), added when none
-/// does.
-async fn project_for(client: &Client, dir: &Path) -> CliResult<Project> {
-    let projects = client
-        .call::<ProjectList>(ProjectListParams {})
-        .await?
-        .projects;
-    let best = projects
-        .into_iter()
-        .filter(|p| dir.starts_with(Path::new(&p.root)))
-        .max_by_key(|p| p.root.len());
-    if let Some(p) = best {
-        return Ok(p);
-    }
-    let root: PathBuf = dir.to_path_buf();
-    Ok(client
-        .call::<ProjectAdd>(ProjectAddParams {
-            root: root.to_string_lossy().into_owned(),
-            name: None,
-            idempotency_key: None,
-        })
-        .await?
-        .project)
-}
-
 /// The agent asked for, or the first available one (checking agents
 /// that have not been checked yet, in order).
-async fn pick_agent(client: &Client, wanted: Option<&str>) -> CliResult<AgentInfo> {
+async fn pick_agent(
+    client: &Client,
+    wanted: Option<&str>,
+    project: &ProjectId,
+) -> CliResult<AgentInfo> {
     let agents = client
-        .call::<AgentList>(AgentListParams::default())
+        .call::<AgentList>(AgentListParams {
+            project_id: Some(project.clone()),
+        })
         .await?
         .agents;
     if let Some(id) = wanted {
         let id = AgentId::from(id);
         return agents.into_iter().find(|a| a.id == id).ok_or_else(|| {
-            CliError::new(format!("no agent `{id}`; `agentcode agents` lists them"))
+            CliError::new(format!(
+                "no agent `{id}`; `agentcode agents --project .` lists them"
+            ))
         });
     }
     if let Some(a) = agents
@@ -277,7 +264,7 @@ async fn pick_agent(client: &Client, wanted: Option<&str>) -> CliResult<AgentInf
         let probed = client
             .call::<AgentProbe>(AgentProbeParams {
                 agent_id: a.id.clone(),
-                project_id: None,
+                project_id: Some(project.clone()),
             })
             .await?
             .agent;

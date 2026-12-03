@@ -5,6 +5,8 @@ pub mod auth;
 pub mod doctor;
 pub mod list;
 pub mod models;
+pub mod preview;
+pub mod projects;
 pub mod run;
 pub mod service;
 pub mod setup;

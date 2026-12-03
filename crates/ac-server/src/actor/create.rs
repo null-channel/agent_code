@@ -15,7 +15,7 @@ use ac_protocol::model::{
     InPlaceWorkspace, Project, Session, SessionConfig, SessionStatus, SessionSummary, Usage,
     Workspace, WorkspaceMode, WorkspaceSpec,
 };
-use ac_protocol::{ErrorObject, SessionId, Timestamp, TurnId};
+use ac_protocol::{ErrorObject, ProjectId, SessionId, Timestamp, TurnId};
 use ac_store::SessionBatch;
 
 use super::Actor;
@@ -81,6 +81,9 @@ pub(super) struct NewSession {
     pub next_index: u32,
     pub last_turn: Option<TurnId>,
     pub driver_turns: HashMap<TurnId, String>,
+    /// The project whose own agent this is: the session is bound to that
+    /// project's trust (see `crate::server::bindings`).
+    pub bind_to: Option<ProjectId>,
 }
 
 /// Removes a worktree the server just made for a session that will not
@@ -106,8 +109,26 @@ pub(crate) fn session_created(session: &Session) -> EventPayload {
 }
 
 /// Opens the driver, stores the session and starts its actor. On failure
-/// the worktree (if one was made) is removed and nothing is stored.
+/// the worktree (if one was made) is removed and nothing is stored. A
+/// session on a project's own agent is bound to the project first, so it is
+/// never stored unbound.
 pub(super) async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObject> {
+    let sid = n.session.id.clone();
+    let bound = n.bind_to.clone();
+    if let Some(pid) = &bound {
+        shared.bindings.bind(&shared.db, &sid, pid).await?;
+    }
+    let r = start(shared, n).await;
+    if r.is_err()
+        && bound.is_some()
+        && let Err(e) = shared.bindings.unbind(&shared.db, &sid).await
+    {
+        tracing::warn!(error = %e.message, "forgetting a session that was not created");
+    }
+    r
+}
+
+async fn start(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObject> {
     let NewSession {
         mut session,
         project,
@@ -117,6 +138,7 @@ pub(super) async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Sessio
         next_index,
         last_turn,
         driver_turns,
+        bind_to: _,
     } = n;
     let ctx = WorkspaceCtx {
         project: project.clone(),
@@ -158,7 +180,7 @@ pub(super) async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Sessio
         shared,
         session.clone(),
         project,
-        opened.link,
+        (agent.clone(), opened.link),
         next_index,
         last_turn,
         driver_turns,
@@ -215,10 +237,9 @@ pub(crate) async fn create_session(
         .rpc(move |s| async move { s.project(pid).await })
         .await?
         .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
-    let agent = shared
-        .agents
-        .get(&p.agent_id)
-        .ok_or_else(|| ErrorObject::not_found(p.agent_id.as_str()))?;
+    let (agent, own) =
+        crate::server::session_agent::for_new_session(shared, &project, &p.agent_id).await?;
+    let bind_to = own.then(|| project.id.clone());
     let config = merge_config(&agent.def.default_config, p.config);
     let sid = SessionId::generate();
     let workspace = make_workspace(shared, &project, &sid, p.workspace).await?;
@@ -242,6 +263,7 @@ pub(crate) async fn create_session(
             next_index: 0,
             last_turn: None,
             driver_turns: HashMap::new(),
+            bind_to,
         },
     )
     .await

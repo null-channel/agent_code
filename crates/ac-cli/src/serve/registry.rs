@@ -20,6 +20,7 @@ use ac_server::config::{AgentFile, DefaultAgent, LoadedConfig};
 use serde_json::{Map, Value};
 
 use super::built::NeedsBuild;
+use super::project_native::NativeForProjects;
 use crate::claude::{self, ClaudeBridge};
 use crate::error::{CliError, CliResult};
 
@@ -41,6 +42,9 @@ pub struct Drivers {
     pub warnings: Vec<String>,
     /// How the Claude driver is run.
     pub claude: ClaudeBridge,
+    /// Native drivers built for trusted projects that define native
+    /// agents, with their subagent definitions.
+    pub project_drivers: Arc<NativeForProjects>,
 }
 
 /// Builds every built-in driver, and the mock driver when asked.
@@ -95,6 +99,12 @@ pub fn assemble(
     }
     let (agents, bad) = native_agents(&config.agent_files);
     warnings.extend(bad);
+    let project_drivers = Arc::new(NativeForProjects::new(
+        providers.clone(),
+        catalog.clone(),
+        state_dir.to_path_buf(),
+        agents.clone(),
+    ));
     let native = NativeDriver::new(NativeDriverConfig::new(
         providers,
         catalog.clone(),
@@ -115,6 +125,7 @@ pub fn assemble(
         default_agents: defaults,
         warnings,
         claude: bridge,
+        project_drivers,
     })
 }
 

@@ -117,7 +117,7 @@ async fn client_command(ctx: &Ctx, command: Command) -> CliResult {
         Command::Run(args) => run::run(ctx, args).await,
         Command::Sessions(args) => list::sessions(ctx, args).await,
         Command::Agents(args) => list::agents(ctx, args).await,
-        Command::Projects => list::projects(ctx).await,
+        Command::Projects(args) => projects::projects(ctx, args).await,
         Command::Usage(args) => usage::usage(ctx, args).await,
         Command::Telemetry(cmd) => telemetry::telemetry(ctx, cmd).await,
         Command::Token(cmd) => auth::token(ctx, cmd).await,

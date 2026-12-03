@@ -27,6 +27,7 @@ mod reload;
 mod requests;
 mod revert;
 mod subscribe;
+mod trust;
 mod turns;
 
 use std::collections::{BTreeMap, HashMap};
@@ -147,6 +148,8 @@ pub(crate) struct Actor {
     rx: mpsc::Receiver<Command>,
     session: Session,
     project: Project,
+    /// The agent the open driver session was opened with (looked up again
+    /// each time it opens); before that, the server's agent with the id.
     agent: Option<Arc<AgentEntry>>,
     notes: Arc<Mutex<SessionNotes>>,
     /// Driver-local turn ids by turn id (stored with each turn).
@@ -298,19 +301,19 @@ impl Actor {
     }
 
     /// A new actor for a session whose driver is already open (create,
-    /// fork).
+    /// fork), on the agent it was opened with.
     pub(crate) fn with_driver(
         shared: &Arc<Shared>,
         session: Session,
         project: Project,
-        link: DriverLink,
+        (agent, link): (Arc<AgentEntry>, DriverLink),
         next_index: u32,
         last_turn: Option<TurnId>,
         driver_turns: HashMap<TurnId, String>,
     ) -> (Actor, mpsc::Sender<Command>) {
         let (generation, tx, rx) = shared.hub.new_channel(shared.config.limits.actor_queue);
         let actor = Actor {
-            agent: shared.agents.get(&session.agent_id),
+            agent: Some(agent),
             shared: shared.clone(),
             sid: session.id.clone(),
             generation,

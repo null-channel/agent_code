@@ -1,17 +1,17 @@
-//! `server/*`, `agent/*`, `project/*` and `usage/*`.
+//! `server/*`, `agent/*` and `usage/*` (`project/*` is in
+//! [`super::projects`]).
 
-use std::path::Path;
+use std::sync::Arc;
 
-use ac_protocol::events::{AgentChangedData, EventPayload, ProjectChangedData};
+use ac_protocol::events::{AgentChangedData, EventPayload};
 use ac_protocol::methods::{
-    AgentListResult, AgentProbeParams, AgentProbeResult, ProjectAddParams, ProjectAddResult,
-    ProjectListResult, ProjectRemoveParams, ProjectRemoveResult, ServerInfoResult,
+    AgentListParams, AgentListResult, AgentProbeParams, AgentProbeResult, ServerInfoResult,
     ServerSubscribeResult, ServerUnsubscribeResult, UsageSummaryParams, UsageTurnsParams,
 };
-use ac_protocol::model::Project;
 use ac_protocol::{ErrorObject, PROTOCOL_VERSION, ProjectId};
 
 use super::{Ctx, Reply, ok};
+use crate::server::agents::AgentEntry;
 
 pub(super) fn server_info(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject> {
     let c = &ctx.shared.config;
@@ -35,8 +35,39 @@ pub(super) fn server_unsubscribe(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject
     ok(ServerUnsubscribeResult {})
 }
 
-pub(super) fn agent_list(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject> {
-    let agents = ctx.shared.agents.all().iter().map(|e| e.info()).collect();
+/// The agents as `project` sees them (a trusted project's own agents
+/// included), or the server's agents when no project is named.
+async fn agents_for(
+    ctx: &Ctx<'_>,
+    project: Option<ProjectId>,
+) -> Result<Vec<Arc<AgentEntry>>, ErrorObject> {
+    let Some(pid) = project else {
+        return Ok(ctx.shared.agents.all().to_vec());
+    };
+    let id = pid.clone();
+    let project = ctx
+        .shared
+        .db
+        .rpc(move |s| async move { s.project(id).await })
+        .await?
+        .ok_or_else(|| ErrorObject::not_found(pid.as_str()))?;
+    Ok(ctx
+        .shared
+        .projects
+        .view(&ctx.shared.agents, &project)
+        .await
+        .list())
+}
+
+pub(super) async fn agent_list(
+    ctx: &mut Ctx<'_>,
+    p: AgentListParams,
+) -> Result<Reply, ErrorObject> {
+    let agents = agents_for(ctx, p.project_id)
+        .await?
+        .iter()
+        .map(|e| e.info())
+        .collect();
     ok(AgentListResult { agents })
 }
 
@@ -44,14 +75,16 @@ pub(super) async fn agent_probe(
     ctx: &mut Ctx<'_>,
     p: AgentProbeParams,
 ) -> Result<Reply, ErrorObject> {
-    let entry = ctx
-        .shared
-        .agents
-        .get(&p.agent_id)
+    let entry = agents_for(ctx, p.project_id)
+        .await?
+        .into_iter()
+        .find(|e| e.def.id == p.agent_id)
         .ok_or_else(|| ErrorObject::not_found(p.agent_id.as_str()))?;
     let timeout = ctx.shared.config.limits.probe_timeout;
     let (agent, changed) = entry.probe_for_client(ctx.shared.now(), timeout).await;
-    if changed {
+    // A project's agent is announced only to those who ask with the
+    // project; the feed carries the server's agents.
+    if changed && entry.scope.is_none() {
         ctx.shared
             .feed
             .publish(EventPayload::AgentChanged(AgentChangedData {
@@ -59,93 +92,6 @@ pub(super) async fn agent_probe(
             }));
     }
     ok(AgentProbeResult { agent })
-}
-
-pub(super) async fn project_list(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject> {
-    let mut projects = ctx
-        .shared
-        .db
-        .rpc(|s| async move { s.projects().await })
-        .await?;
-    projects.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
-    ok(ProjectListResult { projects })
-}
-
-pub(super) async fn project_add(
-    ctx: &mut Ctx<'_>,
-    p: ProjectAddParams,
-) -> Result<Reply, ErrorObject> {
-    let facts = ctx
-        .shared
-        .services
-        .workspace
-        .inspect_project(&p.root)
-        .await
-        .map_err(|e| match e {
-            crate::services::WorkspaceError::NotFound(_)
-            | crate::services::WorkspaceError::InvalidPath { .. } => ErrorObject::invalid_param(
-                "root",
-                format!("`{}` is not an absolute path to a directory", p.root),
-            ),
-            other => other.to_error_object(),
-        })?;
-    let root = facts.root.clone();
-    let existing = ctx
-        .shared
-        .db
-        .rpc(move |s| async move { s.project_by_root(root).await })
-        .await?;
-    if let Some(project) = existing {
-        return ok(ProjectAddResult { project });
-    }
-    let name = p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
-        Path::new(&facts.root)
-            .file_name()
-            .map_or_else(|| facts.root.clone(), |n| n.to_string_lossy().into_owned())
-    });
-    let project = Project {
-        id: ProjectId::generate(),
-        root: facts.root,
-        name,
-        git: facts.git,
-        created_at: ctx.shared.now(),
-        // A new project is untrusted (the store enforces it). The server
-        // package computes `local_config` from the root's `.agentcode/` next.
-        trusted: false,
-        local_config: false,
-    };
-    let stored = project.clone();
-    ctx.shared
-        .db
-        .rpc(move |s| async move { s.insert_project(stored).await })
-        .await?;
-    ctx.shared
-        .feed
-        .publish(EventPayload::ProjectChanged(ProjectChangedData {
-            project: project.clone(),
-            removed: false,
-        }));
-    ok(ProjectAddResult { project })
-}
-
-pub(super) async fn project_remove(
-    ctx: &mut Ctx<'_>,
-    p: ProjectRemoveParams,
-) -> Result<Reply, ErrorObject> {
-    let id = p.project_id.clone();
-    let removed = ctx
-        .shared
-        .db
-        .rpc(move |s| async move { s.remove_project(id).await })
-        .await?
-        .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
-    ctx.shared
-        .feed
-        .publish(EventPayload::ProjectChanged(ProjectChangedData {
-            project: removed,
-            removed: true,
-        }));
-    ok(ProjectRemoveResult {})
 }
 
 pub(super) async fn usage_summary(

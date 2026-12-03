@@ -150,7 +150,7 @@ driver = "no-such-driver"
     )
     .unwrap();
     std::fs::write(e.paths.agents_dir().join("bad.md"), "---\n: : :\n").unwrap();
-    let config = load(e.paths.clone(), None).unwrap();
+    let config = load(e.paths.clone()).unwrap();
     let s = start(&e, config).await;
     assert_eq!(s.problems.len(), 2, "{:?}", s.problems);
     assert!(s.problems.iter().any(|p| p.contains("bad.md")));
