@@ -12,6 +12,47 @@ use common::git::Repo;
 use common::*;
 use serde_json::json;
 
+#[tokio::test(start_paused = true)]
+async fn a_driver_that_rewinds_files_itself_is_checked_against_the_checkpoint() {
+    let repo = Repo::new();
+    let ts = repo
+        .server()
+        .mock_agent(
+            "cf",
+            json!({"capabilities": {"rewind": "conversation_and_files"}}),
+        )
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "cf").await;
+    subscribe(&mut c, &s.id, None).await;
+    let t = turn_with(&mut c, &s.id, || repo.write("README.md", "edited\n")).await;
+    // The mock rewinds only its conversation, so the files do not match the
+    // checkpoint and the server restores them.
+    let rv = c
+        .request(
+            "workspace/revert",
+            json!({"session_id": s.id, "to_turn": t}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rv["conversation_rewound"], true);
+    assert_eq!(rv["files"], json!(["README.md"]));
+    assert_eq!(repo.read("README.md").unwrap(), "hello\n");
+    // A turn that changed nothing: the files already match, nothing is
+    // restored.
+    let t2 = turn_with(&mut c, &s.id, || {}).await;
+    let rv = c
+        .request(
+            "workspace/revert",
+            json!({"session_id": s.id, "to_turn": t2}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rv["files"], json!([]));
+}
+
 /// Runs a turn during which `change` edits the working tree, as an agent
 /// would. Returns the turn id.
 async fn turn_with(c: &mut TestClient, sid: &SessionId, change: impl FnOnce()) -> TurnId {

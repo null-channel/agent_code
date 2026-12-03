@@ -185,7 +185,7 @@ impl ServerBuilder {
             usage: ac_usage::UsageQueries::new(self.store.clone(), zone),
             pairing,
             tasks: Mutex::new(self.tasks),
-            db: Db::new(self.store.clone()),
+            db: Db::with_observer(self.store.clone(), self.services.observer.clone()),
             store: self.store,
             config: self.config,
             agents,
