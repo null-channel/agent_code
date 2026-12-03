@@ -96,6 +96,39 @@ fn long_context_tier() {
 }
 
 #[test]
+fn summed_usage_never_uses_the_per_request_tier() {
+    let c = Catalog::bundled().unwrap();
+    let key = "anthropic/claude-haiku-5-5";
+    // A turn of three 60k-input requests: 180k summed input crosses the
+    // 100k per-request threshold although no request did.
+    let summed = usage(180_000, 3_000, 0, 0);
+    let base = c.estimate_cost_summed(key, &summed).unwrap();
+    assert!(
+        close(base.usd, 180_000.0 * 0.1 / 1e6 + 3_000.0 * 0.5 / 1e6),
+        "{}",
+        base.usd
+    );
+    assert_eq!(base.as_of, "2026-11-29");
+    // The per-request function would price the whole sum at the long tier.
+    let tiered = c.estimate_cost(key, &summed).unwrap();
+    assert!(tiered.usd > base.usd);
+    // Below the threshold the two agree.
+    let small = usage(60_000, 1_000, 10, 5);
+    assert_eq!(
+        c.estimate_cost(key, &small),
+        c.estimate_cost_summed(key, &small)
+    );
+    // Same "not available" rules.
+    assert!(
+        c.estimate_cost_summed("anthropic/claude-unknown", &small)
+            .is_none()
+    );
+    let mut u = small;
+    u.output_tokens = None;
+    assert!(c.estimate_cost_summed(key, &u).is_none());
+}
+
+#[test]
 fn unknown_model_or_price_gives_nothing() {
     let c = Catalog::bundled().unwrap();
     assert!(
