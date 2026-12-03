@@ -19,25 +19,60 @@ fn set(mode: PermissionMode, layers: &[(Layer, Vec<Rule>)]) -> RuleSet {
 #[test]
 fn ask_mode_defaults() {
     let s = set(PermissionMode::Ask, &[]);
-    assert_eq!(s.evaluate(RuleAction::Read, "/work/proj/src/a.rs").effect, Effect::Allow);
-    assert_eq!(s.evaluate(RuleAction::Read, "/etc/passwd").effect, Effect::Ask);
-    assert_eq!(s.evaluate(RuleAction::Edit, "/work/proj/a.rs").effect, Effect::Ask);
-    assert_eq!(s.evaluate(RuleAction::Execute, "ls -la").effect, Effect::Ask);
-    assert_eq!(s.evaluate(RuleAction::Task, "reviewer").effect, Effect::Allow);
+    assert_eq!(
+        s.evaluate(RuleAction::Read, "/work/proj/src/a.rs").effect,
+        Effect::Allow
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Read, "/work/proj").effect,
+        Effect::Allow
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Read, "/work/projector").effect,
+        Effect::Ask
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Read, "/etc/passwd").effect,
+        Effect::Ask
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Edit, "/work/proj/a.rs").effect,
+        Effect::Ask
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "ls -la").effect,
+        Effect::Ask
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Task, "reviewer").effect,
+        Effect::Allow
+    );
     assert!(!s.denies_outright(RuleAction::Edit));
 }
 
 #[test]
 fn accept_edits_plan_and_full_access() {
     let s = set(PermissionMode::AcceptEdits, &[]);
-    assert_eq!(s.evaluate(RuleAction::Edit, "/work/proj/a.rs").effect, Effect::Allow);
-    assert_eq!(s.evaluate(RuleAction::Edit, "/tmp/a.rs").effect, Effect::Ask);
+    assert_eq!(
+        s.evaluate(RuleAction::Edit, "/work/proj/a.rs").effect,
+        Effect::Allow
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Edit, "/tmp/a.rs").effect,
+        Effect::Ask
+    );
     assert_eq!(s.evaluate(RuleAction::Execute, "make").effect, Effect::Ask);
 
     let s = set(PermissionMode::Plan, &[]);
-    assert_eq!(s.evaluate(RuleAction::Edit, "/work/proj/a.rs").effect, Effect::Deny);
+    assert_eq!(
+        s.evaluate(RuleAction::Edit, "/work/proj/a.rs").effect,
+        Effect::Deny
+    );
     assert_eq!(s.evaluate(RuleAction::Execute, "make").effect, Effect::Deny);
-    assert_eq!(s.evaluate(RuleAction::Read, "/work/proj/a.rs").effect, Effect::Allow);
+    assert_eq!(
+        s.evaluate(RuleAction::Read, "/work/proj/a.rs").effect,
+        Effect::Allow
+    );
     assert!(s.denies_outright(RuleAction::Edit));
     assert!(s.denies_outright(RuleAction::Execute));
     assert!(!s.denies_outright(RuleAction::Read));
@@ -58,13 +93,28 @@ fn last_match_wins_across_layers() {
     let s = set(
         PermissionMode::Ask,
         &[
-            (Layer::User, vec![Rule::new(RuleAction::Execute, "git *", Effect::Allow)]),
-            (Layer::Agent, vec![Rule::new(RuleAction::Execute, "git push*", Effect::Deny)]),
+            (
+                Layer::User,
+                vec![Rule::new(RuleAction::Execute, "git *", Effect::Allow)],
+            ),
+            (
+                Layer::Agent,
+                vec![Rule::new(RuleAction::Execute, "git push*", Effect::Deny)],
+            ),
         ],
     );
-    assert_eq!(s.evaluate(RuleAction::Execute, "git status").effect, Effect::Allow);
-    assert_eq!(s.evaluate(RuleAction::Execute, "git push origin").effect, Effect::Deny);
-    assert_eq!(s.evaluate(RuleAction::Execute, "cargo test").effect, Effect::Ask);
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "git status").effect,
+        Effect::Allow
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "git push origin").effect,
+        Effect::Deny
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "cargo test").effect,
+        Effect::Ask
+    );
 }
 
 #[test]
@@ -72,15 +122,31 @@ fn project_deny_beats_agent_allow() {
     let s = set(
         PermissionMode::Ask,
         &[
-            (Layer::Project, vec![Rule::new(RuleAction::Edit, "secrets/**", Effect::Deny)]),
-            (Layer::Agent, vec![Rule::new(RuleAction::Edit, "**", Effect::Allow)]),
-            (Layer::Saved, vec![Rule::exact(RuleAction::Edit, "/work/proj/secrets/k", Effect::Allow)]),
+            (
+                Layer::Project,
+                vec![Rule::new(RuleAction::Edit, "secrets/**", Effect::Deny)],
+            ),
+            (
+                Layer::Agent,
+                vec![Rule::new(RuleAction::Edit, "**", Effect::Allow)],
+            ),
+            (
+                Layer::Saved,
+                vec![Rule::exact(
+                    RuleAction::Edit,
+                    "/work/proj/secrets/k",
+                    Effect::Allow,
+                )],
+            ),
         ],
     );
     let d = s.evaluate(RuleAction::Edit, "/work/proj/secrets/k");
     assert_eq!(d.effect, Effect::Deny);
     assert_eq!(d.layer, Some(Layer::Project));
-    assert_eq!(s.evaluate(RuleAction::Edit, "/work/proj/src/a.rs").effect, Effect::Allow);
+    assert_eq!(
+        s.evaluate(RuleAction::Edit, "/work/proj/src/a.rs").effect,
+        Effect::Allow
+    );
 }
 
 #[test]
@@ -88,12 +154,29 @@ fn project_can_relax_user_deny() {
     let s = set(
         PermissionMode::Ask,
         &[
-            (Layer::User, vec![Rule::new(RuleAction::Fetch, "*", Effect::Deny)]),
-            (Layer::Project, vec![Rule::new(RuleAction::Fetch, "https://docs.rs/*", Effect::Allow)]),
+            (
+                Layer::User,
+                vec![Rule::new(RuleAction::Fetch, "*", Effect::Deny)],
+            ),
+            (
+                Layer::Project,
+                vec![Rule::new(
+                    RuleAction::Fetch,
+                    "https://docs.rs/*",
+                    Effect::Allow,
+                )],
+            ),
         ],
     );
-    assert_eq!(s.evaluate(RuleAction::Fetch, "https://docs.rs/serde").effect, Effect::Allow);
-    assert_eq!(s.evaluate(RuleAction::Fetch, "https://x.org").effect, Effect::Deny);
+    assert_eq!(
+        s.evaluate(RuleAction::Fetch, "https://docs.rs/serde")
+            .effect,
+        Effect::Allow
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Fetch, "https://x.org").effect,
+        Effect::Deny
+    );
     assert!(!s.denies_outright(RuleAction::Fetch));
 }
 
@@ -102,8 +185,14 @@ fn config_deny_hides_the_tool_even_if_agent_allows() {
     let s = set(
         PermissionMode::Ask,
         &[
-            (Layer::User, vec![Rule::new(RuleAction::Execute, "*", Effect::Deny)]),
-            (Layer::Agent, vec![Rule::new(RuleAction::Execute, "ls", Effect::Allow)]),
+            (
+                Layer::User,
+                vec![Rule::new(RuleAction::Execute, "*", Effect::Deny)],
+            ),
+            (
+                Layer::Agent,
+                vec![Rule::new(RuleAction::Execute, "ls", Effect::Allow)],
+            ),
         ],
     );
     assert!(s.denies_outright(RuleAction::Execute));
@@ -114,7 +203,10 @@ fn config_deny_hides_the_tool_even_if_agent_allows() {
 fn exact_rules_escape_globs() {
     let r = Rule::exact(RuleAction::Execute, "ls [ab]*", Effect::Allow);
     let s = RuleSet::build(Path::new(ROOT), &[(Layer::Saved, std::slice::from_ref(&r))]);
-    assert_eq!(s.evaluate(RuleAction::Execute, "ls [ab]*").effect, Effect::Allow);
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "ls [ab]*").effect,
+        Effect::Allow
+    );
     assert_eq!(s.evaluate(RuleAction::Execute, "ls a").effect, Effect::Ask);
 }
 
@@ -122,8 +214,14 @@ fn exact_rules_escape_globs() {
 fn path_star_stays_in_a_segment() {
     let r = Rule::new(RuleAction::Read, "src/*", Effect::Deny);
     let s = RuleSet::build(Path::new(ROOT), &[(Layer::Agent, std::slice::from_ref(&r))]);
-    assert_eq!(s.evaluate(RuleAction::Read, "/work/proj/src/a.rs").effect, Effect::Deny);
-    assert_eq!(s.evaluate(RuleAction::Read, "/work/proj/src/x/a.rs").effect, Effect::Ask);
+    assert_eq!(
+        s.evaluate(RuleAction::Read, "/work/proj/src/a.rs").effect,
+        Effect::Deny
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Read, "/work/proj/src/x/a.rs").effect,
+        Effect::Ask
+    );
 }
 
 #[test]

@@ -21,7 +21,9 @@ const MAX_AGENTS_MD: usize = 64 * 1024;
 
 /// Reads the project's `AGENTS.md`, if any.
 pub async fn read_agents_md(root: &Path) -> Option<String> {
-    let text = tokio::fs::read_to_string(root.join("AGENTS.md")).await.ok()?;
+    let text = tokio::fs::read_to_string(root.join("AGENTS.md"))
+        .await
+        .ok()?;
     let mut text = text.trim().to_owned();
     if text.is_empty() {
         return None;

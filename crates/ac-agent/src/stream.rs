@@ -95,7 +95,11 @@ impl<'a> Streamer<'a> {
             content: Vec::new(),
             locations: Vec::new(),
         });
-        let _ = self.core.emitter.item_started(self.item(id.clone(), body)).await;
+        let _ = self
+            .core
+            .emitter
+            .item_started(self.item(id.clone(), body))
+            .await;
         self.calls.insert(call_id.to_owned(), id.clone());
         self.emitted = true;
         id
@@ -127,7 +131,11 @@ impl<'a> Streamer<'a> {
                     let body = ItemBody::AgentMessage(AgentMessageItem {
                         text: String::new(),
                     });
-                    let _ = self.core.emitter.item_started(self.item(id.clone(), body)).await;
+                    let _ = self
+                        .core
+                        .emitter
+                        .item_started(self.item(id.clone(), body))
+                        .await;
                     self.text = Some(id);
                 }
                 if let Some(id) = &self.text {
@@ -150,7 +158,11 @@ impl<'a> Streamer<'a> {
                         text: String::new(),
                         summarized: true,
                     });
-                    let _ = self.core.emitter.item_started(self.item(id.clone(), body)).await;
+                    let _ = self
+                        .core
+                        .emitter
+                        .item_started(self.item(id.clone(), body))
+                        .await;
                     self.reasoning = Some(id);
                 }
                 if let Some(id) = &self.reasoning {
@@ -180,7 +192,12 @@ impl<'a> Streamer<'a> {
                     to.as_deref().unwrap_or("another model")
                 );
                 self.core
-                    .notice(self.parent, NoticeLevel::Info, NoticeCode::ModelRerouted, text)
+                    .notice(
+                        self.parent,
+                        NoticeLevel::Info,
+                        NoticeCode::ModelRerouted,
+                        text,
+                    )
                     .await;
             }
             StreamEvent::Done { turn } => return Some(turn),
@@ -226,7 +243,9 @@ impl<'a> Streamer<'a> {
                 None => {
                     self.abort(ItemStatus::Failed).await;
                     return StreamEnd::Failed {
-                        error: LlmError::Protocol("the stream ended without a final message".into()),
+                        error: LlmError::Protocol(
+                            "the stream ended without a final message".into(),
+                        ),
                         emitted: self.emitted,
                     };
                 }

@@ -127,7 +127,12 @@ impl Loop {
              by a summary)."
         );
         self.core
-            .notice(self.parent.as_deref(), NoticeLevel::Info, NoticeCode::Compaction, text)
+            .notice(
+                self.parent.as_deref(),
+                NoticeLevel::Info,
+                NoticeCode::Compaction,
+                text,
+            )
             .await;
     }
 

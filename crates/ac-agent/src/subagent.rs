@@ -98,7 +98,11 @@ impl Loop {
             convo: Convo::Child(vec![first]),
             model,
             effort,
-            system: system_prompt(Some(&def.prompt), self.core.agents_md.as_deref(), &self.core.root),
+            system: system_prompt(
+                Some(&def.prompt),
+                self.core.agents_md.as_deref(),
+                &self.core.root,
+            ),
             agent_rules: def.permissions.clone(),
             mode_request: def.permission_mode.clone(),
             mcp_servers: mcp,
@@ -124,8 +128,10 @@ impl Loop {
             StopReason::Interrupted => ToolResult::cancelled(),
             other => {
                 let why = end.error.unwrap_or_else(|| format!("it stopped: {other}"));
-                ToolResult::text(format!("The subagent did not finish ({why}). Its last words:\n{text}"))
-                    .with_outcome(ToolOutcome::Error)
+                ToolResult::text(format!(
+                    "The subagent did not finish ({why}). Its last words:\n{text}"
+                ))
+                .with_outcome(ToolOutcome::Error)
             }
         }
     }

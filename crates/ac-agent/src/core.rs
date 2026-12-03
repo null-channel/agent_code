@@ -103,7 +103,12 @@ impl DriverInner {
     /// A model's context window and output limit: from the provider's own
     /// listing, else from the catalog.
     pub async fn limits(&self, model_id: &str) -> (Option<u64>, Option<u64>) {
-        let listed = self.models().await.iter().find(|m| m.id == model_id).cloned();
+        let listed = self
+            .models()
+            .await
+            .iter()
+            .find(|m| m.id == model_id)
+            .cloned();
         let cat = self
             .registry
             .catalog_key(model_id)

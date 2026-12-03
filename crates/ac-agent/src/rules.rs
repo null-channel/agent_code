@@ -187,7 +187,9 @@ fn compile(rule: &Rule, root: &Path) -> Option<GlobMatcher> {
         let root = globset::escape(&root.to_string_lossy());
         let rel = rule.resource.trim_start_matches("./");
         if rel == "*" || rel == "**" {
-            format!("{}/**", root.trim_end_matches('/'))
+            // The root itself as well as everything under it.
+            let root = root.trim_end_matches('/');
+            format!("{{{root},{root}/**}}")
         } else {
             format!("{}/{rel}", root.trim_end_matches('/'))
         }

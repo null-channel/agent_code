@@ -110,7 +110,8 @@ impl NativeSession {
             let Some(mode) = value.as_str() else {
                 return Err(invalid_params("`permission_mode` takes a string".into()));
             };
-            return check_mode(&PermissionMode::parse(mode)).map_err(|_| unsupported("permission_mode"));
+            return check_mode(&PermissionMode::parse(mode))
+                .map_err(|_| unsupported("permission_mode"));
         }
         let caps = lock(&self.core.caps).clone();
         let Some(option) = caps.config.iter().find(|o| o.key == key) else {
@@ -182,10 +183,7 @@ async fn run_turn(core: Arc<Core>, cancel: CancellationToken) {
         StopReason::Error => (StopReason::Error, end.error),
         other => (other, None),
     };
-    let _ = core
-        .emitter
-        .turn_completed(stop, Some(report), error)
-        .await;
+    let _ = core.emitter.turn_completed(stop, Some(report), error).await;
 }
 
 #[async_trait]

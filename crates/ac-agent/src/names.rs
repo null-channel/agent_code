@@ -87,7 +87,8 @@ impl ToolNames {
 
     fn insert(&mut self, internal: &str, model: &str) {
         self.to_model.insert(internal.to_owned(), model.to_owned());
-        self.from_model.insert(model.to_owned(), internal.to_owned());
+        self.from_model
+            .insert(model.to_owned(), internal.to_owned());
     }
 
     /// The model-facing name of an internal tool name.
@@ -109,8 +110,14 @@ mod tests {
     fn valid_names_are_kept_and_others_translated() {
         let n = ToolNames::new(["read", "github/create_issue", "bash"]);
         assert_eq!(n.to_model("read"), Some("read"));
-        assert_eq!(n.to_model("github/create_issue"), Some("github_create_issue"));
-        assert_eq!(n.from_model("github_create_issue"), Some("github/create_issue"));
+        assert_eq!(
+            n.to_model("github/create_issue"),
+            Some("github_create_issue")
+        );
+        assert_eq!(
+            n.from_model("github_create_issue"),
+            Some("github/create_issue")
+        );
     }
 
     #[test]

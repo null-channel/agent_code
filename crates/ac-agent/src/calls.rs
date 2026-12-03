@@ -100,7 +100,10 @@ impl Loop {
                         .is_some_and(|t| t.imp == ToolImpl::Registry && t.spec.read_only)
             });
         if parallel {
-            let runs = turn.tool_calls.iter().map(|c| self.run_call(c, items, tools));
+            let runs = turn
+                .tool_calls
+                .iter()
+                .map(|c| self.run_call(c, items, tools));
             return futures::future::join_all(runs).await;
         }
         let mut out = Vec::new();

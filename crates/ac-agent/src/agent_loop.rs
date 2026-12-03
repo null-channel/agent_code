@@ -227,7 +227,12 @@ impl Loop {
             if calls >= max_calls {
                 let text = format!("Stopped after {calls} model requests in one turn.");
                 self.core
-                    .notice(self.parent.as_deref(), NoticeLevel::Warning, NoticeCode::Other, text)
+                    .notice(
+                        self.parent.as_deref(),
+                        NoticeLevel::Warning,
+                        NoticeCode::Other,
+                        text,
+                    )
                     .await;
                 return LoopEnd {
                     final_text,
@@ -252,7 +257,9 @@ impl Loop {
                     continue;
                 }
                 ModelOutcome::TooLong => {
-                    return LoopEnd::error("the conversation does not fit the model's context window".into());
+                    return LoopEnd::error(
+                        "the conversation does not fit the model's context window".into(),
+                    );
                 }
             };
             if let Some(total) = turn.usage.total_input_tokens() {
@@ -282,7 +289,12 @@ impl Loop {
                         text.push_str(&format!(" {e}"));
                     }
                     self.core
-                        .notice(self.parent.as_deref(), NoticeLevel::Warning, NoticeCode::Other, text)
+                        .notice(
+                            self.parent.as_deref(),
+                            NoticeLevel::Warning,
+                            NoticeCode::Other,
+                            text,
+                        )
                         .await;
                     return LoopEnd {
                         final_text,
@@ -294,7 +306,9 @@ impl Loop {
                 | ac_llm::StopReason::ContextWindowExceeded
                 | ac_llm::StopReason::Other(_) => {
                     let why = match &turn.stop_reason {
-                        ac_llm::StopReason::MaxTokens => "the reply hit the output token limit".to_owned(),
+                        ac_llm::StopReason::MaxTokens => {
+                            "the reply hit the output token limit".to_owned()
+                        }
                         ac_llm::StopReason::ContextWindowExceeded => {
                             self.force_compact = true;
                             "the context window filled up".to_owned()
@@ -314,7 +328,12 @@ impl Loop {
                     }
                     let text = format!("The turn ended early: {why}.");
                     self.core
-                        .notice(self.parent.as_deref(), NoticeLevel::Warning, NoticeCode::Other, text)
+                        .notice(
+                            self.parent.as_deref(),
+                            NoticeLevel::Warning,
+                            NoticeCode::Other,
+                            text,
+                        )
                         .await;
                     return LoopEnd {
                         final_text,
@@ -347,7 +366,11 @@ impl Loop {
     /// Completes the items of calls that are answered without running.
     async fn answer_unrun(&self, items: &CallItems) {
         for id in items.values() {
-            let _ = self.core.emitter.complete_item(id, ItemStatus::Cancelled).await;
+            let _ = self
+                .core
+                .emitter
+                .complete_item(id, ItemStatus::Cancelled)
+                .await;
         }
     }
 
@@ -400,7 +423,12 @@ impl Loop {
                 delay.as_secs_f64()
             );
             self.core
-                .notice(self.parent.as_deref(), NoticeLevel::Warning, NoticeCode::Retry, text)
+                .notice(
+                    self.parent.as_deref(),
+                    NoticeLevel::Warning,
+                    NoticeCode::Retry,
+                    text,
+                )
                 .await;
             tokio::select! {
                 () = self.cancel.cancelled() => return ModelOutcome::End(LoopEnd::new(StopReason::Interrupted)),
@@ -431,7 +459,11 @@ impl Loop {
     /// Completes the loop's plan item, if it has one.
     pub async fn finish(&self) {
         if let Some(id) = self.plan_item.lock().await.take() {
-            let _ = self.core.emitter.complete_item(&id, ItemStatus::Completed).await;
+            let _ = self
+                .core
+                .emitter
+                .complete_item(&id, ItemStatus::Completed)
+                .await;
         }
     }
 

@@ -212,8 +212,9 @@ mod tests {
         assert!(parse(json!({"effort": "extreme"})).is_err());
         assert!(parse(json!({"permission_mode": "auto"})).is_err());
         assert!(parse(json!({"limits": {"max_calls": 1}})).is_err());
-        let e = parse(json!({"permissions": [{"action": "fly", "resource": "*", "effect": "allow"}]}))
-            .unwrap_err();
+        let e =
+            parse(json!({"permissions": [{"action": "fly", "resource": "*", "effect": "allow"}]}))
+                .unwrap_err();
         assert!(e.contains("fly"), "{e}");
     }
 }

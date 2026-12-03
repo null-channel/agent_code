@@ -29,8 +29,16 @@ pub(crate) const DENY: &str = "deny";
 fn permission_options() -> Vec<PermissionOption> {
     [
         (ALLOW_ONCE, "Allow once", PermissionOptionKind::AllowOnce),
-        (ALLOW_SESSION, "Allow for this session", PermissionOptionKind::AllowSession),
-        (ALLOW_ALWAYS, "Always allow", PermissionOptionKind::AllowAlways),
+        (
+            ALLOW_SESSION,
+            "Allow for this session",
+            PermissionOptionKind::AllowSession,
+        ),
+        (
+            ALLOW_ALWAYS,
+            "Always allow",
+            PermissionOptionKind::AllowAlways,
+        ),
         (DENY, "Deny", PermissionOptionKind::Deny),
     ]
     .into_iter()
@@ -147,7 +155,11 @@ impl Loop {
             Resolution::Option(o) => match o.option_id.as_str() {
                 ALLOW_ONCE => Permission::Allow,
                 ALLOW_SESSION => {
-                    lock(&self.core.session_rules).push(Rule::exact(action, resource, Effect::Allow));
+                    lock(&self.core.session_rules).push(Rule::exact(
+                        action,
+                        resource,
+                        Effect::Allow,
+                    ));
                     Permission::Allow
                 }
                 ALLOW_ALWAYS => {

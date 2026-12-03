@@ -157,9 +157,18 @@ mod tests {
         assert_eq!(r.cost.unwrap().amount, 0.875);
         assert_eq!(r.models.len(), 2);
         assert_eq!(r.models[0].cost.as_ref().unwrap().amount, 0.75);
-        assert_eq!(r.models[0].cost.as_ref().unwrap().source, CostSource::Estimated);
+        assert_eq!(
+            r.models[0].cost.as_ref().unwrap().source,
+            CostSource::Estimated
+        );
         assert_eq!(r.tool_calls, Some(3));
-        assert_eq!(r.context, Some(ContextUsage { used: 230, size: 1000 }));
+        assert_eq!(
+            r.context,
+            Some(ContextUsage {
+                used: 230,
+                size: 1000
+            })
+        );
     }
 
     #[test]

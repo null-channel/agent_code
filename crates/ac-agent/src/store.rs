@@ -271,7 +271,10 @@ mod tests {
         r.append(Message::user_text("one reply"));
         r.start_turn("t2");
         r.append(Message::user_text("two"));
-        r.replace_history(vec![Message::user_text("summary"), Message::user_text("two")]);
+        r.replace_history(vec![
+            Message::user_text("summary"),
+            Message::user_text("two"),
+        ]);
         r.append(Message::user_text("two reply"));
         r.start_turn("t3");
         r.append(Message::user_text("three"));
@@ -312,7 +315,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = Path::new("/some/project");
         let s = RuleStore::open(dir.path(), root).await;
-        let rule = Rule::exact(crate::rules::RuleAction::Execute, "ls", crate::rules::Effect::Allow);
+        let rule = Rule::exact(
+            crate::rules::RuleAction::Execute,
+            "ls",
+            crate::rules::Effect::Allow,
+        );
         s.add(rule.clone()).await.unwrap();
         let again = RuleStore::open(dir.path(), root).await;
         assert_eq!(again.rules().await, vec![rule]);

@@ -162,8 +162,9 @@ impl NativeDriver {
         }
         let record = match &params.resume {
             Some(token) => {
-                let data = TokenData::parse(token)
-                    .ok_or_else(|| invalid("this resume token was not issued by the native driver"))?;
+                let data = TokenData::parse(token).ok_or_else(|| {
+                    invalid("this resume token was not issued by the native driver")
+                })?;
                 let mut record = self
                     .inner
                     .sessions
@@ -195,7 +196,9 @@ impl NativeDriver {
                         .iter()
                         .find(|s| s.name() == Some(n.as_str()))
                         .ok_or_else(|| {
-                            invalid(format!("MCP server `{n}` is named in the settings but was not passed"))
+                            invalid(format!(
+                                "MCP server `{n}` is named in the settings but was not passed"
+                            ))
                         })?;
                     out.push(s.clone());
                 }
@@ -212,7 +215,9 @@ impl NativeDriver {
         if let Some(names) = &settings.subagents {
             for n in names {
                 if !subagents.iter().any(|a| &a.id == n) {
-                    return Err(invalid(format!("`{n}` is not a native subagent definition")));
+                    return Err(invalid(format!(
+                        "`{n}` is not a native subagent definition"
+                    )));
                 }
             }
             subagents.retain(|a| names.contains(&a.id));
@@ -289,10 +294,20 @@ impl Driver for NativeDriver {
     ) -> Result<Box<dyn DriverSession>, DriverError> {
         let p = self.prepare(&params).await?;
         let model = p.record.config.model.clone().unwrap_or_default();
-        let ids: Vec<String> = self.inner.models().await.iter().map(|m| m.id.clone()).collect();
+        let ids: Vec<String> = self
+            .inner
+            .models()
+            .await
+            .iter()
+            .map(|m| m.id.clone())
+            .collect();
         let caps = capabilities(config::options(&ids, &model), !p.subagents.is_empty());
         let agents_md = read_agents_md(&p.root).await;
-        let system = system_prompt(params.system_prompt.as_deref(), agents_md.as_deref(), &p.root);
+        let system = system_prompt(
+            params.system_prompt.as_deref(),
+            agents_md.as_deref(),
+            &p.root,
+        );
         let saved = self.inner.rule_store(&p.root).await;
 
         // Nothing below fails before `ready` except the channel closing.
@@ -302,7 +317,11 @@ impl Driver for NativeDriver {
         let skipped = tools.register_sorted(mcp_tools);
         let mut problems: Vec<String> = startup.errors.iter().map(|e| e.to_string()).collect();
         problems.extend(list_errors.iter().map(|e| e.to_string()));
-        problems.extend(skipped.iter().map(|n| format!("MCP tool `{n}` clashes with another tool and was left out")));
+        problems.extend(
+            skipped
+                .iter()
+                .map(|n| format!("MCP tool `{n}` clashes with another tool and was left out")),
+        );
 
         let emitter = EventEmitter::new(events);
         let token = TokenData::token(&p.record.id);
@@ -339,7 +358,8 @@ impl Driver for NativeDriver {
             });
         }
         for p in problems {
-            core.notice(None, NoticeLevel::Warning, NoticeCode::Other, p).await;
+            core.notice(None, NoticeLevel::Warning, NoticeCode::Other, p)
+                .await;
         }
         Ok(Box::new(NativeSession::new(core)))
     }
