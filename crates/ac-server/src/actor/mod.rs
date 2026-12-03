@@ -10,7 +10,8 @@
 //! (commit, publish, status), [`turns`], [`items`] and [`events`] (driver
 //! events), [`requests`], [`manage`] (config, update, delete, reopening the
 //! driver), [`subscribe`] (sync), [`revert`], [`create`] (new sessions and
-//! forks) and [`recovery`] (repair after a crash).
+//! forks), [`recovery`] (repair after a crash) and [`reload`] (after a
+//! failed commit).
 
 pub(crate) mod create;
 mod events;
@@ -19,6 +20,7 @@ pub(crate) mod link;
 mod manage;
 mod publish;
 pub(crate) mod recovery;
+mod reload;
 mod requests;
 mod revert;
 mod subscribe;
@@ -139,11 +141,13 @@ pub(crate) struct Actor {
     shared: Arc<Shared>,
     sid: SessionId,
     generation: u64,
-    rx: mpsc::UnboundedReceiver<Command>,
+    rx: mpsc::Receiver<Command>,
     session: Session,
     project: Project,
     agent: Option<Arc<AgentEntry>>,
     notes: Arc<Mutex<SessionNotes>>,
+    /// Driver-local turn ids by turn id (stored with each turn).
+    driver_turns: HashMap<TurnId, String>,
     driver: Option<DriverLink>,
     turn: Option<RunningTurn>,
     /// The most recent turn that has not been rewound.
@@ -202,9 +206,9 @@ impl Actor {
     pub(crate) async fn load(
         shared: &Arc<Shared>,
         sid: &SessionId,
-    ) -> Result<(Actor, mpsc::UnboundedSender<Command>), ErrorObject> {
+    ) -> Result<(Actor, mpsc::Sender<Command>), ErrorObject> {
         let id = sid.clone();
-        let (session, turns, next_index, open) = shared
+        let (session, turns, next_index, open, ids) = shared
             .db
             .rpc(move |s| async move {
                 let session =
@@ -216,8 +220,9 @@ impl Actor {
                         })?;
                 let turns = s.session_turns(id.clone()).await?;
                 let next = s.next_turn_index(id.clone()).await?;
-                let open = s.open_requests(id).await?;
-                Ok((session, turns, next, open))
+                let open = s.open_requests(id.clone()).await?;
+                let ids = s.driver_ids(id).await?;
+                Ok((session, turns, next, open, ids))
             })
             .await?;
         let pid = session.project_id.clone();
@@ -226,23 +231,25 @@ impl Actor {
             .rpc(move |s| async move { s.project(pid).await })
             .await?
             .ok_or_else(|| ErrorObject::internal("the session's project is missing"))?;
-        let (generation, tx, rx) = shared.hub.new_channel();
+        let (generation, tx, rx) = shared.hub.new_channel(shared.config.limits.actor_queue);
         let notes = shared.memory.get(sid);
-        let requests = {
-            let n = crate::server::memory::lock(&notes);
-            open.into_iter()
-                .map(|r| {
-                    let driver_id = n.driver_requests.get(&r.id).cloned();
-                    (
-                        r.id.clone(),
-                        OpenRequest {
-                            request: r,
-                            driver_id,
-                        },
-                    )
-                })
-                .collect()
-        };
+        let requests: BTreeMap<RequestId, OpenRequest> = open
+            .into_iter()
+            .map(|r| {
+                let driver_id = ids.requests.get(&r.id).cloned();
+                (
+                    r.id.clone(),
+                    OpenRequest {
+                        request: r,
+                        driver_id,
+                    },
+                )
+            })
+            .collect();
+        let request_ids = requests
+            .iter()
+            .filter_map(|(k, r)| r.driver_id.clone().map(|d| (d, k.clone())))
+            .collect();
         let error = session.error.clone();
         // A turn left running without a live actor (the actor died): failed
         // the way a restart would, once this actor runs.
@@ -265,13 +272,14 @@ impl Actor {
             session,
             project,
             notes,
+            driver_turns: ids.turns.into_iter().collect(),
             driver: None,
             turn: None,
             next_index,
             items: HashMap::new(),
             item_ids: HashMap::new(),
             requests,
-            request_ids: HashMap::new(),
+            request_ids,
             held: Vec::new(),
             subscribers: HashMap::new(),
             restart_pending: false,
@@ -292,8 +300,9 @@ impl Actor {
         link: DriverLink,
         next_index: u32,
         last_turn: Option<TurnId>,
-    ) -> (Actor, mpsc::UnboundedSender<Command>) {
-        let (generation, tx, rx) = shared.hub.new_channel();
+        driver_turns: HashMap<TurnId, String>,
+    ) -> (Actor, mpsc::Sender<Command>) {
+        let (generation, tx, rx) = shared.hub.new_channel(shared.config.limits.actor_queue);
         let actor = Actor {
             agent: shared.agents.get(&session.agent_id),
             shared: shared.clone(),
@@ -303,6 +312,7 @@ impl Actor {
             notes: shared.memory.get(&session.id),
             session,
             project,
+            driver_turns,
             driver: Some(link),
             turn: None,
             last_turn,
@@ -372,12 +382,14 @@ impl Actor {
         }
         // A turn still running when the actor stops (server shutdown) ends
         // here as interrupted, so the store is left consistent.
+        // Resumable requests stay open: the driver can answer them after it
+        // resumes.
         if self.turn.is_some() {
             self.finish_turn(
                 ac_protocol::model::StopReason::Interrupted,
                 None,
                 Some("the server stopped during this turn".to_owned()),
-                false,
+                true,
             )
             .await;
         }

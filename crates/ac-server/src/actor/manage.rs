@@ -168,12 +168,19 @@ impl Actor {
             .db
             .rpc(move |s| async move { s.delete_session(sid).await })
             .await?;
+        let ws = self.shared.services.workspace.clone();
+        let root = crate::services::WorkspaceCtx {
+            project: self.project.clone(),
+            session_id: Some(self.sid.clone()),
+            path: self.project.root.clone(),
+        };
+        if let Err(e) = ws.forget_session(&root).await {
+            tracing::warn!(error = %e, "deleting the session's checkpoints failed");
+        }
+        // A worktree holding uncommitted work is kept (and logged).
         if let Workspace::Worktree(_) = &self.session.workspace
-            && let Err(e) = self
-                .shared
-                .services
-                .workspace
-                .remove_worktree(&self.project, &self.session.workspace)
+            && let Err(e) = ws
+                .remove_worktree(&self.project, &self.session.workspace, false)
                 .await
         {
             tracing::warn!(error = %e, "removing the session's worktree failed");

@@ -94,12 +94,50 @@ impl Actor {
                 .db
                 .rpc(move |s| async move { s.snapshot(sid, w).await })
                 .await?;
-            let r =
-                SessionSubscribeResult::Snapshot(Box::new(data.into_snapshot(in_flight.clone())));
-            if json_len(&r) + ENVELOPE_RESERVE <= max || budget < 2048 {
+            let snap = data.into_snapshot(in_flight.clone());
+            let r = SessionSubscribeResult::Snapshot(Box::new(snap));
+            if json_len(&r) + ENVELOPE_RESERVE <= max {
                 return Ok(r);
             }
+            if budget < 2048 {
+                let SessionSubscribeResult::Snapshot(snap) = r else {
+                    return Ok(r);
+                };
+                return self.last_resort(*snap, max);
+            }
             budget /= 2;
+        }
+    }
+
+    /// The smallest snapshot: no history (`has_older`), only open
+    /// requests, in-progress items cut down hard. Within the client's
+    /// budget when possible, never over the frame limit: if even this does
+    /// not fit, the subscribe fails instead.
+    fn last_resort(
+        &self,
+        mut snap: ac_protocol::sync::SessionSnapshot,
+        max: u64,
+    ) -> Result<SessionSubscribeResult, ErrorObject> {
+        snap.has_older = snap.has_older || !snap.turns.is_empty() || !snap.items.is_empty();
+        snap.turns.clear();
+        snap.items.clear();
+        snap.requests
+            .retain(|r| r.status == ac_protocol::model::RequestStatus::Open);
+        let tiny = FitLimits {
+            tool: 1024,
+            text: 1024,
+        };
+        for i in &mut snap.in_flight {
+            fit::fit_to(i, tiny, 4096);
+        }
+        let r = SessionSubscribeResult::Snapshot(Box::new(snap));
+        let len = json_len(&r) + ENVELOPE_RESERVE;
+        if len <= max || len <= MAX_MESSAGE_BYTES as u64 {
+            Ok(r)
+        } else {
+            Err(ErrorObject::internal(
+                "the session's open state is too large to send in one message",
+            ))
         }
     }
 

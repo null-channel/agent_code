@@ -30,7 +30,8 @@ use crate::config::{AgentDefinition, Limits, ServerConfig};
 use crate::conn::PeerInfo;
 use crate::error::ServerError;
 use crate::server::Server;
-use crate::services::{Clock, CostEstimator, Observer, WorkspaceService};
+use crate::services::{Clock, Observer, TelemetryService, UsageService, WorkspaceService};
+use ac_driver_api::Driver;
 
 /// The id of the default mock agent.
 pub const MOCK_AGENT: &str = "mock";
@@ -53,9 +54,12 @@ pub struct TestServerBuilder {
     workspace: Option<Arc<dyn WorkspaceService>>,
     observer: Option<Arc<dyn Observer>>,
     clock: Option<Arc<dyn Clock>>,
-    cost: Option<Arc<dyn CostEstimator>>,
+    usage: Option<Arc<dyn UsageService>>,
+    telemetry: Option<Arc<dyn TelemetryService>>,
+    drivers: Vec<(String, Arc<dyn Driver>)>,
     project_root: Option<String>,
     namespace: Option<String>,
+    config: Option<ServerConfig>,
 }
 
 impl TestServerBuilder {
@@ -109,9 +113,29 @@ impl TestServerBuilder {
         self
     }
 
-    /// Sets the cost estimator.
-    pub fn cost_estimator(mut self, c: Arc<dyn CostEstimator>) -> Self {
-        self.cost = Some(c);
+    /// Sets usage accounting.
+    pub fn usage(mut self, u: Arc<dyn UsageService>) -> Self {
+        self.usage = Some(u);
+        self
+    }
+
+    /// Sets the telemetry service.
+    pub fn telemetry(mut self, t: Arc<dyn TelemetryService>) -> Self {
+        self.telemetry = Some(t);
+        self
+    }
+
+    /// Registers another driver under `kind` (beside the mock), for agents
+    /// added with [`TestServerBuilder::agent`].
+    pub fn driver(mut self, kind: &str, driver: Arc<dyn Driver>) -> Self {
+        self.drivers.push((kind.to_owned(), driver));
+        self
+    }
+
+    /// Replaces the server configuration (its `limits` are replaced by
+    /// [`TestServerBuilder::limits`] when that is set too).
+    pub fn server_config(mut self, config: ServerConfig) -> Self {
+        self.config = Some(config);
         self
     }
 
@@ -137,12 +161,20 @@ impl TestServerBuilder {
             Some(ns) => MockDriver::with_namespace(ns),
             None => MockDriver::new(),
         };
-        let registry = DriverRegistry::new()
+        let mut registry = DriverRegistry::new()
             .with(Arc::new(mock))
             .map_err(|source| ServerError::UnknownDriver {
                 agent: MOCK_AGENT.to_owned(),
                 source,
             })?;
+        for (kind, d) in self.drivers {
+            registry
+                .register_as(kind.as_str(), d)
+                .map_err(|source| ServerError::UnknownDriver {
+                    agent: kind.clone(),
+                    source,
+                })?;
+        }
         let mut agents = self.agents;
         if agents.is_empty() {
             agents.push(AgentDefinition::new(
@@ -151,12 +183,14 @@ impl TestServerBuilder {
                 "Mock",
             ));
         }
-        let config = ServerConfig {
-            limits: self.limits.unwrap_or_default(),
+        let mut config = self.config.unwrap_or_else(|| ServerConfig {
             data_dir: "/tmp/agentcode-test".to_owned(),
             config_dir: "/tmp/agentcode-test".to_owned(),
             ..ServerConfig::default()
-        };
+        });
+        if let Some(l) = self.limits {
+            config.limits = l;
+        }
         let mut b = Server::builder(store.clone(), registry)
             .agents(agents)
             .config(config);
@@ -169,8 +203,11 @@ impl TestServerBuilder {
         if let Some(c) = self.clock {
             b = b.clock(c);
         }
-        if let Some(c) = self.cost {
-            b = b.cost_estimator(c);
+        if let Some(u) = self.usage {
+            b = b.usage(u);
+        }
+        if let Some(t) = self.telemetry {
+            b = b.telemetry(t);
         }
         let server = b.start().await?;
         let root = self

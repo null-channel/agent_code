@@ -1,0 +1,216 @@
+//! [`ServerSetup`]: the one entry point the command-line program calls to
+//! build a ready server from loaded configuration.
+//!
+//! ```no_run
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! use ac_server::config::{ConfigPaths, load};
+//! use ac_server::launch::ServerSetup;
+//!
+//! // Before the runtime starts: configuration and the local zone.
+//! let config = load(ConfigPaths::from_env()?, None)?;
+//! let zone = config.server.usage_time_zone.resolve();
+//! let rt = tokio::runtime::Runtime::new()?;
+//! rt.block_on(async {
+//!     let store = ac_store::Store::open(config.paths.data_dir.join("agentcode.db")).await?;
+//!     let registry = ac_driver_api::DriverRegistry::new(); // the CLI registers drivers
+//!     let started = ServerSetup::new(config, store, registry, zone).start().await?;
+//!     let _server = started.server;
+//!     Ok::<_, Box<dyn std::error::Error>>(())
+//! })?;
+//! # Ok(()) }
+//! ```
+//!
+//! It persists the server id, applies settings that live in the store,
+//! opens telemetry (and starts its counter task and daily tick), builds the
+//! agent list (built-in defaults, config tables, agent files), and wires the
+//! git workspace and usage accounting in. It opens no sockets and assembles
+//! no drivers.
+
+use std::sync::Arc;
+
+use ac_driver_api::DriverRegistry;
+use ac_llm::Catalog;
+use ac_protocol::methods::{ServerIdentity, TransportInfo};
+use ac_protocol::{DriverKind, ServerId};
+use ac_store::settings::USAGE_KEEP_AFTER_DELETE;
+use ac_store::{SettingKey, Store};
+use ac_telemetry::{EnvOverride, Telemetry, TelemetryConfig};
+use ac_workspace::WorkspaceOptions;
+use time::UtcOffset;
+
+use crate::config::{AgentSources, LoadedConfig, ServerConfig, default_agents, resolve_agents};
+use crate::error::ServerError;
+use crate::server::Server;
+use crate::services::git::GitWorkspace;
+use crate::services::telemetry::{TelemetryMethods, TelemetryObserver};
+use crate::services::usage::{CatalogUsage, LocalZone};
+
+/// The stored server id (stable across restarts).
+pub const SERVER_ID: SettingKey<String> = SettingKey::new("server.id");
+
+/// What the command-line program passes to start a server.
+pub struct ServerSetup {
+    /// Loaded configuration.
+    pub config: LoadedConfig,
+    /// The open store.
+    pub store: Store,
+    /// The drivers, assembled by the caller.
+    pub registry: DriverRegistry,
+    /// The zone usage days are grouped in, determined before the runtime
+    /// started (see [`crate::config::UsageTimeZone::resolve`]).
+    pub zone: LocalZone,
+    /// The transports the caller listens on, for `server/info`.
+    pub transports: Vec<TransportInfo>,
+    /// Telemetry's environment switches (default: read from the process).
+    pub telemetry_env: EnvOverride,
+    /// The model catalog for cost estimates (default: the bundled one).
+    pub catalog: Option<Arc<Catalog>>,
+    /// Driver kinds that enforce an agent file's permission rules, as
+    /// `agent/list` reports them (data; nothing compares names here).
+    pub rule_enforcing: Vec<DriverKind>,
+    /// How git runs and `fs/*` limits.
+    pub workspace: WorkspaceOptions,
+}
+
+impl std::fmt::Debug for ServerSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServerSetup").finish_non_exhaustive()
+    }
+}
+
+/// A started server and what the caller may want from setting it up.
+#[derive(Debug)]
+pub struct Started {
+    /// The server.
+    pub server: Server,
+    /// Telemetry (for `agentcode telemetry ...` run in-process).
+    pub telemetry: Telemetry,
+    /// Agents that could not be loaded, as sentences naming the file and
+    /// the reason. The others were loaded.
+    pub problems: Vec<String>,
+}
+
+impl ServerSetup {
+    /// A setup with defaults for everything else.
+    pub fn new(config: LoadedConfig, store: Store, registry: DriverRegistry, zone: LocalZone) -> Self {
+        Self {
+            config,
+            store,
+            registry,
+            zone,
+            transports: Vec::new(),
+            telemetry_env: EnvOverride::from_env(),
+            catalog: None,
+            rule_enforcing: Vec::new(),
+            workspace: WorkspaceOptions::default(),
+        }
+    }
+
+    /// Builds and starts the server.
+    pub async fn start(self) -> Result<Started, ServerError> {
+        let Self {
+            config,
+            store,
+            registry,
+            zone,
+            transports,
+            telemetry_env,
+            catalog,
+            rule_enforcing,
+            workspace,
+        } = self;
+        let id = server_id(&store).await?;
+        if let Some(keep) = config.server.usage_keep_after_delete {
+            store.set_setting(USAGE_KEEP_AFTER_DELETE, keep).await?;
+        }
+
+        let tconfig = TelemetryConfig::with_endpoint_setting(
+            config.server.telemetry_endpoint.as_deref(),
+        )
+        .map_err(|e| ServerError::Config(format!("server.telemetry_endpoint: {e}")))?;
+        let telemetry = Telemetry::open(store.clone(), tconfig, telemetry_env)
+            .await
+            .map_err(|e| ServerError::Config(format!("telemetry: {e}")))?;
+        let (observer, counter_task) = TelemetryObserver::spawn(telemetry.clone());
+        let tick_task = tokio::spawn(telemetry.clone().run());
+
+        let mut problems: Vec<String> = config.problems.iter().map(ToString::to_string).collect();
+        let mut sources = AgentSources::from_config(&config, default_agents(&registry));
+        sources.rule_enforcing = rule_enforcing;
+        let (agents, bad) = resolve_agents(&sources);
+        problems.extend(bad.iter().map(ToString::to_string));
+        let agents: Vec<_> = agents
+            .into_iter()
+            .filter(|a| {
+                let known = registry.get(a.driver.as_str()).is_some();
+                if !known {
+                    problems.push(format!(
+                        "agent `{}`: no driver `{}` is registered",
+                        a.id, a.driver
+                    ));
+                }
+                known
+            })
+            .collect();
+        for p in &problems {
+            tracing::warn!("{p}");
+        }
+
+        let usage = match catalog {
+            Some(c) => CatalogUsage::new(c),
+            None => CatalogUsage::bundled().unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "the bundled model catalog did not load; no cost estimates");
+                CatalogUsage::without_prices()
+            }),
+        };
+        let data_dir = config.paths.data_dir.clone();
+        let server_config = ServerConfig {
+            identity: ServerIdentity {
+                id,
+                name: config
+                    .server
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| "agentcode".to_owned()),
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+            },
+            data_dir: data_dir.to_string_lossy().into_owned(),
+            config_dir: config.paths.config_dir.to_string_lossy().into_owned(),
+            transports,
+            usage_offset: match &zone {
+                LocalZone::Fixed(o) => *o,
+                LocalZone::Rule(_) => UtcOffset::UTC,
+            },
+            limits: config.server.limits.clone(),
+        };
+        let server = Server::builder(store, registry)
+            .agents(agents)
+            .config(server_config)
+            .workspace(Arc::new(GitWorkspace::new(&data_dir, workspace)))
+            .usage(Arc::new(usage))
+            .telemetry(Arc::new(TelemetryMethods(telemetry.clone())))
+            .observer(observer)
+            .usage_zone(zone)
+            .task(counter_task)
+            .task(tick_task)
+            .start()
+            .await?;
+        Ok(Started {
+            server,
+            telemetry,
+            problems,
+        })
+    }
+}
+
+/// The stored server id, created and stored on first use.
+pub async fn server_id(store: &Store) -> Result<ServerId, ServerError> {
+    if let Some(s) = store.setting(SERVER_ID).await?
+        && let Ok(id) = ServerId::parse(&s)
+    {
+        return Ok(id);
+    }
+    let id = ServerId::generate();
+    store.set_setting(SERVER_ID, id.to_string()).await?;
+    Ok(id)
+}

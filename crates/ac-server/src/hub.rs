@@ -22,9 +22,17 @@ use crate::server::Shared;
 /// A connection's id, unique within the server process.
 pub type ConnectionId = u64;
 
+/// Why a command was not delivered to a live actor.
+pub(crate) enum SendFail {
+    /// No actor is live (the command is given back).
+    Gone(Box<Command>),
+    /// The actor's queue is full (the command is dropped).
+    Busy,
+}
+
 /// The sending side of a live actor.
 pub(crate) struct ActorHandle {
-    tx: mpsc::UnboundedSender<Command>,
+    tx: mpsc::Sender<Command>,
     generation: u64,
 }
 
@@ -40,16 +48,14 @@ impl Hub {
         self.actors.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A fresh generation number and command channel for a new actor.
+    /// A fresh generation number and a command channel holding `capacity`
+    /// commands for a new actor.
     pub(crate) fn new_channel(
         &self,
-    ) -> (
-        u64,
-        mpsc::UnboundedSender<Command>,
-        mpsc::UnboundedReceiver<Command>,
-    ) {
+        capacity: usize,
+    ) -> (u64, mpsc::Sender<Command>, mpsc::Receiver<Command>) {
         let generation = self.next_generation.fetch_add(1, Ordering::Relaxed) + 1;
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(capacity.max(1));
         (generation, tx, rx)
     }
 
@@ -58,7 +64,7 @@ impl Hub {
     pub(crate) fn install(
         &self,
         actor: Actor,
-        tx: mpsc::UnboundedSender<Command>,
+        tx: mpsc::Sender<Command>,
     ) -> Result<(), Box<Actor>> {
         let mut map = self.lock();
         if map.contains_key(actor.sid()) {
@@ -76,17 +82,18 @@ impl Hub {
     }
 
     /// Sends to the session's actor if one is live. Gives the command back
-    /// otherwise.
-    pub(crate) fn send_live(&self, sid: &SessionId, cmd: Command) -> Result<(), Box<Command>> {
+    /// when none is, and refuses it when the actor's queue is full.
+    pub(crate) fn send_live(&self, sid: &SessionId, cmd: Command) -> Result<(), SendFail> {
         let mut map = self.lock();
         let Some(h) = map.get(sid) else {
-            return Err(Box::new(cmd));
+            return Err(SendFail::Gone(Box::new(cmd)));
         };
-        match h.tx.send(cmd) {
+        match h.tx.try_send(cmd) {
             Ok(()) => Ok(()),
-            Err(e) => {
+            Err(mpsc::error::TrySendError::Full(_)) => Err(SendFail::Busy),
+            Err(mpsc::error::TrySendError::Closed(c)) => {
                 map.remove(sid);
-                Err(Box::new(e.0))
+                Err(SendFail::Gone(Box::new(c)))
             }
         }
     }
@@ -102,7 +109,7 @@ impl Hub {
         &self,
         sid: &SessionId,
         generation: u64,
-        rx: &mpsc::UnboundedReceiver<Command>,
+        rx: &mpsc::Receiver<Command>,
     ) -> bool {
         let mut map = self.lock();
         if !rx.is_empty() {
@@ -124,7 +131,7 @@ impl Hub {
     }
 
     /// The command senders of every live actor.
-    pub(crate) fn all(&self) -> Vec<(SessionId, mpsc::UnboundedSender<Command>)> {
+    pub(crate) fn all(&self) -> Vec<(SessionId, mpsc::Sender<Command>)> {
         self.lock()
             .iter()
             .map(|(k, h)| (k.clone(), h.tx.clone()))
@@ -142,7 +149,12 @@ pub(crate) async fn send(
     loop {
         match shared.hub.send_live(sid, cmd) {
             Ok(()) => return Ok(()),
-            Err(back) => cmd = *back,
+            Err(SendFail::Gone(back)) => cmd = *back,
+            Err(SendFail::Busy) => {
+                return Err(ErrorObject::conflict(
+                    "the session is busy with other requests; try again",
+                ));
+            }
         }
         let (actor, tx) = Actor::load(shared, sid).await?;
         if let Err(actor) = shared.hub.install(actor, tx) {

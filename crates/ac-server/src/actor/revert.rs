@@ -83,16 +83,18 @@ impl Actor {
         if turn.is_rewound() {
             return Err(ErrorObject::invalid_state("that turn was already rewound"));
         }
-        let Some(driver_turn) = memory::lock(&self.notes)
-            .driver_turns
-            .get(&turn.id)
-            .cloned()
-        else {
+        let Some(driver_turn) = self.driver_turns.get(&turn.id).cloned() else {
             return Err(ErrorObject::invalid_state(
-                "the agent's id for that turn is not known (it predates a server restart)",
+                "the agent never named that turn, so it cannot be rewound",
             ));
         };
         self.ensure_driver().await?;
+        // The files the revert is about to change, named before the driver
+        // touches them (a driver that rewinds files changes them itself).
+        let changed: Vec<String> = match ws.diff(&ctx, &before, None, None).await {
+            Ok(d) => d.into_iter().map(|f| f.path).collect(),
+            Err(_) => Vec::new(),
+        };
         let timeout = self.timeout();
         let rewound = match self.driver.as_mut() {
             Some(l) => timed(timeout, l.session.rewind(&driver_turn)).await,
@@ -106,10 +108,25 @@ impl Actor {
             }
             return Err(driver_error(&e));
         }
-        // With `conversation` the server restores files; with
-        // `conversation_and_files` restoring from the checkpoint verifies
-        // what the driver did and fixes any difference.
-        let restored = ws.revert(&ctx, &before, None).await;
+        // With `conversation` the server restores files. With
+        // `conversation_and_files` the driver did, and the server checks
+        // the result against its own checkpoint, restoring from it only
+        // when they differ.
+        let restored = if rewind == Rewind::ConversationAndFiles
+            && ws.matches_checkpoint(&ctx, &before).await.unwrap_or(false)
+        {
+            Ok(changed)
+        } else {
+            ws.revert(&ctx, &before, None).await.map(|mut files| {
+                for f in changed {
+                    if !files.contains(&f) {
+                        files.push(f);
+                    }
+                }
+                files.sort();
+                files
+            })
+        };
         let sid = self.sid.clone();
         let all = self
             .shared

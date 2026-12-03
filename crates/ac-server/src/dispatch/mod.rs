@@ -9,7 +9,7 @@
 //! `match` on the call runs its handler, so a method added to the protocol
 //! does not compile until it is handled here.
 
-mod auth;
+pub(crate) mod auth;
 pub(crate) mod idempotency;
 mod info;
 mod sessions;
@@ -64,6 +64,17 @@ pub(crate) async fn handle(
         out.push_response(RpcResponse::error(
             Some(id),
             ErrorObject::unauthenticated("the first message must be `initialize`"),
+        ));
+        conn.close = true;
+        return;
+    }
+    if conn
+        .token_expires
+        .is_some_and(|x| x <= shared.services.clock.now())
+    {
+        out.push_response(RpcResponse::error(
+            Some(id),
+            ErrorObject::unauthenticated("the token has expired"),
         ));
         conn.close = true;
         return;

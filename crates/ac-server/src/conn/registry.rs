@@ -1,16 +1,17 @@
-//! Every open connection, so revoking a token can close the connections
-//! that authenticated with it.
+//! Every open connection, so revoking a token (or its expiry) can close the
+//! connections that authenticated with it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ac_protocol::TokenId;
+use ac_protocol::{TokenId, Timestamp};
 
 use crate::conn::outbound::Outbound;
 use crate::hub::ConnectionId;
 
 struct Entry {
     token: Option<TokenId>,
+    expires_at: Option<Timestamp>,
     outbound: Arc<Outbound>,
 }
 
@@ -29,15 +30,37 @@ impl ConnRegistry {
             id,
             Entry {
                 token: None,
+                expires_at: None,
                 outbound,
             },
         );
     }
 
-    pub(crate) fn set_token(&self, id: ConnectionId, token: TokenId) {
+    pub(crate) fn set_token(
+        &self,
+        id: ConnectionId,
+        token: TokenId,
+        expires_at: Option<Timestamp>,
+    ) {
         if let Some(e) = self.lock().get_mut(&id) {
             e.token = Some(token);
+            e.expires_at = expires_at;
         }
+    }
+
+    /// Closes every connection whose token expired before `now` or is not
+    /// in `valid` (revoked). Returns how many were closed.
+    pub(crate) fn close_invalid(&self, now: Timestamp, valid: &[TokenId]) -> usize {
+        let mut n = 0;
+        for e in self.lock().values() {
+            let Some(token) = &e.token else { continue };
+            let expired = e.expires_at.is_some_and(|x| x <= now);
+            if (expired || !valid.contains(token)) && !e.outbound.is_closed() {
+                e.outbound.close();
+                n += 1;
+            }
+        }
+        n
     }
 
     pub(crate) fn remove(&self, id: ConnectionId) {

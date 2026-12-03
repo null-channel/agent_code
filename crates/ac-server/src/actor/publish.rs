@@ -32,11 +32,19 @@ impl Actor {
             return Ok(());
         }
         let before = SessionSummary::from(&self.session);
-        let committed = self
+        let committed = match self
             .shared
             .db
             .rpc(move |s| async move { s.commit(batch).await })
-            .await?;
+            .await
+        {
+            Ok(c) => c,
+            Err(e) => {
+                // Memory was changed for this batch; take the store's word.
+                self.reload().await;
+                return Err(e);
+            }
+        };
         self.session = committed.session;
         for e in &committed.events {
             self.publish(e);

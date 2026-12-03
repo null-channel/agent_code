@@ -25,24 +25,30 @@
 //! ```
 //!
 //! This crate opens no sockets: a transport turns bytes into messages and
-//! back through a [`Connection`]. Workspace, cost estimates, telemetry and
-//! the clock are seams ([`services`]) with complete defaults, so a later
-//! package plugs the real ones in with [`ServerBuilder`].
+//! back through a [`Connection`]. Workspace, usage accounting, telemetry
+//! and the clock are seams ([`services`]) with defaults; the real ones (git
+//! checkpoints, catalog cost estimates, opt-in telemetry) are wired in by
+//! [`launch::ServerSetup`], the entry point the command-line program calls
+//! with loaded configuration.
 //!
 //! # Map
 //!
-//! - [`config`]: [`ServerConfig`], [`Limits`], [`AgentDefinition`].
-//! - [`services`]: the seams and their defaults.
+//! - [`config`]: [`ServerConfig`], [`Limits`], [`AgentDefinition`], and
+//!   loading `config.toml` and agent files.
+//! - [`launch`]: [`launch::ServerSetup`], a ready server from configuration.
+//! - [`services`]: the seams, their defaults and the real implementations.
 //! - `conn`: the connection API and each connection's bounded outbound
 //!   queue (delta merging, `sync.lost`).
 //! - `dispatch`: handshake, scopes, idempotency, and one handler per
 //!   method.
 //! - `hub`: live actors and the server-wide feed.
+//! - `maintenance`: store pruning and token checks on a timer.
 //! - `actor`: one task per live session, owning its driver session.
 //! - [`testing`]: test support (a server on the mock driver and an
 //!   in-memory store, and an in-process client).
 
 pub mod config;
+pub mod launch;
 pub mod services;
 pub mod testing;
 
@@ -53,6 +59,7 @@ mod dispatch;
 mod error;
 mod fit;
 mod hub;
+mod maintenance;
 mod secrets;
 mod server;
 
@@ -63,6 +70,6 @@ pub use hub::ConnectionId;
 pub use secrets::TOKEN_PREFIX;
 pub use server::{Server, ServerBuilder};
 pub use services::{
-    Clock, CostEstimator, NoCostEstimates, NoWorkspace, NoopObserver, Observer, Services,
-    SystemClock, TelemetryOff, TelemetryService, WorkspaceCtx, WorkspaceError, WorkspaceService,
+    CatalogUsage, Clock, NoWorkspace, NoopObserver, Observer, Services, SystemClock, TelemetryOff,
+    TelemetryService, UsageService, WorkspaceCtx, WorkspaceError, WorkspaceService,
 };

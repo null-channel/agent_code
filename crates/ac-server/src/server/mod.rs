@@ -4,8 +4,8 @@
 pub(crate) mod agents;
 pub(crate) mod memory;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ac_driver_api::DriverRegistry;
 use ac_protocol::Timestamp;
@@ -19,8 +19,9 @@ use crate::db::Db;
 use crate::dispatch::idempotency::KeyLocks;
 use crate::error::ServerError;
 use crate::hub::{Feed, Hub};
+use crate::services::usage::LocalZone;
 use crate::services::{
-    Clock, CostEstimator, Observer, Services, TelemetryService, WorkspaceService,
+    Clock, Observer, Services, TelemetryService, UsageService, WorkspaceService,
 };
 use agents::Agents;
 use memory::SessionMemory;
@@ -38,7 +39,22 @@ pub(crate) struct Shared {
     pub memory: SessionMemory,
     pub key_locks: KeyLocks,
     pub started_at: Timestamp,
+    /// `usage/summary` and `usage/turns`, with days in the local zone.
+    pub usage: ac_usage::UsageQueries,
+    /// Failed pairing redemptions across every connection.
+    pub pairing: crate::dispatch::auth::PairingLimiter,
+    /// Background tasks (maintenance, telemetry), stopped with the server.
+    pub tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     next_conn: AtomicU64,
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        let tasks = self.tasks.get_mut().unwrap_or_else(PoisonError::into_inner);
+        for t in tasks.drain(..) {
+            t.abort();
+        }
+    }
 }
 
 impl Shared {
@@ -75,6 +91,9 @@ pub struct ServerBuilder {
     agents: Vec<AgentDefinition>,
     services: Services,
     config: ServerConfig,
+    zone: Option<LocalZone>,
+    maintenance: bool,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl ServerBuilder {
@@ -108,9 +127,30 @@ impl ServerBuilder {
         self
     }
 
-    /// Sets the cost estimator (default: none).
-    pub fn cost_estimator(mut self, s: Arc<dyn CostEstimator>) -> Self {
-        self.services.cost = s;
+    /// Sets usage accounting (default: reported costs only, no estimates).
+    pub fn usage(mut self, s: Arc<dyn UsageService>) -> Self {
+        self.services.usage = s;
+        self
+    }
+
+    /// The zone `usage/summary` groups days in (default: the fixed offset
+    /// [`ServerConfig::usage_offset`]). Determine it before the async
+    /// runtime starts ([`LocalZone::detect`] needs a single thread).
+    pub fn usage_zone(mut self, zone: LocalZone) -> Self {
+        self.zone = Some(zone);
+        self
+    }
+
+    /// Runs store maintenance on a timer (default: on). See
+    /// [`crate::Limits::maintenance_interval`].
+    pub fn maintenance(mut self, on: bool) -> Self {
+        self.maintenance = on;
+        self
+    }
+
+    /// A background task to stop when the server is dropped.
+    pub fn task(mut self, task: tokio::task::JoinHandle<()>) -> Self {
+        self.tasks.push(task);
         self
     }
 
@@ -137,7 +177,14 @@ impl ServerBuilder {
     /// the running server.
     pub async fn start(self) -> Result<Server, ServerError> {
         let agents = Agents::new(self.agents, &self.registry)?;
+        let zone = self
+            .zone
+            .unwrap_or(LocalZone::Fixed(self.config.usage_offset));
+        let pairing = crate::dispatch::auth::PairingLimiter::new(&self.config.limits);
         let shared = Arc::new(Shared {
+            usage: ac_usage::UsageQueries::new(self.store.clone(), zone),
+            pairing,
+            tasks: Mutex::new(self.tasks),
             db: Db::new(self.store.clone()),
             store: self.store,
             config: self.config,
@@ -152,6 +199,14 @@ impl ServerBuilder {
             next_conn: AtomicU64::new(0),
         });
         crate::actor::recovery::repair(&shared).await?;
+        if self.maintenance {
+            let task = crate::maintenance::spawn(&shared);
+            shared
+                .tasks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(task);
+        }
         Ok(Server { shared })
     }
 }
@@ -165,6 +220,9 @@ impl Server {
             agents: Vec::new(),
             services: Services::default(),
             config: ServerConfig::default(),
+            zone: None,
+            maintenance: true,
+            tasks: Vec::new(),
         }
     }
 
@@ -185,11 +243,17 @@ impl Server {
         &self.shared.store
     }
 
+    /// Runs one round of store maintenance now (what the timer does).
+    pub async fn run_maintenance(&self) {
+        crate::maintenance::run_once(&self.shared).await;
+    }
+
     /// Probes every agent's harness (as `agent/probe` does for one) and
     /// announces changes on the server feed.
     pub async fn probe_agents(&self) {
+        let timeout = self.shared.config.limits.probe_timeout;
         for entry in self.shared.agents.all() {
-            let (info, changed) = entry.probe(self.shared.now()).await;
+            let (info, changed) = entry.probe(self.shared.now(), timeout).await;
             if changed {
                 self.shared
                     .feed
@@ -212,7 +276,7 @@ impl Server {
         let mut waits = Vec::new();
         for (_, tx) in self.shared.hub.all() {
             let (reply, rx) = tokio::sync::oneshot::channel();
-            if tx.send(Command::Shutdown { reply }).is_ok() {
+            if tx.send(Command::Shutdown { reply }).await.is_ok() {
                 waits.push(rx);
             }
         }

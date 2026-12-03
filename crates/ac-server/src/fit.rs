@@ -2,7 +2,8 @@
 //! content (head and tail kept), measuring JSON, splitting deltas.
 
 use ac_protocol::framing::MAX_MESSAGE_BYTES;
-use ac_protocol::model::{ContentBlock, Item, ItemBody, ToolContent};
+use ac_protocol::methods::{FileDiff, FsEncoding, FsReadResult};
+use ac_protocol::model::{ContentBlock, Item, ItemBody, RequestBody, ToolContent};
 use serde::Serialize;
 
 /// The largest item an event may carry, leaving room for the envelope.
@@ -154,6 +155,77 @@ pub(crate) fn for_item_response(mut item: Item, limits: FitLimits) -> Item {
     }
     fit_to(&mut item, limits, MAX_ITEM_BYTES);
     item
+}
+
+fn shorten_strings(v: &mut serde_json::Value, cap: usize) {
+    match v {
+        serde_json::Value::String(s) => {
+            shorten(s, cap);
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|x| shorten_strings(x, cap)),
+        serde_json::Value::Object(o) => o.values_mut().for_each(|x| shorten_strings(x, cap)),
+        _ => {}
+    }
+}
+
+/// Shortens the long strings of a request body (titles, descriptions,
+/// question text) until its JSON is about `cap` bytes. Short strings such
+/// as option ids are never touched (each string keeps at least 256 bytes).
+pub(crate) fn fit_request_body(body: &mut RequestBody, cap: usize) {
+    if json_len(body) <= cap as u64 {
+        return;
+    }
+    let Ok(mut v) = serde_json::to_value(&*body) else {
+        return;
+    };
+    let mut each = cap / 2;
+    loop {
+        shorten_strings(&mut v, each.max(256));
+        if json_len(&v) <= cap as u64 || each <= 256 {
+            break;
+        }
+        each /= 2;
+    }
+    match serde_json::from_value(v) {
+        Ok(b) => *body = b,
+        Err(e) => tracing::warn!(error = %e, "could not shorten a request body"),
+    }
+}
+
+/// The text left in a diff that did not fit in a `workspace/diff` result.
+pub(crate) const DIFF_OMITTED: &str =
+    "[diff omitted: the result is too large; ask for this path alone]\n";
+
+/// Bounds a `workspace/diff` result to about `cap` bytes, file by file: the
+/// file that crosses the bound is shortened, later files keep their path
+/// and counts but not their text.
+pub(crate) fn fit_diffs(files: &mut [FileDiff], cap: usize) {
+    let mut used: usize = 0;
+    for f in files.iter_mut() {
+        let room = cap.saturating_sub(used);
+        if f.unified.len() > room {
+            if room > 1024 {
+                shorten(&mut f.unified, room);
+            } else {
+                f.unified = DIFF_OMITTED.to_owned();
+            }
+        }
+        used = used.saturating_add(f.unified.len() + f.path.len() + 128);
+    }
+}
+
+/// Bounds `fs/read` content to `cap` bytes, marking it `truncated`. Base64
+/// content is cut on a 4-byte boundary, text on a character boundary.
+pub(crate) fn fit_read(r: &mut FsReadResult, cap: usize) {
+    if r.content.len() <= cap {
+        return;
+    }
+    let cut = match r.encoding {
+        FsEncoding::Base64 => cap - cap % 4,
+        _ => floor_boundary(&r.content, cap),
+    };
+    r.content.truncate(cut);
+    r.truncated = true;
 }
 
 /// Splits delta text into pieces of at most `max` bytes at character

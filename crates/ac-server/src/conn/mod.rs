@@ -73,6 +73,8 @@ pub(crate) struct ConnState {
     pub client: Option<ClientInfo>,
     pub scopes: Vec<Scope>,
     pub token: Option<TokenId>,
+    /// When the token expires.
+    pub token_expires: Option<ac_protocol::Timestamp>,
     pub sessions: HashSet<SessionId>,
     pub pair_failures: u32,
     /// Set by a handler to close the connection after its response.
@@ -258,6 +260,7 @@ pub(crate) fn open(shared: &Arc<Shared>, peer: PeerInfo) -> Connection {
         client: None,
         scopes: Vec::new(),
         token: None,
+        token_expires: None,
         sessions: HashSet::new(),
         pair_failures: 0,
         close: false,
