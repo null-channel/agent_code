@@ -76,7 +76,9 @@ impl SessionMirror {
 
     /// A turn's held items, oldest first.
     pub fn items(&self, turn: &TurnId) -> impl Iterator<Item = &Item> {
-        self.item_ids(turn).iter().filter_map(|id| self.items.get(id))
+        self.item_ids(turn)
+            .iter()
+            .filter_map(|id| self.items.get(id))
     }
 
     /// One held item.
@@ -120,9 +122,7 @@ impl SessionMirror {
 
     /// The oldest held item: the `before_item` cursor for paging back.
     pub fn oldest_item(&self) -> Option<&ItemId> {
-        self.turns
-            .iter()
-            .find_map(|t| self.item_ids(&t.id).first())
+        self.turns.iter().find_map(|t| self.item_ids(&t.id).first())
     }
 
     /// Params for `session/items` to page further back, or `None` when

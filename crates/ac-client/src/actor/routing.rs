@@ -87,7 +87,11 @@ pub(crate) fn route_live(sub: &mut Sub, incoming: Incoming) -> Route {
     }
     let (update, lost) = incoming.into_update();
     let _ = sub.tx.send(update);
-    if lost { Route::Resubscribe } else { Route::Done }
+    if lost {
+        Route::Resubscribe
+    } else {
+        Route::Done
+    }
 }
 
 impl State {
@@ -105,12 +109,10 @@ impl State {
             Phase::Subscribing { call, held } if *call == call_id => std::mem::take(held),
             _ => return, // superseded by a later subscribe
         };
-        let result = outcome
-            .map_err(CallError::Rpc)
-            .and_then(|v| {
-                serde_json::from_value::<SessionSubscribeResult>(v)
-                    .map_err(|e| CallError::Decode(e.to_string()))
-            });
+        let result = outcome.map_err(CallError::Rpc).and_then(|v| {
+            serde_json::from_value::<SessionSubscribeResult>(v)
+                .map_err(|e| CallError::Decode(e.to_string()))
+        });
         let result = match result {
             Ok(SessionSubscribeResult::Unknown(u)) => {
                 if sub.last_seq.is_some() {
@@ -120,7 +122,10 @@ impl State {
                     self.subscribe_session(session_id);
                     return;
                 }
-                Err(CallError::Decode(format!("unknown subscribe mode `{}`", u.tag)))
+                Err(CallError::Decode(format!(
+                    "unknown subscribe mode `{}`",
+                    u.tag
+                )))
             }
             other => other,
         };

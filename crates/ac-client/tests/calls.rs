@@ -8,9 +8,7 @@ mod common;
 use std::time::Duration;
 
 use ac_client::memory::MemoryTransport;
-use ac_client::{
-    Backoff, CallError, CallOptions, Client, ConnectError, ConnectionStatus,
-};
+use ac_client::{Backoff, CallError, CallOptions, Client, ConnectError, ConnectionStatus};
 use ac_protocol::methods::{
     Ping, PingParams, SessionGet, SessionGetParams, SessionList, SessionListParams, TurnStart,
     TurnStartParams,
@@ -31,7 +29,8 @@ async fn connected() -> (Client, ServerConn, mpsc::UnboundedReceiver<MemoryTrans
 }
 
 fn turn_start(sid: &ac_protocol::SessionId) -> TurnStartParams {
-    serde_json::from_value(json!({"session_id": sid, "input": [{"type": "text", "text": "hi"}]})).unwrap()
+    serde_json::from_value(json!({"session_id": sid, "input": [{"type": "text", "text": "hi"}]}))
+        .unwrap()
 }
 
 #[tokio::test(start_paused = true)]
@@ -45,10 +44,13 @@ async fn typed_call_round_trip() {
         async {
             let req = server.expect("session/list").await;
             assert_eq!(req.params, Some(json!({"limit": 5})));
-            server.respond(&req.id, json!({"items": [{
+            server.respond(
+                &req.id,
+                json!({"items": [{
                 "id": "ses_a", "project_id": "prj_a", "agent_id": "mock", "status": "idle",
                 "workspace": {"mode": "in_place", "path": "/p"},
-                "created_at": ts(0), "updated_at": ts(0)}]}));
+                "created_at": ts(0), "updated_at": ts(0)}]}),
+            );
         }
     );
     let result = result.unwrap();
@@ -62,7 +64,9 @@ async fn rpc_errors_are_typed() {
     let (client, mut server, _conns) = connected().await;
     let sid = sid();
     let (result, ()) = tokio::join!(
-        client.call::<SessionGet>(SessionGetParams { session_id: sid.clone() }),
+        client.call::<SessionGet>(SessionGetParams {
+            session_id: sid.clone()
+        }),
         async {
             let req = server.expect("session/get").await;
             server.respond_err(&req.id, ErrorObject::not_found(sid.as_str()));
@@ -77,10 +81,13 @@ async fn rpc_errors_are_typed() {
 #[tokio::test(start_paused = true)]
 async fn a_result_of_the_wrong_shape_is_a_decode_error() {
     let (client, mut server, _conns) = connected().await;
-    let (result, ()) = tokio::join!(client.call::<SessionList>(SessionListParams::default()), async {
-        let req = server.expect("session/list").await;
-        server.respond(&req.id, json!({"items": "nope"}));
-    });
+    let (result, ()) = tokio::join!(
+        client.call::<SessionList>(SessionListParams::default()),
+        async {
+            let req = server.expect("session/list").await;
+            server.respond(&req.id, json!({"items": "nope"}));
+        }
+    );
     assert!(matches!(result, Err(CallError::Decode(_))));
 }
 
@@ -135,7 +142,10 @@ async fn mutating_calls_carry_an_idempotency_key() {
     let (r, key) = tokio::join!(client.call::<TurnStart>(turn_start(&sid)), async {
         let req = server.expect("turn/start").await;
         respond(&server, &req);
-        req.params.unwrap()["idempotency_key"].as_str().unwrap().to_owned()
+        req.params.unwrap()["idempotency_key"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     });
     assert_eq!(r.unwrap().turn_id.as_str(), "trn_1");
     assert!(key.starts_with("ack_"));
@@ -144,11 +154,14 @@ async fn mutating_calls_carry_an_idempotency_key() {
         idempotency_key: Some("mine".into()),
         ..CallOptions::default()
     };
-    let (r, ()) = tokio::join!(client.call_with::<TurnStart>(turn_start(&sid), opts), async {
-        let req = server.expect("turn/start").await;
-        assert_eq!(req.params.as_ref().unwrap()["idempotency_key"], "mine");
-        respond(&server, &req);
-    });
+    let (r, ()) = tokio::join!(
+        client.call_with::<TurnStart>(turn_start(&sid), opts),
+        async {
+            let req = server.expect("turn/start").await;
+            assert_eq!(req.params.as_ref().unwrap()["idempotency_key"], "mine");
+            respond(&server, &req);
+        }
+    );
     r.unwrap();
     // From the params.
     let mut params = turn_start(&sid);
@@ -169,11 +182,14 @@ async fn mutating_calls_carry_an_idempotency_key() {
         }
     );
     r.unwrap();
-    let (r, ()) = tokio::join!(client.call_raw("session/list", None, CallOptions::default()), async {
-        let req = server.expect("session/list").await;
-        assert_eq!(req.params, None);
-        server.respond(&req.id, json!({"items": []}));
-    });
+    let (r, ()) = tokio::join!(
+        client.call_raw("session/list", None, CallOptions::default()),
+        async {
+            let req = server.expect("session/list").await;
+            assert_eq!(req.params, None);
+            server.respond(&req.id, json!({"items": []}));
+        }
+    );
     r.unwrap();
 }
 
@@ -219,7 +235,10 @@ async fn a_pairing_code_is_redeemed_before_initialize() {
     let client = client.unwrap();
     assert!(!key.is_empty());
     assert_eq!(client.paired_token().as_deref(), Some("act_paired"));
-    assert_eq!(client.handshake().unwrap().paired.as_ref().unwrap().secret, "act_paired");
+    assert_eq!(
+        client.handshake().unwrap().paired.as_ref().unwrap().secret,
+        "act_paired"
+    );
     // A reconnect uses the token and does not redeem again.
     server.drop_connection();
     let mut server = accept(&mut conns).await;
@@ -276,13 +295,19 @@ async fn status_reports_every_transition() {
     let (c, mut conns) = connector();
     let client = Client::start(config(), c);
     let mut status = client.status_watch();
-    assert!(matches!(*status.borrow(), ConnectionStatus::Connecting { attempt: 1 }));
+    assert!(matches!(
+        *status.borrow(),
+        ConnectionStatus::Connecting { attempt: 1 }
+    ));
     let server = {
         let mut s = accept(&mut conns).await;
         s.handshake().await;
         s
     };
-    status.wait_for(ConnectionStatus::is_connected).await.unwrap();
+    status
+        .wait_for(ConnectionStatus::is_connected)
+        .await
+        .unwrap();
     server.drop_connection();
     let s = status
         .wait_for(|s| matches!(s, ConnectionStatus::Disconnected { .. }))
@@ -345,7 +370,10 @@ async fn gives_up_after_the_backoff_allows_no_more_attempts() {
     };
     let client = Client::start(cfg, failing);
     let err = client.wait_connected().await.unwrap_err();
-    assert!(matches!(err, ConnectError::GaveUp { attempts: 3, .. }), "{err:?}");
+    assert!(
+        matches!(err, ConnectError::GaveUp { attempts: 3, .. }),
+        "{err:?}"
+    );
     assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 3);
     // `connect` fails on the first failure instead.
     let err = Client::connect(config(), || async {
@@ -402,5 +430,7 @@ async fn keepalive_detects_a_silent_server() {
         .await
         .unwrap()
         .clone();
-    assert!(matches!(s, ConnectionStatus::Disconnected { ref reason, .. } if reason.contains("keepalive")));
+    assert!(
+        matches!(s, ConnectionStatus::Disconnected { ref reason, .. } if reason.contains("keepalive"))
+    );
 }

@@ -102,7 +102,10 @@ impl Backoff {
     /// The delay before retry number `attempt` (1 for the first retry).
     pub fn delay(&self, attempt: u32) -> Duration {
         let exp = attempt.saturating_sub(1).min(64);
-        let factor = self.multiplier.max(1.0).powi(i32::try_from(exp).unwrap_or(64));
+        let factor = self
+            .multiplier
+            .max(1.0)
+            .powi(i32::try_from(exp).unwrap_or(64));
         let max = self.max.as_secs_f64();
         let secs = (self.initial.as_secs_f64() * factor).min(max);
         let secs = if self.jitter && secs > 0.0 {

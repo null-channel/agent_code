@@ -30,7 +30,9 @@ use std::collections::HashMap;
 
 use ac_protocol::events::Event;
 use ac_protocol::model::{Item, Request, Session, Turn};
-use ac_protocol::sync::{SessionItemsResult, SessionReplay, SessionSnapshot, SessionSubscribeResult};
+use ac_protocol::sync::{
+    SessionItemsResult, SessionReplay, SessionSnapshot, SessionSubscribeResult,
+};
 use ac_protocol::{ItemId, SessionId, TurnId};
 
 use crate::subscription::SessionUpdate;

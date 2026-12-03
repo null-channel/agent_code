@@ -13,8 +13,8 @@ use futures::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 
-pub(crate) use handshake::Pairing;
 use handshake::Attempt;
+pub(crate) use handshake::Pairing;
 pub(crate) use state::State;
 
 use crate::command::Command;

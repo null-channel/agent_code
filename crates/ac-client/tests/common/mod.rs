@@ -206,7 +206,8 @@ pub fn permission(id: &str, sid: &SessionId, turn: &str, status: &str) -> Reques
 
 /// A session event; `seq` `None` for an ephemeral one.
 pub fn ev(sid: &SessionId, seq: Option<u64>, kind: &str, data: Value) -> Event {
-    let mut v = json!({"scope": "session", "session_id": sid, "ts": ts(0), "type": kind, "data": data});
+    let mut v =
+        json!({"scope": "session", "session_id": sid, "ts": ts(0), "type": kind, "data": data});
     if let Some(seq) = seq {
         v["seq"] = json!(seq);
     }

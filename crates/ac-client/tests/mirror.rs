@@ -13,12 +13,19 @@ use serde_json::{Value, json};
 
 fn synced(sid: &SessionId, last_seq: u64) -> SessionMirror {
     let mut m = SessionMirror::new(sid.clone());
-    let snap: SessionSubscribeResult = serde_json::from_value(empty_snapshot(sid, last_seq)).unwrap();
+    let snap: SessionSubscribeResult =
+        serde_json::from_value(empty_snapshot(sid, last_seq)).unwrap();
     assert_eq!(m.apply_subscribe_result(&snap), Applied::Changed);
     m
 }
 
-fn apply(m: &mut SessionMirror, sid: &SessionId, seq: Option<u64>, kind: &str, data: Value) -> Applied {
+fn apply(
+    m: &mut SessionMirror,
+    sid: &SessionId,
+    seq: Option<u64>,
+    kind: &str,
+    data: Value,
+) -> Applied {
     m.apply_event(&ev(sid, seq, kind, data))
 }
 
@@ -44,39 +51,122 @@ fn a_turn_streams_into_a_complete_view() {
     assert_eq!(m.sync_state(), &SyncState::Synced);
     let t = turn(&sid, "trn_1", 0, "running");
     apply(&mut m, &sid, Some(1), "turn.started", json!({"turn": t}));
-    apply(&mut m, &sid, Some(2), "session.updated", json!({"status": "running"}));
+    apply(
+        &mut m,
+        &sid,
+        Some(2),
+        "session.updated",
+        json!({"status": "running"}),
+    );
     let msg = message("itm_1", "trn_1", "", "in_progress", 1);
     apply(&mut m, &sid, Some(3), "item.started", json!({"item": msg}));
-    apply(&mut m, &sid, None, "item.delta", json!({"item_id": "itm_1", "channel": "text", "text": "Hel"}));
-    apply(&mut m, &sid, None, "item.delta", json!({"item_id": "itm_1", "channel": "text", "text": "lo"}));
+    apply(
+        &mut m,
+        &sid,
+        None,
+        "item.delta",
+        json!({"item_id": "itm_1", "channel": "text", "text": "Hel"}),
+    );
+    apply(
+        &mut m,
+        &sid,
+        None,
+        "item.delta",
+        json!({"item_id": "itm_1", "channel": "text", "text": "lo"}),
+    );
     assert_eq!(text_of(&m, "itm_1"), "Hello");
     assert_eq!(m.in_progress().count(), 1);
-    apply(&mut m, &sid, None, "usage.updated", json!({"turn_id": "trn_1", "usage": {"tool_calls": 2}}));
+    apply(
+        &mut m,
+        &sid,
+        None,
+        "usage.updated",
+        json!({"turn_id": "trn_1", "usage": {"tool_calls": 2}}),
+    );
     assert_eq!(m.live_usage().unwrap().tool_calls, Some(2));
+    apply(
+        &mut m,
+        &sid,
+        None,
+        "rate_limit.updated",
+        json!({"info": {"status": "warning", "used_fraction": 0.9}}),
+    );
+    assert_eq!(
+        m.session()
+            .unwrap()
+            .rate_limit
+            .as_ref()
+            .unwrap()
+            .used_fraction,
+        Some(0.9)
+    );
     // item.updated replaces the body (complete) and nothing else.
-    let body = json!({"item_id": "itm_1", "patch": {"body": {"kind": "agent_message", "text": "Hello!"}}});
-    assert_eq!(apply(&mut m, &sid, None, "item.updated", body), Applied::Changed);
+    let body =
+        json!({"item_id": "itm_1", "patch": {"body": {"kind": "agent_message", "text": "Hello!"}}});
+    assert_eq!(
+        apply(&mut m, &sid, None, "item.updated", body),
+        Applied::Changed
+    );
     assert_eq!(text_of(&m, "itm_1"), "Hello!");
     let req = permission("req_1", &sid, "trn_1", "open");
-    apply(&mut m, &sid, Some(4), "request.opened", json!({"request": req}));
+    apply(
+        &mut m,
+        &sid,
+        Some(4),
+        "request.opened",
+        json!({"request": req}),
+    );
     assert_eq!(m.open_requests().count(), 1);
     let req = permission("req_1", &sid, "trn_1", "resolved");
-    apply(&mut m, &sid, Some(5), "request.resolved", json!({"request": req}));
+    apply(
+        &mut m,
+        &sid,
+        Some(5),
+        "request.resolved",
+        json!({"request": req}),
+    );
     assert_eq!(m.open_requests().count(), 0);
     assert_eq!(m.requests()[0].status, RequestStatus::Resolved);
     let done = message("itm_1", "trn_1", "Hello, world", "completed", 1);
-    apply(&mut m, &sid, Some(6), "item.completed", json!({"item": done}));
+    apply(
+        &mut m,
+        &sid,
+        Some(6),
+        "item.completed",
+        json!({"item": done}),
+    );
     assert_eq!(text_of(&m, "itm_1"), "Hello, world");
     assert_eq!(m.in_progress().count(), 0);
     // A delta after completion does nothing.
-    let late = apply(&mut m, &sid, None, "item.delta", json!({"item_id": "itm_1", "channel": "text", "text": "x"}));
+    let late = apply(
+        &mut m,
+        &sid,
+        None,
+        "item.delta",
+        json!({"item_id": "itm_1", "channel": "text", "text": "x"}),
+    );
     assert_eq!(late, Applied::Unchanged);
-    apply(&mut m, &sid, Some(7), "checkpoint.created", json!({"turn_id": "trn_1", "position": "after", "checkpoint": "abc"}));
-    assert_eq!(m.turns()[0].checkpoint.as_ref().unwrap().after.as_deref(), Some("abc"));
+    apply(
+        &mut m,
+        &sid,
+        Some(7),
+        "checkpoint.created",
+        json!({"turn_id": "trn_1", "position": "after", "checkpoint": "abc"}),
+    );
+    assert_eq!(
+        m.turns()[0].checkpoint.as_ref().unwrap().after.as_deref(),
+        Some("abc")
+    );
     let mut t = turn(&sid, "trn_1", 0, "completed");
     t.checkpoint = m.turns()[0].checkpoint.clone();
     apply(&mut m, &sid, Some(8), "turn.completed", json!({"turn": t}));
-    apply(&mut m, &sid, Some(9), "session.updated", json!({"status": "idle", "usage": {"tool_calls": 2}}));
+    apply(
+        &mut m,
+        &sid,
+        Some(9),
+        "session.updated",
+        json!({"status": "idle", "usage": {"tool_calls": 2}}),
+    );
     assert!(m.running_turn().is_none());
     assert_eq!(m.status(), Some(&SessionStatus::Idle));
     assert_eq!(m.usage().unwrap().tool_calls, Some(2));
@@ -88,27 +178,60 @@ fn a_turn_streams_into_a_complete_view() {
 fn unknown_event_types_and_item_kinds_are_skipped_but_advance_the_cursor() {
     let sid = sid();
     let mut m = synced(&sid, 0);
-    apply(&mut m, &sid, Some(1), "turn.started", json!({"turn": turn(&sid, "trn_1", 0, "running")}));
-    assert_eq!(apply(&mut m, &sid, Some(2), "turn.teleported", json!({"x": 1})), Applied::Skipped);
-    assert_eq!(apply(&mut m, &sid, None, "aura.shimmer", json!({})), Applied::Skipped);
+    apply(
+        &mut m,
+        &sid,
+        Some(1),
+        "turn.started",
+        json!({"turn": turn(&sid, "trn_1", 0, "running")}),
+    );
+    assert_eq!(
+        apply(&mut m, &sid, Some(2), "turn.teleported", json!({"x": 1})),
+        Applied::Skipped
+    );
+    assert_eq!(
+        apply(&mut m, &sid, None, "aura.shimmer", json!({})),
+        Applied::Skipped
+    );
     assert_eq!(m.last_seq(), Some(2));
     // Item of an unknown kind: kept as a placeholder.
     let odd = unknown_item("itm_x", "trn_1", "in_progress", 1);
-    assert_eq!(apply(&mut m, &sid, Some(3), "item.started", json!({"item": odd})), Applied::Changed);
+    assert_eq!(
+        apply(&mut m, &sid, Some(3), "item.started", json!({"item": odd})),
+        Applied::Changed
+    );
     let held = m.item(&iid("itm_x")).unwrap();
     assert!(!held.body.is_known());
     assert_eq!(held.body.tag(), "hologram");
     // Deltas and patches cannot apply to it; they do not fail.
-    let d = apply(&mut m, &sid, None, "item.delta", json!({"item_id": "itm_x", "channel": "text", "text": "a"}));
+    let d = apply(
+        &mut m,
+        &sid,
+        None,
+        "item.delta",
+        json!({"item_id": "itm_x", "channel": "text", "text": "a"}),
+    );
     assert_eq!(d, Applied::Unchanged);
     let p = json!({"item_id": "itm_x", "patch": {"body": {"kind": "agent_message", "text": "a"}}});
-    assert_eq!(apply(&mut m, &sid, None, "item.updated", p), Applied::Unchanged);
+    assert_eq!(
+        apply(&mut m, &sid, None, "item.updated", p),
+        Applied::Unchanged
+    );
     // An unparseable event still advances the cursor.
-    let update = SessionUpdate::Skipped { seq: Some(4), error: "bad".into() };
+    let update = SessionUpdate::Skipped {
+        seq: Some(4),
+        error: "bad".into(),
+    };
     assert_eq!(m.apply_update(&update), Applied::Skipped);
     assert_eq!(m.last_seq(), Some(4));
     let done = unknown_item("itm_x", "trn_1", "completed", 1);
-    apply(&mut m, &sid, Some(5), "item.completed", json!({"item": done}));
+    apply(
+        &mut m,
+        &sid,
+        Some(5),
+        "item.completed",
+        json!({"item": done}),
+    );
     assert_eq!(m.item(&iid("itm_x")).unwrap().status, ItemStatus::Completed);
     assert_eq!(m.items(&tid("trn_1")).count(), 1);
 }
@@ -117,11 +240,32 @@ fn unknown_event_types_and_item_kinds_are_skipped_but_advance_the_cursor() {
 fn items_may_start_in_a_completed_turn() {
     let sid = sid();
     let mut m = synced(&sid, 0);
-    apply(&mut m, &sid, Some(1), "turn.started", json!({"turn": turn(&sid, "trn_1", 0, "running")}));
-    apply(&mut m, &sid, Some(2), "turn.completed", json!({"turn": turn(&sid, "trn_1", 0, "completed")}));
+    apply(
+        &mut m,
+        &sid,
+        Some(1),
+        "turn.started",
+        json!({"turn": turn(&sid, "trn_1", 0, "running")}),
+    );
+    apply(
+        &mut m,
+        &sid,
+        Some(2),
+        "turn.completed",
+        json!({"turn": turn(&sid, "trn_1", 0, "completed")}),
+    );
     let late = message("itm_9", "trn_1", "background note", "in_progress", 5);
-    assert_eq!(apply(&mut m, &sid, Some(3), "item.started", json!({"item": late})), Applied::Changed);
-    apply(&mut m, &sid, None, "item.delta", json!({"item_id": "itm_9", "channel": "text", "text": "!"}));
+    assert_eq!(
+        apply(&mut m, &sid, Some(3), "item.started", json!({"item": late})),
+        Applied::Changed
+    );
+    apply(
+        &mut m,
+        &sid,
+        None,
+        "item.delta",
+        json!({"item_id": "itm_9", "channel": "text", "text": "!"}),
+    );
     assert_eq!(m.item_ids(&tid("trn_1")), &[iid("itm_9")]);
     assert_eq!(text_of(&m, "itm_9"), "background note!");
     assert!(m.running_turn().is_none());
@@ -135,15 +279,39 @@ fn rewound_turns_stay_marked() {
     for (i, id) in ["trn_1", "trn_2", "trn_3"].iter().enumerate() {
         let seq = i as u64 * 2;
         let index = u32::try_from(i).unwrap();
-        apply(&mut m, &sid, Some(seq + 1), "turn.started", json!({"turn": turn(&sid, id, index, "running")}));
-        apply(&mut m, &sid, Some(seq + 2), "turn.completed", json!({"turn": turn(&sid, id, index, "completed")}));
+        apply(
+            &mut m,
+            &sid,
+            Some(seq + 1),
+            "turn.started",
+            json!({"turn": turn(&sid, id, index, "running")}),
+        );
+        apply(
+            &mut m,
+            &sid,
+            Some(seq + 2),
+            "turn.completed",
+            json!({"turn": turn(&sid, id, index, "completed")}),
+        );
     }
-    let r = apply(&mut m, &sid, Some(7), "turns.rewound", json!({"turn_ids": ["trn_2", "trn_3"], "rewound_at": ts(50)}));
+    let r = apply(
+        &mut m,
+        &sid,
+        Some(7),
+        "turns.rewound",
+        json!({"turn_ids": ["trn_2", "trn_3"], "rewound_at": ts(50)}),
+    );
     assert_eq!(r, Applied::Changed);
     let rewound: Vec<bool> = m.turns().iter().map(|t| t.is_rewound()).collect();
     assert_eq!(rewound, [false, true, true]);
     // The next turn takes the next index and sorts last.
-    apply(&mut m, &sid, Some(8), "turn.started", json!({"turn": turn(&sid, "trn_4", 3, "running")}));
+    apply(
+        &mut m,
+        &sid,
+        Some(8),
+        "turn.started",
+        json!({"turn": turn(&sid, "trn_4", 3, "running")}),
+    );
     assert_eq!(m.turns().last().unwrap().id, tid("trn_4"));
     assert!(!m.turns().last().unwrap().is_rewound());
 }
@@ -152,16 +320,47 @@ fn rewound_turns_stay_marked() {
 fn duplicates_are_ignored_and_gaps_need_a_resync() {
     let sid = sid();
     let mut m = synced(&sid, 3);
-    assert_eq!(apply(&mut m, &sid, Some(2), "turn.started", json!({"turn": turn(&sid, "trn_1", 0, "running")})), Applied::Duplicate);
+    assert_eq!(
+        apply(
+            &mut m,
+            &sid,
+            Some(2),
+            "turn.started",
+            json!({"turn": turn(&sid, "trn_1", 0, "running")})
+        ),
+        Applied::Duplicate
+    );
     assert!(m.turns().is_empty());
-    let gap = apply(&mut m, &sid, Some(6), "turn.started", json!({"turn": turn(&sid, "trn_1", 0, "running")}));
+    let gap = apply(
+        &mut m,
+        &sid,
+        Some(6),
+        "turn.started",
+        json!({"turn": turn(&sid, "trn_1", 0, "running")}),
+    );
     assert_eq!(gap, Applied::NeedsResync);
-    assert_eq!(m.sync_state(), &SyncState::Gap { expected: 4, got: 6 });
+    assert_eq!(
+        m.sync_state(),
+        &SyncState::Gap {
+            expected: 4,
+            got: 6
+        }
+    );
     assert_eq!(m.last_seq(), Some(3));
     // A replay from the cursor repairs it.
     let events = vec![
-        ev(&sid, Some(4), "turn.started", json!({"turn": turn(&sid, "trn_1", 0, "running")})),
-        ev(&sid, Some(5), "item.started", json!({"item": message("itm_1", "trn_1", "", "in_progress", 1)})),
+        ev(
+            &sid,
+            Some(4),
+            "turn.started",
+            json!({"turn": turn(&sid, "trn_1", 0, "running")}),
+        ),
+        ev(
+            &sid,
+            Some(5),
+            "item.started",
+            json!({"item": message("itm_1", "trn_1", "", "in_progress", 1)}),
+        ),
     ];
     let in_flight = vec![message("itm_1", "trn_1", "partial", "in_progress", 1)];
     let r: SessionSubscribeResult = serde_json::from_value(replay(&events, &in_flight, 5)).unwrap();
@@ -175,7 +374,10 @@ fn duplicates_are_ignored_and_gaps_need_a_resync() {
 fn sync_lost_waits_for_a_resubscribe() {
     let sid = sid();
     let mut m = synced(&sid, 0);
-    assert_eq!(apply(&mut m, &sid, None, "sync.lost", json!({"reason": "slow"})), Applied::NeedsResync);
+    assert_eq!(
+        apply(&mut m, &sid, None, "sync.lost", json!({"reason": "slow"})),
+        Applied::NeedsResync
+    );
     assert_eq!(m.sync_state(), &SyncState::Lost);
     let r: SessionSubscribeResult = serde_json::from_value(replay(&[], &[], 0)).unwrap();
     m.apply_subscribe_result(&r);
@@ -193,14 +395,36 @@ fn nothing_applies_before_a_snapshot_or_to_another_session() {
     let sid = sid();
     let mut m = SessionMirror::new(sid.clone());
     assert_eq!(m.sync_state(), &SyncState::Empty);
-    assert_eq!(apply(&mut m, &sid, Some(1), "turn.started", json!({"turn": turn(&sid, "trn_1", 0, "running")})), Applied::NotSynced);
+    assert_eq!(
+        apply(
+            &mut m,
+            &sid,
+            Some(1),
+            "turn.started",
+            json!({"turn": turn(&sid, "trn_1", 0, "running")})
+        ),
+        Applied::NotSynced
+    );
     let r: SessionSubscribeResult = serde_json::from_value(replay(&[], &[], 0)).unwrap();
     assert_eq!(m.apply_subscribe_result(&r), Applied::NotSynced);
     let mut m = synced(&sid, 0);
     let other = common::sid();
-    assert_eq!(apply(&mut m, &other, Some(1), "turn.started", json!({"turn": turn(&other, "trn_1", 0, "running")})), Applied::WrongSession);
-    let unknown_mode: SessionSubscribeResult = serde_json::from_value(json!({"mode": "diff", "last_seq": 3})).unwrap();
-    assert_eq!(m.apply_subscribe_result(&unknown_mode), Applied::NeedsResync);
+    assert_eq!(
+        apply(
+            &mut m,
+            &other,
+            Some(1),
+            "turn.started",
+            json!({"turn": turn(&other, "trn_1", 0, "running")})
+        ),
+        Applied::WrongSession
+    );
+    let unknown_mode: SessionSubscribeResult =
+        serde_json::from_value(json!({"mode": "diff", "last_seq": 3})).unwrap();
+    assert_eq!(
+        m.apply_subscribe_result(&unknown_mode),
+        Applied::NeedsResync
+    );
 }
 
 #[test]
@@ -236,7 +460,10 @@ fn a_partial_oldest_turn_pages_backwards() {
     }))
     .unwrap();
     m.apply_page(&page);
-    assert_eq!(m.item_ids(&tid("trn_0")), &[iid("itm_01"), iid("itm_02"), iid("itm_03")]);
+    assert_eq!(
+        m.item_ids(&tid("trn_0")),
+        &[iid("itm_01"), iid("itm_02"), iid("itm_03")]
+    );
     assert_eq!(m.requests().len(), 2);
     assert_eq!(m.requests()[0].id.as_str(), "req_0");
     // Second page: the first item of turn 0, and nothing older.
@@ -279,5 +506,8 @@ fn in_flight_items_merge_by_creation_time() {
         "last_seq": 5, "has_older": false,
     });
     m.apply_subscribe_result(&serde_json::from_value(snap).unwrap());
-    assert_eq!(m.item_ids(&tid("trn_1")), &[iid("itm_1"), iid("itm_2"), iid("itm_3")]);
+    assert_eq!(
+        m.item_ids(&tid("trn_1")),
+        &[iid("itm_1"), iid("itm_2"), iid("itm_3")]
+    );
 }

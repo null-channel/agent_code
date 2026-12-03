@@ -62,7 +62,10 @@ impl Stream for MemoryTransport {
 impl Sink<Message> for MemoryTransport {
     type Error = MemoryClosed;
 
-    fn poll_ready(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), MemoryClosed>> {
+    fn poll_ready(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<(), MemoryClosed>> {
         Pin::new(&mut self.tx)
             .poll_ready(cx)
             .map_err(|_| MemoryClosed)
@@ -74,13 +77,19 @@ impl Sink<Message> for MemoryTransport {
             .map_err(|_| MemoryClosed)
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), MemoryClosed>> {
+    fn poll_flush(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<(), MemoryClosed>> {
         Pin::new(&mut self.tx)
             .poll_flush(cx)
             .map_err(|_| MemoryClosed)
     }
 
-    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), MemoryClosed>> {
+    fn poll_close(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<(), MemoryClosed>> {
         Pin::new(&mut self.tx)
             .poll_close(cx)
             .map_err(|_| MemoryClosed)

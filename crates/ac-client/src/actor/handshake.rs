@@ -85,7 +85,8 @@ async fn rpc<M: Method>(
     params: &M::Params,
 ) -> Result<M::Result, ConnectError> {
     let id = RpcId::from(id);
-    let req = request::<M>(id.clone(), params).map_err(|e| ConnectError::BadResponse(e.to_string()))?;
+    let req =
+        request::<M>(id.clone(), params).map_err(|e| ConnectError::BadResponse(e.to_string()))?;
     t.sink
         .send(Message::Request(req))
         .await

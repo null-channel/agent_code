@@ -108,7 +108,12 @@ impl State {
         );
     }
 
-    fn internal_call<P: serde::Serialize>(&mut self, method: &str, params: &P, kind: CallKind) -> i64 {
+    fn internal_call<P: serde::Serialize>(
+        &mut self,
+        method: &str,
+        params: &P,
+        kind: CallKind,
+    ) -> i64 {
         let id = self.internal_id();
         let params = serde_json::to_value(params).ok();
         self.add_call(id, method, params, kind);
@@ -154,7 +159,8 @@ impl State {
         self.connected = false;
         self.outbox.clear();
         self.ping = None;
-        self.calls.retain(|_, c| matches!(c.kind, CallKind::User(_)));
+        self.calls
+            .retain(|_, c| matches!(c.kind, CallKind::User(_)));
         for call in self.calls.values_mut() {
             call.sent = false;
         }
@@ -195,7 +201,11 @@ impl State {
         if !self.connected || self.server.pending.is_some() {
             return;
         }
-        let call = self.internal_call(names::SERVER_SUBSCRIBE, &serde_json::json!({}), CallKind::ServerSubscribe);
+        let call = self.internal_call(
+            names::SERVER_SUBSCRIBE,
+            &serde_json::json!({}),
+            CallKind::ServerSubscribe,
+        );
         self.server.pending = Some(call);
     }
 
@@ -221,7 +231,11 @@ impl State {
                 }
             }
             Command::Cancel { id } => {
-                if self.calls.get(&id).is_some_and(|c| matches!(c.kind, CallKind::User(_))) {
+                if self
+                    .calls
+                    .get(&id)
+                    .is_some_and(|c| matches!(c.kind, CallKind::User(_)))
+                {
                     self.calls.remove(&id);
                 }
             }
@@ -233,7 +247,11 @@ impl State {
                 tx,
                 reply,
             } => {
-                if self.sessions.get(&session_id).is_some_and(|s| !s.tx.is_closed()) {
+                if self
+                    .sessions
+                    .get(&session_id)
+                    .is_some_and(|s| !s.tx.is_closed())
+                {
                     let _ = reply.send(Err(CallError::AlreadySubscribed));
                     return;
                 }
@@ -251,7 +269,11 @@ impl State {
                 self.subscribe_session(&session_id);
             }
             Command::UnsubscribeSession { session_id, token } => {
-                if self.sessions.get(&session_id).is_some_and(|s| s.token == token) {
+                if self
+                    .sessions
+                    .get(&session_id)
+                    .is_some_and(|s| s.token == token)
+                {
                     self.sessions.remove(&session_id);
                     if self.connected {
                         let params = SessionUnsubscribeParams { session_id };
@@ -279,7 +301,11 @@ impl State {
                     self.server.live = false;
                     self.server.pending = None;
                     if self.connected {
-                        self.internal_call(names::SERVER_UNSUBSCRIBE, &serde_json::json!({}), CallKind::Ignore);
+                        self.internal_call(
+                            names::SERVER_UNSUBSCRIBE,
+                            &serde_json::json!({}),
+                            CallKind::Ignore,
+                        );
                     }
                 }
             }
@@ -314,7 +340,9 @@ impl State {
             CallKind::User(reply) => {
                 let _ = reply.send(resp.outcome.map_err(CallError::Rpc));
             }
-            CallKind::Subscribe(session_id) => self.on_session_subscribed(&session_id, id, resp.outcome),
+            CallKind::Subscribe(session_id) => {
+                self.on_session_subscribed(&session_id, id, resp.outcome)
+            }
             CallKind::ServerSubscribe => self.on_server_subscribed(id, resp.outcome),
             CallKind::Ping => {
                 if self.ping == Some(id) {

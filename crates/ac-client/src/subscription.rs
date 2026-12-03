@@ -4,10 +4,10 @@
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+use ac_protocol::SessionId;
 use ac_protocol::events::Event;
 use ac_protocol::jsonrpc::RpcNotification;
 use ac_protocol::sync::SessionSubscribeResult;
-use ac_protocol::SessionId;
 use futures::Stream;
 use tokio::sync::mpsc;
 
@@ -118,10 +118,7 @@ impl ServerFeed {
 impl Stream for ServerFeed {
     type Item = ServerFeedUpdate;
 
-    fn poll_next(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<ServerFeedUpdate>> {
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<ServerFeedUpdate>> {
         self.rx.poll_recv(cx)
     }
 }

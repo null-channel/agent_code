@@ -32,7 +32,11 @@ impl SessionMirror {
                 changed
             }
             EventPayload::ItemStarted(d) => {
-                if self.items.get(&d.item.id).is_some_and(|i| i.status.is_final()) {
+                if self
+                    .items
+                    .get(&d.item.id)
+                    .is_some_and(|i| i.status.is_final())
+                {
                     return Applied::Unchanged;
                 }
                 self.upsert_item(d.item.clone());

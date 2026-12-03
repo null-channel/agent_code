@@ -163,12 +163,22 @@ impl Client {
 
     /// Why the client stopped, once it has.
     pub fn stop_error(&self) -> Option<ConnectError> {
-        self.inner.shared.stop_error.lock().ok().and_then(|e| e.clone())
+        self.inner
+            .shared
+            .stop_error
+            .lock()
+            .ok()
+            .and_then(|e| e.clone())
     }
 
     /// The token obtained by redeeming the pairing code, once redeemed.
     pub fn paired_token(&self) -> Option<String> {
-        self.inner.shared.paired_token.lock().ok().and_then(|t| t.clone())
+        self.inner
+            .shared
+            .paired_token
+            .lock()
+            .ok()
+            .and_then(|t| t.clone())
     }
 
     /// Stops the client: outstanding calls fail with [`CallError::Closed`],

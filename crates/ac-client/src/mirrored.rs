@@ -52,7 +52,11 @@ impl MirroredSession {
 
     /// Fetches the next older page with `session/items` and applies it.
     /// Returns `false`, without calling, when nothing older exists.
-    pub async fn load_older(&mut self, client: &Client, limit: Option<u32>) -> Result<bool, CallError> {
+    pub async fn load_older(
+        &mut self,
+        client: &Client,
+        limit: Option<u32>,
+    ) -> Result<bool, CallError> {
         let Some(params) = self.mirror.older_page_params(limit) else {
             return Ok(false);
         };
