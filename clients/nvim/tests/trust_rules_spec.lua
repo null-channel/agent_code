@@ -130,7 +130,16 @@ t.test("trust preview: permission rules, allow first, hostile text inert", funct
   t.ok(marked[allow_at] and marked[push] and marked[fly], "allow rules are marked")
   t.ok(marked[unknown_at] and marked[maybe], "rules with an unknown effect are marked")
   t.ok(not marked[other_at], "ask and deny are not")
-  t.contains(table.concat(lines, "\n"), "Permission rules: 5, of which 2 allow an agent")
+  local all = table.concat(lines, "\n")
+  t.contains(all, "Permission rules: 5 in the project's own rules, 0 in its agents' own rules.")
+  t.contains(
+    all,
+    "Allow rules, which let an agent act without asking you: 2 (2 in the project's own rules, 0 in its agents' own rules)."
+  )
+  t.contains(
+    all,
+    "Rules with an effect this editor does not know, which may act without asking: 1."
+  )
   t.contains(table.concat(lines, "\n"), "   set in: .agentcode/config.toml, file␛]0;PWNED␇⏎")
 end)
 
@@ -138,8 +147,8 @@ t.test("trust preview: no rules says none; rules count in sameness", function()
   local lines = preview.render({ name = "p", root = "/p" }, { trusted = false }).lines
   local at = index_of(lines, "## Permission rules (0)")
   t.ok(at ~= nil)
-  t.eq(lines[at + 1], "  none")
-  t.ok(not index_of(lines, "Allow rules"), "no allow heading")
+  t.contains(lines[at + 1], "  none in the project's own configuration file")
+  t.ok(not index_of(lines, "## !! Allow rules"), "no allow heading")
   local a, b = rules_config(), rules_config()
   t.ok(preview.same(a, b))
   b.permission_rules[2].resource = "*"
@@ -154,7 +163,10 @@ end)
 t.test("trust: the question names the allow rules", function()
   local cmds = require("agentcode.trust.commands")
   local q = cmds.question({ name = "proj" }, rules_config())
-  t.contains(q, "agentcode: 2 allow rule(s) would let agents act without asking. Trust project")
+  t.contains(
+    q,
+    "agentcode: 2 allow rule(s) would let agents act without asking (2 project, 0 agents' own); 1 rule(s) with an unknown effect. Trust project"
+  )
   q = cmds.question({ name = "proj" }, { permission_rules = { { effect = "deny" } } })
   t.ok(not q:find("allow rule", 1, true), "no allow rules, not named")
 end)
@@ -240,7 +252,7 @@ t.test("trust: yes passes the digest of the preview shown and reads nothing agai
     done = err or true
   end)
   t.eq(done, true)
-  t.contains(shown[1].prompt, "2 allow rule(s) would let agents act without asking")
+  t.contains(shown[1].prompt, "2 allow rule(s) would let agents act without asking (2 project")
   t.eq(#calls_to(calls, "project/config"), 2, "read to show it and before asking, not after")
   local trust_calls = calls_to(calls, "project/trust")
   t.eq(#trust_calls, 1)

@@ -131,7 +131,7 @@ h.test("trust digest: yes trusts exactly the preview shown; allow rules come fir
     t.eq(done, true)
     t.contains(
       shown[1].prompt,
-      "agentcode: 2 allow rule(s) would let agents act without asking. Trust project"
+      "agentcode: 2 allow rule(s) would let agents act without asking (2 project, 0 agents' own). Trust project"
     )
     local trust_calls = calls_to(calls, "project/trust")
     t.eq(#trust_calls, 1)
