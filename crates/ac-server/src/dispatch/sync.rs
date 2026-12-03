@@ -1,12 +1,12 @@
 //! `session/subscribe`, `session/unsubscribe`, `session/items` and
 //! `session/item` (protocol.md section 8).
 
+use ac_protocol::ErrorObject;
 use ac_protocol::framing::MAX_MESSAGE_BYTES;
 use ac_protocol::methods::{
     SessionItemParams, SessionItemResult, SessionItemsParams, SessionSubscribeParams,
     SessionUnsubscribeParams, SessionUnsubscribeResult,
 };
-use ac_protocol::ErrorObject;
 use ac_store::{ImageData, PageCursor, Window};
 
 use super::{Ctx, Reply, ok};
@@ -48,10 +48,7 @@ pub(super) fn unsubscribe(
     ok(SessionUnsubscribeResult {})
 }
 
-pub(super) async fn items(
-    ctx: &mut Ctx<'_>,
-    p: SessionItemsParams,
-) -> Result<Reply, ErrorObject> {
+pub(super) async fn items(ctx: &mut Ctx<'_>, p: SessionItemsParams) -> Result<Reply, ErrorObject> {
     let cursor = match (p.before_item, p.before_turn) {
         (Some(i), None) => PageCursor::BeforeItem(i),
         (None, Some(t)) => PageCursor::BeforeTurn(t),
@@ -62,7 +59,10 @@ pub(super) async fn items(
         }
     };
     let window = Window {
-        turns: p.limit.unwrap_or(ac_store::history::DEFAULT_WINDOW_TURNS).max(1),
+        turns: p
+            .limit
+            .unwrap_or(ac_store::history::DEFAULT_WINDOW_TURNS)
+            .max(1),
         max_bytes: MAX_MESSAGE_BYTES as u64 - ENVELOPE_RESERVE,
         images: ImageData::Omit,
     };

@@ -74,7 +74,9 @@ impl Actor {
                 }
             }
         }
-        let turns = window.turns.unwrap_or(ac_store::history::DEFAULT_WINDOW_TURNS);
+        let turns = window
+            .turns
+            .unwrap_or(ac_store::history::DEFAULT_WINDOW_TURNS);
         loop {
             let sid = self.sid.clone();
             let w = Window {
@@ -87,7 +89,8 @@ impl Actor {
                 .db
                 .rpc(move |s| async move { s.snapshot(sid, w).await })
                 .await?;
-            let r = SessionSubscribeResult::Snapshot(Box::new(data.into_snapshot(in_flight.clone())));
+            let r =
+                SessionSubscribeResult::Snapshot(Box::new(data.into_snapshot(in_flight.clone())));
             if json_len(&r) + ENVELOPE_RESERVE <= max || budget < 2048 {
                 return Ok(r);
             }

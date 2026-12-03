@@ -1,6 +1,7 @@
 //! `session/*` (except sync), `turn/*` and `request/respond`: each routed to
 //! the session's actor.
 
+use ac_protocol::ErrorObject;
 use ac_protocol::methods::{
     RequestRespondParams, SessionCreateParams, SessionCreateResult, SessionDeleteParams,
     SessionDeleteResult, SessionForkParams, SessionGetParams, SessionGetResult, SessionListParams,
@@ -8,7 +9,6 @@ use ac_protocol::methods::{
     TurnSteerParams,
 };
 use ac_protocol::model::{ClientKind, ResolvedBy};
-use ac_protocol::ErrorObject;
 
 use super::{Ctx, Reply, ok};
 use crate::actor::Command;
@@ -33,8 +33,10 @@ pub(super) async fn create(
 pub(super) async fn get(ctx: &mut Ctx<'_>, p: SessionGetParams) -> Result<Reply, ErrorObject> {
     // A live actor has the freshest copy; otherwise the store's is current.
     if ctx.shared.hub.is_live(&p.session_id) {
-        let session =
-            hub::call(ctx.shared, &p.session_id, |reply| Command::GetSession { reply }).await?;
+        let session = hub::call(ctx.shared, &p.session_id, |reply| Command::GetSession {
+            reply,
+        })
+        .await?;
         return ok(SessionGetResult { session });
     }
     let id = p.session_id.clone();
@@ -116,7 +118,10 @@ pub(super) async fn turn_interrupt(
     ctx: &mut Ctx<'_>,
     p: TurnInterruptParams,
 ) -> Result<Reply, ErrorObject> {
-    let r = hub::call(ctx.shared, &p.session_id, |reply| Command::Interrupt { reply }).await?;
+    let r = hub::call(ctx.shared, &p.session_id, |reply| Command::Interrupt {
+        reply,
+    })
+    .await?;
     ok(r)
 }
 

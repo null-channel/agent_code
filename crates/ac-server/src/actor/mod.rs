@@ -34,8 +34,7 @@ use ac_protocol::methods::{
     TurnSteerResult, WorkspaceRevertParams, WorkspaceRevertResult,
 };
 use ac_protocol::model::{
-    ConfigValue, ContentBlock, Item, Project, Request, Resolution, ResolvedBy, Session, Turn,
-    Usage,
+    ConfigValue, ContentBlock, Item, Project, Request, Resolution, ResolvedBy, Session, Turn, Usage,
 };
 use ac_protocol::{ErrorObject, ItemId, RequestId, RpcId, SessionId, TurnId};
 use tokio::sync::{mpsc, oneshot};
@@ -204,13 +203,13 @@ impl Actor {
         let (session, turns, next_index, open) = shared
             .db
             .rpc(move |s| async move {
-                let session = s
-                    .session(id.clone())
-                    .await?
-                    .ok_or_else(|| ac_store::Error::NotFound {
-                        kind: "session",
-                        id: id.to_string(),
-                    })?;
+                let session =
+                    s.session(id.clone())
+                        .await?
+                        .ok_or_else(|| ac_store::Error::NotFound {
+                            kind: "session",
+                            id: id.to_string(),
+                        })?;
                 let turns = s.session_turns(id.clone()).await?;
                 let next = s.next_turn_index(id.clone()).await?;
                 let open = s.open_requests(id).await?;
@@ -247,7 +246,11 @@ impl Actor {
             sid: sid.clone(),
             generation,
             rx,
-            last_turn: turns.iter().rev().find(|t| !t.is_rewound()).map(|t| t.id.clone()),
+            last_turn: turns
+                .iter()
+                .rev()
+                .find(|t| !t.is_rewound())
+                .map(|t| t.id.clone()),
             session,
             project,
             notes,
@@ -265,7 +268,11 @@ impl Actor {
             stop: false,
             shutdown: Vec::new(),
         };
-        if let Some(t) = turns.into_iter().rev().find(|t| t.status == ac_protocol::model::TurnStatus::Running) {
+        if let Some(t) = turns
+            .into_iter()
+            .rev()
+            .find(|t| t.status == ac_protocol::model::TurnStatus::Running)
+        {
             // A turn left running without a live actor (the actor died):
             // fail it the way a restart would.
             actor.repair_orphan_turn(t).await;
@@ -456,9 +463,7 @@ impl Actor {
     }
 }
 
-async fn next_event(
-    link: &mut Option<DriverLink>,
-) -> Option<ac_driver_api::protocol::DriverEvent> {
+async fn next_event(link: &mut Option<DriverLink>) -> Option<ac_driver_api::protocol::DriverEvent> {
     match link {
         Some(l) => l.next_event().await,
         None => std::future::pending().await,

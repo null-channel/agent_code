@@ -51,7 +51,9 @@ pub fn pairing_code() -> Result<String, ErrorObject> {
             if n == CODE_LEN / 2 {
                 out.push('-');
             }
-            out.push(char::from(CODE_ALPHABET[usize::from(b) % CODE_ALPHABET.len()]));
+            out.push(char::from(
+                CODE_ALPHABET[usize::from(b) % CODE_ALPHABET.len()],
+            ));
             n += 1;
         }
     }

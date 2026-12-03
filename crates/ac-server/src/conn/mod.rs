@@ -182,7 +182,10 @@ impl ConnectionTx {
             Err(FrameError::Empty) => Ok(()),
             Err(FrameError::Json(e)) => self.reject(
                 None,
-                ErrorObject::new(ac_protocol::ErrorCode::PARSE_ERROR, format!("parse error: {e}")),
+                ErrorObject::new(
+                    ac_protocol::ErrorCode::PARSE_ERROR,
+                    format!("parse error: {e}"),
+                ),
             ),
             Err(FrameError::Message(e)) => {
                 let id = serde_json::from_slice::<Value>(line)

@@ -29,10 +29,12 @@ pub(crate) fn store_error(e: ac_store::Error) -> ErrorObject {
     match e {
         E::NotFound { id, .. } => ErrorObject::not_found(id),
         E::Conflict(m) => ErrorObject::conflict(m),
-        E::ProjectInUse(p) => {
-            ErrorObject::conflict(format!("project `{p}` still has sessions; delete them first"))
+        E::ProjectInUse(p) => ErrorObject::conflict(format!(
+            "project `{p}` still has sessions; delete them first"
+        )),
+        E::InvalidCursor(c) => {
+            ErrorObject::invalid_param("cursor", format!("invalid cursor `{c}`"))
         }
-        E::InvalidCursor(c) => ErrorObject::invalid_param("cursor", format!("invalid cursor `{c}`")),
         E::InvalidArgument(m) => ErrorObject::invalid_params(m),
         other => {
             tracing::error!(error = %other, "store failure");

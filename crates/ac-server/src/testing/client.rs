@@ -130,7 +130,11 @@ impl TestClient {
     /// Waits for the response to `id`.
     pub async fn response(&mut self, id: &RpcId) -> Result<Value, TestError> {
         loop {
-            if let Some(pos) = self.responses.iter().position(|r| r.id.as_ref() == Some(id)) {
+            if let Some(pos) = self
+                .responses
+                .iter()
+                .position(|r| r.id.as_ref() == Some(id))
+            {
                 let r = self.responses.remove(pos).ok_or(TestError::Closed)?;
                 return r.outcome.map_err(TestError::Rpc);
             }

@@ -3,8 +3,12 @@
 use std::time::Duration;
 
 use ac_driver_api::protocol::DriverError;
-use ac_protocol::events::{CheckpointCreatedData, EventPayload, TurnCompletedData, TurnStartedData};
-use ac_protocol::methods::{TurnInterruptResult, TurnStartResult, TurnSteerResult, UsagePurpose, UsageRow};
+use ac_protocol::events::{
+    CheckpointCreatedData, EventPayload, TurnCompletedData, TurnStartedData,
+};
+use ac_protocol::methods::{
+    TurnInterruptResult, TurnStartResult, TurnSteerResult, UsagePurpose, UsageRow,
+};
 use ac_protocol::model::{
     CheckpointPosition, ContentBlock, Durations, Item, ItemBody, ItemStatus, NoticeCode,
     RequestStatus, SessionPatch, StopReason, Turn, TurnCheckpoint, TurnStatus, Usage,
@@ -290,8 +294,7 @@ impl Actor {
             .iter()
             .filter(|(_, r)| r.request.turn_id.as_ref() == Some(&rt.turn.id))
             .filter(|(_, r)| {
-                !keep_resumable
-                    || r.request.liveness != ac_protocol::model::Liveness::Resumable
+                !keep_resumable || r.request.liveness != ac_protocol::model::Liveness::Resumable
             })
             .map(|(k, _)| k.clone())
             .collect();

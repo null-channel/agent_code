@@ -66,7 +66,9 @@ fn repair_batch(
         r.status = RequestStatus::Expired;
         r.resolved_at = Some(now);
         batch.put_request(r.clone());
-        batch.append_event(EventPayload::RequestResolved(RequestResolvedData { request: r }));
+        batch.append_event(EventPayload::RequestResolved(RequestResolvedData {
+            request: r,
+        }));
     }
     let mut totals = UsageTotals::new();
     if let Some(epoch) = Timestamp::from_unix_millis(0) {
@@ -78,7 +80,9 @@ fn repair_batch(
         t.completed_at = Some(now);
         t.error = Some(STOPPED.to_owned());
         batch.put_turn(t.clone());
-        batch.append_event(EventPayload::TurnCompleted(TurnCompletedData { turn: t.clone() }));
+        batch.append_event(EventPayload::TurnCompleted(TurnCompletedData {
+            turn: t.clone(),
+        }));
         batch.insert_usage(UsageRow {
             turn_id: Some(t.id.clone()),
             session_id: session.id.clone(),

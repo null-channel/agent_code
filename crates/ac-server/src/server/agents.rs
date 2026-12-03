@@ -93,13 +93,12 @@ impl Agents {
             if list.iter().any(|e| e.def.id == def.id) {
                 return Err(ServerError::DuplicateAgent(def.id.0));
             }
-            let driver =
-                registry
-                    .resolve(def.driver.as_str())
-                    .map_err(|source| ServerError::UnknownDriver {
-                        agent: def.id.0.clone(),
-                        source,
-                    })?;
+            let driver = registry.resolve(def.driver.as_str()).map_err(|source| {
+                ServerError::UnknownDriver {
+                    agent: def.id.0.clone(),
+                    source,
+                }
+            })?;
             list.push(Arc::new(AgentEntry {
                 def,
                 driver,

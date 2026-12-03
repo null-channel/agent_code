@@ -2,7 +2,9 @@
 //! limits, configuration, and the driver dying.
 
 use ac_driver_api::protocol::{DriverError, DriverEvent, DriverRequest, ReadyEvent};
-use ac_protocol::events::{EventPayload, RateLimitUpdatedData, RequestOpenedData, UsageUpdatedData};
+use ac_protocol::events::{
+    EventPayload, RateLimitUpdatedData, RequestOpenedData, UsageUpdatedData,
+};
 use ac_protocol::model::{
     Durations, Liveness, Request, RequestStatus, SessionPatch, StopReason, Usage,
 };
@@ -198,7 +200,8 @@ impl Actor {
         if let Some(link) = self.driver.take() {
             link.close(self.timeout()).await;
         }
-        self.items.retain(|_, i| self.turn.as_ref().is_some_and(|t| t.turn.id == i.turn_id));
+        self.items
+            .retain(|_, i| self.turn.as_ref().is_some_and(|t| t.turn.id == i.turn_id));
         self.item_ids.clear();
         self.error = Some(message.clone());
         let mut batch = self.batch();

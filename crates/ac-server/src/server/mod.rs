@@ -190,11 +190,11 @@ impl Server {
         for entry in self.shared.agents.all() {
             let (info, changed) = entry.probe(self.shared.now()).await;
             if changed {
-                self.shared.feed.publish(
-                    ac_protocol::events::EventPayload::AgentChanged(
+                self.shared
+                    .feed
+                    .publish(ac_protocol::events::EventPayload::AgentChanged(
                         ac_protocol::events::AgentChangedData { agent: info },
-                    ),
-                );
+                    ));
             }
         }
     }

@@ -26,7 +26,9 @@ pub(super) async fn initialize(
     p: InitializeParams,
 ) -> Result<Reply, ErrorObject> {
     if ctx.conn.initialized {
-        return Err(ErrorObject::invalid_state("the connection is already initialized"));
+        return Err(ErrorObject::invalid_state(
+            "the connection is already initialized",
+        ));
     }
     if p.protocol == 0 {
         return Err(ErrorObject::invalid_param(
@@ -148,7 +150,9 @@ pub(super) async fn pair_start(
         .ok_or_else(|| ErrorObject::internal("pairing expiry out of range"))?;
     let code = secrets::pairing_code()?;
     let grant = PairingGrant {
-        scopes: p.scopes.unwrap_or_else(|| vec![Scope::Read, Scope::Operate]),
+        scopes: p
+            .scopes
+            .unwrap_or_else(|| vec![Scope::Read, Scope::Operate]),
         name: p.name,
         expires_at,
     };

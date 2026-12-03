@@ -32,11 +32,7 @@ async fn session_ctx(ctx: &Ctx<'_>, session: &Session) -> Result<WorkspaceCtx, E
         .await?
         .ok_or_else(|| ErrorObject::internal("the session's project is missing"))?;
     Ok(WorkspaceCtx {
-        path: session
-            .workspace
-            .path()
-            .unwrap_or(&project.root)
-            .to_owned(),
+        path: session.workspace.path().unwrap_or(&project.root).to_owned(),
         project,
         session_id: Some(session.id.clone()),
     })
@@ -63,7 +59,11 @@ fn find<'t>(turns: &'t [Turn], point: &DiffPoint) -> Result<Option<&'t Turn>, Er
 
 /// The checkpoint a point names: as `from`, before the turn; as `to` or
 /// `at`, after it. `Ok(None)` is the working tree.
-fn checkpoint(turns: &[Turn], point: &DiffPoint, older: bool) -> Result<Option<String>, ErrorObject> {
+fn checkpoint(
+    turns: &[Turn],
+    point: &DiffPoint,
+    older: bool,
+) -> Result<Option<String>, ErrorObject> {
     let missing = || ErrorObject::unsupported(CHECKPOINTS);
     match point {
         DiffPoint::Now => Ok(None),
@@ -124,7 +124,11 @@ pub(super) async fn revert(
     p: WorkspaceRevertParams,
 ) -> Result<Reply, ErrorObject> {
     let sid = p.session_id.clone();
-    let r = hub::call(ctx.shared, &sid, |reply| Command::Revert { params: p, reply }).await?;
+    let r = hub::call(ctx.shared, &sid, |reply| Command::Revert {
+        params: p,
+        reply,
+    })
+    .await?;
     ok(r)
 }
 

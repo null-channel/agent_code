@@ -105,15 +105,15 @@ async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObj
     let ctx = WorkspaceCtx {
         project: project.clone(),
         session_id: Some(session.id.clone()),
-        path: session
-            .workspace
-            .path()
-            .unwrap_or(&project.root)
-            .to_owned(),
+        path: session.workspace.path().unwrap_or(&project.root).to_owned(),
     };
     let cleanup = |shared: Arc<Shared>, project: Project, ws: Workspace| async move {
         if let Workspace::Worktree(_) = ws
-            && let Err(e) = shared.services.workspace.remove_worktree(&project, &ws).await
+            && let Err(e) = shared
+                .services
+                .workspace
+                .remove_worktree(&project, &ws)
+                .await
         {
             tracing::warn!(error = %e, "removing a worktree after a failed create");
         }
@@ -139,7 +139,10 @@ async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObj
     let committed = match committed {
         Ok(c) => c,
         Err(e) => {
-            opened.link.close(shared.config.limits.driver_call_timeout).await;
+            opened
+                .link
+                .close(shared.config.limits.driver_call_timeout)
+                .await;
             cleanup(shared.clone(), project, session.workspace).await;
             return Err(e);
         }
@@ -306,12 +309,9 @@ impl Actor {
             Some(&self.session.workspace),
         )
         .await?;
-        let title = p.title.or_else(|| {
-            self.session
-                .title
-                .as_ref()
-                .map(|t| format!("{t} (fork)"))
-        });
+        let title = p
+            .title
+            .or_else(|| self.session.title.as_ref().map(|t| format!("{t} (fork)")));
         let mut session = blank_session(
             new_id.clone(),
             &self.project,

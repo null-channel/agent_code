@@ -1,10 +1,10 @@
 //! Opening and reopening the driver, configuration, update and delete.
 
 use ac_driver_api::protocol::DriverError;
+use ac_protocol::ErrorObject;
 use ac_protocol::events::{EventPayload, SessionDeletedData};
 use ac_protocol::methods::{SessionSetConfigResult, SessionUpdateResult};
 use ac_protocol::model::{ConfigEffect, ConfigValue, SessionPatch, SessionSummary, Workspace};
-use ac_protocol::ErrorObject;
 
 use super::Actor;
 use super::link::{self, timed};
