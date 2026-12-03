@@ -215,7 +215,7 @@ export function VirtualList<T>({
     const el = scroller.current;
     if (el === null) return;
     setAtEnd(true);
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
     // Browsers fire `scroll` for the change; say so at once, so the virtualiser renders the
     // last rows from the next update.
     el.dispatchEvent(new Event("scroll"));
@@ -241,18 +241,17 @@ export function VirtualList<T>({
     if (firstIndex === 0 && items.length > 0) onReachStart?.();
   }, [firstIndex, items.length, onReachStart]);
 
-  // Following: stay at the end while there, as rows arrive and grow.
+  // Following: stay at the end while there, as rows arrive and grow. The position is written
+  // directly, not through the virtualiser's scroll commands: a command keeps steering for a
+  // few frames, and a person scrolling up meanwhile was pulled back down.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again when the rows or their total height change.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!follow || !atEnd.current || el === null || items.length === 0) return;
-    if (hasHeight) {
-      if (total > 0 && distanceFromEnd(el) > 1) {
-        virtualizer.scrollToIndex(items.length - 1, { align: "end" });
-      }
-    } else {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [follow, items, total, hasHeight, virtualizer]);
+    if (distanceFromEnd(el) <= 1) return;
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (hasHeight) el.dispatchEvent(new Event("scroll"));
+  }, [follow, items, total, hasHeight]);
 
   // After each update: the list can reach the end without a scroll of its own (everything
   // fits, or it followed before the content's height caught up). Leaving the end is a

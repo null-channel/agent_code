@@ -11,7 +11,7 @@ import type {
   UnknownVariant,
 } from "@agentcode/protocol";
 import { isKnownRequest, isKnownResolution } from "@agentcode/protocol";
-import { cx, Icon } from "../../common";
+import { cx, Icon, Revealed } from "../../common";
 
 type AnyRequest = Request | (Omit<Request, "kind"> & UnknownVariant<"kind">);
 
@@ -26,7 +26,9 @@ export function RequestRecord({ request }: { readonly request: Request }) {
         data-request-status="open"
       >
         <Icon name="alert" size={14} className="shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{asked}</span>
+        <span className="min-w-0 flex-1 truncate">
+          <Revealed text={asked} />
+        </span>
         <span className="shrink-0">Waiting for an answer, above the prompt</span>
       </div>
     );
@@ -40,10 +42,12 @@ export function RequestRecord({ request }: { readonly request: Request }) {
       data-request-record={req.id}
       data-request-status={req.status}
     >
-      <span className="min-w-0 break-words">{asked}</span>
+      <span className="min-w-0 break-words">
+        <Revealed text={asked} />
+      </span>
       <span aria-hidden="true">→</span>
       <span className="font-medium text-fg" data-request-answer="">
-        {answerText(req)}
+        <Revealed text={answerText(req)} />
       </span>
       {req.resolved_by !== undefined && req.resolved_by !== null ? (
         <span>by {clientText(req.resolved_by)}</span>

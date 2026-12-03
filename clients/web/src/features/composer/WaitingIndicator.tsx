@@ -21,7 +21,9 @@ function SessionWaiting({ sessionId }: { readonly sessionId: SessionId }) {
   const count = view.openRequests.length;
   if (count === 0 || seen) return null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-2 z-40 flex justify-center px-2">
+    // Below the top bar on phones; on wider screens at the top right, over the session's own
+    // "waiting" status. Never over the prompt box.
+    <div className="pointer-events-none fixed inset-x-0 top-14 z-40 flex justify-center px-2 md:top-2 md:justify-end md:px-4">
       <div
         role="status"
         className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-warn/60 bg-surface py-1 pr-1 pl-3 text-sm shadow-lg"

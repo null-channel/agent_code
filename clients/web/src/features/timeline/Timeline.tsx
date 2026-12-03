@@ -113,7 +113,16 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
       if (el.querySelector('[data-index="0"]') !== null) onReachStart();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
+    // The list may have followed the end before this listened (its layout effects run
+    // first): that was its first scroll. Looked at on the next frame, once the list has
+    // drawn the rows for where it is.
+    const frame = requestAnimationFrame(() => {
+      if (el.scrollTop > 0) onScroll();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener("scroll", onScroll);
+    };
   }, [onReachStart]);
 
   const setUndoneOpen = useCallback((turnId: string, open: boolean) => {

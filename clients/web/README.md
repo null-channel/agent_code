@@ -141,7 +141,9 @@ settings: [{ id: "telemetry", title: "Telemetry", order: 40, component: Telemetr
 
 Reached at `#/settings/<id>`. `component` receives `SettingsPageProps`: `connection`
 (null while not connected). The frame's own pages, Servers (order 0) and Appearance (10),
-come first; a feature page reusing their ids is dropped.
+come first; a feature page reusing their ids is dropped. `visible: (props) => boolean`
+leaves a page out (Access without the `admin` scope); its address then says it is not
+available.
 
 ### Sidebar entries
 
@@ -168,8 +170,18 @@ Mounted once in the frame on every route; render nothing when there is nothing t
 Import from `src/common/index.ts`:
 
 - Components: `Button`, `IconButton`, `Dialog`, `Menu`, `Tabs`/`TabPanel`, `Tooltip`,
-  `VirtualList` (variable row heights, follows the end, `onReachStart` for paging),
-  `TextField`, `SelectField`, `StatusBadge`/`StatusDot`, `Link`, `ErrorBoundary`, `cx`.
+  `VirtualList`, `TextField`, `SelectField`, `StatusBadge`/`StatusDot`, `Link`,
+  `RelativeTime` (updates itself; `useNow` for the shared clock), `ErrorBoundary`, `cx`.
+- `VirtualList`: measured, variable row heights; `follow` keeps the end in view while it
+  is there; `onAtEndChange(atEnd)`; `handleRef` gives `scrollToEnd()`, `isAtEnd()` and the
+  scroll `element`; rows added or removed above keep the reader's place (anchored on a
+  measured row); `onReachStart` for paging; without a viewport height it shows the newest
+  `flatLimit` rows (plus `pinnedStart` leading rows) plainly. Measurements are kept while
+  the rows' keys are the same.
+- Text to approve: `Revealed` (inline) and `ExactText` (a block: numbered lines, wrapped,
+  drawn left to right in character order, with its line count) show control characters,
+  bidirectional controls, zero-width characters and long runs of spaces as named markers
+  (`revealPieces`, `countHidden`, `revealPlain`). Use them for anything a person approves.
 - Icons: `Icon` by name, `ToolKindIcon`, `toolKindIcon`, `toolKindLabel` (by `tool.kind`,
   with a fallback for kinds this version does not know).
 - `Markdown`: for untrusted text (agent output). Raw HTML is dropped, only absolute
@@ -178,7 +190,9 @@ Import from `src/common/index.ts`:
   plain text shows until then, and stays if the chunk cannot be loaded.
 - `CodeBlock`: plain text at once, highlighted (lowlight, rendered as React elements, no
   HTML strings) when the highlighter chunk has loaded. Code longer than `HIGHLIGHT_LIMIT`
-  (100 000 characters) stays plain, so a huge block cannot freeze the page.
+  (100 000 characters) stays plain, so a huge block cannot freeze the page. The pieces for
+  other renderers (the diff viewer): `loadHighlighter`, `renderHast`, `HighlightTree`.
+- `APP_VERSION`: this web UI's version.
 - Formatting: the six usage numbers and their labels from `@agentcode/client`
   (`formatUsage`, `usageRows`, `USAGE_LABELS`, `formatCost`, ...) and time
   (`formatRelativeTime`, `formatDate`, `formatDateTime`, `formatClock`).
@@ -200,7 +214,9 @@ HTTP(S), the page's own origin (`ws(s)://<host>/ws`) is offered first as the ser
 is added when the path is empty; credentials and query strings are refused) and a token, a
 one-time pairing code (redeemed with `auth/pair/redeem` for a token, which is stored), or
 nothing. The server is checked before it is saved. Tokens go only into `initialize`,
-never into a URL.
+never into a URL. Each change to the list is made to what storage holds at that moment,
+and changes made in another tab are picked up (`storage` events), so tabs never undo each
+other's servers; the current server is each tab's own.
 
 The status is always visible: a line in the sidebar (and the top bar on phones), and a
 banner over the main area while not connected, with the reason, the countdown to the next
@@ -214,8 +230,18 @@ const unmount = mount(element, {
   pageServer: null,
   initialServers: [{ name: "This computer", url: "ws://127.0.0.1:7433/ws", token }],
   clientInfo: { name: "agentcode.desktop", version, kind: "desktop" },
+  // The host's own addresses, opened by its own `connectorFor`:
+  addresses: {
+    parse: (input) => (input.startsWith("ssh://") ? input : null), // typed text -> address
+    needsNoToken: (url) => url.startsWith("local://") || url.startsWith("ssh://"),
+    hint: "ssh://<host>",
+  },
 });
 ```
+
+With `addresses`, the server dialog accepts the host's forms, and for an address that
+needs no token it asks for none; the Servers page and the connection banner offer no
+token controls for it.
 
 ## Tests
 

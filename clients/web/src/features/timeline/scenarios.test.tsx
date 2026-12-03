@@ -20,59 +20,75 @@ function topLevel(view: SessionView): AnyItem[] {
   return all.filter((i) => i.parent_id === undefined || !held.has(i.parent_id));
 }
 
+/**
+ * A whole recording played message by message takes one to two seconds (`paging` and
+ * `long_reply` replay hundreds of events); on a loaded machine that went past the default
+ * five seconds once. These tests wait for nothing but the replay, so a longer limit only
+ * removes that false failure.
+ */
+const SCENARIO_TIMEOUT = 30_000;
+
 describe("every recorded scenario", () => {
   for (const name of scenarioNames()) {
-    it(`renders ${name}`, async () => {
-      const errors = vi.spyOn(console, "error");
-      const sessions = scenarioSessions(loadTranscript(name));
-      for (const key of sessions.keys()) {
-        const { store, rendered } = await playScenario(name, key);
-        const view = store.getSnapshot();
-        if (view.session !== null) {
-          const root = timeline();
-          // Every turn has its header and every top-level item its row (undone turns are
-          // collapsed, so their items are not shown).
-          for (const t of view.turns) {
-            expect(root.querySelector(`[data-turn="${t.turn.id}"]`), t.turn.id).not.toBeNull();
+    it(
+      `renders ${name}`,
+      async () => {
+        const errors = vi.spyOn(console, "error");
+        const sessions = scenarioSessions(loadTranscript(name));
+        for (const key of sessions.keys()) {
+          const { store, rendered } = await playScenario(name, key);
+          const view = store.getSnapshot();
+          if (view.session !== null) {
+            const root = timeline();
+            // Every turn has its header and every top-level item its row (undone turns are
+            // collapsed, so their items are not shown).
+            for (const t of view.turns) {
+              expect(root.querySelector(`[data-turn="${t.turn.id}"]`), t.turn.id).not.toBeNull();
+            }
+            const shown = new Set(
+              view.turns.filter((t) => t.turn.rewound_at === undefined).flatMap((t) => t.items),
+            );
+            for (const item of topLevel(view)) {
+              if (!shown.has(item) && !view.orphans.some((g) => g.items.includes(item))) continue;
+              expect(root.querySelector(`[data-item-id="${item.id}"]`), item.id).not.toBeNull();
+            }
+            // The user's words and the agent's last words are on screen.
+            const items = view.turns.flatMap((t) => t.items);
+            const prompt = items.find((i) => i.kind === "user_message");
+            if (prompt !== undefined && shown.has(prompt)) {
+              const text = (prompt as { content: { type: string; text?: string }[] }).content.find(
+                (b) => b.type === "text",
+              )?.text;
+              if (text !== undefined) expect(root.textContent).toContain(text.split("\n")[0]);
+            }
           }
-          const shown = new Set(
-            view.turns.filter((t) => t.turn.rewound_at === undefined).flatMap((t) => t.items),
-          );
-          for (const item of topLevel(view)) {
-            if (!shown.has(item) && !view.orphans.some((g) => g.items.includes(item))) continue;
-            expect(root.querySelector(`[data-item-id="${item.id}"]`), item.id).not.toBeNull();
-          }
-          // The user's words and the agent's last words are on screen.
-          const items = view.turns.flatMap((t) => t.items);
-          const prompt = items.find((i) => i.kind === "user_message");
-          if (prompt !== undefined && shown.has(prompt)) {
-            const text = (prompt as { content: { type: string; text?: string }[] }).content.find(
-              (b) => b.type === "text",
-            )?.text;
-            if (text !== undefined) expect(root.textContent).toContain(text.split("\n")[0]);
-          }
+          rendered.unmount();
         }
-        rendered.unmount();
-      }
-      expect(errors).not.toHaveBeenCalled();
-    });
+        expect(errors).not.toHaveBeenCalled();
+      },
+      SCENARIO_TIMEOUT,
+    );
   }
 });
 
 describe("scenario content", () => {
-  it("long_reply: the streamed reply is whole", async () => {
-    const { store } = await playScenario("long_reply");
-    const msg = store
-      .getSnapshot()
-      .turns.flatMap((t) => t.items)
-      .find((i) => i.kind === "agent_message") as { id: string; text: string };
-    const el = timeline().querySelector(`[data-item-id="${msg.id}"]`) as HTMLElement;
-    const plain = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
-    expect(msg.text.length).toBeGreaterThan(4000);
-    await waitFor(() => expect(plain(el.textContent)).toContain(plain(msg.text.slice(-120))));
-    expect(plain(el.textContent)).toContain(plain(msg.text.slice(0, 120)));
-    expect(el.querySelector('[data-agent-message=""]')).not.toBeNull();
-  });
+  it(
+    "long_reply: the streamed reply is whole",
+    async () => {
+      const { store } = await playScenario("long_reply");
+      const msg = store
+        .getSnapshot()
+        .turns.flatMap((t) => t.items)
+        .find((i) => i.kind === "agent_message") as { id: string; text: string };
+      const el = timeline().querySelector(`[data-item-id="${msg.id}"]`) as HTMLElement;
+      const plain = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+      expect(msg.text.length).toBeGreaterThan(4000);
+      await waitFor(() => expect(plain(el.textContent)).toContain(plain(msg.text.slice(-120))));
+      expect(plain(el.textContent)).toContain(plain(msg.text.slice(0, 120)));
+      expect(el.querySelector('[data-agent-message=""]')).not.toBeNull();
+    },
+    SCENARIO_TIMEOUT,
+  );
 
   it("reasoning_reply: reasoning is collapsed and opens", async () => {
     await playScenario("reasoning_reply");
