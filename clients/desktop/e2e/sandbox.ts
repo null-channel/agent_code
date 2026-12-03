@@ -8,7 +8,9 @@
 //   notification server of the person's is reached (or started); a stand-in notification
 //   server (notifications.py) runs on it when python3 with PyGObject is there;
 // - WebKitWebDriver on a free local port, which starts the app with automation on;
-// - stand-ins for the agent programs (codex, claude) first on PATH, so no real agent runs.
+// - stand-ins for the agent programs (codex, claude) first on PATH, so no real agent runs;
+// - a stand-in for `xdg-open` and `open` first on PATH that records what it was asked to
+//   open (`openedLog`), so a link clicked in the app never reaches a real browser.
 //
 // The environment is built from nothing but PATH and the locale, not inherited.
 
@@ -24,6 +26,8 @@ export interface Sandbox {
   readonly display: string;
   /** The WebKitWebDriver's address. */
   readonly driver: string;
+  /** Where the stand-in `xdg-open` records each address it was given, one per line. */
+  readonly openedLog: string;
   /** Where the stand-in notification server logs Notify calls; null when it is not running. */
   readonly notifyLog: string | null;
   /** A directory for screenshots and logs that is kept after `stop`. */
@@ -52,6 +56,12 @@ const BUS_CONFIG = (dir: string) => `<!DOCTYPE busconfig PUBLIC
 /** Agent programs the server's built-in drivers would find on PATH and check. */
 const AGENT_PROGRAMS = ["codex", "claude"];
 const STAND_IN = '#!/bin/sh\necho "not available in the end-to-end walk" >&2\nexit 127\n';
+
+/** The programs the app opens links with. */
+const OPENERS = ["xdg-open", "open"];
+/** A stand-in opener: records its arguments, one per line, and opens nothing. */
+const opener = (log: string) =>
+  `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> '${log}'; done\n`;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -141,6 +151,11 @@ export async function startSandbox(options: {
   const shims = dir("shims");
   for (const program of AGENT_PROGRAMS) {
     writeFileSync(join(shims, program), STAND_IN, { mode: 0o755 });
+  }
+  const openedLog = join(root, "opened.log");
+  writeFileSync(openedLog, "");
+  for (const program of OPENERS) {
+    writeFileSync(join(shims, program), opener(openedLog), { mode: 0o755 });
   }
   const env: Record<string, string> = {
     PATH: [shims, ...options.pathPrepend, process.env.PATH ?? "/usr/bin:/bin"].join(":"),
@@ -236,6 +251,7 @@ export async function startSandbox(options: {
       env,
       display,
       driver,
+      openedLog,
       notifyLog,
       out: options.out,
       exec: (file, args) => execFileSync(file, args, { env, encoding: "utf8" }),

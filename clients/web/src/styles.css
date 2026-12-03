@@ -6,6 +6,11 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Short windows (a phone on its side, the desktop app at its smallest): the session view
+   folds away what can wait so the conversation and the prompt box keep their room. Keep in
+   step with SHORT_SCREEN in common/hooks/media.ts. */
+@custom-variant short (@media (max-height: 700px));
+
 @theme inline {
   --color-bg: var(--ac-bg);
   --color-surface: var(--ac-surface);

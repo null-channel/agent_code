@@ -1,6 +1,6 @@
 // Starting the desktop app in the window: ask the shell what it found, load the server list
 // and settings, show the "missing program" screen when needed, then mount the web app with
-// the desktop's storage, transports, client identity and feature.
+// the desktop's storage, transports, client identity, link opener, wording and feature.
 
 import {
   App,
@@ -13,10 +13,12 @@ import { createRoot } from "react-dom/client";
 import { type DesktopContext, type DesktopInfo, Prefs } from "./context";
 import { DesktopReactContext, withDesktopFeature } from "./feature";
 import { errorText, type Host } from "./host";
+import { LinkOpener } from "./links";
 import { MissingBinary } from "./missing";
 import { desktopAddresses, desktopConnectorFor, LOCAL_NAME, LOCAL_URL } from "./servers";
 import { DesktopStorage, SERVERS_KEY } from "./storage";
 import { linkConnector } from "./transport";
+import { desktopWording } from "./wording";
 
 /** The shell's event for a clicked notification (`OPEN_SESSION_EVENT` in notify.rs). */
 export const OPEN_SESSION_EVENT = "agentcode://open-session";
@@ -24,8 +26,7 @@ export const OPEN_SESSION_EVENT = "agentcode://open-session";
 export interface BootOptions {
   readonly host: Host;
   readonly element: HTMLElement;
-  /** Overrides for tests: WebSocket connector, backoff, React strict mode. */
-  readonly webSocket?: Parameters<typeof desktopConnectorFor>[1];
+  /** Overrides for tests: backoff, React strict mode. */
   readonly backoff?: AppOptions["backoff"];
   readonly strict?: boolean;
 }
@@ -80,19 +81,29 @@ export async function boot(options: BootOptions): Promise<Booted> {
     const reason = await probeLocal(host);
     if (reason !== null) await showMissing(element, info, reason);
   }
+  const links = new LinkOpener(host);
   const services = createServices({
     storage: storage as unknown as Storage,
     pageServer: null,
     initialServers: [{ name: LOCAL_NAME, url: LOCAL_URL }],
     addresses: desktopAddresses,
-    connectorFor: desktopConnectorFor(host, options.webSocket),
+    connectorFor: desktopConnectorFor(host, () => storage.flush()),
+    openLink: links.open,
+    wording: desktopWording(info),
     clientInfo: { name: "agentcode.desktop", version: info.version, kind: "desktop" },
     ...(options.backoff !== undefined ? { backoff: options.backoff } : {}),
   });
   // The list may have gained "This computer" on the way in; keep it from the first launch.
   const list = JSON.stringify(services.servers.getSnapshot());
   if (list !== storage.getItem(SERVERS_KEY)) storage.setItem(SERVERS_KEY, list);
-  const context: DesktopContext = { host, services, info, prefs: new Prefs(storage), storage };
+  const context: DesktopContext = {
+    host,
+    services,
+    info,
+    prefs: new Prefs(storage),
+    storage,
+    links,
+  };
   const withDesktop: AppServices = {
     ...services,
     registry: withDesktopFeature(services.registry),

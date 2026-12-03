@@ -19,6 +19,13 @@ export {
 } from "./feature";
 export { errorText, type Host, type HostChannel, inTauri, tauriHost } from "./host";
 export {
+  LinkConfirm,
+  LinkOpener,
+  type LinkOutcome,
+  type LinkPrompt,
+  type LinkReason,
+} from "./links";
+export {
   checkSshDestination,
   desktopAddresses,
   desktopConnectorFor,
@@ -32,6 +39,7 @@ export {
 export { DesktopStorage, SERVERS_KEY, type StorageLike, type StoredServers } from "./storage";
 export { askState, TELEMETRY_ASKED_KEY, TelemetryQuestion, WHAT_WOULD_BE_SENT } from "./telemetry";
 export { type LinkEvent, type LinkTarget, linkConnector, MAX_MESSAGE_BYTES } from "./transport";
+export { desktopWording, tokenPlace } from "./wording";
 
 /** Package name. */
 export const packageName = "@agentcode/desktop";

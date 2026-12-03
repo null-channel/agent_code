@@ -11,6 +11,13 @@
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import {
+  dataDirIsPrivate,
+  linksOpenInTheBrowser,
+  type Walk,
+  webSocketThroughTheShell,
+  wordingIsTheApps,
+} from "./host-steps.ts";
 import { makeProject, PROJECT_AGENT } from "./project.ts";
 import { type Sandbox, startSandbox } from "./sandbox.ts";
 import {
@@ -21,7 +28,8 @@ import {
   scriptPrompt,
   streamed,
 } from "./scripts.ts";
-import { Keys, Session, xpathLiteral } from "./webdriver.ts";
+import { MEASURE, type Measure, problems } from "./small-screens.ts";
+import { Keys, Session, WebDriverError, xpathLiteral } from "./webdriver.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const app = resolve(process.argv[2] ?? join(here, "../src-tauri/target/debug/agentcode-desktop"));
@@ -69,14 +77,27 @@ function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise
     });
 }
 
+/**
+ * Clicks what `xpath` finds. WebKitWebDriver may report a stale element when the click
+ * itself removed it (a dialog's last button): then, if nothing matches any more, the click
+ * happened; if something still does, it is clicked again. Each step checks the outcome.
+ */
 async function click(xpath: string, what = xpath): Promise<void> {
-  await s.click(await s.waitFor(xpath, what));
+  try {
+    await s.click(await s.waitFor(xpath, what));
+  } catch (error) {
+    if (!(error instanceof WebDriverError) || error.code !== "stale element reference") throw error;
+    const again = await s.find(xpath);
+    if (again !== null) await s.click(again);
+  }
 }
 
 async function prompt(body: string): Promise<void> {
   const box = await s.waitFor("//textarea", "the prompt box");
   await s.type(box, body.replaceAll("\n", Keys.shift + Keys.enter + Keys.shift) + Keys.enter);
 }
+
+const walk: Walk = { s: () => s, sb: () => sb, click, shot, prompt, invoke };
 
 const steps: [string, () => Promise<void>][] = [];
 const step = (name: string, run: () => Promise<void>) => steps.push([name, run]);
@@ -92,6 +113,8 @@ step("the window opens and connects to this computer without a token", async () 
   check(list.servers[0]?.token === undefined, "with no token");
   await shot("connected");
 });
+
+step("the app's data directory is private", () => dataDirIsPrivate(walk));
 
 step("the first launch asks about telemetry once, No by default", async () => {
   const dialog = "//*[@data-desktop-telemetry-question]";
@@ -185,6 +208,10 @@ step("a question, answered", async () => {
   await s.waitFor(containing("You answered:"), "the agent's reply to the answers");
   await shot("question-answered");
 });
+
+step("links in agent output open in the browser, the address shown first when it must be", () =>
+  linksOpenInTheBrowser(walk),
+);
 
 step("a notification while the window is in the background opens its session", async () => {
   if (sb.notifyLog === null) {
@@ -302,6 +329,12 @@ step("the settings pages, the desktop one included", async () => {
   await click(inDialog("Add a server", text("Cancel", "button")));
 });
 
+step("the Servers page and the server dialog say where tokens really are", () =>
+  wordingIsTheApps(walk),
+);
+
+step("a WebSocket server is reached only through the shell", () => webSocketThroughTheShell(walk));
+
 step("the window stays on the app's page", async () => {
   // A script (or a link without a target) sending the window elsewhere is refused by the
   // shell's navigation guard. Port 9 on this machine: nothing is reached even if it loaded.
@@ -330,6 +363,16 @@ step("the window at its smallest size (480 x 560)", async () => {
     const box = document.querySelector("textarea");
     return tab && box ? box.getBoundingClientRect().top - tab.getBoundingClientRect().bottom : -1;`);
   check(room >= 100, `the conversation has room (${room}px)`);
+  // With a request open: the conversation, the request and the prompt box all keep room.
+  await prompt(scriptPrompt(multiLinePermission));
+  await s.waitFor(text("Allow once", "button"), "the request");
+  await sleep(300);
+  const m = await s.run<Measure>(MEASURE, false);
+  const found = problems(m);
+  check(found.length === 0, `the session is usable with a request open: ${found.join("; ")}`);
+  await shot("small-session-request");
+  await click(text("Deny", "button"));
+  await s.waitFor(containing("Not run"), "the agent's reply");
   await s.run("location.hash = '#/settings/desktop'");
   await shot("small-settings");
   await s.setWindowSize(1200, 800);

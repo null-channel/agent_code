@@ -199,6 +199,51 @@ describe("a session", () => {
   });
 });
 
+describe("a session on a small screen", () => {
+  function screenMatching(matching: (query: string) => boolean) {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: matching(query),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    return () => {
+      window.matchMedia = original;
+    };
+  }
+
+  it("folds the usage numbers into one closed line on a short window", async () => {
+    const restore = screenMatching((q) => q.includes("max-height"));
+    try {
+      open("plain_reply");
+      await screen.findByRole("heading", { level: 1, name: "Fixture" });
+      const usage = screen.getByTestId("session-usage") as HTMLDetailsElement;
+      expect(usage.open).toBe(false);
+      expect(within(usage).getByText("Usage").tagName).toBe("SUMMARY");
+      // The conversation keeps a least height; the request cards give way first.
+      const timeline = document.querySelector('[data-slot="timeline"]') as HTMLElement;
+      expect(timeline.className).toMatch(/min-h-\[clamp\(/);
+      // The prompt box is there, below the conversation.
+      expect(await screen.findByLabelText("Prompt")).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  it("shows the usage numbers as they are on a large window", async () => {
+    const restore = screenMatching(() => false);
+    try {
+      open("plain_reply");
+      await screen.findByRole("heading", { level: 1, name: "Fixture" });
+      expect(screen.queryByTestId("session-usage")).toBeNull();
+      expect(screen.getByText("Tokens in / out")).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+});
+
 function BrokenTimeline(): never {
   throw new Error("timeline bug");
 }

@@ -104,7 +104,8 @@ export function ComposerBar({
           )}
         </div>
       </div>
-      <p id={helpId} className="text-xs text-muted">
+      {/* On a short window only screen readers get it: the conversation needs the room. */}
+      <p id={helpId} className="text-xs text-muted short:sr-only">
         {help}
       </p>
     </div>

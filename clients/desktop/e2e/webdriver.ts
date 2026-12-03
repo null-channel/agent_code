@@ -155,6 +155,11 @@ export class Session {
     return Buffer.from(b64, "base64");
   }
 
+  /** Loads `url` in the browser (not in the app, whose shell refuses other pages). */
+  async go(url: string): Promise<void> {
+    await this.call("POST", "/url", { url });
+  }
+
   async setWindowSize(width: number, height: number): Promise<void> {
     await this.call("POST", "/window/rect", { width, height });
   }

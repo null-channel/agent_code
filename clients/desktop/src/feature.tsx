@@ -1,6 +1,6 @@
 // The desktop's additions to the web app, through its extension points: a component that
-// turns session status changes into notifications and the waiting count, and a settings
-// page for the local server, ssh servers and notifications. Both read the desktop context,
+// turns session status changes into notifications and the waiting count, the dialog that
+// shows a link's address before it is opened, and a settings page for the local server, ssh servers and notifications. Both read the desktop context,
 // which `boot` provides around the app.
 
 import {
@@ -13,6 +13,7 @@ import {
 import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import { AttentionTracker } from "./attention";
 import type { DesktopContext } from "./context";
+import { LinkConfirm } from "./links";
 import { DesktopSettings } from "./settings";
 import { TelemetryQuestion } from "./telemetry";
 
@@ -70,6 +71,10 @@ function FirstLaunchQuestion({ connection }: GlobalProps) {
   return <TelemetryQuestion ctx={useDesktop()} connection={connection} />;
 }
 
+function LinkDialog() {
+  return <LinkConfirm opener={useDesktop().links} />;
+}
+
 function DesktopSettingsPage() {
   return <DesktopSettings ctx={useDesktop()} />;
 }
@@ -77,7 +82,7 @@ function DesktopSettingsPage() {
 /** The desktop feature. */
 export const desktopFeature: Feature = defineFeature({
   id: DESKTOP_FEATURE_ID,
-  global: [AttentionWatcher, FirstLaunchQuestion],
+  global: [AttentionWatcher, FirstLaunchQuestion, LinkDialog],
   settings: [
     { id: DESKTOP_FEATURE_ID, title: "Desktop", order: 15, component: DesktopSettingsPage },
   ],

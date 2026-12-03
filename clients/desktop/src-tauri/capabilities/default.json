@@ -15,6 +15,7 @@
     "allow-link-send",
     "allow-link-close",
     "allow-notify",
-    "allow-set-attention"
+    "allow-set-attention",
+    "allow-open-link"
   ]
 }

@@ -4,6 +4,7 @@
 import { type ReadableStore, ValueStore } from "@agentcode/client";
 import type { AppServices } from "@agentcode/web";
 import type { Host } from "./host";
+import type { LinkOpener } from "./links";
 import type { StorageLike } from "./storage";
 
 /** `desktop_info` (see `DesktopInfo` in src-tauri/src/commands.rs). */
@@ -52,4 +53,6 @@ export interface DesktopContext {
   readonly prefs: Prefs;
   /** The app's settings, kept by the shell (the web app's storage). */
   readonly storage: StorageLike;
+  /** Opens links from agent output through the shell, asking first when it says to. */
+  readonly links: LinkOpener;
 }

@@ -89,6 +89,14 @@ status, the six usage numbers, header actions), the tab bar when any feature add
 and on the "Conversation" tab the **timeline** (scrolls, fills the space), the
 **requests** (above the composer) and the **composer** (at the bottom).
 
+On small screens the session stays usable: the timeline keeps at least
+`clamp(4rem, 22dvh, 10rem)`, the request cards are at most half the window and give way
+first (their content scrolls), the usage numbers fold into one closed "Usage" line on
+phones and on windows under 700 px tall (`short:` variant, `useMediaQuery`), the
+composer's help line is for screen readers only there, and below 28rem of height the
+whole view scrolls with the prompt box last. Checked at phone sizes and at the desktop
+app's smallest window by `clients/desktop/e2e/small-screens.ts`.
+
 Every session component receives `SessionFeatureProps`:
 
 | Prop                 | Type                  | What                                                                                                                                                                                                                                   |
@@ -195,7 +203,12 @@ Import from `src/common/index.ts`:
   with a fallback for kinds this version does not know).
 - `Markdown`: for untrusted text (agent output). Raw HTML is dropped, only absolute
   `http`, `https` and `mailto` links survive (`safeUrl`), links open in a new tab with
-  `noopener noreferrer`, and images are never loaded: they become links. Loaded lazily: the
+  `noopener noreferrer` (or go to the embedding application's `openLink`, see Embedding),
+  and images are never loaded: they become links. `UntrustedLink` is that link on its own:
+  use it for any other link built from untrusted text.
+- Wording: `useWording()` gives the sentences an embedding application may replace (where
+  servers and tokens are kept, what to call "this browser"); use it rather than writing
+  "this browser" or "local storage" in a component. Loaded lazily: the
   plain text shows until then, and stays if the chunk cannot be loaded.
 - `CodeBlock`: plain text at once, highlighted (lowlight, rendered as React elements, no
   HTML strings) when the highlighter chunk has loaded. Code longer than `HIGHLIGHT_LIMIT`
@@ -251,6 +264,25 @@ const unmount = mount(element, {
 With `addresses`, the server dialog accepts the host's forms, and for an address that
 needs no token it asks for none; the Servers page and the connection banner offer no
 token controls for it.
+
+Two more options let the host take over what would be wrong inside it:
+
+```ts
+mount(element, {
+  // Every activation of a link from untrusted text (click, Enter, middle click) comes here
+  // with its address (as safeUrl kept it) and its visible text; the page opens nothing.
+  openLink: ({ url, text }) => host.openInBrowser(url, text),
+  // Sentences that would be false in the host; each one left out keeps the browser's.
+  wording: {
+    serverStorage: "Servers are kept in the app's data directory, and tokens in …",
+    tokenStorage: "Tokens are kept in your system's credential store.",
+    thisClient: "this app",
+  },
+});
+```
+
+Without them nothing changes: links open in a new tab, and the Servers page and server
+dialog say tokens are kept in this browser's local storage (`DEFAULT_WORDING`).
 
 ## Tests
 

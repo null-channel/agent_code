@@ -95,6 +95,28 @@ fn the_list_round_trips_and_tokens_stay_out_of_the_file() {
         Secrets::new(Some(Box::new(keychain.clone())), data.join("tokens.json")),
     );
     assert_eq!(again.load().unwrap(), state);
+
+    // Which WebSocket servers are in the list, from the file as it is now.
+    assert!(again.lists_url("wss://devbox:7433/ws").unwrap());
+    assert!(!again.lists_url("wss://devbox:7433/ws/").unwrap());
+    assert!(!again.lists_url("wss://elsewhere/ws").unwrap());
+    store
+        .save(&ServersState {
+            servers: vec![server("local", "local://this-computer", None)],
+            current_id: None,
+        })
+        .unwrap();
+    assert!(!again.lists_url("wss://devbox:7433/ws").unwrap());
+}
+
+#[test]
+fn an_empty_list_lists_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ServerStore::new(
+        dir.path().join("servers.json"),
+        Secrets::new(None, dir.path().join("tokens.json")),
+    );
+    assert!(!store.lists_url("ws://127.0.0.1:7433/ws").unwrap());
 }
 
 #[test]

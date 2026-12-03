@@ -3,7 +3,8 @@
 An application you install and open: a window showing the agentcode web UI, with a small
 Tauri v2 shell around it that starts a local agentcode server when none is running, talks to
 it over its Unix socket, reaches your other servers over ssh or WebSocket, keeps the server
-list and tokens, and sends a notification when a session finishes a turn or needs an answer.
+list and tokens, opens links from agent output in your browser, and sends a notification when
+a session finishes a turn or needs an answer.
 
 - Owner: work packages **A9**, **D1** (see `docs/build-plan.md` and `AGENTS.md`).
 - Governed by: `docs/clients.md` section 4; `docs/architecture.md` sections 6, 7 and 11 (O2);
@@ -54,15 +55,15 @@ programs installed as usual.
 
 ### Where it keeps things
 
-| Path                                                                                                             | What                                                                                         |
-| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `~/.local/share/dev.agentcode.desktop/servers.json`                                                              | the server list (names, addresses)                                                           |
-| your credential store (Secret Service, Keychain), else `~/.local/share/dev.agentcode.desktop/tokens.json` (0600) | tokens of WebSocket servers                                                                  |
-| `~/.local/share/dev.agentcode.desktop/settings.json`                                                             | the web app's preferences, notifications on or off, whether the telemetry question was asked |
-| `~/.local/share/dev.agentcode.desktop/logs/ssh.log`                                                              | ssh's own messages                                                                           |
-| `~/.local/share/dev.agentcode.desktop/` (WebKit's own directories)                                               | the web view's caches                                                                        |
-| `~/.local/share/agentcode/`                                                                                      | the local server's data and `server.log` (the server's, not the app's)                       |
-| `$XDG_RUNTIME_DIR/agentcode/agentcode.sock`                                                                      | the local server's socket                                                                    |
+| Path                                                                                                             | What                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `~/.local/share/dev.agentcode.desktop/servers.json`                                                              | the server list (names, addresses)                                                                                  |
+| your credential store (Secret Service, Keychain), else `~/.local/share/dev.agentcode.desktop/tokens.json` (0600) | tokens of WebSocket servers                                                                                         |
+| `~/.local/share/dev.agentcode.desktop/settings.json`                                                             | the web app's preferences, notifications on or off, whether the telemetry question was asked                        |
+| `~/.local/share/dev.agentcode.desktop/logs/ssh.log`                                                              | ssh's own messages                                                                                                  |
+| `~/.local/share/dev.agentcode.desktop/` (WebKit's own directories)                                               | the web view's caches; the directory is made 0700 before the window opens (narrowed from an earlier version's 0755) |
+| `~/.local/share/agentcode/`                                                                                      | the local server's data and `server.log` (the server's, not the app's)                                              |
+| `$XDG_RUNTIME_DIR/agentcode/agentcode.sock`                                                                      | the local server's socket                                                                                           |
 
 The uninstall leaves all of these. Delete `~/.local/share/dev.agentcode.desktop` to forget the
 app's settings; the server's data is shared with the command-line program and editors.
@@ -85,13 +86,16 @@ the per-user install, which is the supported way.
 
 ## What the shell does
 
-| Job                                                                                                                                                                                                                                                                                                | Where                                 |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Carries JSON-RPC between the page and the local server's Unix socket, starting the server when none runs (the command-line bridge's rules: `<socket>.start` lock, `agentcode serve --detached --socket …`, output to `server.log`, 30 s to come up). The server keeps running after the app quits. | `src-tauri/src/bridge.rs`, `local.rs` |
-| Carries JSON-RPC to servers reached over ssh (`ssh -T -- host agentcode connect --stdio`, ac-net's child-process transport); ssh's own messages go to `logs/ssh.log` and the last line is added to a close reason                                                                                  | `src-tauri/src/target.rs`             |
-| Keeps the server list and the web app's settings in the app's data directory, and tokens in the credential store or, where none answers within 3 s of start, in `tokens.json` (0600). The credential store is asked on a thread of its own, so a hung Secret Service does not delay the window.    | `src-tauri/src/store/`                |
-| Finds `agentcode`: beside the app's executable, else on `PATH`                                                                                                                                                                                                                                     | `src-tauri/src/binary.rs`             |
-| Notifications while the window is not focused, through one handler for all of them (one bus connection, a bounded map of shown notifications); a click raises the window and opens the session (Linux). The number of sessions waiting for an answer on the tray icon and the badge.               | `src-tauri/src/notify.rs`, `notify/`  |
+| Job                                                                                                                                                                                                                                                                                                | Where                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Carries JSON-RPC between the page and the local server's Unix socket, starting the server when none runs (the command-line bridge's rules: `<socket>.start` lock, `agentcode serve --detached --socket …`, output to `server.log`, 30 s to come up). The server keeps running after the app quits. | `src-tauri/src/bridge.rs`, `local.rs`        |
+| Carries JSON-RPC to servers reached over ssh (`ssh -T -- host agentcode connect --stdio`, ac-net's child-process transport); ssh's own messages go to `logs/ssh.log` and the last line is added to a close reason                                                                                  | `src-tauri/src/target.rs`                    |
+| Carries JSON-RPC to WebSocket servers (`ws://`, `wss://` against the system's trust roots, ac-net's client): the page has no network access of its own. A server in the saved list gets a full link; any other address only a check link (the handshake, see "Network access")                     | `src-tauri/src/target.rs`, `server_check.rs` |
+| Opens a link the person clicked in agent output in their default browser or mail program (`xdg-open`, `open` on macOS): `http`, `https` and `mailto` only, checked again here, the address shown first when it must be (see "Links")                                                               | `src-tauri/src/external.rs`, `src/links.tsx` |
+| Makes the app's data directory private (0700) before the window, and so WebKit, is created (`"create": false` in `tauri.conf.json`; the window is opened in `setup`)                                                                                                                               | `src-tauri/src/lib.rs`                       |
+| Keeps the server list and the web app's settings in the app's data directory, and tokens in the credential store or, where none answers within 3 s of start, in `tokens.json` (0600). The credential store is asked on a thread of its own, so a hung Secret Service does not delay the window.    | `src-tauri/src/store/`                       |
+| Finds `agentcode`: beside the app's executable, else on `PATH`                                                                                                                                                                                                                                     | `src-tauri/src/binary.rs`                    |
+| Notifications while the window is not focused, through one handler for all of them (one bus connection, a bounded map of shown notifications); a click raises the window and opens the session (Linux). The number of sessions waiting for an answer on the tray icon and the badge.               | `src-tauri/src/notify.rs`, `notify/`         |
 
 Everything else is the web app, mounted with the desktop's options:
 
@@ -99,9 +103,13 @@ Everything else is the web app, mounted with the desktop's options:
 - `addresses`: `src/servers.ts`. The web app's own server dialog accepts
   `ssh://<destination>` (also typed as `ssh <destination>`) and `local://this-computer`, and
   asks no token for them;
-- `connectorFor`: `local://this-computer` and `ssh://…` go to the shell (`src/transport.ts`,
-  a `Transport` over a Tauri channel); `ws://` and `wss://` use the web app's own WebSocket
-  transport, as in a browser;
+- `connectorFor`: every server goes to the shell (`src/transport.ts`, a `Transport` over a
+  Tauri channel): `local://this-computer`, `ssh://…`, and `ws://` and `wss://` too, after the
+  page's server list has reached the shell (so a server just added gets a full link);
+- `openLink`: links in agent output go to the shell's `open_link` (`src/links.tsx`);
+- `wording`: where servers and tokens really are (`src/wording.ts`): the data directory's
+  `servers.json`, and the credential store or the private `tokens.json`, as the shell found
+  them at start; "this app" for "this browser";
 - `initialServers`: "This computer", added back at every start if it was removed;
 - `clientInfo`: `agentcode.desktop`, kind `desktop`;
 - a `desktop` feature (`src/feature.tsx`): the attention watcher (notifications, waiting
@@ -120,15 +128,51 @@ saying what is missing, where it looked and how to get it (`src/missing.tsx`).
 
 No update check (there is no updater at all), no analytics, no crash reporting, no network
 use of its own: the only connections are to the servers in the list (and ssh to the hosts in
-it). The window may call this app's ten commands and listen to events, nothing else of
-Tauri's (`src-tauri/capabilities/default.json`). The content security policy allows no
-remote content, no inline script or style, and connections only to the shell (`ipc:`) and
-WebSocket servers. The window cannot be navigated away from the app's own page, and new
-windows are refused (`src-tauri/src/navigation.rs`); so links in agent output do nothing when
-clicked (there is no "open in your browser" yet). Every command checks its arguments: server lists (addresses the app
-reaches, no control characters, bounded sizes), settings keys, ssh destinations (no leading
-`-`, no spaces, control characters or `/`; ssh also gets `--` before it), link ids and
-message sizes.
+it), plus the check the server dialog makes of an address before it is saved. The window may
+call this app's eleven commands and listen to events, nothing else of Tauri's
+(`src-tauri/capabilities/default.json`). The content security policy allows no remote
+content, no inline script or style, and connections only to the shell (`connect-src ipc:`;
+under `tauri dev` also the dev server's own WebSocket). The window cannot be navigated away
+from the app's own page, and new windows are refused (`src-tauri/src/navigation.rs`); links
+open in your browser instead (below). Every command checks its arguments: server lists
+(addresses the app reaches, no control characters, bounded sizes), settings keys, ssh
+destinations (no leading `-`, no spaces, control characters or `/`; ssh also gets `--` before
+it), WebSocket addresses (`ws` or `wss`, no credentials, query or fragment), links, link ids
+and message sizes.
+
+### Links
+
+Clicking a link in agent output (also a middle click, or Enter on it) hands it to the shell's
+`open_link`; the page opens nothing itself. Agent output is untrusted, so the shell checks the
+address again: only `http`, `https` and `mailto`; nothing with control characters, spaces,
+invisible or direction-changing characters, or a user name or password in it; a `mailto` with
+nothing but `subject`, `body`, `cc`, `bcc` and `to`. It opens the canonical form of the address
+(a non-ASCII host in punycode, other non-ASCII percent-encoded). When the link's visible text
+is not that address, or the host is not plain ASCII, the window first shows that exact address
+(and its host) with the reason, Cancel focused; Open sends exactly the shown address back, and
+the shell opens it only if it is still the canonical form, so the address shown is the address
+opened. A link whose text is its own address opens at once.
+
+### Network access
+
+The page cannot open a connection itself: `connect-src ipc:` leaves it only the shell, and the
+shell dials every server. It gives a full link only to a WebSocket address that is in the
+saved list (`servers.json` as it is when the link opens). Any other address gets a check link,
+which is what the server dialog needs to test an address before saving it: at most 4 messages
+from the page, only `auth/pair/redeem` and `initialize`, 16 KiB in all, closed after 30 s
+(`src-tauri/src/server_check.rs`). So nothing in the page can send a session, a prompt or a
+file to a server that is not in the list.
+
+Why not a policy that follows the list: Tauri fixes the content security policy when it builds
+the app (a header on every page load, from `tauri.conf.json`) and has no way to change it while
+the app runs; a policy added by the page itself could only be tightened, never follow a list
+that grows, and the server dialog must reach an address before it is in the list.
+
+What remains: anything that runs script in the page (which would take a flaw in the web app's
+rendering of untrusted text first) can call `servers_save` to add an address and then reach it
+with a full link, or put what fits in a handshake (a token field, a client name) into check
+links, repeatedly. The list change is written to `servers.json` and shown on the Servers page,
+but the shell does not ask you itself before an address is added.
 
 ## Layout
 
@@ -140,6 +184,8 @@ src/
   host.ts                    the shell as the page sees it (the only Tauri imports)
   transport.ts               link transport over a channel: batching, order, close, size limit
   servers.ts                 local and ssh addresses, the web app's address options, connectorFor
+  links.tsx                  links from agent output: open_link, the dialog showing the address
+  wording.ts                 where servers and tokens are kept, for the web app's sentences
   storage.ts                 the web app's storage, kept by the shell
   attention.ts               status changes -> notifications and the waiting count
   telemetry.tsx              the first-launch telemetry question
@@ -152,6 +198,7 @@ scripts/check-rust.sh        fmt, clippy, unit tests of the Rust side
 scripts/build-app.sh         release build: agentcode, the Claude driver, the app
 scripts/install.sh           per-user install; scripts/uninstall.sh removes it
 scripts/e2e.sh               builds (debug) and runs the end-to-end walk on a virtual display
+e2e/small-screens.ts         the web UI in a browser at phone sizes (see Checks and tests)
 ```
 
 ## Checks and tests
@@ -184,14 +231,30 @@ system libraries the rest of the repository does not; `just check` does not buil
   a private session bus with a stand-in notification server. It walks: connecting to "This
   computer" without a token; the telemetry question; adding a project; the trust dialog on a
   project with its own `.agentcode/config.toml`; a session; a streamed reply; a permission
-  request with a three-line command; a question; a notification while the window is in the
+  request with a three-line command; a question; links in agent output (one whose text is its
+  address opened at once, one whose text differs shown first and cancelled, a look-alike
+  host shown in punycode and opened as such, all through a stand-in `xdg-open` that records
+  what it was given; a `file:` link refused); a notification while the window is in the
   background, clicked, opening its session; a diff and its revert (checked on disk); the usage
-  page; every settings page; an ssh address in the server dialog; the window refusing to
-  leave the app's page; the smallest window; and a
+  page; every settings page; an ssh address in the server dialog; the Servers page and the
+  server dialog saying where tokens really are; a WebSocket server (a second `agentcode serve
+  --listen` in the sandbox) added in the server dialog and connected through the shell, the
+  page's own WebSocket refused by the policy, and a check link refusing anything but the
+  handshake; the window refusing to leave the app's page; the data directory's mode (0700);
+  the smallest window, with a request open; and a
   second launch that does not ask again. Screenshots of each step go to `e2e/output/`.
   It needs Xvfb, WebKitWebDriver, dbus-daemon, ImageMagick's `import`, git and Node 22.18+;
   python3 with PyGObject and GTK 3 for the notification step. `scripts/e2e.sh --no-build
   <app>` walks another build, the installed one for example.
+- The web UI at small sizes (`node e2e/small-screens.ts`, after `pnpm --filter
+  @agentcode/web build`): a real server serving `clients/web/dist`, a session with an open
+  permission request, measured in WebKit's MiniBrowser (through WebKitWebDriver, on the
+  sandbox's virtual display) at 320x568, 360x640, 390x844, 480x560 and 667x375 windows, and in
+  headless Chrome (when installed; its profile in the sandbox, background networking off) at
+  true phone viewports, 320x568 to 568x320: the conversation keeps at least a fifth of the
+  height (60 to 120 px), the request at least 60 px, nothing is wider than the screen, and the
+  prompt box is on screen (below 480 px of height, after scrolling the view). Screenshots go
+  to `e2e/output/small-screens/`.
 
 ## Known limits
 
@@ -205,13 +268,14 @@ system libraries the rest of the repository does not; `just check` does not buil
 - If `node` is not on the `PATH` your desktop session gives applications (common with nvm),
   Claude sessions fail to start; set `node` under `[drivers.claude]` in
   `~/.config/agentcode/config.toml`.
-- The web app's Servers page and server dialog say tokens are kept "in this browser's local
-  storage"; in the app they are in the credential store or the private file described above.
 - "This computer" is added back on the next start if it was removed.
 - A Debian or RPM package does not install the Claude driver (see "Other bundle formats").
-- Links in agent output (`http`, `https`, `mailto`) do nothing when clicked: the window
-  refuses new windows and navigation away from its page, and nothing opens them in your
-  browser yet. Copy the link instead.
+- A link opens through `xdg-open` (Linux) or `open` (macOS); on a desktop with neither, the
+  window says it could not start it.
+- A check link that outlives its 30 s is closed without a close event to the page (the web
+  app's own check gives up after 16 s).
+- Under `tauri dev` the policy also allows the dev server's WebSocket
+  (`ws://localhost:5174`); a release build allows only the shell.
 
 ## Swapping the shell
 
@@ -219,24 +283,25 @@ The shell is kept small so another one (Electron, say) is a few days' work. The 
 the shell only through `Host` in `src/host.ts`: `invoke(command, args)`, `channel(onmessage)`
 and `listen(event, handler)`, with these commands and events:
 
-| Command                          | Arguments                                                              | Answer                                                                                  |
-| -------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `desktop_info`                   |                                                                        | `DesktopInfo` (`src/context.ts`)                                                        |
-| `servers_load` / `servers_save`  | `{ list }`                                                             | `{ servers: [{id, name, url, token?}], currentId }`                                     |
-| `settings_load` / `settings_set` | `{ key, value \| null }`                                               | `{ [key]: value }`                                                                      |
-| `link_open`                      | `{ target: {kind: "local"} \| {kind: "ssh", host}, onEvent: channel }` | link id; then `{type: "message", text}` … `{type: "closed", by, reason}` on the channel |
-| `link_send`                      | `{ id, messages: string[] }`                                           |                                                                                         |
-| `link_close`                     | `{ id }`                                                               |                                                                                         |
-| `notify`                         | `{ note: {title, body, serverId, sessionId} }`                         | whether it was shown                                                                    |
-| `set_attention`                  | `{ waiting }`                                                          |                                                                                         |
-| event `agentcode://open-session` | `{ serverId, sessionId }`                                              |                                                                                         |
+| Command                          | Arguments                                                                                           | Answer                                                                                                                  |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `desktop_info`                   |                                                                                                     | `DesktopInfo` (`src/context.ts`)                                                                                        |
+| `servers_load` / `servers_save`  | `{ list }`                                                                                          | `{ servers: [{id, name, url, token?}], currentId }`                                                                     |
+| `settings_load` / `settings_set` | `{ key, value \| null }`                                                                            | `{ [key]: value }`                                                                                                      |
+| `link_open`                      | `{ target: {kind: "local"} \| {kind: "ssh", host} \| {kind: "web_socket", url}, onEvent: channel }` | link id; then `{type: "message", text}` … `{type: "closed", by, reason}` on the channel                                 |
+| `link_send`                      | `{ id, messages: string[] }`                                                                        |                                                                                                                         |
+| `link_close`                     | `{ id }`                                                                                            |                                                                                                                         |
+| `notify`                         | `{ note: {title, body, serverId, sessionId} }`                                                      | whether it was shown                                                                                                    |
+| `set_attention`                  | `{ waiting }`                                                                                       |                                                                                                                         |
+| `open_link`                      | `{ url, text, confirmed }`                                                                          | `{kind: "opened", url}` or `{kind: "confirm", url, host, reasons}` (show `url`, then ask again with it and `confirmed`) |
+| event `agentcode://open-session` | `{ serverId, sessionId }`                                                                           |                                                                                                                         |
 
 To swap Tauri for another shell:
 
 1. Write a `Host` for it (an Electron preload exposing `ipcRenderer.invoke` and a
    `MessagePort` per link, for example) and pass it to `boot` in `main.tsx`.
 2. Reuse the Rust core, which knows nothing about Tauri: `bridge`, `local`, `target`,
-   `store` and `binary` take plain values and an `EventSink`. Either keep them as a small
+   `store`, `binary`, `external` and `server_check` take plain values and an `EventSink`. Either keep them as a small
    helper process the new shell talks to over stdio, or port them to the new shell's language.
 3. Replace `commands.rs`, `notify.rs` (notifications, tray, badge) and `lib.rs` (window,
    page reloads) with the new shell's equivalents, and `tauri.conf.json`,

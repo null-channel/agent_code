@@ -12,8 +12,10 @@ use tauri::{AppHandle, State};
 
 use crate::binary::{BinaryLookup, FoundBinary};
 use crate::bridge::{LinkEvent, LinkId, Links};
+use crate::external;
 use crate::local::LocalServer;
 use crate::notify::{self, Note};
+use crate::server_check::{CHECK_LIFETIME, CheckLinks};
 use crate::store::{SecretStoreKind, ServerStore, ServersState, Settings};
 use crate::target::{self, Target};
 
@@ -27,6 +29,8 @@ pub struct AppState {
     pub binary: BinaryLookup,
     pub data_dir: PathBuf,
     pub notifier: Arc<notify::Notifier>,
+    /// Links to WebSocket servers that are not in the list (`server_check`).
+    pub checks: Arc<CheckLinks>,
 }
 
 /// What the web view needs to know before it mounts the app.
@@ -101,12 +105,23 @@ pub async fn settings_set(
 }
 
 /// Opens a link to `target`; its messages and its end arrive on `on_event`.
+/// A WebSocket server that is not in the saved list gets a check link only
+/// (see `server_check`).
 #[tauri::command]
 pub async fn link_open(
     state: State<'_, AppState>,
     target: Target,
     on_event: Channel<LinkEvent>,
 ) -> Result<LinkId, String> {
+    let check_only = match &target {
+        Target::WebSocket { url } => {
+            target::check_ws_url(url).map_err(|e| e.to_string())?;
+            let servers = Arc::clone(&state.servers);
+            let url = url.clone();
+            !blocking(move || servers.lists_url(&url)).await?
+        }
+        _ => false,
+    };
     let ssh_from = matches!(target, Target::Ssh { .. }).then(|| target::log_len(&state.ssh_log));
     let conn = target::open(&target, &state.local, &state.ssh_log)
         .await
@@ -125,7 +140,18 @@ pub async fn link_open(
         };
         on_event.send(event).is_ok()
     };
-    Ok(state.links.attach(conn, sink))
+    let id = state.links.attach(conn, sink);
+    if check_only {
+        state.checks.add(id);
+        let links = Arc::clone(&state.links);
+        let checks = Arc::clone(&state.checks);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(CHECK_LIFETIME).await;
+            checks.remove(id);
+            links.close(id).await;
+        });
+    }
+    Ok(id)
 }
 
 #[tauri::command]
@@ -135,6 +161,10 @@ pub async fn link_send(
     messages: Vec<String>,
 ) -> Result<(), String> {
     state
+        .checks
+        .allow(id, &messages)
+        .map_err(|e| e.to_string())?;
+    state
         .links
         .send(id, messages)
         .await
@@ -143,7 +173,15 @@ pub async fn link_send(
 
 #[tauri::command]
 pub async fn link_close(state: State<'_, AppState>, id: LinkId) -> Result<bool, String> {
+    state.checks.remove(id);
     Ok(state.links.close(id).await)
+}
+
+/// Opens a link from the page in the person's browser or mail program, or
+/// says which address to show them first (see `external`).
+#[tauri::command]
+pub fn open_link(url: String, text: String, confirmed: bool) -> Result<external::Outcome, String> {
+    external::open_link(&external::SystemOpener, &url, &text, confirmed).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

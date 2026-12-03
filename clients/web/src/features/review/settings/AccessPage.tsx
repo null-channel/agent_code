@@ -18,6 +18,7 @@ import {
   RelativeTime,
   SelectField,
   TextField,
+  useWording,
 } from "../../../common";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
 import { connectionKey, useLoad } from "../shared/load";
@@ -45,11 +46,12 @@ const TTLS: readonly (readonly [string, string])[] = [
 ];
 
 export function AccessPage({ connection }: SettingsPageProps) {
+  const { thisClient } = useWording();
   if (connection === null) return <Muted>Not connected.</Muted>;
   if (!hasScope(connection.scopes, "admin")) {
     return (
       <Muted>
-        Managing tokens and pairing needs a token with the admin scope. The token this browser uses
+        Managing tokens and pairing needs a token with the admin scope. The token {thisClient} uses
         for {connection.server.server.name} does not have it.
       </Muted>
     );
@@ -109,6 +111,7 @@ function Secret({ label, value }: { readonly label: string; readonly value: stri
 }
 
 function Access({ connection }: { readonly connection: ConnectionInfo }) {
+  const { thisClient } = useWording();
   const { call } = connection;
   const [tokens, reload] = useLoad(`tokens|${connectionKey(connection)}`, () =>
     call("auth/token/list", {}),
@@ -162,7 +165,7 @@ function Access({ connection }: { readonly connection: ConnectionInfo }) {
           open
           onClose={() => setRevoking(null)}
           title={`Revoke ${revoking.name}?`}
-          description="It stops working at once, and connections using it are closed. If this browser uses it, it will need a new token."
+          description={`It stops working at once, and connections using it are closed. If ${thisClient} uses it, it will need a new token.`}
           footer={
             <>
               <Button onClick={() => setRevoking(null)}>Cancel</Button>
