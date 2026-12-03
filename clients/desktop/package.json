@@ -16,6 +16,9 @@
     "dev:web": "vite",
     "check:rust": "scripts/check-rust.sh",
     "build:app": "scripts/build-app.sh",
+    "install:user": "scripts/install.sh",
+    "uninstall:user": "scripts/uninstall.sh",
+    "e2e": "scripts/e2e.sh",
     "tauri": "tauri"
   },
   "dependencies": {
