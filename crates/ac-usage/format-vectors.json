@@ -1,0 +1,254 @@
+{
+  "version": 1,
+  "about": "How every agentcode client shows usage (docs/metrics.md section 1). Each case is an input and the exact expected output. The Rust formatter in crates/ac-usage/src/format is tested against this file; the TypeScript and Lua clients test theirs against it too. Change a rule here and in every formatter together.",
+  "rules": {
+    "dash": "A value that is not reported is shown as the dash below, never as zero.",
+    "count": "Integer with a comma between groups of three digits.",
+    "compact": "Below 1000: the number. Otherwise take the largest unit of k=1e3, M=1e6, B=1e9, T=1e12 not above n. tenths = floor((10n + u/2) / u); if tenths < 100, show tenths/10 with one decimal, dropping a trailing .0. Otherwise whole = floor((n + u/2) / u); if whole >= 1000 and a larger unit exists, redo with the next unit; else show whole. Exact for n below 2^53/10.",
+    "money": "Not finite: dash. Negative: '-' then the rule for the absolute value. cents = floor(a*100 + 0.5) computed in IEEE double; if cents >= 100 show '$' + count(floor(cents/100)) + '.' + two-digit cents mod 100. Otherwise t = floor(a*10000 + 0.5); if t == 0 show '$0.00' when a is 0 and '<$0.0001' otherwise; else '$0.' + t padded to four digits with trailing zeros dropped down to two digits.",
+    "percent": "size 0: dash. pct = floor((200*used + size) / (2*size)) with integers. pct 0 with used > 0: '<1%'. Otherwise pct + '%'.",
+    "duration": "Milliseconds. 0: '0s'. Below 1000: '<1s'. Below 60 s: '<s>s'. Below 60 min: '<m>m <s>s', or '<m>m' when s is 0. Otherwise '<h>h <m>m', or '<h>h' when m is 0. Smaller units are dropped, not rounded.",
+    "cost": "Given cost (or null) and billing (or null). subscription with a cost: amount 'about <money>', label 'included in subscription', text 'included in subscription (about <money> at API prices)'. subscription without: amount dash, label 'included in subscription', text 'included in subscription'. No cost otherwise: amount dash, label 'not available', text dash. mixed with a cost: amount 'about <money>', label 'mixed billing', text 'about <money> (mixed billing)'. Source reported: amount and text '<money>', label 'reported'. Any other source: amount 'about <money>', label 'estimated', text 'about <money> (estimated)'. A currency other than USD replaces '$' with the code and a space: 'EUR 3.00'.",
+    "tokens": "Dash when tokens is null. Else '<compact input> in / <compact output> out', then ', <compact cache_read> cache read' when cache_read is present and ', <compact cache_write> cache write' when cache_write is present. A missing input or output is a dash in its place.",
+    "time": "Dash when duration_ms is null. Else '<duration total> (<duration working> working, <duration waiting> waiting)'.",
+    "turns": "turns is null for a single turn. Both known: '<n> turn(s), <n> tool call(s)'. Turns only: '<n> turn(s), — tool calls'. Tool calls only: '<n> tool call(s)'. Neither: dash. Singular for exactly 1; numbers use count.",
+    "changes": "Dash when changes is null. Else '<count files> file(s), +<count added> -<count removed>'.",
+    "context": "Dash when context is null or size is 0. Else '<percent used size> of <compact size>'."
+  },
+  "dash": "—",
+  "labels": {
+    "tokens": "Tokens in / out",
+    "cost": "Cost",
+    "time": "Time",
+    "turns": "Turns and tool calls",
+    "changes": "Changes",
+    "context": "Context"
+  },
+  "cost_labels": {
+    "reported": "reported",
+    "estimated": "estimated",
+    "not_available": "not available",
+    "subscription": "included in subscription",
+    "mixed": "mixed billing"
+  },
+  "count": [
+    { "in": 0, "out": "0" },
+    { "in": 7, "out": "7" },
+    { "in": 999, "out": "999" },
+    { "in": 1000, "out": "1,000" },
+    { "in": 18234, "out": "18,234" },
+    { "in": 1234567, "out": "1,234,567" },
+    { "in": 1000000000, "out": "1,000,000,000" }
+  ],
+  "compact": [
+    { "in": 0, "out": "0" },
+    { "in": 640, "out": "640" },
+    { "in": 999, "out": "999" },
+    { "in": 1000, "out": "1k" },
+    { "in": 1049, "out": "1k" },
+    { "in": 1050, "out": "1.1k" },
+    { "in": 1500, "out": "1.5k" },
+    { "in": 2210, "out": "2.2k" },
+    { "in": 9949, "out": "9.9k" },
+    { "in": 9950, "out": "10k" },
+    { "in": 18234, "out": "18k" },
+    { "in": 18500, "out": "19k" },
+    { "in": 150112, "out": "150k" },
+    { "in": 999499, "out": "999k" },
+    { "in": 999500, "out": "1M" },
+    { "in": 1000000, "out": "1M" },
+    { "in": 1250000, "out": "1.3M" },
+    { "in": 1000000000, "out": "1B" },
+    { "in": 3400000000000, "out": "3.4T" }
+  ],
+  "money": [
+    { "in": 0, "out": "$0.00" },
+    { "in": 0.0421, "out": "$0.0421" },
+    { "in": 0.04, "out": "$0.04" },
+    { "in": 0.5, "out": "$0.50" },
+    { "in": 0.123, "out": "$0.123" },
+    { "in": 0.994, "out": "$0.994" },
+    { "in": 0.99999, "out": "$1.00" },
+    { "in": 0.00012, "out": "$0.0001" },
+    { "in": 0.00004, "out": "<$0.0001" },
+    { "in": 1, "out": "$1.00" },
+    { "in": 1.5, "out": "$1.50" },
+    { "in": 12.3456, "out": "$12.35" },
+    { "in": 1234.567, "out": "$1,234.57" },
+    { "in": -0.5, "out": "-$0.50" }
+  ],
+  "percent": [
+    { "in": { "used": 0, "size": 100 }, "out": "0%" },
+    { "in": { "used": 1, "size": 1000000 }, "out": "<1%" },
+    { "in": { "used": 5000, "size": 1000000 }, "out": "1%" },
+    { "in": { "used": 48211, "size": 1000000 }, "out": "5%" },
+    { "in": { "used": 994, "size": 1000 }, "out": "99%" },
+    { "in": { "used": 995, "size": 1000 }, "out": "100%" },
+    { "in": { "used": 1000, "size": 1000 }, "out": "100%" },
+    { "in": { "used": 1100, "size": 1000 }, "out": "110%" },
+    { "in": { "used": 10, "size": 0 }, "out": "—" }
+  ],
+  "duration": [
+    { "in": 0, "out": "0s" },
+    { "in": 1, "out": "<1s" },
+    { "in": 999, "out": "<1s" },
+    { "in": 1000, "out": "1s" },
+    { "in": 20000, "out": "20s" },
+    { "in": 59999, "out": "59s" },
+    { "in": 60000, "out": "1m" },
+    { "in": 61234, "out": "1m 1s" },
+    { "in": 81234, "out": "1m 21s" },
+    { "in": 3600000, "out": "1h" },
+    { "in": 3659000, "out": "1h" },
+    { "in": 3900000, "out": "1h 5m" },
+    { "in": 90061000, "out": "25h 1m" }
+  ],
+  "cost": [
+    {
+      "name": "reported, metered",
+      "in": { "cost": { "amount": 0.0421, "currency": "USD", "source": "reported" }, "billing": "metered" },
+      "out": { "amount": "$0.0421", "label": "reported", "text": "$0.0421" }
+    },
+    {
+      "name": "reported, billing unknown",
+      "in": { "cost": { "amount": 0.0421, "currency": "USD", "source": "reported" }, "billing": "unknown" },
+      "out": { "amount": "$0.0421", "label": "reported", "text": "$0.0421" }
+    },
+    {
+      "name": "reported zero",
+      "in": { "cost": { "amount": 0, "currency": "USD", "source": "reported" }, "billing": null },
+      "out": { "amount": "$0.00", "label": "reported", "text": "$0.00" }
+    },
+    {
+      "name": "estimated",
+      "in": { "cost": { "amount": 0.0421, "currency": "USD", "source": "estimated" }, "billing": null },
+      "out": { "amount": "about $0.0421", "label": "estimated", "text": "about $0.0421 (estimated)" }
+    },
+    {
+      "name": "not available",
+      "in": { "cost": null, "billing": "metered" },
+      "out": { "amount": "—", "label": "not available", "text": "—" }
+    },
+    {
+      "name": "subscription with an estimate",
+      "in": { "cost": { "amount": 1.5, "currency": "USD", "source": "estimated" }, "billing": "subscription" },
+      "out": {
+        "amount": "about $1.50",
+        "label": "included in subscription",
+        "text": "included in subscription (about $1.50 at API prices)"
+      }
+    },
+    {
+      "name": "subscription with a reported figure",
+      "in": { "cost": { "amount": 0.25, "currency": "USD", "source": "reported" }, "billing": "subscription" },
+      "out": {
+        "amount": "about $0.25",
+        "label": "included in subscription",
+        "text": "included in subscription (about $0.25 at API prices)"
+      }
+    },
+    {
+      "name": "subscription without a cost",
+      "in": { "cost": null, "billing": "subscription" },
+      "out": { "amount": "—", "label": "included in subscription", "text": "included in subscription" }
+    },
+    {
+      "name": "mixed billing total",
+      "in": { "cost": { "amount": 2, "currency": "USD", "source": "estimated" }, "billing": "mixed" },
+      "out": { "amount": "about $2.00", "label": "mixed billing", "text": "about $2.00 (mixed billing)" }
+    },
+    {
+      "name": "mixed billing without a cost",
+      "in": { "cost": null, "billing": "mixed" },
+      "out": { "amount": "—", "label": "not available", "text": "—" }
+    },
+    {
+      "name": "another currency",
+      "in": { "cost": { "amount": 3, "currency": "EUR", "source": "reported" }, "billing": null },
+      "out": { "amount": "EUR 3.00", "label": "reported", "text": "EUR 3.00" }
+    }
+  ],
+  "usage": [
+    {
+      "name": "one turn, everything reported",
+      "in": {
+        "usage": {
+          "tokens": { "input": 18234, "output": 2210, "cache_read": 150112, "cache_write": 0, "reasoning": 640 },
+          "cost": { "amount": 0.0421, "currency": "USD", "source": "reported" },
+          "billing": "metered",
+          "context": { "used": 48211, "size": 1000000 },
+          "duration_ms": { "total": 81234, "working": 61234, "waiting": 20000 },
+          "tool_calls": 14,
+          "changes": { "files": 3, "added": 41, "removed": 12 }
+        },
+        "turns": null
+      },
+      "out": {
+        "tokens": "18k in / 2.2k out, 150k cache read, 0 cache write",
+        "cost": "$0.0421",
+        "time": "1m 21s (1m 1s working, 20s waiting)",
+        "turns": "14 tool calls",
+        "changes": "3 files, +41 -12",
+        "context": "5% of 1M"
+      }
+    },
+    {
+      "name": "nothing reported",
+      "in": { "usage": {}, "turns": null },
+      "out": { "tokens": "—", "cost": "—", "time": "—", "turns": "—", "changes": "—", "context": "—" }
+    },
+    {
+      "name": "subscription total",
+      "in": {
+        "usage": {
+          "tokens": { "input": 1000, "output": 1 },
+          "cost": { "amount": 1.5, "currency": "USD", "source": "estimated" },
+          "billing": "subscription",
+          "tool_calls": 1,
+          "changes": { "files": 1, "added": 1200, "removed": 0 }
+        },
+        "turns": 3
+      },
+      "out": {
+        "tokens": "1k in / 1 out",
+        "cost": "included in subscription (about $1.50 at API prices)",
+        "time": "—",
+        "turns": "3 turns, 1 tool call",
+        "changes": "1 file, +1,200 -0",
+        "context": "—"
+      }
+    },
+    {
+      "name": "partial report",
+      "in": { "usage": { "tokens": { "output": 5 } }, "turns": 1 },
+      "out": {
+        "tokens": "— in / 5 out",
+        "cost": "—",
+        "time": "—",
+        "turns": "1 turn, — tool calls",
+        "changes": "—",
+        "context": "—"
+      }
+    },
+    {
+      "name": "mixed billing total with an empty context",
+      "in": {
+        "usage": {
+          "cost": { "amount": 12.3456, "currency": "USD", "source": "estimated" },
+          "billing": "mixed",
+          "context": { "used": 0, "size": 200000 },
+          "duration_ms": { "total": 3900000, "working": 3600000, "waiting": 300000 }
+        },
+        "turns": 12
+      },
+      "out": {
+        "tokens": "—",
+        "cost": "about $12.35 (mixed billing)",
+        "time": "1h 5m (1h working, 5m waiting)",
+        "turns": "12 turns, — tool calls",
+        "changes": "—",
+        "context": "0% of 200k"
+      }
+    }
+  ]
+}
