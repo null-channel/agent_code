@@ -116,7 +116,18 @@ Settings, all optional, with `driver = "claude"`:
 |-----|---------|---------|
 | `path` | `claude` on `PATH` | The Claude Code program to run. |
 | `file_checkpointing` | `true` | Lets a rewind restore files as well as the conversation. |
-| `setting_sources` | all | Which Claude Code settings files load: a list of `"user"`, `"project"`, `"local"`. |
+| `setting_sources` | all, in a trusted project; `"user"` only in any other | Which Claude Code settings files load: a list of `"user"`, `"project"`, `"local"`. |
+
+Claude Code reads configuration of its own from the repository it works in:
+`.claude/settings.json` (with hooks, which are commands Claude Code runs by
+itself, permission rules, plugins and MCP servers), `.mcp.json`, skills,
+commands and subagents under `.claude/`, `CLAUDE.md` and
+`.claude/settings.local.json`. The Claude agent loads those only in a
+project you trust ([chapter 10](10-project-trust.md#what-trust-covers-for-the-claude-agent)).
+In any other project it loads your own Claude Code settings (`~/.claude/`)
+and nothing from the repository, not even its `CLAUDE.md`, and starts only
+the MCP servers agentcode gives it. `setting_sources` can narrow that further
+but never add `"project"` or `"local"` in a project you have not trusted.
 
 The Claude agent refuses any setting that looks like a credential (a key
 whose name contains `api_key`, `token`, `secret`, `password`, `auth`,
@@ -146,7 +157,10 @@ configured provider ([below](#model-providers-for-the-native-agent)). The
 built-in `native` agent exists when `[drivers.native] model` is set; agent
 files can use the native driver either way.
 
-It reads the project's `AGENTS.md`, when there is one, into its instructions.
+In a project you trust ([chapter 10](10-project-trust.md)) it reads the
+project's `AGENTS.md`, when there is one, into its instructions. In any other
+project it does not: the file comes with the repository, and its text would
+steer the model.
 
 Permission modes it enforces: `ask`, `accept_edits`, `plan`, `full_access`
 (it has no classifier of its own, so no `auto`). It is also the only driver
@@ -241,7 +255,10 @@ An agent file for `claude` or `codex` is a preset for that agent:
 - Other keys are that driver's settings (for example `path` for Claude).
 - `permissions` rules are **not** enforced: those agents enforce only their
   own permission modes. `agentcode agents` says so in its NOTES column:
-  `permission rules not enforced by this driver`.
+  `permission rules not enforced by this driver`. The same holds for the
+  `[permissions]` rules in your `config.toml` and in a project's
+  ([below](#rules-in-configuration-files)): they reach only the native
+  agent.
 
 ```markdown
 ---
@@ -265,7 +282,7 @@ project's files, `agentcode projects config` shows such a file as
 ## Permission rules
 
 Permission rules decide, for the native driver, whether an action goes ahead,
-asks you, or is refused. A rule has three parts:
+asks you, or is refused. A rule has three parts, and nothing else:
 
 ```yaml
 - { action: execute, resource: "git diff*", effect: allow }
@@ -277,20 +294,152 @@ asks you, or is refused. A rule has three parts:
 | `resource` | A pattern; how it is matched depends on the action, below. |
 | `effect` | `allow` (go ahead), `ask` (ask you), `deny` (refuse). |
 
+Rules can be written in three places: your own `config.toml`, a trusted
+project's `.agentcode/config.toml` (both as a `[permissions]` table,
+[below](#rules-in-configuration-files)) and an agent file (as
+`permissions` in its front matter, [above](#a-native-agent)).
+
+### The order rules are checked in
+
 Rules are checked **last match wins**, over these layers in order:
 
-1. the defaults of the session's permission mode (below);
-2. for a subagent started with the `task` tool, the rules of each agent that
+1. the defaults of the session's permission mode
+   ([below](#the-defaults-of-each-mode));
+2. the rules in your own `config.toml`;
+3. the rules in the project's `.agentcode/config.toml`, only while the
+   project is trusted;
+4. for a subagent started with the `task` tool, the rules of each agent that
    started it: only their `deny` and `ask` decisions count, so a subagent
    cannot do what its caller's file forbids;
-3. the agent file's `permissions`;
-4. rules saved when you answered **always allow** (kept per project);
-5. answers of **allow for this session**.
+5. the agent file's `permissions`;
+6. rules saved when you answered **always allow** (kept per project);
+7. answers of **allow for this session**.
 
-When no rule matches, the agent asks. A `deny` from the mode's defaults
-(`plan` mode refuses edits and commands) is not lifted by an "always" or
-"for this session" answer, but an agent file's rule may lift it: a planning
-agent may still be allowed `git diff`.
+So within one layer, and from one layer to the next, the last rule that
+matches an action decides. When no rule matches, the agent asks.
+
+Two exceptions to "last match wins":
+
+- **A `deny` from your rules or the project's rules is final.** When the
+  last of the rules in layers 1 to 3 that matches an action is a `deny` from
+  your file or the project's file, nothing later overrides it: not an agent
+  file's `allow` (however exactly it names the resource), not an "always" or
+  "for this session" answer, and not `full_access` mode. An agent file can
+  make an agent stricter than your configuration, never looser.
+- **A mode's own `deny`** (`plan` mode refuses edits and commands) is not
+  lifted by an "always" or "for this session" answer, but a rule in a file
+  may lift it: a planning agent may still be allowed `git diff`.
+
+Note what the order means for a project: a trusted project's rules come
+after yours, so a project's `allow` can relax a `deny` of yours for what it
+matches. With your `{ action = "fetch", resource = "*", effect = "deny" }`
+and a project's `{ action = "fetch", resource = "https://docs.rs/*", effect
+= "allow" }`, fetches from docs.rs go ahead in that project. That is one
+reason to read a project's `allow` rules before trusting it
+([chapter 10](10-project-trust.md#reading-the-permission-rules)).
+
+A rule set denying an action outright (an `execute` `*` deny, say) also takes
+that tool away: the model is not offered it at all.
+
+### Rules in configuration files
+
+Your own `~/.config/agentcode/config.toml` and a project's
+`.agentcode/config.toml` take the same table:
+
+```toml
+[permissions]
+rules = [
+  { action = "execute", resource = "git push*", effect = "deny" },
+]
+```
+
+`rules` is a list of rules written as TOML inline tables, in the order they
+are checked. The table takes no other key.
+
+- **Your rules** apply to every native session, in every project, trusted or
+  not. The server reads them when it starts, like the rest of your
+  `config.toml`; restart it after editing them. A malformed rule (an unknown
+  action or effect, a missing `resource`, a pattern that is not a valid
+  glob, a key other than the three) stops the server from starting, naming
+  the rule:
+
+  ```
+  agentcode: /home/you/.config/agentcode/config.toml: `permissions.rules[0]`: rule 1 ({ action = "execute", effect = "forbid", resource = "rm *" }): unknown effect `forbid` (allow, ask or deny)
+  ```
+
+- **A project's rules** apply to the native sessions in that project, and
+  only once you trust the project ([chapter 10](10-project-trust.md)).
+  `agentcode projects config` lists them before you decide. A malformed rule
+  in a project's file is left out and shown under `Problems`; the others
+  still apply.
+
+Both are read when a session's agent starts. A session whose agent is already
+running keeps the rules it started with until its agent is restarted (the
+server restarts it, for example, when it has been idle, or when the server
+itself restarts). Withdrawing trust in a project restarts its sessions
+without the project's rules before their next turn.
+
+These rules reach **only the native agent**. Codex, Claude and ACP agents
+are not given them; what limits those agents is their own permission mode
+([below](#permission-modes-by-agent)) and their own configuration: Codex's
+sandbox and approval settings, Claude Code's permission settings in
+`~/.claude/` (and the project's `.claude/` once you trust the project), an
+ACP agent's own modes.
+
+A complete `~/.config/agentcode/config.toml` with rules, for a native agent
+on the Anthropic API:
+
+```toml
+[providers.anthropic]
+kind = "anthropic"
+api_key = { env = "ANTHROPIC_API_KEY" }
+
+[drivers.native]
+model = "anthropic/claude-opus-5-5"
+
+[permissions]
+rules = [
+  # Commands that only look at the repository: go ahead.
+  { action = "execute", resource = "git status*", effect = "allow" },
+  { action = "execute", resource = "git diff*",   effect = "allow" },
+  { action = "execute", resource = "git log*",    effect = "allow" },
+  # Never, whatever an agent file says.
+  { action = "execute", resource = "git push*",   effect = "deny" },
+  { action = "execute", resource = "rm *",        effect = "deny" },
+  { action = "read",    resource = "**/.env",     effect = "deny" },
+  { action = "mcp",     resource = "github:delete_*", effect = "deny" },
+  # Documentation the agent may read without asking.
+  { action = "fetch",   resource = "https://docs.rs/*", effect = "allow" },
+]
+```
+
+With it, every native session may run `git status`, `git diff` and `git log`
+and read docs.rs without asking; it is refused `git push`, `rm`, reading a
+`.env` file anywhere in the project and any `delete_` tool of an MCP server
+named `github`, even when an agent file allows them; everything else
+follows the session's mode. A project you trust can still relax the three
+denies for what its own `allow` rules match, as explained above.
+
+A complete `.agentcode/config.toml` for a Rust project, which applies once
+the project is trusted:
+
+```toml
+[permissions]
+rules = [
+  { action = "execute", resource = "cargo check",  effect = "allow" },
+  { action = "execute", resource = "cargo test*",  effect = "allow" },
+  { action = "edit",    resource = "vendor/**",    effect = "deny" },
+  { action = "edit",    resource = "migrations/**", effect = "ask" },
+  { action = "fetch",   resource = "https://crates.io/*", effect = "allow" },
+]
+```
+
+In that project native sessions run `cargo check` and `cargo test` without
+asking, never edit anything under `vendor/`, ask before editing a migration
+even in `accept_edits` mode, and read crates.io without asking. Note that
+`cargo test*` lets the agent run whatever the tests it just wrote do
+([what a prefix allow does not promise](#commands-execute)); a project's
+file can carry `[agents.*]` and `[mcp.*]` tables beside `[permissions]`.
 
 ### Paths: `read` and `edit`
 
@@ -317,17 +466,21 @@ Some paths are protected whatever the patterns say:
   a git directory (holding `HEAD` and `objects`), asks: git recognises a
   repository by that shape, not by its name.
 - **Writing the agent's own configuration** asks: anything under a
-  `.agentcode` directory (a project's own agents and settings), the
-  project's `AGENTS.md`, your configuration directory
-  (`~/.config/agentcode`), and the native driver's state directory (which
+  `.agentcode` directory (a project's own agents, settings and rules), and
+  wherever the project's `.agentcode` leads when it is a symbolic link; the
+  project's `AGENTS.md`; your configuration directory
+  (`~/.config/agentcode`); and the native driver's state directory (which
   holds the saved "always allow" rules). Otherwise an agent could widen its
-  own rules.
+  own rules. This holds in every project, trusted or not.
 
-Mode defaults, `**` and `/**`, and an agent file's `allow` rules never cover
-these paths; `accept_edits` asks for them like any other mode. Only your own
-answer for that exact path (allow for the session, or always allow) lifts
-it, or the `full_access` mode. `plan` mode refuses such writes as it refuses
-any write.
+Mode defaults, `**` and `/**`, and `allow` rules from an agent file or a
+project's configuration never cover these paths; `accept_edits` asks for
+them like any other mode. What lifts the protection is your own answer for
+that exact path (allow for the session, or always allow), an `allow` in your
+own `config.toml` whose pattern names the protected part itself (`.git`,
+`.agentcode`, `AGENTS.md` or the directory; for a `HEAD` file, a pattern
+naming the path without `*`), or the `full_access` mode. `plan` mode refuses
+such writes as it refuses any write.
 
 ### Commands: `execute`
 
