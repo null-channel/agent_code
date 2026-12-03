@@ -36,6 +36,8 @@
 //!   error.
 //! - `subagents` names which agent definitions (those marked `subagent` or
 //!   `all`) the `task` tool may run. Absent: every such definition.
+//! - `mode` (`primary`, `subagent`, `all`) is the agent file's own key; it
+//!   is accepted and otherwise ignored here.
 //! - `limits`: `max_model_calls` per turn (the turn then ends with
 //!   `max_turns`), `max_output_tokens` per model request, `context_tokens`
 //!   (the context budget; default 90% of the model's context window less the
@@ -159,6 +161,10 @@ pub struct NativeSettings {
     pub subagents: Option<Vec<String>>,
     /// Limits.
     pub limits: Limits,
+    /// The agent file's `mode` (who may start it). Accepted so an agent
+    /// file usable as a subagent opens as a session too; the definitions
+    /// passed to [`crate::NativeDriver::new`] are what decide who runs it.
+    pub mode: Option<AgentMode>,
 }
 
 impl NativeSettings {
@@ -203,6 +209,15 @@ mod tests {
         assert_eq!(s.limits.max_model_calls, 5);
         assert_eq!(s.limits.keep_recent_turns, 2);
         assert_eq!(s.permission_mode, Some(PermissionMode::Plan));
+    }
+
+    #[test]
+    fn accepts_an_agent_files_mode() {
+        for mode in ["primary", "subagent", "all"] {
+            let s = parse(json!({"mode": mode})).unwrap();
+            assert!(s.mode.is_some());
+        }
+        assert!(parse(json!({"mode": "sometimes"})).is_err());
     }
 
     #[test]

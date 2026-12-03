@@ -1,9 +1,20 @@
 //! `web_fetch`: GET a URL, with size and time caps; HTML is reduced to text.
 //!
 //! Every URL, including each redirect target, is a separate permission ask
-//! with the URL as the resource.
+//! with the URL as the resource. A URL whose host is a loopback,
+//! link-local, private or metadata address (or a name that always means
+//! one, such as `localhost`) is asked with
+//! [`PermissionAsk::private_network`] set, and the rules refuse it unless
+//! one names the host. Every other request goes through a resolver that
+//! refuses private answers, so the address actually connected to is checked
+//! and a name cannot be rebound to a private address in between; when it
+//! refuses, the URL is asked again with `private_network` set. Names are
+//! never resolved before permission is given (a lookup would already leak
+//! the name). Configured proxy hosts are exempt from the resolver; through
+//! a proxy, the proxy resolves the target, so only address literals and
+//! the private names are refused.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ac_protocol::model::{ToolContent, ToolKind};
@@ -12,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
 
+use super::net_guard::{GuardedResolver, is_private_refusal, proxy_hosts, url_is_private};
 use super::parse;
 use crate::context::{Action, Permission, PermissionAsk, ToolContext};
 use crate::paths::denial_text;
@@ -47,7 +59,10 @@ impl Default for WebFetchConfig {
 #[derive(Debug, Default)]
 pub struct WebFetchTool {
     config: WebFetchConfig,
-    client: OnceLock<Result<reqwest::Client, String>>,
+    /// For public hosts: its resolver refuses private answers.
+    guarded: OnceLock<Result<reqwest::Client, String>>,
+    /// For a private host a rule named: no address check.
+    open: OnceLock<Result<reqwest::Client, String>>,
 }
 
 impl WebFetchTool {
@@ -55,24 +70,35 @@ impl WebFetchTool {
     pub fn new(config: WebFetchConfig) -> Self {
         Self {
             config,
-            client: OnceLock::new(),
+            guarded: OnceLock::new(),
+            open: OnceLock::new(),
         }
     }
 
-    fn client(&self) -> Result<&reqwest::Client, String> {
-        self.client
-            .get_or_init(|| {
-                let mut b = reqwest::Client::builder()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .timeout(self.config.timeout)
-                    .user_agent(concat!("agentcode/", env!("CARGO_PKG_VERSION")));
-                if !self.config.use_system_proxy {
-                    b = b.no_proxy();
-                }
-                b.build().map_err(|e| e.to_string())
-            })
-            .as_ref()
-            .map_err(Clone::clone)
+    fn client(&self, private: bool) -> Result<&reqwest::Client, String> {
+        let cell = if private { &self.open } else { &self.guarded };
+        cell.get_or_init(|| {
+            let mut b = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(self.config.timeout)
+                .user_agent(concat!("agentcode/", env!("CARGO_PKG_VERSION")));
+            if !self.config.use_system_proxy {
+                b = b.no_proxy();
+            }
+            if !private {
+                let exempt = if self.config.use_system_proxy {
+                    proxy_hosts()
+                } else {
+                    Vec::new()
+                };
+                b = b.dns_resolver(Arc::new(GuardedResolver {
+                    exempt: Arc::new(exempt),
+                }));
+            }
+            b.build().map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
     }
 }
 
@@ -150,30 +176,55 @@ impl Tool for WebFetchTool {
     }
 }
 
+/// Asks permission to fetch `url`; `private` says its host is a private
+/// address (see [`PermissionAsk::private_network`]).
+async fn permit(cx: &dyn ToolContext, url: &Url, private: bool) -> Result<(), ToolResult> {
+    let ask = PermissionAsk {
+        action: Action::Fetch,
+        resource: url.to_string(),
+        outside_workspace: false,
+        private_network: private,
+        title: format!("Fetch {url}"),
+    };
+    match cx.permit(ask).await {
+        Permission::Allow => Ok(()),
+        Permission::Deny { reason } => Err(ToolResult::error(denial_text(
+            &format!("fetching {url}"),
+            reason,
+        ))),
+    }
+}
+
 impl WebFetchTool {
-    async fn fetch(&self, mut url: Url, cx: &dyn ToolContext) -> Result<Body, ToolResult> {
+    /// Sends a GET; the outer error is a client that could not be built.
+    async fn send(
+        &self,
+        url: &Url,
+        private: bool,
+    ) -> Result<Result<reqwest::Response, reqwest::Error>, ToolResult> {
         let client = self
-            .client()
+            .client(private)
             .map_err(|e| ToolResult::error(format!("Cannot set up HTTP: {e}")))?;
+        Ok(client.get(url.clone()).send().await)
+    }
+
+    async fn fetch(&self, mut url: Url, cx: &dyn ToolContext) -> Result<Body, ToolResult> {
         let mut redirects = 0usize;
         loop {
-            let ask = PermissionAsk {
-                action: Action::Fetch,
-                resource: url.to_string(),
-                outside_workspace: false,
-                title: format!("Fetch {url}"),
-            };
-            if let Permission::Deny { reason } = cx.permit(ask).await {
-                return Err(ToolResult::error(denial_text(
-                    &format!("fetching {url}"),
-                    reason,
-                )));
+            let private = url_is_private(&url);
+            permit(cx, &url, private).await?;
+            let mut sent = self.send(&url, private).await?;
+            if let Err(e) = &sent
+                && !private
+                && is_private_refusal(e)
+            {
+                // The name resolved to a private address: only a rule
+                // naming the host lets it through, without asking anyone.
+                permit(cx, &url, true).await?;
+                sent = self.send(&url, true).await?;
             }
-            let mut resp = client
-                .get(url.clone())
-                .send()
-                .await
-                .map_err(|e| ToolResult::error(format!("Fetching {url} failed: {e}")))?;
+            let mut resp =
+                sent.map_err(|e| ToolResult::error(format!("Fetching {url} failed: {e}")))?;
             let status = resp.status();
             if status.is_redirection() {
                 let location = resp

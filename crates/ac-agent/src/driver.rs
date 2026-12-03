@@ -40,6 +40,11 @@ pub struct NativeDriverConfig {
     pub agents: Vec<AgentDefinition>,
     /// Timeouts for MCP servers.
     pub mcp: McpSettings,
+    /// Directories the agent never writes to without asking, in any mode but
+    /// `full_access` (see [`crate::rules::guard`]). [`NativeDriverConfig::new`]
+    /// fills in the state directory and the user's agentcode config
+    /// directory (`$XDG_CONFIG_HOME/agentcode` or `~/.config/agentcode`).
+    pub protected_dirs: Vec<PathBuf>,
 }
 
 impl NativeDriverConfig {
@@ -50,14 +55,45 @@ impl NativeDriverConfig {
         state_dir: PathBuf,
         agents: Vec<AgentDefinition>,
     ) -> Self {
+        let mut protected_dirs = vec![state_dir.clone()];
+        protected_dirs.extend(user_config_dir());
         Self {
             registry,
             catalog,
             state_dir,
             agents,
             mcp: McpSettings::default(),
+            protected_dirs,
         }
     }
+}
+
+/// The user's agentcode config directory, as the server finds it.
+fn user_config_dir() -> Option<PathBuf> {
+    let var = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    var("XDG_CONFIG_HOME")
+        .filter(|p| p.is_absolute())
+        .or_else(|| var("HOME").map(|h| h.join(".config")))
+        .map(|p| p.join("agentcode"))
+}
+
+/// Each directory as given and, when it exists, canonicalised (rules see
+/// resolved paths).
+fn with_canonical(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for d in dirs {
+        if let Ok(c) = std::fs::canonicalize(&d)
+            && c != d
+        {
+            out.push(c);
+        }
+        out.push(d);
+    }
+    out
 }
 
 /// The native agent loop as a driver of kind `native`.
@@ -119,6 +155,7 @@ impl NativeDriver {
                 config.state_dir,
                 config.agents,
                 config.mcp,
+                with_canonical(config.protected_dirs),
             )),
         }
     }
@@ -169,8 +206,20 @@ impl NativeDriver {
         Ok(c)
     }
 
+    /// The `model` of the agent file defining `agent_id`, if any.
+    fn definition_model(&self, agent_id: &str) -> Option<String> {
+        self.inner
+            .agents
+            .iter()
+            .find(|a| a.id == agent_id)
+            .and_then(|a| a.model.clone())
+    }
+
     async fn prepare(&self, params: &OpenParams) -> Result<Prepared, DriverError> {
-        let settings = NativeSettings::parse(&params.agent_settings).map_err(invalid)?;
+        let mut settings = NativeSettings::parse(&params.agent_settings).map_err(invalid)?;
+        if settings.model.is_none() {
+            settings.model = self.definition_model(&params.agent_id.0);
+        }
         for rules in [
             &settings.permissions,
             &settings.user_permissions,
@@ -278,7 +327,13 @@ impl Driver for NativeDriver {
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
         let models = self.inner.models().await.to_vec();
         let settings = NativeSettings::parse(&params.agent_settings);
-        let model = settings.as_ref().ok().and_then(|s| s.model.clone());
+        // An agent file's `model` reaches the server's default config, not
+        // the settings; the driver has the file's definition too.
+        let model = settings
+            .as_ref()
+            .ok()
+            .and_then(|s| s.model.clone())
+            .or_else(|| self.definition_model(&params.agent_id.0));
         let mut report = ProbeReport {
             installed: true,
             version: Some(env!("CARGO_PKG_VERSION").to_owned()),

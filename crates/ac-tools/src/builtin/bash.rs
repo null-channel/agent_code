@@ -102,6 +102,7 @@ impl Tool for BashTool {
             action: Action::Execute,
             resource: input.command.clone(),
             outside_workspace: false,
+            private_network: false,
             title: format!("Run `{}`", input.command),
         };
         if let Permission::Deny { reason } = cx.permit(ask).await {

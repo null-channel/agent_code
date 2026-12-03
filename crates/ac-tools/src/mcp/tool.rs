@@ -74,6 +74,7 @@ impl Tool for McpTool {
             action: Action::Mcp,
             resource: resource.clone(),
             outside_workspace: false,
+            private_network: false,
             title: format!("Call {}", self.name),
         };
         if let Permission::Deny { reason } = cx.permit(ask).await {

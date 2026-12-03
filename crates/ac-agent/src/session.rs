@@ -164,6 +164,7 @@ async fn run_turn(core: Arc<Core>, cancel: CancellationToken) {
         effort,
         system: core.system.clone(),
         agent_rules: core.settings.permissions.clone(),
+        inherited_rules: Vec::new(),
         mode_request: None,
         mcp_servers: None,
         subagents: core.subagents.clone(),

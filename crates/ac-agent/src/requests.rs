@@ -116,6 +116,20 @@ impl Loop {
     /// person when they say so.
     pub(crate) async fn permit(&self, ask: PermissionAsk, item_id: Option<&str>) -> Permission {
         let action = RuleAction::from(ask.action);
+        if action == RuleAction::Fetch && ask.private_network {
+            // Never asked: only a rule naming the host allows it.
+            let decision = self.rules().await.evaluate_private_fetch(&ask.resource);
+            return match decision.effect {
+                Effect::Allow => Permission::Allow,
+                _ => Permission::Deny {
+                    reason: Some(
+                        "the host is a loopback, link-local, private-network or cloud \
+                         metadata address; only a fetch rule naming this host allows it"
+                            .to_owned(),
+                    ),
+                },
+            };
+        }
         self.permit_action(action, &ask.resource, &ask.title, item_id)
             .await
     }
