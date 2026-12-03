@@ -9,7 +9,7 @@ local pickers = require("agentcode.pickers")
 local M = {}
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 M.EFFECT_TEXT = {
@@ -207,7 +207,13 @@ function M.complete(key)
   end
   local out = {}
   for _, c in ipairs(M.choices(session, key)) do
-    out[#out + 1] = tostring(c.value)
+    -- A value is typed back as an argument of :AgentCode: one with control
+    -- characters or spaces cannot be, and is not offered (the picker of
+    -- `:AgentCode model` without a value still lists it, visibly).
+    local v = tostring(c.value)
+    if not require("agentcode.text").has_control(v) and not v:find("%s") then
+      out[#out + 1] = v
+    end
   end
   return out
 end

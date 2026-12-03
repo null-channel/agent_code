@@ -92,11 +92,14 @@ function M.select(items, opts, on_choice)
   vim.ui.select(items, opts, on_choice)
 end
 
---- Text on one line: control characters (newlines included) become spaces.
+--- Text on one line: newlines show as ⏎ and other control characters as
+--- symbols (agentcode.text.one_line), so text from the server cannot fake
+--- a line of its own, such as another numbered choice.
 ---@param text any
+---@param max integer|nil
 ---@return string
-function M.one_line(text)
-  return (tostring(text):gsub("%c", " "))
+function M.one_line(text, max)
+  return require("agentcode.text").one_line(text, max)
 end
 
 --- The text an item shows.
@@ -114,7 +117,7 @@ end
 ---@param prompt string
 ---@param cb fun(yes: boolean)
 function M.confirm(prompt, cb)
-  vim.ui.select({ "Yes", "No" }, { prompt = M.one_line(prompt) }, function(choice)
+  M.select({ "Yes", "No" }, { prompt = prompt }, function(choice)
     cb(choice == "Yes")
   end)
 end

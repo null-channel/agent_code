@@ -70,7 +70,8 @@ local function agents_report(h, agents)
     if probe.message then
       parts[#parts + 1] = probe.message
     end
-    local text = table.concat(parts, " · ")
+    -- The server's words, on one line with control characters visible.
+    local text = require("agentcode.text").one_line(table.concat(parts, " · "))
     if a.availability == "available" then
       h.ok(text)
     elseif a.availability == "unknown" then
@@ -122,15 +123,20 @@ function M.check()
   end
   if info then
     local s = info.server or {}
+    local one_line = require("agentcode.text").one_line
     h.ok(
-      string.format(
-        "%s, version %s, protocol %s",
-        tostring(s.name),
-        tostring(s.version),
-        tostring(info.protocol)
+      one_line(
+        string.format(
+          "%s, version %s, protocol %s",
+          tostring(s.name),
+          tostring(s.version),
+          tostring(info.protocol)
+        )
       )
     )
-    h.info("config: " .. tostring(info.config_dir) .. "  data: " .. tostring(info.data_dir))
+    h.info(
+      one_line("config: " .. tostring(info.config_dir) .. "  data: " .. tostring(info.data_dir))
+    )
   end
   if err then
     h.warn("the agent list failed: " .. tostring(err.message))

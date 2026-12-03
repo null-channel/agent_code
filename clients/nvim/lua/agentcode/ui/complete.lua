@@ -13,6 +13,7 @@
 
 local client = require("agentcode.client")
 local config = require("agentcode.config")
+local text = require("agentcode.text")
 
 local api = vim.api
 local uv = vim.uv or vim.loop
@@ -57,11 +58,14 @@ function M.items(kind, prefix, cb)
     local out = {}
     if s and cfg.commands then
       for _, c in ipairs(s:capabilities().commands or {}) do
-        if c.name and c.name:sub(1, #prefix) == prefix then
+        -- A name with control characters (a newline) cannot be typed
+        -- back: it is not offered. The menu text is shown on one line.
+        local name = type(c.name) == "string" and c.name or nil
+        if name and not text.has_control(name) and name:sub(1, #prefix) == prefix then
           out[#out + 1] = {
-            word = "/" .. c.name,
-            abbr = "/" .. c.name,
-            menu = c.description,
+            word = "/" .. name,
+            abbr = "/" .. name,
+            menu = c.description and text.one_line(c.description, 80) or nil,
             kind = "command",
           }
         end
@@ -86,7 +90,9 @@ function M.items(kind, prefix, cb)
     end
     local out = {}
     for _, m in ipairs((result and result.matches) or {}) do
-      if type(m.path) == "string" then
+      -- A path with control characters (a newline in a file name) would
+      -- break the prompt's text and the mention: it is not offered.
+      if type(m.path) == "string" and not text.has_control(m.path) then
         out[#out + 1] = {
           word = "@" .. m.path,
           abbr = m.path,

@@ -12,7 +12,7 @@ M.current_id = nil ---@type string|nil
 M.listeners = {} ---@type fun(session: agentcode.Session)[] called when a session opens
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 ---@return agentcode.Session|nil

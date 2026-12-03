@@ -10,11 +10,12 @@ local config = require("agentcode.config")
 local events = require("agentcode.events")
 local patch = require("agentcode.patch")
 local reload = require("agentcode.reload")
+local safe = require("agentcode.text")
 
 local M = {}
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 -- The last changes seen per session: { turn = turn, files = FileDiff[] }.
@@ -197,19 +198,32 @@ end
 function M.qf_items(session, files)
   local items = {}
   for _, f in ipairs(files) do
-    local text = string.format("%s +%d -%d", f.change or "modified", f.added or 0, f.removed or 0)
+    local text = string.format(
+      "%s +%d -%d",
+      tostring(f.change or "modified"),
+      tonumber(f.added) or 0,
+      tonumber(f.removed) or 0
+    )
     if f.old_path then
-      text = text .. " (from " .. f.old_path .. ")"
+      text = text .. " (from " .. tostring(f.old_path) .. ")"
     end
     if f.binary then
       text = text .. " (binary)"
     end
+    local path = tostring(f.path)
+    if safe.has_control(path) then
+      -- The name stays exact, so the entry opens the right file (as data:
+      -- jumping to an entry never reads its name as a command); the text
+      -- says what the name holds.
+      text = text .. " (the name holds control characters: " .. safe.one_line(path) .. ")"
+    end
     items[#items + 1] = {
-      filename = M.abs(session, f.path),
+      filename = M.abs(session, path),
       lnum = f.change == "deleted" and 1 or patch.first_line(f.unified),
       col = 1,
-      text = text,
-      user_data = { agentcode = { session_id = session.id, path = f.path } },
+      text = safe.one_line(text),
+      -- No `pattern`: an entry jumps to its line number, never searches.
+      user_data = { agentcode = { session_id = session.id, path = path } },
     }
   end
   return items
@@ -221,12 +235,12 @@ end
 ---@param files table[]
 function M.set_quickfix(session, title, files)
   vim.fn.setqflist({}, " ", {
-    title = "agentcode: " .. title,
+    title = "agentcode: " .. safe.one_line(title),
     items = M.qf_items(session, files),
   })
   if config.get().review.open_quickfix then
-    vim.cmd("botright copen")
-    vim.cmd("wincmd p")
+    vim.cmd.copen({ mods = { split = "botright" } })
+    vim.cmd.wincmd("p")
   end
 end
 
@@ -330,7 +344,10 @@ function M.on_item_completed(session, item)
   end
   for path in pairs(seen) do
     local buf = reload.find_buffer(path)
-    if buf and not vim.bo[buf].modified then
+    if buf and not (vim.uv or vim.loop).fs_stat(path) then
+      -- Deleted: marked, never left silently stale.
+      reload.files_changed({ path })
+    elseif buf and not vim.bo[buf].modified then
       reload.reload_buffer(buf)
     end
   end

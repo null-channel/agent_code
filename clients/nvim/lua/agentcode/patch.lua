@@ -27,6 +27,35 @@ function M.lines(text)
   return out
 end
 
+local function no_cr(line)
+  if line:sub(-1) == "\r" then
+    return line:sub(1, -2)
+  end
+  return line
+end
+
+--- The lines of a file with CRLF line ends without their CRs, as a buffer
+--- in 'fileformat' dos holds them. Like Neovim's own detection, a file is
+--- CRLF only when every line ends in CR; otherwise the lines come back as
+--- they are.
+---@param lines string[]
+---@return string[]
+function M.strip_cr(lines)
+  if #lines == 0 then
+    return lines
+  end
+  for _, l in ipairs(lines) do
+    if l:sub(-1) ~= "\r" then
+      return lines
+    end
+  end
+  local out = {}
+  for i, l in ipairs(lines) do
+    out[i] = no_cr(l)
+  end
+  return out
+end
+
 --- The hunks of a unified diff for one file.
 ---@param unified string|nil
 ---@return agentcode.Hunk[]
@@ -90,6 +119,20 @@ end
 function M.reverse(new_lines, unified)
   local out = {}
   local pos = 1 -- next line of new_lines to copy
+  -- A file with CRLF line ends: the diff's lines end in CR, while the text
+  -- read the way Neovim reads a file (readfile(), a buffer in 'fileformat'
+  -- dos, strip_cr) has none. Lines then match without their CR, and the
+  -- older side comes back without CRs too.
+  local cr_free = true
+  for _, l in ipairs(new_lines) do
+    if l:sub(-1) == "\r" then
+      cr_free = false
+      break
+    end
+  end
+  local function same(a, b)
+    return a == b or (a ~= nil and b ~= nil and no_cr(a) == no_cr(b))
+  end
   for _, h in ipairs(M.hunks(unified)) do
     -- A hunk with no lines on the newer side starts after line new_start.
     local start = h.new_count == 0 and h.new_start + 1 or h.new_start
@@ -103,11 +146,13 @@ function M.reverse(new_lines, unified)
       out[#out + 1] = new_lines[i]
     end
     for i, l in ipairs(h.new) do
-      if new_lines[start + i - 1] ~= l then
+      if not same(new_lines[start + i - 1], l) then
         return nil, "the diff does not fit the file (line " .. (start + i - 1) .. ")"
       end
     end
-    vim.list_extend(out, h.old)
+    for _, l in ipairs(h.old) do
+      out[#out + 1] = cr_free and no_cr(l) or l
+    end
     pos = start + #h.new
   end
   for i = pos, #new_lines do

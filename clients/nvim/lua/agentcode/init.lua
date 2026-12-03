@@ -19,7 +19,7 @@ local M = {}
 M.config = config.values
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 local function ui()

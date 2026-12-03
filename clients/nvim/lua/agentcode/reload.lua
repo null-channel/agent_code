@@ -13,7 +13,7 @@ M.ns = api.nvim_create_namespace("agentcode.reload")
 local group = api.nvim_create_augroup("agentcode.reload", { clear = true })
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 local function norm(path)
@@ -74,22 +74,41 @@ end
 function M.reload_buffer(buf)
   local saved = vim.bo[buf].autoread
   vim.bo[buf].autoread = true
-  pcall(vim.cmd, "checktime " .. buf)
+  -- The buffer number as an argument, never a command line built from text.
+  pcall(vim.cmd.checktime, buf)
   vim.bo[buf].autoread = saved
 end
 
+local DELETED = "this file was deleted on disk; the buffer keeps its text"
+
+local function names_of(bufs)
+  local names = {}
+  for _, buf in ipairs(bufs) do
+    names[#names + 1] = vim.fn.fnamemodify(api.nvim_buf_get_name(buf), ":~:.")
+  end
+  return table.concat(names, ", ")
+end
+
 --- Brings the buffers of changed files up to date: reloads the unmodified
---- ones, marks the rest. Returns the buffers left unreloaded.
+--- ones, marks the rest. A buffer whose file no longer exists (deleted by
+--- the agent or by a revert) is never reloaded: it keeps its text and is
+--- marked, saved changes or not, so it does not sit there silently stale.
+--- Returns the buffers left unreloaded.
 ---@param paths string[] absolute paths
 ---@param why string|nil what changed them, for the mark ("the agent changed it")
 ---@return integer[]
 function M.files_changed(paths, why)
   why = why or "the agent changed this file on disk"
-  local conflicts = {}
+  local conflicts, deleted = {}, {}
   for _, path in ipairs(paths) do
     local buf = M.find_buffer(path)
     if buf then
-      if vim.bo[buf].modified then
+      if not (vim.uv or vim.loop).fs_stat(path) then
+        if vim.b[buf].agentcode_changed_on_disk ~= DELETED then
+          M.mark(buf, DELETED)
+          deleted[#deleted + 1] = buf
+        end
+      elseif vim.bo[buf].modified then
         M.mark(buf, why)
         conflicts[#conflicts + 1] = buf
       else
@@ -98,18 +117,24 @@ function M.files_changed(paths, why)
     end
   end
   if #conflicts > 0 then
-    local names = {}
-    for _, buf in ipairs(conflicts) do
-      names[#names + 1] = vim.fn.fnamemodify(api.nvim_buf_get_name(buf), ":~:.")
-    end
     notify(
-      table.concat(names, ", ")
+      names_of(conflicts)
         .. (#conflicts == 1 and " has" or " have")
         .. " unsaved changes and changed on disk; not reloaded. "
         .. ":AgentCode diff --disk compares the buffer with the file.",
       vim.log.levels.WARN
     )
   end
+  if #deleted > 0 then
+    notify(
+      names_of(deleted)
+        .. (#deleted == 1 and " was" or " were")
+        .. " deleted on disk; the buffer keeps its text"
+        .. " (:write puts the file back, :bdelete! drops it).",
+      vim.log.levels.WARN
+    )
+  end
+  vim.list_extend(conflicts, deleted)
   return conflicts
 end
 

@@ -8,6 +8,7 @@
 local client = require("agentcode.client")
 local config = require("agentcode.config")
 local format = require("agentcode.format")
+local text = require("agentcode.text")
 
 local api = vim.api
 
@@ -26,7 +27,7 @@ local GROUPS = {
 }
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 --- An RFC 3339 UTC time `days` days before now, or nil for "all".
@@ -114,7 +115,7 @@ local COLUMNS = { "Tokens in / out", "Cost", "Time", "Turns and tool calls", "Ch
 
 local function group_row(name, g)
   local f = format.usage(g.usage, g.turns)
-  return { name, f.tokens, f.cost, f.time, f.turns, f.changes, f.context }
+  return { text.one_line(name), f.tokens, f.cost, f.time, f.turns, f.changes, f.context }
 end
 
 local function turn_row(r)
@@ -122,7 +123,7 @@ local function turn_row(r)
   local when = tostring(r.started_at or ""):gsub("T", " "):gsub("%.%d+Z$", "Z")
   return {
     when,
-    r.model or format.DASH,
+    r.model and text.one_line(r.model) or format.DASH,
     f.tokens,
     f.cost,
     f.time,
@@ -138,6 +139,8 @@ local function ensure_buf()
   end
   local buf = api.nvim_create_buf(false, true)
   pcall(api.nvim_buf_set_name, buf, "agentcode://usage")
+  -- Labels are the server's text: no modeline in them may take effect.
+  vim.bo[buf].modeline = false
   vim.bo[buf].buftype = "nofile"
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
@@ -162,9 +165,10 @@ end
 local function set_lines(lines, rows)
   local buf = ensure_buf()
   -- Labels come from the server (session titles, model ids); a newline in
-  -- one cannot go into a buffer line. Rows are by line, so no splitting.
+  -- one cannot go into a buffer line. Rows are by line, so no splitting:
+  -- control characters show as visible symbols instead.
   for i, line in ipairs(lines) do
-    lines[i] = (tostring(line):gsub("\n", " "))
+    lines[i] = text.visible(line)
   end
   vim.bo[buf].modifiable = true
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -188,6 +192,7 @@ local function show()
       signcolumn = "no",
       list = false,
       spell = false,
+      conceallevel = 0,
     })
   else
     api.nvim_set_current_win(win)

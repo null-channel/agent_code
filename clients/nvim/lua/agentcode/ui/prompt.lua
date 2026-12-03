@@ -21,7 +21,7 @@ local function sessions()
 end
 
 local function notify(msg, level)
-  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+  require("agentcode.text").notify(msg, level)
 end
 
 local function set_text(lines)
@@ -259,7 +259,9 @@ function M.winbar()
   if #M.attachments > 0 and key then
     parts[#parts + 1] = "(" .. key .. " removes)"
   end
-  return (table.concat(parts, " · "):gsub("[%c]", " "):gsub("%%", "%%%%"))
+  -- The winbar reads this as a format string again (`%{%...%}`): one line,
+  -- control characters visible, every `%` doubled.
+  return require("agentcode.text").statusline_escape(table.concat(parts, " · "))
 end
 
 local function stop()
@@ -280,6 +282,7 @@ function M.get_buf()
   vim.bo[buf].buftype = "nofile"
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
+  vim.bo[buf].modeline = false
   vim.bo[buf].filetype = "markdown"
   local keys = config.get().keys
   local function map(modes, lhs, fn, desc)

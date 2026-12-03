@@ -230,7 +230,7 @@ t.test("render: a title with a newline does not stop the session view", function
   })
   local view = require("agentcode.ui.session").get(s)
   view:flush()
-  t.eq(api.nvim_buf_get_lines(view.buf, 0, 1, false), { "# two lines" })
+  t.eq(api.nvim_buf_get_lines(view.buf, 0, 1, false), { "# two⏎lines" })
   t.eq(#t.notified("redraw failed"), 0)
 
   local shown
@@ -246,7 +246,7 @@ t.test("render: a title with a newline does not stop the session view", function
     end,
   }, function() end)
   vim.ui.select = real
-  t.eq(shown, { prompt = "pick one", item = "a b" })
+  t.eq(shown, { prompt = "pick⏎one", item = "a⏎b" })
 end)
 
 -- ---------------------------------------------------------------------------
