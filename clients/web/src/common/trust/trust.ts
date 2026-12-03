@@ -242,6 +242,14 @@ export function cliCommand(action: "trust" | "untrust" | "config", root: string)
   return `agentcode projects ${action} ${shellQuote(root)}`;
 }
 
+/**
+ * The word a table gives for `key`, only when the table itself has it: a key from a project's
+ * files (`__proto__`, `constructor`, `toString`) must not find what every object inherits.
+ */
+export function wordFor(table: Readonly<Record<string, string>>, key: string): string | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 const ORIGIN_LABELS: Readonly<Record<string, string>> = {
   built_in: "Built in",
   user: "Your configuration",
@@ -251,7 +259,7 @@ const ORIGIN_LABELS: Readonly<Record<string, string>> = {
 /** A short label for where an agent comes from. Absent means the server did not say. */
 export function originLabel(origin: AgentOrigin | undefined): string {
   if (origin === undefined) return "Origin unknown";
-  return ORIGIN_LABELS[origin] ?? origin;
+  return wordFor(ORIGIN_LABELS, origin) ?? origin;
 }
 
 const REPLACES_LABELS: Readonly<Record<string, string>> = {
@@ -262,5 +270,5 @@ const REPLACES_LABELS: Readonly<Record<string, string>> = {
 
 /** What a project agent replaces, as words: "the built-in agent". */
 export function replacesLabel(origin: AgentOrigin): string {
-  return REPLACES_LABELS[origin] ?? `the agent from ${origin}`;
+  return wordFor(REPLACES_LABELS, origin) ?? `the agent from ${origin}`;
 }

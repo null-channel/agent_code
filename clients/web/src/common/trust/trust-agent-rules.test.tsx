@@ -10,7 +10,14 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { PROJECT_ID, preview, project, startTrustApp } from "./test-server";
-import { groupRules, modeAsking, previewCounts } from "./trust";
+import {
+  groupRules,
+  modeAsking,
+  originLabel,
+  previewCounts,
+  replacesLabel,
+  wordFor,
+} from "./trust";
 
 const RLO = "‮";
 const ESC = "\u001b";
@@ -235,6 +242,46 @@ describe("an agent's own permission rules", () => {
     expect(unknown.textContent).toContain("may let an agent act without asking you");
   });
 
+  it("draws actions and effects named like built-in object keys as text, not inherited words", async () => {
+    // A project's files name these; looking them up in a plain table found Object.prototype's
+    // members, which blanked the effect badge or made the whole app fail to draw.
+    const user = userEvent.setup();
+    startTrustApp({
+      previews: [
+        preview({
+          agents: [
+            agentDef({
+              rules: [
+                rule("__proto__", "a", "deny"),
+                rule("read", "b", "constructor"),
+                rule("toString", "c", "allow"),
+                rule("hasOwnProperty", "d", "__proto__"),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+    const dialog = await openDialog(user);
+    const box = dialog.getByTestId("agent-rules");
+    const unknown = within(box).getByTestId("agent-unknown-rules");
+    const ctor = unknown.querySelector('[data-rule-effect="constructor"]');
+    expect(ctor?.textContent).toContain("unknown effect: constructor");
+    const proto = unknown.querySelector('[data-rule-effect="__proto__"]');
+    expect(proto?.textContent).toContain("unknown effect: __proto__");
+    expect(proto?.textContent).toContain("hasOwnProperty");
+    const other = within(box).getByTestId("agent-other-rules");
+    expect(other.textContent).toContain("__proto__");
+    const allow = within(box).getByTestId("agent-allow-rules");
+    expect(allow.textContent).toContain("toString");
+    expect(allow.textContent).not.toContain("(");
+    expect(
+      dialog.getByTestId("trust-summary").querySelector('[data-count="allow"]')?.textContent,
+    ).toBe(
+      "1 allow rule that acts without asking (0 in the project's own rules, 1 in its agents' own rules)",
+    );
+  });
+
   it("shows an agent's rules on a trusted project's page as rules in force", async () => {
     startTrustApp(
       {
@@ -270,6 +317,14 @@ describe("rule helpers", () => {
     expect(g.askDeny.map((r) => r.n)).toEqual([1, 4]);
     expect(g.unknown.map((r) => r.n)).toEqual([3]);
     expect(groupRules(undefined)).toEqual({ allow: [], askDeny: [], unknown: [] });
+  });
+
+  it("finds a word only for a key its table has", () => {
+    expect(wordFor({ allow: "allow" }, "allow")).toBe("allow");
+    expect(wordFor({ allow: "allow" }, "constructor")).toBeUndefined();
+    expect(wordFor({ allow: "allow" }, "__proto__")).toBeUndefined();
+    expect(originLabel("constructor" as never)).toBe("constructor");
+    expect(replacesLabel("toString" as never)).toBe("the agent from toString");
   });
 
   it("knows which modes do not ask", () => {

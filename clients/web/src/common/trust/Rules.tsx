@@ -20,6 +20,7 @@ import {
   previewCounts,
   type RuleGroups,
   rulesByEffect,
+  wordFor,
 } from "./trust";
 
 const ACTION_WORDS: Readonly<Record<string, string>> = {
@@ -39,8 +40,8 @@ const EFFECT_WORDS: Readonly<Record<string, string>> = {
 
 function RuleEntry({ numbered }: { readonly numbered: NumberedRule }) {
   const { n, rule } = numbered;
-  const words = ACTION_WORDS[rule.action];
-  const effect = EFFECT_WORDS[rule.effect];
+  const words = wordFor(ACTION_WORDS, rule.action);
+  const effect = wordFor(EFFECT_WORDS, rule.effect);
   return (
     <li
       className="flex flex-col gap-0.5 rounded-md border border-line bg-surface p-2"
@@ -299,7 +300,7 @@ export function PreviewSummary({ preview }: { readonly preview: ProjectConfigRes
     { key: "mcp", text: plural(c.mcpServers, "MCP server"), warn: false },
     {
       key: "allow",
-      text: `${plural(c.allowRules, "allow rule")} that act without asking (${c.projectAllowRules} in the project's own rules, ${c.agentAllowRules} in its agents' own rules)`,
+      text: `${plural(c.allowRules, "allow rule")} that ${c.allowRules === 1 ? "acts" : "act"} without asking (${c.projectAllowRules} in the project's own rules, ${c.agentAllowRules} in its agents' own rules)`,
       warn: c.allowRules > 0,
     },
     {
