@@ -29,6 +29,45 @@ export function optionStyle(kind: string): Style {
   return KIND_STYLES[kind] ?? NEUTRAL;
 }
 
+/** What each option kind does, in a few plain words. */
+const KIND_DOES: Readonly<Record<string, string>> = {
+  allow_once: "allows this once",
+  allow_session: "allows for this session",
+  allow_always: "allows from now on",
+  deny: "denies this once",
+  deny_always: "denies from now on",
+};
+
+const ALLOW_WORDS = /\b(allow|allowed|accept|approve|yes|run|proceed|continue|ok|okay|trust)\b/i;
+const DENY_WORDS =
+  /\b(deny|denied|reject|refuse|decline|no|not|never|block|cancel|stop|don'?t|skip|abort)\b/i;
+const ALWAYS_WORDS = /\b(always|from now on|forever|permanent(ly)?|rule|don'?t ask|never ask)\b/i;
+const SESSION_WORDS = /\bsession\b/i;
+
+/**
+ * What an option does, said plainly, when its label does not say so itself; null when it
+ * does. The label is the agent's text and the kind is what the server acts on: a label
+ * "Deny" on an `allow_always` option, or "Allow once" on one that saves a rule, must not be
+ * all the person sees. Labels in other words than these (another language, an agent's own
+ * wording) get the plain words too, which costs nothing.
+ */
+export function optionDoes(option: PermissionOption): string | null {
+  const does = KIND_DOES[option.kind];
+  if (does === undefined) return `kind: ${option.kind}`;
+  const label = option.label;
+  const allows = option.kind.startsWith("allow");
+  const sayYes = ALLOW_WORDS.test(label);
+  const sayNo = DENY_WORDS.test(label);
+  const direction = allows ? sayYes && !sayNo : sayNo && !sayYes;
+  const always = ALWAYS_WORDS.test(label);
+  const session = SESSION_WORDS.test(label);
+  let scope: boolean;
+  if (option.kind.endsWith("_always")) scope = always;
+  else if (option.kind === "allow_session") scope = session && !always;
+  else scope = !always && !session;
+  return direction && scope ? null : does;
+}
+
 /** True for the option kinds that refuse. */
 export function isDenial(kind: string): boolean {
   return kind === "deny" || kind === "deny_always";
@@ -37,6 +76,7 @@ export function isDenial(kind: string): boolean {
 export function PermissionBody({
   prompt,
   item,
+  linked = true,
   disabled,
   note,
   onNote,
@@ -44,6 +84,8 @@ export function PermissionBody({
 }: {
   readonly prompt: PermissionPrompt;
   readonly item: AnyItem | undefined;
+  /** Whether the request names an item (`item_id`); `item` is that item when held. */
+  readonly linked?: boolean;
   readonly disabled: boolean;
   readonly note: string;
   readonly onNote: (note: string) => void;
@@ -79,7 +121,7 @@ export function PermissionBody({
           ) : null}
         </div>
       ) : null}
-      <ToolCallDetail item={item} promptTitle={prompt.title} />
+      <ToolCallDetail item={item} linked={linked} promptTitle={prompt.title} />
       <fieldset className="flex flex-wrap gap-2">
         <legend className="sr-only">Options</legend>
         {options.map((o) => {
@@ -96,6 +138,7 @@ export function PermissionBody({
               onClick={() => onChoose(o)}
             >
               <Revealed text={o.label} exact />
+              <OptionDoes option={o} />
             </Button>
           );
         })}
@@ -127,5 +170,16 @@ export function PermissionBody({
         )
       ) : null}
     </>
+  );
+}
+
+/** The plain words for what an option does, when its label does not say it (see `optionDoes`). */
+function OptionDoes({ option }: { readonly option: PermissionOption }) {
+  const does = optionDoes(option);
+  if (does === null) return null;
+  return (
+    <span className="text-xs font-normal" data-option-does="">
+      {` (${does})`}
+    </span>
   );
 }

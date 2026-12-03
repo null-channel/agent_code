@@ -20,7 +20,7 @@ import { type DiffLine, parseUnified } from "./parse";
 export const DIFF_LINE_LIMIT = 400;
 
 /** Lines added per step once the person asks for the whole diff. */
-export const DIFF_CHUNK = 1000;
+export const DIFF_CHUNK = 500;
 
 const CHANGE_LABELS: Readonly<Record<string, string>> = {
   added: "Added",
@@ -126,30 +126,38 @@ function chunkStarts(n: number): number[] {
 }
 
 /**
- * Lines `start` to `end` of a diff. Memoised: adding a chunk renders that chunk, not every
- * line shown before it.
+ * Lines `start` to `end` of a diff, as a table of their own. Memoised: adding a chunk renders
+ * that chunk, not every line shown before it. Each chunk is its own table because the browser
+ * lays out a table whole: adding rows to one table of a hundred thousand rows cost over a
+ * second per chunk in Chrome, a table per chunk costs the same for the last chunk as for the
+ * first. The number columns get one width for every chunk (`numberWidth`), so they line up.
  */
-const DiffRows = memo(function DiffRows({
+const DiffChunk = memo(function DiffChunk({
+  label,
   lines,
   start,
   end,
+  numberWidth,
   highlighted,
 }: {
+  readonly label: string;
   readonly lines: readonly DiffLine[];
   readonly start: number;
   readonly end: number;
+  readonly numberWidth: string;
   readonly highlighted: Map<number, ReactNode[]> | null;
 }) {
   const rows: ReactNode[] = [];
+  const width = { width: numberWidth, minWidth: numberWidth };
   for (let i = start; i < end; i++) {
     const l = lines[i];
     if (l === undefined) break;
     rows.push(
       <tr key={i} data-line={l.kind} className={ROW[l.kind]}>
-        <td className="w-10 border-r border-line px-1 text-right text-muted select-none">
+        <td style={width} className="border-r border-line px-1 text-right text-muted select-none">
           {l.old ?? ""}
         </td>
-        <td className="w-10 border-r border-line px-1 text-right text-muted select-none">
+        <td style={width} className="border-r border-line px-1 text-right text-muted select-none">
           {l.new ?? ""}
         </td>
         <td className="w-4 px-1 text-muted select-none">{SIGN[l.kind] ?? ""}</td>
@@ -157,8 +165,23 @@ const DiffRows = memo(function DiffRows({
       </tr>,
     );
   }
-  return <tbody>{rows}</tbody>;
+  return (
+    <table
+      aria-label={label}
+      className="w-full border-collapse font-mono text-[12px] leading-5"
+      data-diff-chunk={start}
+    >
+      <tbody>{rows}</tbody>
+    </table>
+  );
 });
+
+/** The width of the line number columns: the widest number of the diff, and padding. */
+function numberWidthOf(lines: readonly DiffLine[]): string {
+  let most = 0;
+  for (const l of lines) most = Math.max(most, l.old ?? 0, l.new ?? 0);
+  return `calc(${Math.max(3, String(most).length)}ch + 0.5rem + 1px)`;
+}
 
 function DiffTable({
   file,
@@ -184,22 +207,27 @@ function DiffTable({
   // Once the whole diff is asked for, it is highlighted once, whole: highlighting what is
   // shown would highlight every line again (and re-render every chunk) at each chunk.
   const highlighted = useHighlighted(all ? lines : shown, languageOf(file.path));
+  const numberWidth = useMemo(() => numberWidthOf(lines), [lines]);
   return (
-    <div className="overflow-x-auto rounded-md border border-line bg-surface">
-      <table
-        aria-label={`Diff of ${file.path}`}
-        className="w-full border-collapse font-mono text-[12px] leading-5"
-      >
-        {chunkStarts(shown.length).map((start) => (
-          <DiffRows
+    <div className="overflow-x-auto rounded-md border border-line bg-surface" data-diff-rows="">
+      {chunkStarts(shown.length).map((start) => {
+        const end = Math.min(shown.length, start + DIFF_CHUNK);
+        return (
+          <DiffChunk
             key={start}
+            label={
+              start === 0
+                ? `Diff of ${file.path}`
+                : `Diff of ${file.path}, lines ${formatCount(start + 1)} to ${formatCount(end)}`
+            }
             lines={lines}
             start={start}
-            end={Math.min(shown.length, start + DIFF_CHUNK)}
+            end={end}
+            numberWidth={numberWidth}
             highlighted={highlighted}
           />
-        ))}
-      </table>
+        );
+      })}
       {shown.length < lines.length ? (
         <div className="flex items-center gap-2 border-t border-line p-2 text-xs text-muted">
           <span role={growing ? "status" : undefined}>

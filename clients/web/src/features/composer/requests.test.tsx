@@ -155,8 +155,13 @@ describe("request cards", () => {
     );
     const user = userEvent.setup();
     const card = await screen.findByRole("region", { name: "Permission request" });
-    const later = within(card).getByRole("button", { name: "Ask me later" });
+    // A kind this version does not know is named on the button, as it is.
+    const later = within(card).getByRole("button", {
+      name: /^Ask me later ?\(kind: ask_me_later\)$/,
+    });
     expect(later.dataset.optionKind).toBe("ask_me_later");
+    // A label that says what its known kind does gets nothing more.
+    expect(within(card).getByRole("button", { name: "Allow for session" })).toBeTruthy();
     // No deny option: no note field.
     expect(within(card).queryByRole("button", { name: "Add a note for the agent" })).toBeNull();
     await user.click(later);

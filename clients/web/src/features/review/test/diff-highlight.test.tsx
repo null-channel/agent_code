@@ -42,12 +42,13 @@ it("highlights a huge diff once when it is shown in full", async () => {
   await waitFor(() => expect(calls.n).toBe(DIFF_LINE_LIMIT - 1));
   calls.n = 0;
   await userEvent.setup().click(screen.getByRole("button", { name: /Show the other/ }));
-  await waitFor(() => expect(table.querySelectorAll("tr").length).toBe(n + 1), {
+  const all = table.closest("[data-diff-rows]") as HTMLElement;
+  await waitFor(() => expect(all.querySelectorAll("tr").length).toBe(n + 1), {
     timeout: 10_000,
   });
   // The last row is highlighted too, and every line was highlighted once, not per chunk.
   await waitFor(() =>
-    expect(table.querySelector("tr:last-child span[class^='hljs']")).not.toBeNull(),
+    expect(all.querySelector("table:last-child tr:last-child span[class^='hljs']")).not.toBeNull(),
   );
   expect(calls.n).toBe(n);
 });

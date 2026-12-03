@@ -125,6 +125,47 @@ const DIFF_LINE: Readonly<Record<string, string>> = {
  * there are and how many hidden characters were marked. A long block scrolls; the heading
  * says so.
  */
+/** Runs of at least this many blank lines are shown as one row saying how many. */
+export const BLANK_LINE_RUN = 3;
+
+/** A line that draws as nothing: empty, or only spaces, tabs and other blank characters. */
+const BLANK_LINE = /^[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*$/;
+
+/** One row of an `ExactText`: a line, or a run of blank lines; `n` is its first line's number. */
+export type ExactRow =
+  | { readonly n: number; readonly line: string }
+  | { readonly n: number; readonly blank: number };
+
+/**
+ * The rows `lines` are shown as: each line, except that `BLANK_LINE_RUN` or more blank lines
+ * in a row become one row saying how many. Thousands of empty lines would otherwise push
+ * what follows them out of sight, as a long run of spaces does on one line.
+ */
+export function exactRows(lines: readonly string[]): ExactRow[] {
+  const rows: ExactRow[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    let j = i;
+    while (j < lines.length && BLANK_LINE.test(lines[j] ?? "")) j++;
+    if (j - i >= BLANK_LINE_RUN && j > i) {
+      rows.push({ n: i + 1, blank: j - i });
+      i = j;
+    } else {
+      rows.push({ n: i + 1, line: lines[i] ?? "" });
+      i++;
+    }
+  }
+  return rows;
+}
+
+function blankMark(row: { readonly n: number; readonly blank: number }): HiddenMark {
+  return {
+    raw: "",
+    label: `${row.blank} blank lines`,
+    title: `Lines ${row.n} to ${row.n + row.blank - 1} are empty or hold only blank characters`,
+  };
+}
+
 export function ExactText({
   text,
   label,
@@ -133,8 +174,10 @@ export function ExactText({
   className,
 }: ExactTextProps) {
   const lines = useMemo(() => text.split("\n"), [text]);
+  const rows = useMemo(() => exactRows(lines), [lines]);
   const hidden = useMemo(() => countHidden(text), [text]);
-  const many = lines.length > ROW_LIMIT;
+  const folded = rows.reduce((n, r) => n + ("blank" in r ? r.blank : 0), 0);
+  const many = rows.length > ROW_LIMIT;
   const box = useRef<HTMLElement>(null);
   // Long wrapped lines can need scrolling too, with few line breaks.
   const overflows = useOverflows(box, text);
@@ -146,7 +189,7 @@ export function ExactText({
     <div className={cx("flex flex-col gap-1", className)} data-exact-text="">
       <p className="flex flex-wrap gap-x-2 text-xs text-muted" data-exact-facts="">
         <span>{facts.join(", ")}</span>
-        {lines.length > 12 || overflows ? (
+        {rows.length > 12 || overflows ? (
           <span className="font-medium" data-scroll-hint="">
             (scroll the box to see all of it)
           </span>
@@ -156,6 +199,11 @@ export function ExactText({
             {hidden === 1
               ? "1 hidden or control character, marked"
               : `${hidden} hidden or control characters, marked`}
+          </span>
+        ) : null}
+        {folded > 0 ? (
+          <span className="font-medium text-warn" data-blank-lines={folded}>
+            {folded} blank lines shown as markers
           </span>
         ) : null}
       </p>
@@ -173,24 +221,40 @@ export function ExactText({
         {text === "" ? (
           <p className="px-2 py-1 text-muted italic">(empty)</p>
         ) : many ? (
-          <pre className={cx("p-2 break-all whitespace-pre-wrap", OVERRIDE)}>{piecesOf(text)}</pre>
+          <pre className={cx("p-2 break-all whitespace-pre-wrap", OVERRIDE)}>
+            {rows.map((r) => (
+              <Fragment key={r.n}>
+                {"blank" in r ? <Mark mark={blankMark(r)} /> : piecesOf(r.line)}
+                {"\n"}
+              </Fragment>
+            ))}
+          </pre>
         ) : (
           <ol className="py-1" data-line-count={lines.length}>
-            {lines.map((line, i) => (
+            {rows.map((r) => (
               <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: lines are identified by their place.
-                key={i}
-                className={cx("flex", diff === true ? DIFF_LINE[line[0] ?? ""] : undefined)}
-                data-line={i + 1}
+                key={r.n}
+                className={cx(
+                  "flex",
+                  diff === true && "line" in r ? DIFF_LINE[r.line[0] ?? ""] : undefined,
+                )}
+                data-line={r.n}
+                data-blank-run={"blank" in r ? r.blank : undefined}
               >
                 <span
                   aria-hidden="true"
                   className="w-8 shrink-0 pr-2 text-right text-muted select-none"
                 >
-                  {i + 1}
+                  {r.n}
                 </span>
                 <span className={cx("min-w-0 flex-1 pr-2 break-all whitespace-pre-wrap", OVERRIDE)}>
-                  {line === "" ? " " : piecesOf(line)}
+                  {"blank" in r ? (
+                    <Mark mark={blankMark(r)} />
+                  ) : r.line === "" ? (
+                    " "
+                  ) : (
+                    piecesOf(r.line)
+                  )}
                 </span>
               </li>
             ))}

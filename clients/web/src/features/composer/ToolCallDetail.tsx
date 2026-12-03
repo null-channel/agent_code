@@ -65,11 +65,21 @@ export function asciiHost(value: string): string | null {
 /** The tool call a request is about, in full. */
 export function ToolCallDetail({
   item,
+  linked = true,
   promptTitle,
 }: {
   readonly item: AnyItem | undefined;
+  /** Whether the request names an item at all. */
+  readonly linked?: boolean;
   readonly promptTitle: string;
 }) {
+  if (item === undefined && !linked) {
+    return (
+      <p className="text-xs text-warn" data-testid="request-tool-missing">
+        This request names no tool call, so only the request's own text above says what it is for.
+      </p>
+    );
+  }
   if (item === undefined) {
     return (
       <p className="text-xs text-warn" data-testid="request-tool-missing">

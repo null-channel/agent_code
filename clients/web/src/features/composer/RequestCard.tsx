@@ -91,6 +91,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
       <PermissionBody
         prompt={request.permission}
         item={item}
+        linked={request.item_id !== undefined}
         disabled={disabled}
         note={note}
         onNote={setNote}

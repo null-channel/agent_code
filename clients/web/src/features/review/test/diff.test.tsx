@@ -128,7 +128,8 @@ describe("DiffView", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(DIFF_LINE_LIMIT);
     expect(screen.getByText(/Showing 400 of 551 lines/)).toBeTruthy();
     await userEvent.setup().click(screen.getByRole("button", { name: "Show the other 151 lines" }));
-    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(n + 1));
+    const all = table.closest("[data-diff-rows]") as HTMLElement;
+    await waitFor(() => expect(within(all).getAllByRole("row")).toHaveLength(n + 1));
   });
 
   it("shows a huge diff in full a chunk at a time, never all in one step", async () => {
@@ -144,13 +145,14 @@ describe("DiffView", () => {
     };
     render(<DiffView file={big} />);
     const table = screen.getByRole("table", { name: "Diff of huge.txt" });
-    const rows = () => table.querySelectorAll("tr").length;
+    const all = table.closest("[data-diff-rows]") as HTMLElement;
+    const rows = () => all.querySelectorAll("tr").length;
     // Count each step the list grows by.
     const steps: number[] = [];
     const observer = new MutationObserver(() => {
       if (steps.at(-1) !== rows()) steps.push(rows());
     });
-    observer.observe(table, { childList: true, subtree: true });
+    observer.observe(all, { childList: true, subtree: true });
     await userEvent.setup().click(screen.getByRole("button", { name: /Show the other/ }));
     await waitFor(() => expect(rows()).toBe(n + 1), { timeout: 10_000 });
     observer.disconnect();
@@ -158,6 +160,17 @@ describe("DiffView", () => {
       expect((steps[i] ?? 0) - (steps[i - 1] ?? 0)).toBeLessThanOrEqual(DIFF_CHUNK);
     }
     expect(steps.length).toBeGreaterThan(4);
+    // A table per chunk, so that adding one never lays out the rows before it again; the
+    // line numbers of every chunk get one width, so they line up.
+    const tables = all.querySelectorAll("table");
+    expect(tables).toHaveLength(6);
+    const from = (5 * DIFF_CHUNK + 1).toLocaleString("en-US");
+    const to = (n + 1).toLocaleString("en-US");
+    expect(tables[5]?.getAttribute("aria-label")).toBe(`Diff of huge.txt, lines ${from} to ${to}`);
+    const widths = new Set(
+      [...all.querySelectorAll("tr > td:first-child")].map((td) => (td as HTMLElement).style.width),
+    );
+    expect(widths.size).toBe(1);
   });
 
   it("renders the diff the recorded tool_diff scenario carries", () => {
