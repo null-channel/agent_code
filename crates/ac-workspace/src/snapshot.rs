@@ -37,6 +37,12 @@
 //! (`update-index --index-info` with the same mode and id), and `add -A`
 //! hashes its content as it is on disk. A repository with no filter drivers
 //! pays nothing for this.
+//!
+//! A populated submodule is a repository of its own, with its own
+//! configuration and attributes that the overrides of `harden.rs` do not
+//! cover. `add -A` would run `git status` inside each submodule whose
+//! recorded commit is unchanged, to see whether it is dirty; `gitlink.rs`
+//! keeps it from doing so.
 
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
@@ -112,7 +118,7 @@ impl<'a> Repo<'a> {
         Ok(value.as_deref() == Some("true"))
     }
 
-    fn snapshot_cmd(&self, index: &Path) -> Git<'a> {
+    pub(crate) fn snapshot_cmd(&self, index: &Path) -> Git<'a> {
         self.top_cmd().index(index).args([
             "-c",
             "core.splitIndex=false",
@@ -169,7 +175,11 @@ impl<'a> Repo<'a> {
                 base().args(["read-tree", &head]).output()?;
             }
         }
+        // Keeps `add -A` from running `git status` inside submodules; see
+        // `gitlink.rs`.
+        let masked = self.mask_gitlinks(index)?;
         base().args(["add", "-A", "--", ":/"]).output()?;
+        self.unmask_gitlinks(index, &masked)?;
         if !kept.is_empty() {
             self.check_kept(index, &kept)?;
         }
@@ -210,7 +220,7 @@ impl<'a> Repo<'a> {
             .as_chunks::<3>()
             .0
             .iter()
-            .filter(|[_, _, value]| drivers.iter().any(|d| d.as_bytes() == *value))
+            .filter(|[_, _, value]| drivers.iter().any(|d| d.as_slice() == *value))
             .map(|[path, _, _]| *path)
             .collect();
         let mut info = Vec::new();
@@ -244,14 +254,14 @@ impl<'a> Repo<'a> {
 
 /// One record of `ls-files -s -v -z`: `<tag> <mode> <id> <stage>\t<path>`.
 pub(crate) struct IndexEntry<'b> {
-    tag: u8,
-    mode: &'b str,
-    oid: &'b str,
-    stage: &'b str,
-    path: &'b [u8],
+    pub(crate) tag: u8,
+    pub(crate) mode: &'b str,
+    pub(crate) oid: &'b str,
+    pub(crate) stage: &'b str,
+    pub(crate) path: &'b [u8],
 }
 
-fn parse_listing(listing: &[u8]) -> Vec<IndexEntry<'_>> {
+pub(crate) fn parse_listing(listing: &[u8]) -> Vec<IndexEntry<'_>> {
     let mut entries = Vec::new();
     for rec in listing.split(|b| *b == 0) {
         let Some(tab) = rec.iter().position(|b| *b == b'\t') else {

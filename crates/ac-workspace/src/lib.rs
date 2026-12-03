@@ -71,6 +71,7 @@ mod diff;
 mod error;
 mod fs;
 mod git;
+mod gitlink;
 mod harden;
 mod repo;
 mod revert;

@@ -31,23 +31,19 @@ impl Repo<'_> {
             .collect())
     }
 
-    /// The full commit id `id` names, when it is a hexadecimal commit id or
-    /// an unambiguous prefix of one.
-    fn full_commit(&self, id: &str) -> Result<Option<String>> {
+    /// The commit among `held` that `id` names: a hexadecimal commit id or
+    /// a prefix of exactly one of them. Matched here rather than by git,
+    /// which would read a short run of hex digits as a ref name first when
+    /// a branch or tag of that name exists.
+    fn full_commit(id: &str, held: &BTreeMap<String, String>) -> Option<String> {
         let hex = !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit());
         if !hex {
-            return Ok(None);
+            return None;
         }
-        Ok(self
-            .top_cmd()
-            .args([
-                "rev-parse",
-                "--verify",
-                "-q",
-                "--end-of-options",
-                &format!("{id}^{{commit}}"),
-            ])
-            .probe()?)
+        let id = id.to_ascii_lowercase();
+        let mut found = held.keys().filter(|c| c.starts_with(&id));
+        let first = found.next()?;
+        found.next().is_none().then(|| first.clone())
     }
 
     /// Makes the checkpoints `ids` of session `from` belong to session `to`
@@ -68,9 +64,7 @@ impl Repo<'_> {
         let held = self.held_commits(from)?;
         let mut commits = BTreeSet::new();
         for id in ids {
-            let full = self
-                .full_commit(id)?
-                .filter(|c| held.contains_key(c))
+            let full = Self::full_commit(id, &held)
                 .ok_or_else(|| WorkspaceError::CheckpointNotFound { point: id.clone() })?;
             commits.insert(full);
         }

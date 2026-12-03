@@ -119,6 +119,36 @@ async fn a_checkpoint_id_is_never_read_as_a_ref_name() {
     }
 }
 
+/// A short id given to `share_checkpoints` names the held checkpoint it
+/// abbreviates, even when a branch of that name points at another one.
+#[tokio::test]
+async fn a_shared_checkpoint_id_is_never_read_as_a_ref_name() {
+    let r = TestRepo::new();
+    let ws = r.ws().await;
+    let (s, t) = (session(), turn());
+    let a = ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+    r.write("README.md", "changed\n");
+    let b = ws.checkpoint(&s, &t, Side::After).await.unwrap();
+    assert_ne!(a.id, b.id);
+    let short = &a.id[..12];
+    r.git(&["branch", short, &b.id]);
+    let fork = session();
+    let shared = ws
+        .share_checkpoints(&s, &fork, vec![short.to_owned()])
+        .await
+        .unwrap();
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].id, a.id);
+    for bad in ["HEAD", "main", "-1", "@", ""] {
+        assert!(
+            ws.share_checkpoints(&s, &fork, vec![bad.to_owned()])
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
+}
+
 fn request(name: &str, branch: Option<&str>, base: Option<&str>) -> WorktreeRequest {
     WorktreeRequest {
         name: name.to_owned(),

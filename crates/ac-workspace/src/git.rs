@@ -116,7 +116,7 @@ impl<'a> Git<'a> {
     }
 
     /// The filter drivers the configuration seen from `dir` defines.
-    pub(crate) fn filter_drivers(config: &GitConfig, dir: &Path) -> Result<Vec<String>, GitError> {
+    pub(crate) fn filter_drivers(config: &GitConfig, dir: &Path) -> Result<Vec<Vec<u8>>, GitError> {
         let mut list = Git::new(config, dir).args(harden::LIST_FILTERS);
         list.filters = Filters::Skip;
         let (ok, out, status, stderr) = list.run_raw()?;
@@ -202,7 +202,11 @@ impl<'a> Git<'a> {
         }
         // After the caller's environment, so these always apply.
         if !matches!(self.filters, Filters::Skip) {
-            for (k, v) in harden::filter_overrides(&drivers) {
+            let overrides = harden::filter_overrides(&drivers).ok_or_else(|| GitError::Parse {
+                command: self.describe(),
+                detail: "a filter driver's name cannot be passed to git unchanged".to_owned(),
+            })?;
+            for (k, v) in overrides {
                 cmd.env(k, v);
             }
         }

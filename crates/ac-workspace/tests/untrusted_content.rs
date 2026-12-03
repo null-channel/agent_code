@@ -94,3 +94,74 @@ async fn filtered_files_are_checkpointed_as_they_are_on_disk() {
     ws.revert_to_turn(&s, &t, None).await.unwrap();
     assert_eq!(r.read("f.up"), b"lower case on disk\n");
 }
+
+/// Driver names are bytes: one that is not UTF-8, or that holds
+/// characters `-c` would misread, is overridden all the same.
+#[tokio::test]
+async fn odd_filter_driver_names_are_overridden() {
+    use std::io::Write;
+    let r = TestRepo::new();
+    let marker = r.home.join("marker");
+    let mark = r.home.join("bin/mark-cat");
+    script(
+        &mark,
+        &format!("echo \"$1\" >> '{}'\nexec cat", marker.display()),
+    );
+    let names: [&[u8]; 5] = [b"\xff\xfe", b"caf\xc3\xa9", b"x y", b"a=b", b"Q\\\"q"];
+    let mut attrs = Vec::new();
+    {
+        let mut cfg = std::fs::File::options()
+            .append(true)
+            .open(r.root.join(".git/config"))
+            .unwrap();
+        for (i, n) in names.iter().enumerate() {
+            cfg.write_all(b"[filter \"").unwrap();
+            // A quote or backslash in a subsection is written escaped.
+            for b in *n {
+                if *b == b'"' || *b == b'\\' {
+                    cfg.write_all(b"\\").unwrap();
+                }
+                cfg.write_all(&[*b]).unwrap();
+            }
+            writeln!(
+                cfg,
+                "\"]\n\tclean = {m} clean{i}\n\tsmudge = {m} smudge{i}\n\tprocess = {m} process{i}",
+                m = mark.display()
+            )
+            .unwrap();
+            let attr_name: Vec<u8> = n
+                .iter()
+                .map(|b| if *b == b' ' { b'_' } else { *b })
+                .collect();
+            if attr_name.as_slice() != *n {
+                continue;
+            }
+            attrs.extend_from_slice(format!("f{i} filter=").as_bytes());
+            attrs.extend_from_slice(n);
+            attrs.push(b'\n');
+            r.write(&format!("f{i}"), format!("file {i}\n"));
+        }
+    }
+    std::fs::write(r.root.join(".git/info/attributes"), &attrs).unwrap();
+    let ws = r.ws().await;
+    let (s, t) = (session(), turn());
+    ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+    for i in 0..names.len() {
+        if r.exists(&format!("f{i}")) {
+            r.write(&format!("f{i}"), format!("edited {i}\n"));
+        }
+    }
+    ws.checkpoint(&s, &t, Side::After).await.unwrap();
+    ws.diff(&s, Point::Start, Point::Now, None).await.unwrap();
+    ws.revert_to_turn(&s, &t, None).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&marker).unwrap_or_default(), "");
+    // Control: plain git runs them.
+    r.write("f0", "control\n");
+    plain_git(&r, &r.root, &["add", "-A"]);
+    assert!(
+        std::fs::read_to_string(&marker)
+            .unwrap_or_default()
+            .contains("process0"),
+        "control"
+    );
+}

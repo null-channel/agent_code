@@ -20,12 +20,12 @@
 //! | Hooks in `.git/hooks` or `core.hooksPath` (`post-checkout` from `worktree add`, `reference-transaction` from `update-ref` and `branch -D`, `post-index-change` from any index write, ...) | `core.hooksPath=/dev/null` |
 //! | Hooks named in configuration (`hook.<name>.command` with `hook.<name>.event`) | `hook.<event>.enabled=false` for every event git documents ([`HOOK_EVENTS`]) |
 //! | The file-system monitor (`core.fsmonitor` set to a program) | `core.fsmonitor=false` |
-//! | Clean, smudge and long-running process filters (`filter.<driver>.clean`, `.smudge`, `.process`) named by a `filter` attribute | Every driver the configuration defines is listed before each command and given empty `clean`, `smudge` and `process` and `required=false` ([`filter_overrides`]); an empty command is never run |
+//! | Clean, smudge and long-running process filters (`filter.<driver>.clean`, `.smudge`, `.process`) named by a `filter` attribute | Every driver the configuration defines is listed before each command and given empty `clean`, `smudge` and `process` and `required=false` ([`filter_overrides`]), its name passed byte for byte (a name that is not UTF-8 included); an empty command is never run |
 //! | External diff (`diff.external`, `diff.<driver>.command`) and text conversion (`diff.<driver>.textconv`) | Only `diff-tree` diffs, which uses neither unless asked; it is also given `--no-ext-diff --no-textconv`, and `diff.external` is emptied |
 //! | Merge drivers (`merge.<driver>.driver`) | No command of this crate merges file contents (`read-tree -m` with two trees only moves whole files) |
 //! | ssh (`core.sshCommand`, `ssh.variant`), proxies (`core.gitProxy`), remote helpers (`remote.<name>.vcs`, `<helper>::` URLs, `ext::`), credential helpers | No command of this crate talks to a remote. A lazy fetch from a promisor remote in a partial clone could; `GIT_NO_LAZY_FETCH=1` turns it off, and an empty `GIT_ALLOW_PROTOCOL` refuses every transport, overriding any `protocol.*.allow`. `credential.helper` is emptied |
 //! | askpass (`core.askPass`, `SSH_ASKPASS`), editor (`core.editor`, `sequence.editor`), pager (`core.pager`, `pager.<cmd>`) | `GIT_ASKPASS` set and empty, `GIT_EDITOR` and `GIT_SEQUENCE_EDITOR` `:` (which git never runs), `GIT_PAGER=cat` and standard output never a terminal |
-//! | Submodules (`submodule.recurse`, recursion into a submodule's own repository and its own configuration) | `submodule.recurse=false`; `status` is given `--ignore-submodules=dirty` so it does not run inside them |
+//! | Submodules (`submodule.recurse`, recursion into a submodule's own repository and its own configuration) | `submodule.recurse=false`; `status` is given `--ignore-submodules=dirty` so it does not run inside them; `add -A`, which has no such option, gets placeholder ids for populated submodules so it never runs `git status` in one (`gitlink.rs`). A submodule's own configuration is not covered by the filter overrides, so no command may run git inside one |
 //! | Automatic maintenance (`gc.auto`, `maintenance.auto`, which can run `pre-auto-gc` and `gc.recentObjectsHook`) | `gc.auto=0`, `maintenance.auto=false` |
 //! | Signing (`gpg.program`, `gpg.ssh.defaultKeyCommand`) | `commit-tree --no-gpg-sign` and `commit.gpgSign=false` |
 //! | Aliases | Never used: git does not let an alias replace a built-in command, and only built-in commands are run |
@@ -145,28 +145,45 @@ pub(crate) const LIST_FILTERS: &[&str] =
 
 /// The driver names in the output of [`LIST_FILTERS`]: the subsection of
 /// every `filter.<driver>.<key>`, in order, without repeats. A driver name
-/// may hold dots, so the key is split off at the last one.
-pub(crate) fn parse_filter_drivers(out: &[u8]) -> Vec<String> {
-    let mut drivers: Vec<String> = Vec::new();
-    for name in out.split(|b| *b == 0 || *b == b'\n') {
-        let name = String::from_utf8_lossy(name);
-        let Some(rest) = name.strip_prefix("filter.") else {
+/// may hold dots, so the key is split off at the last one. Names are kept
+/// as bytes: a configuration file may name a driver with bytes that are not
+/// UTF-8, and a name changed in any way would not override it.
+pub(crate) fn parse_filter_drivers(out: &[u8]) -> Vec<Vec<u8>> {
+    let mut drivers: Vec<Vec<u8>> = Vec::new();
+    for name in out.split(|b| *b == 0) {
+        let Some(rest) = name.strip_prefix(b"filter.") else {
             continue;
         };
-        let Some((driver, _key)) = rest.rsplit_once('.') else {
+        let Some(dot) = rest.iter().rposition(|b| *b == b'.') else {
             continue;
         };
+        let driver = &rest[..dot];
         if !drivers.iter().any(|d| d == driver) {
-            drivers.push(driver.to_owned());
+            drivers.push(driver.to_vec());
         }
     }
     drivers
 }
 
+/// `bytes` as an environment value; `None` where the platform cannot carry
+/// them unchanged (bytes that are not UTF-8 outside Unix).
+fn os_bytes(bytes: Vec<u8>) -> Option<OsString> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        Some(OsString::from_vec(bytes))
+    }
+    #[cfg(not(unix))]
+    {
+        String::from_utf8(bytes).ok().map(OsString::from)
+    }
+}
+
 /// The `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`
 /// variables that empty every listed driver. The environment form is used
-/// because a driver name may contain `=`, which `-c` would misread.
-pub(crate) fn filter_overrides(drivers: &[String]) -> Vec<(OsString, OsString)> {
+/// because a driver name may contain `=`, which `-c` would misread. `None`
+/// when a name cannot be passed unchanged; the command must then not run.
+pub(crate) fn filter_overrides(drivers: &[Vec<u8>]) -> Option<Vec<(OsString, OsString)>> {
     let mut pairs = Vec::new();
     for d in drivers {
         for (key, value) in [
@@ -175,7 +192,11 @@ pub(crate) fn filter_overrides(drivers: &[String]) -> Vec<(OsString, OsString)> 
             ("process", ""),
             ("required", "false"),
         ] {
-            pairs.push((format!("filter.{d}.{key}"), value));
+            let mut name = b"filter.".to_vec();
+            name.extend_from_slice(d);
+            name.push(b'.');
+            name.extend_from_slice(key.as_bytes());
+            pairs.push((os_bytes(name)?, value));
         }
     }
     let mut env = vec![(
@@ -183,10 +204,10 @@ pub(crate) fn filter_overrides(drivers: &[String]) -> Vec<(OsString, OsString)> 
         OsString::from(pairs.len().to_string()),
     )];
     for (i, (k, v)) in pairs.into_iter().enumerate() {
-        env.push((format!("GIT_CONFIG_KEY_{i}").into(), k.into()));
+        env.push((format!("GIT_CONFIG_KEY_{i}").into(), k));
         env.push((format!("GIT_CONFIG_VALUE_{i}").into(), v.into()));
     }
-    env
+    Some(env)
 }
 
 #[cfg(test)]
@@ -195,13 +216,16 @@ mod tests {
 
     #[test]
     fn drivers_are_parsed_with_dots_and_equals() {
-        let out = b"filter.lfs.clean\0filter.lfs.smudge\0filter.a.b=c.process\0filter.nokey\0";
-        assert_eq!(parse_filter_drivers(out), vec!["lfs", "a.b=c"]);
+        let out = b"filter.lfs.clean\0filter.lfs.smudge\0filter.a.b=c.process\0filter.nokey\0filter.\xff.clean\0";
+        assert_eq!(
+            parse_filter_drivers(out),
+            vec![b"lfs".to_vec(), b"a.b=c".to_vec(), b"\xff".to_vec()]
+        );
     }
 
     #[test]
     fn overrides_cover_each_key() {
-        let env = filter_overrides(&["x".to_owned()]);
+        let env = filter_overrides(&[b"x".to_vec()]).unwrap();
         assert_eq!(env[0], ("GIT_CONFIG_COUNT".into(), "4".into()));
         assert_eq!(env.len(), 9);
         assert!(env.contains(&("GIT_CONFIG_KEY_2".into(), "filter.x.process".into())));
