@@ -28,6 +28,8 @@ export class RpcError extends Error {
 export interface HarnessOptions {
   /** Send `driver/initialize` first. Default true. */
   initialize?: boolean;
+  /** How long shutdown waits for calls in flight, in ms (see `ServeOptions`). */
+  settleMs?: number;
   /** Where the driver's diagnostics go. Default: collected in `logs`. */
   log?: Logger;
 }
@@ -56,7 +58,8 @@ export class DriverHarness {
     const pair = channelPair();
     this.host = pair.host;
     const log = options.log ?? ((m: string) => this.logs.push(m));
-    this.served = serveDriver(driver, pair.driver, { log });
+    const serve = options.settleMs === undefined ? { log } : { log, settleMs: options.settleMs };
+    this.served = serveDriver(driver, pair.driver, serve);
     void this.read();
   }
 

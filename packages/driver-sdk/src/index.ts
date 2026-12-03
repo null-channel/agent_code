@@ -12,7 +12,12 @@ export {
   MemoryChannel,
   streamChannel,
 } from "./channel.js";
-export { type CompleteTurnOptions, type EventSink, SessionEmitter } from "./emitter.js";
+export {
+  type CompleteTurnOptions,
+  type EventSink,
+  MAX_EVENT_PAYLOAD_BYTES,
+  SessionEmitter,
+} from "./emitter.js";
 export {
   crashed,
   DriverError,
@@ -23,6 +28,7 @@ export {
   unsupported,
 } from "./errors.js";
 export { createEchoDriver } from "./example/echo.js";
+export { type FittedText, fitJson, jsonBytes, omittedMarker, shortenText } from "./fit.js";
 export { DriverHarness, type HarnessOptions, RpcError } from "./harness.js";
 export { applyDelta, applyDriverPatch, deltaFits, isFinalStatus } from "./items.js";
 export {

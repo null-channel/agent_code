@@ -23,6 +23,8 @@ import type { Driver, DriverSessionHandler, Logger } from "./types.js";
 export interface ServeOptions {
   /** Diagnostics. Default: one line on stderr. */
   log?: Logger;
+  /** How long shutdown and end of input wait for calls in flight, in ms. Default 5000. */
+  settleMs?: number;
 }
 
 interface SessionEntry {
@@ -62,7 +64,12 @@ export async function serveDriver(
   channel: LineChannel,
   options: ServeOptions = {},
 ): Promise<void> {
-  const server = new DriverServer(driver, channel, options.log ?? defaultLog);
+  const server = new DriverServer(
+    driver,
+    channel,
+    options.log ?? defaultLog,
+    options.settleMs ?? SETTLE_MS,
+  );
   await server.run();
 }
 
@@ -73,6 +80,10 @@ function defaultLog(message: string): void {
 class DriverServer {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly opening = new Set<string>();
+  /** `session/open` calls in progress: closing waits for them and closes what they opened. */
+  private readonly openingCalls = new Set<Promise<unknown>>();
+  /** Set once every session is being closed: a session opened after this is closed at once. */
+  private closed = false;
   private initialized = false;
   /** The `driver/initialize` call in progress, if any: later calls wait for it. */
   private initializing: Promise<unknown> | undefined;
@@ -84,6 +95,7 @@ class DriverServer {
     private readonly driver: Driver,
     private readonly channel: LineChannel,
     private readonly log: Logger,
+    private readonly settleMs: number,
   ) {}
 
   async run(): Promise<void> {
@@ -104,8 +116,10 @@ class DriverServer {
       // Input may end while `driver/shutdown` is still being handled: wait for its answer.
       await stopped;
     } else {
+      // End of input without `driver/shutdown`: the same cleanup a shutdown does.
       await this.settle(undefined);
       await this.closeAll();
+      await this.shutdownDriver();
     }
     await this.channel.flush();
   }
@@ -116,7 +130,7 @@ class DriverServer {
     if (others.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, SETTLE_MS);
+      timer = setTimeout(resolve, this.settleMs);
     });
     await Promise.race([Promise.allSettled(others), limit]);
     clearTimeout(timer);
@@ -188,7 +202,7 @@ class DriverServer {
     if (method === "driver/probe") {
       return this.driver.probe(params as unknown as DriverMethods["driver/probe"]["params"]);
     }
-    if (method === "session/open") return this.open(params);
+    if (method === "session/open") return this.trackOpen(this.open(params));
     if (method === "driver/shutdown") return this.shutdown(token);
     if (SESSION_METHODS.has(method)) return this.sessionCall(method, params);
     throw new RpcFailure(rpcError(ERROR_CODES.method_not_found, `unknown method ${method}`));
@@ -207,6 +221,13 @@ class DriverServer {
     return result;
   }
 
+  private trackOpen(call: Promise<unknown>): Promise<unknown> {
+    this.openingCalls.add(call);
+    const done = () => this.openingCalls.delete(call);
+    call.then(done, done);
+    return call;
+  }
+
   private async open(params: Record<string, unknown>): Promise<unknown> {
     const p = params as unknown as DriverMethods["session/open"]["params"];
     if (typeof p.session_id !== "string" || p.session_id === "") {
@@ -217,11 +238,22 @@ class DriverServer {
     if (this.sessions.has(sessionId) || this.opening.has(sessionId)) {
       throw invalidParams(`session ${sessionId} is already open`);
     }
+    if (this.closed) throw invalidState("the driver is shutting down");
     this.opening.add(sessionId);
     const emitter = new SessionEmitter((event) => this.sendEvent(sessionId, event));
     try {
       const opened = await this.driver.open(p, emitter);
       const { result } = opened;
+      if (this.closed) {
+        // Shutdown (or end of input) came while this open ran: nobody will close it later.
+        emitter.discard();
+        try {
+          await opened.session.close();
+        } catch (err) {
+          this.log(`closing session ${sessionId} failed: ${DriverError.from(err).message}`);
+        }
+        throw invalidState("the driver is shutting down");
+      }
       if (!emitter.isReady) emitter.setCapabilities(result.capabilities);
       emitter.activate(() => {
         const ready: { config: typeof result.config; resumeToken?: string } = {
@@ -313,11 +345,24 @@ class DriverServer {
     this.stopping = true;
     await this.settle(token);
     await this.closeAll();
-    await this.driver.shutdown?.();
+    await this.shutdownDriver();
     return {};
   }
 
+  private async shutdownDriver(): Promise<void> {
+    try {
+      await this.driver.shutdown?.();
+    } catch (err) {
+      this.log(`driver shutdown failed: ${DriverError.from(err).message}`);
+    }
+  }
+
+  /**
+   * Closes every open session, and every session whose `session/open` is still running once
+   * that call completes (it closes what it opened and answers an error).
+   */
   private async closeAll(): Promise<void> {
+    this.closed = true;
     const entries = [...this.sessions.entries()];
     this.sessions.clear();
     await Promise.all(
@@ -332,6 +377,7 @@ class DriverServer {
         }
       }),
     );
+    await Promise.allSettled([...this.openingCalls]);
   }
 
   private sendEvent(sessionId: string, event: DriverEventParams["event"]): void {
