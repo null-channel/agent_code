@@ -5,6 +5,27 @@ version = 4
 [[package]]
 name = "ac-agent"
 version = "0.1.0"
+dependencies = [
+ "ac-driver-api",
+ "ac-llm",
+ "ac-protocol",
+ "ac-tools",
+ "async-trait",
+ "axum",
+ "futures",
+ "globset",
+ "pretty_assertions",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
 
 [[package]]
 name = "ac-cli"
