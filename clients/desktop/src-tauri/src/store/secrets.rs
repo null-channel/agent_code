@@ -7,12 +7,18 @@
 //! back to the file when the store fails, so a machine whose Secret Service
 //! is missing or locked still keeps its tokens. A token is never in both: a
 //! successful write to the credential store removes the file's copy.
+//!
+//! Whether there is a credential store at all is found out off the start-up
+//! path ([`KeychainProbe`]): the first use of a token waits for it, for at
+//! most a few seconds, and then uses the file.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::StoreError;
 use super::files::{read_json, write_private_json};
+use super::probe::KeychainProbe;
 
 /// The credential store's service name for this app's entries.
 pub const SERVICE: &str = "dev.agentcode.desktop";
@@ -32,11 +38,13 @@ pub trait Keychain: Send + Sync {
 pub enum SecretStoreKind {
     Keychain,
     File,
+    /// The probe has not answered yet (only from [`Secrets::preferred`]).
+    Checking,
 }
 
 /// Tokens by server id.
 pub struct Secrets {
-    keychain: Option<Box<dyn Keychain>>,
+    keychain: Arc<KeychainProbe>,
     file: PathBuf,
 }
 
@@ -44,16 +52,17 @@ impl Secrets {
     /// `keychain` is `None` when the platform has no usable credential store;
     /// `file` is the fallback file.
     pub fn new(keychain: Option<Box<dyn Keychain>>, file: PathBuf) -> Self {
+        Self::probing(KeychainProbe::ready(keychain), file)
+    }
+
+    /// Tokens with the credential store a running probe finds.
+    pub fn probing(keychain: Arc<KeychainProbe>, file: PathBuf) -> Self {
         Self { keychain, file }
     }
 
-    /// The store new tokens go to first.
+    /// The store new tokens go to first, without waiting for the probe.
     pub fn preferred(&self) -> SecretStoreKind {
-        if self.keychain.is_some() {
-            SecretStoreKind::Keychain
-        } else {
-            SecretStoreKind::File
-        }
+        self.keychain.peek().unwrap_or(SecretStoreKind::Checking)
     }
 
     pub fn file_path(&self) -> &Path {
@@ -77,7 +86,7 @@ impl Secrets {
 
     /// The token for `id`, from the credential store or the file.
     pub fn get(&self, id: &str) -> Result<Option<String>, StoreError> {
-        if let Some(k) = &self.keychain {
+        if let Some(k) = self.keychain.get() {
             match k.get(id) {
                 Ok(Some(t)) => return Ok(Some(t)),
                 Ok(None) => {}
@@ -91,7 +100,7 @@ impl Secrets {
 
     /// Stores the token for `id`. Returns where it went.
     pub fn set(&self, id: &str, token: &str) -> Result<SecretStoreKind, StoreError> {
-        if let Some(k) = &self.keychain {
+        if let Some(k) = self.keychain.get() {
             match k.set(id, token) {
                 Ok(()) => {
                     let mut map = self.read_file()?;
@@ -115,7 +124,7 @@ impl Secrets {
 
     /// Forgets the token for `id` everywhere.
     pub fn delete(&self, id: &str) -> Result<(), StoreError> {
-        if let Some(k) = &self.keychain
+        if let Some(k) = self.keychain.get()
             && let Err(e) = k.delete(id)
         {
             tracing::warn!(error = %e, "credential store delete failed");
@@ -133,8 +142,14 @@ impl Secrets {
 pub struct OsKeychain;
 
 impl OsKeychain {
+    /// Probes the credential store on a thread of its own, for
+    /// [`Secrets::probing`]; uses of tokens wait for it up to `limit`.
+    pub fn probe_in_background(limit: std::time::Duration) -> Arc<KeychainProbe> {
+        KeychainProbe::spawn(Self::probe, limit)
+    }
+
     /// The credential store, or `None` when this machine has none that works
-    /// (no Secret Service running, for example).
+    /// (no Secret Service running, for example). Blocks while it is asked.
     pub fn probe() -> Option<Box<dyn Keychain>> {
         if let Err(e) = keyring::Entry::store_status() {
             tracing::info!(error = %e, "no credential store; tokens go to a private file");

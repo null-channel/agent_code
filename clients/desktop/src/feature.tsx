@@ -14,6 +14,7 @@ import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import { AttentionTracker } from "./attention";
 import type { DesktopContext } from "./context";
 import { DesktopSettings } from "./settings";
+import { TelemetryQuestion } from "./telemetry";
 
 /** The feature id; also its settings page's id (`#/settings/desktop`). */
 export const DESKTOP_FEATURE_ID = "desktop";
@@ -65,6 +66,10 @@ function AttentionWatcher({ connection }: GlobalProps) {
   return null;
 }
 
+function FirstLaunchQuestion({ connection }: GlobalProps) {
+  return <TelemetryQuestion ctx={useDesktop()} connection={connection} />;
+}
+
 function DesktopSettingsPage() {
   return <DesktopSettings ctx={useDesktop()} />;
 }
@@ -72,7 +77,7 @@ function DesktopSettingsPage() {
 /** The desktop feature. */
 export const desktopFeature: Feature = defineFeature({
   id: DESKTOP_FEATURE_ID,
-  global: [AttentionWatcher],
+  global: [AttentionWatcher, FirstLaunchQuestion],
   settings: [
     { id: DESKTOP_FEATURE_ID, title: "Desktop", order: 15, component: DesktopSettingsPage },
   ],

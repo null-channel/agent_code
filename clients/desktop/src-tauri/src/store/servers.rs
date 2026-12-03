@@ -190,6 +190,39 @@ fn check(state: &ServersState) -> Result<(), StoreError> {
         {
             return bad(format!("a field of {:?} is too long", s.id));
         }
+        // The id names the token in the credential store; the URL and token
+        // go to a connection.
+        if [&s.id, &s.url]
+            .iter()
+            .chain(s.token.as_ref().iter())
+            .any(|f| f.chars().any(char::is_control))
+        {
+            return bad(format!("{:?} has control characters", s.id));
+        }
+        if !usable_url(&s.url) {
+            return bad(format!(
+                "{:?} is not a server address this app reaches",
+                s.url
+            ));
+        }
+    }
+    if let Some(current) = &state.current_id
+        && !state.servers.iter().any(|s| &s.id == current)
+    {
+        return bad(format!("the current server {current:?} is not in the list"));
     }
     Ok(())
 }
+
+/// The addresses the app reaches: WebSocket (by the page), the local server
+/// and ssh destinations (by the shell, which checks the destination again
+/// when it connects).
+pub fn usable_url(url: &str) -> bool {
+    url == LOCAL_URL
+        || ["ws://", "wss://", "ssh://"]
+            .iter()
+            .any(|p| url.len() > p.len() && url.starts_with(p))
+}
+
+/// "This computer" in the server list (`LOCAL_URL` in src/servers.ts).
+pub const LOCAL_URL: &str = "local://this-computer";

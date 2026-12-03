@@ -6,7 +6,8 @@
 //! - keeps the server list and settings in the app's data directory and
 //!   tokens in the credential store ([`store`]);
 //! - finds the `agentcode` binary ([`binary`]);
-//! - shows notifications and the tray and badge indicator ([`notify`]).
+//! - shows notifications and the tray and badge indicator ([`notify`]);
+//! - keeps the window on the app's own page ([`navigation`]).
 //!
 //! Everything else (the UI, WebSocket servers, reconnecting) is the web app.
 //! It makes no network connection of its own: no update check, no analytics,
@@ -16,6 +17,7 @@ pub mod binary;
 pub mod bridge;
 mod commands;
 pub mod local;
+pub mod navigation;
 pub mod notify;
 pub mod store;
 pub mod target;
@@ -33,7 +35,7 @@ use tauri::webview::PageLoadEvent;
 use crate::bridge::Links;
 use crate::commands::AppState;
 use crate::local::LocalServer;
-use crate::store::{OsKeychain, Secrets, ServerStore, Settings};
+use crate::store::{OsKeychain, PROBE_LIMIT, Secrets, ServerStore, Settings};
 
 /// The command names, for `build.rs` and the capability file. Keep in step
 /// with `generate_handler!` below.
@@ -53,7 +55,12 @@ pub const COMMANDS: &[&str] = &[
 fn state_for(data_dir: PathBuf) -> AppState {
     let binary = binary::find_for_this_process();
     let local = LocalServer::from_env(binary.found.as_ref().map(|b| b.path.clone()));
-    let secrets = Secrets::new(OsKeychain::probe(), data_dir.join("tokens.json"));
+    // The credential store is asked on a thread of its own: a hung Secret
+    // Service must not hold up the window.
+    let secrets = Secrets::probing(
+        OsKeychain::probe_in_background(PROBE_LIMIT),
+        data_dir.join("tokens.json"),
+    );
     AppState {
         links: Links::new(),
         local,
@@ -62,12 +69,20 @@ fn state_for(data_dir: PathBuf) -> AppState {
         settings: Arc::new(Settings::new(data_dir.join("settings.json"))),
         binary,
         data_dir,
+        notifier: notify::Notifier::new(),
     }
 }
 
 /// Runs the app until its window closes or Quit is chosen.
 pub fn run() {
+    let context = tauri::generate_context!();
+    let dev_url = if tauri::is_dev() {
+        context.config().build.dev_url.clone()
+    } else {
+        None
+    };
     let result = tauri::Builder::default()
+        .plugin(navigation::guard(dev_url))
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             app.manage(state_for(data_dir));
@@ -97,7 +112,7 @@ pub fn run() {
             commands::notify,
             commands::set_attention,
         ])
-        .build(tauri::generate_context!());
+        .build(context);
     match result {
         Ok(app) => app.run(|handle, event| {
             if let tauri::RunEvent::Exit = event

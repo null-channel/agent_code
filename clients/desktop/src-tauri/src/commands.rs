@@ -26,6 +26,7 @@ pub struct AppState {
     pub settings: Arc<Settings>,
     pub binary: BinaryLookup,
     pub data_dir: PathBuf,
+    pub notifier: Arc<notify::Notifier>,
 }
 
 /// What the web view needs to know before it mounts the app.
@@ -146,8 +147,8 @@ pub async fn link_close(state: State<'_, AppState>, id: LinkId) -> Result<bool, 
 }
 
 #[tauri::command]
-pub fn notify(app: AppHandle, note: Note) -> bool {
-    notify::show(&app, note)
+pub fn notify(app: AppHandle, state: State<'_, AppState>, note: Note) -> bool {
+    notify::show(&app, &state.notifier, note)
 }
 
 #[tauri::command]

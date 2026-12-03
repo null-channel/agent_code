@@ -20,14 +20,17 @@ export {
 export { errorText, type Host, type HostChannel, inTauri, tauriHost } from "./host";
 export {
   checkSshDestination,
+  desktopAddresses,
   desktopConnectorFor,
   isShellUrl,
   LOCAL_NAME,
   LOCAL_URL,
   linkTargetFor,
+  parseAddress,
   sshUrl,
 } from "./servers";
 export { DesktopStorage, SERVERS_KEY, type StorageLike, type StoredServers } from "./storage";
+export { askState, TELEMETRY_ASKED_KEY, TelemetryQuestion, WHAT_WOULD_BE_SENT } from "./telemetry";
 export { type LinkEvent, type LinkTarget, linkConnector, MAX_MESSAGE_BYTES } from "./transport";
 
 /** Package name. */

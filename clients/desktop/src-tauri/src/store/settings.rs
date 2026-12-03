@@ -9,6 +9,7 @@ use super::StoreError;
 use super::files::{read_json, write_private_json};
 
 const MAX_KEYS: usize = 256;
+const MAX_KEY: usize = 256;
 const MAX_VALUE: usize = 256 * 1024;
 
 /// `settings.json`.
@@ -32,11 +33,16 @@ impl Settings {
 
     /// Sets a key, or removes it when `value` is `None`.
     pub fn set(&self, key: &str, value: Option<&str>) -> Result<(), StoreError> {
+        if key.is_empty() || key.len() > MAX_KEY || key.chars().any(char::is_control) {
+            return Err(StoreError::Invalid(format!(
+                "{key:?} is not a setting's name"
+            )));
+        }
         let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         let mut map = self.load()?;
         match value {
             Some(v) => {
-                if v.len() > MAX_VALUE || key.len() > MAX_VALUE {
+                if v.len() > MAX_VALUE {
                     return Err(StoreError::Invalid(format!(
                         "the value of {key:?} is too long"
                     )));

@@ -53,6 +53,10 @@ pub fn check_ssh_host(host: &str) -> Result<(), OpenError> {
     if host.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return bad("contains spaces or control characters");
     }
+    // Not an `ssh://` URI or a path, which ssh would read differently.
+    if host.contains('/') {
+        return bad("contains '/'");
+    }
     Ok(())
 }
 

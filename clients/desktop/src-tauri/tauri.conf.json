@@ -18,20 +18,22 @@
         "width": 1200,
         "height": 800,
         "minWidth": 480,
-        "minHeight": 360
+        "minHeight": 560
       }
     ],
     "security": {
       "csp": {
         "default-src": "'self'",
         "script-src": "'self'",
-        "style-src": "'self' 'unsafe-inline'",
+        "style-src": "'self'",
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost ws: wss:",
+        "connect-src": "ipc: ws: wss:",
         "object-src": "'none'",
         "base-uri": "'none'",
-        "frame-src": "'none'"
+        "form-action": "'none'",
+        "frame-src": "'none'",
+        "worker-src": "'none'"
       },
       "freezePrototype": true
     }
