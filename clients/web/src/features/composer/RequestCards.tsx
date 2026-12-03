@@ -9,6 +9,7 @@ import { hasScope } from "../../common";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { RequestCard } from "./RequestCard";
 import {
+  focusPrompt,
   markAnswered,
   markClosed,
   markSeenOpen,
@@ -60,6 +61,19 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
     [session.id, view.openRequests, focusFirstOpen],
   );
 
+  // The card holding the focus, so that the focus goes to the prompt when that card closes
+  // (answered, dismissed or closed) instead of falling to the page body.
+  const focusedCard = useRef<RequestId | null>(null);
+  const visibleKey = visible.map((r) => r.id).join(" ");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the visible set changes.
+  useEffect(() => {
+    const held = focusedCard.current;
+    if (held === null || visible.some((r) => r.id === held)) return;
+    focusedCard.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body) focusPrompt(session.id);
+  }, [visibleKey, session.id]);
+
   if (visible.length === 0) return null;
 
   const respond = async (request: Request, resolution: Resolution) => {
@@ -82,6 +96,17 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
       className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-2"
       aria-label="Open requests"
       data-testid="request-cards"
+      onFocus={(e) => {
+        const card = e.target.closest<HTMLElement>("[data-request-id]");
+        const id = card?.dataset.requestId;
+        focusedCard.current = visible.find((r) => r.id === id)?.id ?? null;
+      }}
+      onBlur={(e) => {
+        // A focused element that is removed may report a blur with nowhere to go: keep the
+        // card then, so the effect above can hand the focus on.
+        const next = e.relatedTarget;
+        if (next instanceof Node && !e.currentTarget.contains(next)) focusedCard.current = null;
+      }}
     >
       {visible.map((r) => (
         <RequestCard

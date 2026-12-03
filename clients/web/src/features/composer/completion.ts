@@ -67,7 +67,9 @@ export function useCompletion(
       return;
     }
     let live = true;
-    setFiles((prev) => ({ options: prev.options, note: "Searching…" }));
+    // The previous query's matches are dropped: Enter or Tab must not pick a file that the
+    // text typed since no longer matches.
+    setFiles({ options: [], note: "Searching…" });
     const timer = setTimeout(() => {
       call("fs/search", { kind: "files", query, session_id: sessionId, limit: SEARCH_LIMIT })
         .then((result) => {

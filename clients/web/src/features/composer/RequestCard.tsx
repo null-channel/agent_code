@@ -69,9 +69,10 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
     setError(null);
     try {
       await respond(resolution);
+      // Stays busy: the card closes when the server reports the request resolved, and a
+      // second answer in between would only be refused.
     } catch (err) {
       setError(describeError(err));
-    } finally {
       setBusy(false);
     }
   };

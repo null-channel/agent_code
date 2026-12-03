@@ -17,6 +17,7 @@ import { type Draft, EMPTY_DRAFT, isEmptyDraft, loadDraft, saveDraft } from "./d
 import { describeError } from "./errors";
 import { type EnterMode, loadEnterMode, loadHistory, pushHistory, saveEnterMode } from "./prefs";
 import { keyAction } from "./prompt-keys";
+import { registerPrompt } from "./request-state";
 
 /** The tallest the prompt grows before it scrolls, in pixels. */
 const MAX_HEIGHT = 320;
@@ -95,6 +96,9 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
     }
   }, [draft.text]);
 
+  // A request card that closes with the focus in it hands the focus back here.
+  useEffect(() => registerPrompt(sessionId, () => box.current?.focus()), [sessionId]);
+
   const setText = (text: string, nextCaret?: number) => {
     setDraft((d) => ({ ...d, text }));
     if (nextCaret !== undefined) {
@@ -162,8 +166,9 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       else await call("turn/start", { session_id: sessionId, input });
       pushHistory(sent.text);
       setHistory({ list: [], index: null, saved: "" });
-      // Anything typed while the call was out stays.
-      setDraft((d) => (d === sent ? EMPTY_DRAFT : d));
+      // What was sent goes; anything added while the call was out (an image pasted or
+      // dropped) stays, without what was already sent.
+      setDraft((d) => (d === sent ? EMPTY_DRAFT : withoutSent(d, sent)));
       setProblems([]);
       if (steering) setNotice("Added to the running turn.");
     } catch (err) {
@@ -297,9 +302,12 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       data-testid="composer"
       data-dragging={dragging || undefined}
       onDragOver={(e) => {
-        if (!canImages || !e.dataTransfer.types.includes("Files")) return;
+        if (!e.dataTransfer.types.includes("Files")) return;
+        // Taken even when the agent accepts no images: otherwise the browser opens the
+        // dropped file in place of the app, and the drafts go with it. The drop then says why
+        // nothing was attached.
         e.preventDefault();
-        setDragging(true);
+        if (canImages) setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
@@ -409,6 +417,16 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       ) : null}
     </div>
   );
+}
+
+/** `d` without what `sent` held: its text (when unchanged), its images and its mentions. */
+function withoutSent(d: Draft, sent: Draft): Draft {
+  const text = d.text === sent.text ? "" : d.text;
+  return {
+    text,
+    images: d.images.filter((i) => !sent.images.includes(i)),
+    mentions: text === "" ? [] : d.mentions,
+  };
 }
 
 /** Removes a mentioned file: from the list, and its `@path` from the text. */

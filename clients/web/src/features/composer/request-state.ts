@@ -72,6 +72,24 @@ export function onCardFocusRequest(listener: () => void): () => void {
   };
 }
 
+// The prompt of each mounted composer, so that the focus has somewhere to go when the card
+// holding it closes (otherwise it falls to the page body and a keyboard user is lost).
+
+const prompts = new Map<SessionId, () => void>();
+
+/** Registers how to focus the prompt of `sessionId`; returns the unregister function. */
+export function registerPrompt(sessionId: SessionId, focus: () => void): () => void {
+  prompts.set(sessionId, focus);
+  return () => {
+    if (prompts.get(sessionId) === focus) prompts.delete(sessionId);
+  };
+}
+
+/** Moves the focus to the prompt of `sessionId`, when its composer is mounted. */
+export function focusPrompt(sessionId: SessionId): void {
+  prompts.get(sessionId)?.();
+}
+
 /** Forgets everything (tests). */
 export function resetRequestState(): void {
   answeredHere.clear();
