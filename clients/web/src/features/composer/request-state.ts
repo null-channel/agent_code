@@ -1,0 +1,81 @@
+// What the request cards remember outside any one component, for as long as the page is
+// open: requests this page answered (their cards close at once), requests it showed while
+// open (a later resolution elsewhere updates the card in place), cards the person closed,
+// and a pending "focus the card" for a session (from the waiting indicator).
+
+import type { Request, RequestId, SessionId } from "@agentcode/protocol";
+
+const answeredHere = new Set<RequestId>();
+const seenOpen = new Set<RequestId>();
+const closed = new Set<RequestId>();
+
+/** Marks a request as answered from this page, before the call goes out. */
+export function markAnswered(id: RequestId): void {
+  answeredHere.add(id);
+}
+
+/** Undoes `markAnswered` when the call failed. */
+export function unmarkAnswered(id: RequestId): void {
+  answeredHere.delete(id);
+}
+
+export function markSeenOpen(id: RequestId): void {
+  seenOpen.add(id);
+}
+
+export function markClosed(id: RequestId): void {
+  closed.add(id);
+}
+
+/**
+ * The requests to show as cards: every open one, then those resolved or expired elsewhere
+ * that the person saw open here (or that belong to the running turn), until they close them
+ * or a later turn starts. A request answered from this page closes at once.
+ */
+export function visibleRequests(
+  requests: readonly Request[],
+  runningTurnId: string | null,
+  latestTurnId: string | null,
+): Request[] {
+  return requests.filter((r) => {
+    if (r.status === "open") return true;
+    if (answeredHere.has(r.id) || closed.has(r.id)) return false;
+    if (runningTurnId !== null && r.turn_id === runningTurnId) return true;
+    if (!seenOpen.has(r.id)) return false;
+    return r.turn_id === undefined || latestTurnId === null || r.turn_id === latestTurnId;
+  });
+}
+
+// Focus requests: the waiting indicator asks for the first card of a session to be focused;
+// the request cards take the request when they render for that session.
+
+let pendingFocus: SessionId | null = null;
+const listeners = new Set<() => void>();
+
+/** Asks the request cards of `sessionId` to move the focus to its first open card. */
+export function requestCardFocus(sessionId: SessionId): void {
+  pendingFocus = sessionId;
+  for (const l of listeners) l();
+}
+
+/** Takes a pending focus request for `sessionId`, if there is one. */
+export function takeCardFocus(sessionId: SessionId): boolean {
+  if (pendingFocus !== sessionId) return false;
+  pendingFocus = null;
+  return true;
+}
+
+export function onCardFocusRequest(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Forgets everything (tests). */
+export function resetRequestState(): void {
+  answeredHere.clear();
+  seenOpen.clear();
+  closed.clear();
+  pendingFocus = null;
+}
