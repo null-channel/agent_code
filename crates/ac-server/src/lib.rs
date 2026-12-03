@@ -34,7 +34,9 @@
 //! # Map
 //!
 //! - [`config`]: [`ServerConfig`], [`Limits`], [`AgentDefinition`], and
-//!   loading `config.toml` and agent files.
+//!   loading `config.toml` and agent files; reading a project's own
+//!   `.agentcode/` files (loaded only for a trusted project, for that
+//!   project only: `server::projects`, `server::session_agent`).
 //! - [`launch`]: [`launch::ServerSetup`], a ready server from configuration.
 //! - [`services`]: the seams, their defaults and the real implementations.
 //! - `conn`: the connection API and each connection's bounded outbound

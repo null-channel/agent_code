@@ -1,19 +1,20 @@
-//! The native loop for a trusted project whose own agent files define
-//! native agents.
+//! The native loop for a trusted project.
 //!
 //! The native driver is built with the list of agent definitions its `task`
 //! tool may run as subagents. The server hands each session its own
 //! settings and system prompt at `open`, but not that list, so a project's
 //! subagent definitions would be unknown to the driver built at start-up.
-//! For such a project this builds a native driver of its own, with the
-//! user's definitions and the project's (a project's definition takes the
-//! place of the user's with the same id), and gives it to the server
-//! through [`ProjectDrivers`]. It is rebuilt when the project's definitions
-//! change; sessions already open keep the one they opened on.
+//! For a trusted project this builds a native driver of its own, with the
+//! user's definitions and the project's native ones (a project's definition
+//! takes the place of the user's with the same id), and gives it to the
+//! server through [`ProjectDrivers`]; the server only asks for trusted
+//! projects. It is rebuilt when the project's definitions change; sessions
+//! already open keep the one they opened on.
 //!
 //! The project's driver also never writes to the project's own
-//! `.agentcode/` directory without asking, as it does for the user's
-//! configuration directory.
+//! `.agentcode/` directory without asking, as for the user's configuration
+//! directory: a trusted project's files are loaded again as they change, so
+//! an agent that could rewrite them unasked could widen its own rules.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -68,9 +69,6 @@ impl ProjectDrivers for NativeForProjects {
         let (own, bad) = native_agents(p.agent_files);
         for b in &bad {
             tracing::warn!(project = %p.project_id, "{b}");
-        }
-        if own.is_empty() {
-            return None;
         }
         let mut defs = self.user.clone();
         for d in own {
@@ -145,9 +143,12 @@ mod tests {
         // Unchanged: the same driver, so agents keep their probes.
         let again = ask(&native, &files).unwrap();
         assert!(Arc::ptr_eq(&first, &again));
-        // Another kind, or no native definitions: the registered driver.
+        // Another kind: the registered driver.
         assert!(ask(&DriverKind::from("mock"), &files).is_none());
-        assert!(ask(&native, &[]).is_none());
+        // No native definitions: still one of its own, which keeps the
+        // project's `.agentcode/` protected.
+        let bare = ask(&native, &[]).unwrap();
+        assert!(!Arc::ptr_eq(&first, &bare));
         // Changed: rebuilt.
         let changed = file(
             "scout",
