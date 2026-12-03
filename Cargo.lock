@@ -88,6 +88,22 @@ dependencies = [
 [[package]]
 name = "ac-server"
 version = "0.1.0"
+dependencies = [
+ "ac-driver-api",
+ "ac-protocol",
+ "ac-store",
+ "async-trait",
+ "futures",
+ "getrandom 0.4.3",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "ac-store"

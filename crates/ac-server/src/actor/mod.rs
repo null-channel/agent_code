@@ -1,0 +1,466 @@
+//! The session actor: one task per live session, owning its driver session
+//! (architecture.md section 6).
+//!
+//! For each durable change the actor applies the change to its in-memory
+//! state, commits one [`ac_store::SessionBatch`], then publishes the
+//! committed events; nothing is published that was not committed. Deltas and
+//! item updates are kept in memory only and published as ephemeral events.
+//!
+//! Module map: [`link`] (the driver session and its events), [`publish`]
+//! (commit, publish, status), [`turns`], [`items`] and [`events`] (driver
+//! events), [`requests`], [`manage`] (config, update, delete, reopening the
+//! driver), [`subscribe`] (sync), [`revert`], [`create`] (new sessions and
+//! forks) and [`recovery`] (repair after a crash).
+
+pub(crate) mod create;
+mod events;
+mod items;
+pub(crate) mod link;
+mod manage;
+mod publish;
+pub(crate) mod recovery;
+mod requests;
+mod revert;
+mod subscribe;
+mod turns;
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use ac_protocol::methods::{
+    RequestRespondResult, SessionForkParams, SessionForkResult, SessionSetConfigResult,
+    SessionSubscribeParams, SessionUpdateResult, TurnInterruptResult, TurnStartResult,
+    TurnSteerResult, WorkspaceRevertParams, WorkspaceRevertResult,
+};
+use ac_protocol::model::{
+    ConfigValue, ContentBlock, Item, Project, Request, Resolution, ResolvedBy, Session, Turn,
+    Usage,
+};
+use ac_protocol::{ErrorObject, ItemId, RequestId, RpcId, SessionId, TurnId};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
+
+use crate::conn::outbound::Outbound;
+use crate::hub::ConnectionId;
+use crate::server::Shared;
+use crate::server::agents::AgentEntry;
+use crate::server::memory::SessionNotes;
+use crate::services::WorkspaceCtx;
+use link::DriverLink;
+
+/// A reply channel.
+pub(crate) type Reply<T> = oneshot::Sender<Result<T, ErrorObject>>;
+
+/// A connection subscribed to a session.
+pub(crate) struct Subscriber {
+    pub conn: ConnectionId,
+    pub outbound: Arc<Outbound>,
+}
+
+/// What a session actor can be asked to do.
+pub(crate) enum Command {
+    Subscribe {
+        sub: Subscriber,
+        rpc_id: RpcId,
+        params: SessionSubscribeParams,
+    },
+    Unsubscribe {
+        conn: ConnectionId,
+    },
+    GetSession {
+        reply: Reply<Session>,
+    },
+    GetItem {
+        item_id: ItemId,
+        reply: Reply<Item>,
+    },
+    StartTurn {
+        input: Vec<ContentBlock>,
+        reply: Reply<TurnStartResult>,
+    },
+    Steer {
+        input: Vec<ContentBlock>,
+        reply: Reply<TurnSteerResult>,
+    },
+    Interrupt {
+        reply: Reply<TurnInterruptResult>,
+    },
+    Respond {
+        request_id: RequestId,
+        resolution: Resolution,
+        by: ResolvedBy,
+        reply: Reply<RequestRespondResult>,
+    },
+    SetConfig {
+        key: String,
+        value: ConfigValue,
+        reply: Reply<SessionSetConfigResult>,
+    },
+    Update {
+        title: Option<String>,
+        archived: Option<bool>,
+        reply: Reply<SessionUpdateResult>,
+    },
+    Delete {
+        reply: Reply<()>,
+    },
+    Fork {
+        params: SessionForkParams,
+        reply: Reply<SessionForkResult>,
+    },
+    Revert {
+        params: WorkspaceRevertParams,
+        reply: Reply<WorkspaceRevertResult>,
+    },
+    Shutdown {
+        reply: oneshot::Sender<()>,
+    },
+}
+
+/// The running turn.
+pub(crate) struct RunningTurn {
+    pub turn: Turn,
+    pub driver_turn: Option<String>,
+    pub started: Instant,
+    pub waiting_since: Option<Instant>,
+    pub waiting: Duration,
+    pub tool_calls: u64,
+    pub usage: Option<Usage>,
+}
+
+/// An open request.
+pub(crate) struct OpenRequest {
+    pub request: Request,
+    pub driver_id: Option<String>,
+}
+
+/// One live session.
+pub(crate) struct Actor {
+    shared: Arc<Shared>,
+    sid: SessionId,
+    generation: u64,
+    rx: mpsc::UnboundedReceiver<Command>,
+    session: Session,
+    project: Project,
+    agent: Option<Arc<AgentEntry>>,
+    notes: Arc<Mutex<SessionNotes>>,
+    driver: Option<DriverLink>,
+    turn: Option<RunningTurn>,
+    /// The most recent turn that has not been rewound.
+    last_turn: Option<TurnId>,
+    next_index: u32,
+    /// Items in progress, by driver item id.
+    items: HashMap<String, Item>,
+    /// Every driver item id seen from the current driver session.
+    item_ids: HashMap<String, ItemId>,
+    requests: BTreeMap<RequestId, OpenRequest>,
+    /// Driver request ids to server ids, for the current driver session.
+    request_ids: HashMap<String, RequestId>,
+    /// Item events that arrived when there was no turn to attach them to.
+    held: Vec<ac_driver_api::protocol::DriverEvent>,
+    subscribers: HashMap<ConnectionId, Arc<Outbound>>,
+    /// A `restart_required` config change waits for the turn to end.
+    restart_pending: bool,
+    /// Why the driver failed, while the session shows `error`.
+    error: Option<String>,
+    stop: bool,
+    /// Answered once the driver session is closed.
+    shutdown: Vec<oneshot::Sender<()>>,
+}
+
+impl Actor {
+    pub(crate) fn sid(&self) -> &SessionId {
+        &self.sid
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn ctx(&self) -> WorkspaceCtx {
+        WorkspaceCtx {
+            project: self.project.clone(),
+            session_id: Some(self.sid.clone()),
+            path: self
+                .session
+                .workspace
+                .path()
+                .unwrap_or(&self.project.root)
+                .to_owned(),
+        }
+    }
+
+    fn timeout(&self) -> Duration {
+        self.shared.config.limits.driver_call_timeout
+    }
+
+    /// Loads a session from the store into a new actor (no driver open).
+    pub(crate) async fn load(
+        shared: &Arc<Shared>,
+        sid: &SessionId,
+    ) -> Result<(Actor, mpsc::UnboundedSender<Command>), ErrorObject> {
+        let id = sid.clone();
+        let (session, turns, next_index, open) = shared
+            .db
+            .rpc(move |s| async move {
+                let session = s
+                    .session(id.clone())
+                    .await?
+                    .ok_or_else(|| ac_store::Error::NotFound {
+                        kind: "session",
+                        id: id.to_string(),
+                    })?;
+                let turns = s.session_turns(id.clone()).await?;
+                let next = s.next_turn_index(id.clone()).await?;
+                let open = s.open_requests(id).await?;
+                Ok((session, turns, next, open))
+            })
+            .await?;
+        let pid = session.project_id.clone();
+        let project = shared
+            .db
+            .rpc(move |s| async move { s.project(pid).await })
+            .await?
+            .ok_or_else(|| ErrorObject::internal("the session's project is missing"))?;
+        let (generation, tx, rx) = shared.hub.new_channel();
+        let notes = shared.memory.get(sid);
+        let requests = {
+            let n = crate::server::memory::lock(&notes);
+            open.into_iter()
+                .map(|r| {
+                    let driver_id = n.driver_requests.get(&r.id).cloned();
+                    (
+                        r.id.clone(),
+                        OpenRequest {
+                            request: r,
+                            driver_id,
+                        },
+                    )
+                })
+                .collect()
+        };
+        let error = session.error.clone();
+        let mut actor = Actor {
+            agent: shared.agents.get(&session.agent_id),
+            shared: shared.clone(),
+            sid: sid.clone(),
+            generation,
+            rx,
+            last_turn: turns.iter().rev().find(|t| !t.is_rewound()).map(|t| t.id.clone()),
+            session,
+            project,
+            notes,
+            driver: None,
+            turn: None,
+            next_index,
+            items: HashMap::new(),
+            item_ids: HashMap::new(),
+            requests,
+            request_ids: HashMap::new(),
+            held: Vec::new(),
+            subscribers: HashMap::new(),
+            restart_pending: false,
+            error,
+            stop: false,
+            shutdown: Vec::new(),
+        };
+        if let Some(t) = turns.into_iter().rev().find(|t| t.status == ac_protocol::model::TurnStatus::Running) {
+            // A turn left running without a live actor (the actor died):
+            // fail it the way a restart would.
+            actor.repair_orphan_turn(t).await;
+        }
+        Ok((actor, tx))
+    }
+
+    /// A new actor for a session whose driver is already open (create,
+    /// fork).
+    pub(crate) fn with_driver(
+        shared: &Arc<Shared>,
+        session: Session,
+        project: Project,
+        link: DriverLink,
+        next_index: u32,
+        last_turn: Option<TurnId>,
+    ) -> (Actor, mpsc::UnboundedSender<Command>) {
+        let (generation, tx, rx) = shared.hub.new_channel();
+        let actor = Actor {
+            agent: shared.agents.get(&session.agent_id),
+            shared: shared.clone(),
+            sid: session.id.clone(),
+            generation,
+            rx,
+            notes: shared.memory.get(&session.id),
+            session,
+            project,
+            driver: Some(link),
+            turn: None,
+            last_turn,
+            next_index,
+            items: HashMap::new(),
+            item_ids: HashMap::new(),
+            requests: BTreeMap::new(),
+            request_ids: HashMap::new(),
+            held: Vec::new(),
+            subscribers: HashMap::new(),
+            restart_pending: false,
+            error: None,
+            stop: false,
+            shutdown: Vec::new(),
+        };
+        (actor, tx)
+    }
+
+    /// True when the actor may stop: nothing running, nothing open, nobody
+    /// watching, and its driver (if open) can be resumed later.
+    fn idle(&self) -> bool {
+        self.turn.is_none()
+            && self.requests.is_empty()
+            && self.subscribers.is_empty()
+            && self
+                .driver
+                .as_ref()
+                .is_none_or(|_| self.session.capabilities.resume)
+    }
+
+    /// The actor's main loop.
+    pub(crate) async fn run(mut self) {
+        loop {
+            let idle = self.idle();
+            let idle_timeout = self.shared.config.limits.idle_timeout;
+            tokio::select! {
+                cmd = self.rx.recv() => match cmd {
+                    Some(c) => self.handle(c).await,
+                    None => break,
+                },
+                ev = next_event(&mut self.driver) => match ev {
+                    Some(e) => self.on_driver_event(e).await,
+                    None => self.on_driver_gone().await,
+                },
+                () = tokio::time::sleep(idle_timeout), if idle => {
+                    if self.shared.hub.remove_if_idle(&self.sid, self.generation, &self.rx) {
+                        break;
+                    }
+                }
+            }
+            if self.stop {
+                self.shared.hub.remove(&self.sid, self.generation);
+                // Answer whatever was queued before the removal.
+                while let Ok(cmd) = self.rx.try_recv() {
+                    self.refuse(cmd);
+                }
+                break;
+            }
+        }
+        if let Some(link) = self.driver.take() {
+            link.close(self.timeout()).await;
+        }
+        for reply in self.shutdown.drain(..) {
+            let _ = reply.send(());
+        }
+    }
+
+    /// Answers a command the stopping actor will not run.
+    fn refuse(&self, cmd: Command) {
+        let e = ErrorObject::not_found(self.sid.as_str());
+        match cmd {
+            Command::Subscribe { sub, rpc_id, .. } => {
+                sub.outbound.push_response(ac_protocol::RpcResponse::error(
+                    Some(rpc_id),
+                    ErrorObject::not_found(self.sid.as_str()),
+                ));
+            }
+            Command::Unsubscribe { .. } => {}
+            Command::GetSession { reply } => drop(reply.send(Err(e))),
+            Command::GetItem { reply, .. } => drop(reply.send(Err(e))),
+            Command::StartTurn { reply, .. } => drop(reply.send(Err(e))),
+            Command::Steer { reply, .. } => drop(reply.send(Err(e))),
+            Command::Interrupt { reply } => drop(reply.send(Err(e))),
+            Command::Respond { reply, .. } => drop(reply.send(Err(e))),
+            Command::SetConfig { reply, .. } => drop(reply.send(Err(e))),
+            Command::Update { reply, .. } => drop(reply.send(Err(e))),
+            Command::Delete { reply } => drop(reply.send(Err(e))),
+            Command::Fork { reply, .. } => drop(reply.send(Err(e))),
+            Command::Revert { reply, .. } => drop(reply.send(Err(e))),
+            Command::Shutdown { reply } => drop(reply.send(())),
+        }
+    }
+
+    async fn handle(&mut self, cmd: Command) {
+        match cmd {
+            Command::Subscribe {
+                sub,
+                rpc_id,
+                params,
+            } => self.subscribe(sub, rpc_id, params).await,
+            Command::Unsubscribe { conn } => {
+                self.subscribers.remove(&conn);
+            }
+            Command::GetSession { reply } => {
+                let _ = reply.send(Ok(self.session.clone()));
+            }
+            Command::GetItem { item_id, reply } => {
+                let r = self.get_item(item_id).await;
+                let _ = reply.send(r);
+            }
+            Command::StartTurn { input, reply } => {
+                let r = self.start_turn(input).await;
+                let _ = reply.send(r);
+            }
+            Command::Steer { input, reply } => {
+                let r = self.steer(input).await;
+                let _ = reply.send(r);
+            }
+            Command::Interrupt { reply } => {
+                let r = self.interrupt().await;
+                let _ = reply.send(r);
+            }
+            Command::Respond {
+                request_id,
+                resolution,
+                by,
+                reply,
+            } => {
+                let r = self.respond(request_id, resolution, by).await;
+                let _ = reply.send(r);
+            }
+            Command::SetConfig { key, value, reply } => {
+                let r = self.set_config(key, value).await;
+                let _ = reply.send(r);
+            }
+            Command::Update {
+                title,
+                archived,
+                reply,
+            } => {
+                let r = self.update(title, archived).await;
+                let _ = reply.send(r);
+            }
+            Command::Delete { reply } => {
+                let r = self.delete().await;
+                let _ = reply.send(r);
+            }
+            Command::Fork { params, reply } => {
+                let r = self.fork(params).await;
+                let _ = reply.send(r);
+            }
+            Command::Revert { params, reply } => {
+                let r = self.revert(params).await;
+                let _ = reply.send(r);
+            }
+            Command::Shutdown { reply } => {
+                self.stop = true;
+                self.shutdown.push(reply);
+            }
+        }
+    }
+}
+
+async fn next_event(
+    link: &mut Option<DriverLink>,
+) -> Option<ac_driver_api::protocol::DriverEvent> {
+    match link {
+        Some(l) => l.next_event().await,
+        None => std::future::pending().await,
+    }
+}
