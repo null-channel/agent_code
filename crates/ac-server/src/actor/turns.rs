@@ -65,7 +65,7 @@ fn turn_status(stop: &StopReason) -> TurnStatus {
 impl Actor {
     /// A completed `user_message` item in a turn.
     fn user_item(&self, turn_id: &TurnId, input: &[ContentBlock]) -> Item {
-        let now = Timestamp::now();
+        let now = self.shared.now();
         Item {
             id: ItemId::generate(),
             turn_id: turn_id.clone(),
@@ -128,7 +128,7 @@ impl Actor {
             }
             return Err(driver_error(&e));
         }
-        let now = Timestamp::now();
+        let now = self.shared.now();
         let turn = Turn {
             id: turn_id.clone(),
             session_id: self.sid.clone(),
@@ -160,12 +160,15 @@ impl Actor {
         self.last_turn = Some(turn_id.clone());
         let mut batch = self.batch();
         batch.put_turn(turn.clone());
-        batch.append_event(EventPayload::TurnStarted(TurnStartedData { turn }));
+        batch.append_event_at(
+            self.shared.now(),
+            EventPayload::TurnStarted(TurnStartedData { turn }),
+        );
         let user = self.user_item(&turn_id, &input);
         self.add_item_started(&mut batch, &user);
         self.add_item_completed(&mut batch, &user);
         for notice in notices {
-            let now = Timestamp::now();
+            let now = self.shared.now();
             let item = Item {
                 id: ItemId::generate(),
                 turn_id: turn_id.clone(),
@@ -179,11 +182,14 @@ impl Actor {
             self.add_item_completed(&mut batch, &item);
         }
         if let Some(b) = before {
-            batch.append_event(EventPayload::CheckpointCreated(CheckpointCreatedData {
-                turn_id: turn_id.clone(),
-                position: CheckpointPosition::Before,
-                checkpoint: b,
-            }));
+            batch.append_event_at(
+                self.shared.now(),
+                EventPayload::CheckpointCreated(CheckpointCreatedData {
+                    turn_id: turn_id.clone(),
+                    position: CheckpointPosition::Before,
+                    checkpoint: b,
+                }),
+            );
         }
         self.add_status(&mut batch);
         self.commit(batch).await?;
@@ -247,9 +253,18 @@ impl Actor {
             } else {
                 // The driver may still be running the turn: close its
                 // session, so no new turn starts on top of it; the next use
-                // opens (resumes) a fresh one.
+                // opens (resumes) a fresh one. What it already sent (a turn
+                // completion with its usage, say) is applied first.
                 if let Some(link) = self.driver.take() {
-                    link.close(self.timeout()).await;
+                    let sent = link
+                        .close_draining(self.timeout(), super::link::DRAIN_GRACE)
+                        .await;
+                    for e in sent {
+                        if self.turn.is_none() {
+                            break;
+                        }
+                        self.on_driver_event(e).await;
+                    }
                 }
                 self.item_ids.clear();
                 self.finish_turn(StopReason::Interrupted, None, None, false)
@@ -276,7 +291,7 @@ impl Actor {
             return;
         };
         let end = Instant::now();
-        let now = Timestamp::now();
+        let now = self.shared.now();
         let mut batch = self.batch();
         // Items the driver left open.
         let open: Vec<String> = self
@@ -369,16 +384,20 @@ impl Actor {
                 before: before.clone(),
                 after: Some(a.clone()),
             });
-            batch.append_event(EventPayload::CheckpointCreated(CheckpointCreatedData {
-                turn_id: turn.id.clone(),
-                position: CheckpointPosition::After,
-                checkpoint: a.clone(),
-            }));
+            batch.append_event_at(
+                self.shared.now(),
+                EventPayload::CheckpointCreated(CheckpointCreatedData {
+                    turn_id: turn.id.clone(),
+                    position: CheckpointPosition::After,
+                    checkpoint: a.clone(),
+                }),
+            );
         }
         batch.put_turn(turn.clone());
-        batch.append_event(EventPayload::TurnCompleted(TurnCompletedData {
-            turn: turn.clone(),
-        }));
+        batch.append_event_at(
+            self.shared.now(),
+            EventPayload::TurnCompleted(TurnCompletedData { turn: turn.clone() }),
+        );
         batch.insert_usage(row);
         let mut totals = UsageTotals::new();
         if let Some(epoch) = Timestamp::from_unix_millis(0) {

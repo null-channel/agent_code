@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::actor::{Actor, Command};
 use crate::conn::outbound::Outbound;
 use crate::server::Shared;
+use crate::services::Clock;
 
 /// A connection's id, unique within the server process.
 pub type ConnectionId = u64;
@@ -178,12 +179,20 @@ pub(crate) async fn call<T>(
 
 /// The server-wide feed: `session.*`, `agent.changed` and `project.changed`
 /// for connections that called `server/subscribe`.
-#[derive(Default)]
 pub(crate) struct Feed {
     subscribers: Mutex<HashMap<ConnectionId, Arc<Outbound>>>,
+    clock: Arc<dyn Clock>,
 }
 
 impl Feed {
+    /// A feed whose events are timestamped by `clock`.
+    pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            subscribers: Mutex::default(),
+            clock,
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<ConnectionId, Arc<Outbound>>> {
         self.subscribers
             .lock()
@@ -200,8 +209,13 @@ impl Feed {
 
     /// Sends a server-scope event to every subscriber.
     pub(crate) fn publish(&self, payload: EventPayload) {
-        let event = Event::server(ac_protocol::Timestamp::now(), payload);
+        self.publish_event(&Event::server(self.clock.now(), payload));
+    }
+
+    /// Sends a server-scope event made earlier (held by an actor until the
+    /// command that caused it was answered).
+    pub(crate) fn publish_event(&self, event: &Event) {
         let mut map = self.lock();
-        map.retain(|_, out| out.push_server_event(&event));
+        map.retain(|_, out| out.push_server_event(event));
     }
 }

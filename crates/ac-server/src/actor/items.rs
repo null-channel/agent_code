@@ -9,7 +9,7 @@
 use ac_driver_api::protocol::{DriverItem, ItemDeltaEvent, ItemUpdatedEvent};
 use ac_protocol::events::{EventPayload, ItemDeltaData, ItemUpdatedData};
 use ac_protocol::model::{Item, ItemBody, ItemPatch, ItemStatus, merge_driver_body};
-use ac_protocol::{ItemId, Timestamp, TurnId};
+use ac_protocol::{ItemId, TurnId};
 
 use super::Actor;
 use crate::fit::{self, MAX_DELTA_BYTES};
@@ -38,7 +38,7 @@ impl Actor {
             turn_id,
             parent_id: d.parent_id.and_then(|p| self.item_ids.get(&p).cloned()),
             status: d.status,
-            created_at: Timestamp::now(),
+            created_at: self.shared.now(),
             completed_at: None,
             body: d.body,
         }
@@ -120,7 +120,7 @@ impl Actor {
             return;
         }
         d.normalize_completed();
-        let now = Timestamp::now();
+        let now = self.shared.now();
         let mut batch = self.batch();
         let item = match self.items.remove(&d.id) {
             Some(mut item) => {

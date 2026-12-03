@@ -8,7 +8,7 @@ use ac_protocol::events::{
 use ac_protocol::model::{
     Durations, Liveness, Request, RequestStatus, SessionPatch, StopReason, Usage,
 };
-use ac_protocol::{DriverKind, RequestId, Timestamp};
+use ac_protocol::{DriverKind, RequestId};
 use tokio::time::Instant;
 
 use super::{Actor, OpenRequest};
@@ -185,7 +185,7 @@ impl Actor {
             body,
             resolution: None,
             resolved_by: None,
-            created_at: Timestamp::now(),
+            created_at: self.shared.now(),
             resolved_at: None,
         };
         if self.requests.is_empty()
@@ -203,7 +203,10 @@ impl Actor {
         let mut batch = self.batch();
         batch.put_request(request.clone());
         batch.set_driver_request_id(id, Some(d.id));
-        batch.append_event(EventPayload::RequestOpened(RequestOpenedData { request }));
+        batch.append_event_at(
+            self.shared.now(),
+            EventPayload::RequestOpened(RequestOpenedData { request }),
+        );
         self.add_status(&mut batch);
         self.commit_logged(batch).await;
     }
@@ -234,7 +237,7 @@ impl Actor {
             .filter(|(_, i)| running.as_ref() != Some(&i.turn_id))
             .map(|(k, _)| k.clone())
             .collect();
-        let now = ac_protocol::Timestamp::now();
+        let now = self.shared.now();
         for key in orphans {
             if let Some(mut item) = self.items.remove(&key) {
                 item.status = ac_protocol::model::ItemStatus::Cancelled;

@@ -13,7 +13,7 @@ use ac_driver_api::protocol::DriverError;
 use ac_protocol::events::{EventPayload, TurnsRewoundData};
 use ac_protocol::methods::{WorkspaceRevertParams, WorkspaceRevertResult};
 use ac_protocol::model::{NoticeCode, NoticeItem, NoticeLevel, Rewind, Turn};
-use ac_protocol::{ErrorObject, Timestamp, TurnId};
+use ac_protocol::{ErrorObject, TurnId};
 
 use super::Actor;
 use super::link::timed;
@@ -138,13 +138,16 @@ impl Actor {
             .filter(|t| t.index >= turn.index && !t.is_rewound())
             .map(|t| t.id.clone())
             .collect();
-        let now = Timestamp::now();
+        let now = self.shared.now();
         let mut batch = self.batch();
         batch.mark_turns_rewound(ids.clone(), now);
-        batch.append_event(EventPayload::TurnsRewound(TurnsRewoundData {
-            turn_ids: ids.clone(),
-            rewound_at: now,
-        }));
+        batch.append_event_at(
+            self.shared.now(),
+            EventPayload::TurnsRewound(TurnsRewoundData {
+                turn_ids: ids.clone(),
+                rewound_at: now,
+            }),
+        );
         self.commit(batch).await?;
         self.last_turn = all
             .iter()

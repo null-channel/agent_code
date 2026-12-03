@@ -1,13 +1,14 @@
 //! Commit, then publish: the only way session state changes.
 
+use ac_protocol::ErrorObject;
 use ac_protocol::events::{
     Event, EventPayload, ItemCompletedData, ItemStartedData, SessionChangedData,
 };
 use ac_protocol::model::{Item, SessionPatch, SessionStatus, SessionSummary};
-use ac_protocol::{ErrorObject, Timestamp};
 use ac_store::SessionBatch;
 
 use super::Actor;
+use super::answer::Deferred;
 use crate::conn::outbound::Pushed;
 use crate::fit::{self, FitLimits};
 
@@ -55,11 +56,9 @@ impl Actor {
             || before.archived != after.archived
             || before.workspace != after.workspace
         {
-            self.shared
-                .feed
-                .publish(EventPayload::SessionChanged(SessionChangedData {
-                    session: after,
-                }));
+            self.publish_feed(EventPayload::SessionChanged(SessionChangedData {
+                session: after,
+            }));
         }
         Ok(())
     }
@@ -73,15 +72,20 @@ impl Actor {
     }
 
     /// Sends an event to every subscriber, dropping those that lost sync or
-    /// went away.
+    /// went away. While a command runs the event is held until the command
+    /// is answered (see [`super::answer`]).
     pub(super) fn publish(&mut self, e: &Event) {
+        if let Some(d) = self.deferred.as_mut() {
+            d.push(Deferred::Session(e.clone()));
+            return;
+        }
         self.subscribers
             .retain(|_, out| out.push_session_event(e) == Pushed::Queued);
     }
 
     /// Publishes an ephemeral session event.
     pub(super) fn publish_ephemeral(&mut self, payload: EventPayload) {
-        let e = Event::ephemeral(self.sid.clone(), Timestamp::now(), payload);
+        let e = Event::ephemeral(self.sid.clone(), self.shared.now(), payload);
         self.publish(&e);
     }
 
@@ -100,9 +104,9 @@ impl Actor {
 
     /// Adds a session patch and its `session.updated` event to a batch.
     pub(super) fn add_patch(&self, batch: &mut SessionBatch, mut patch: SessionPatch) {
-        patch.updated_at = Some(Timestamp::now());
+        patch.updated_at = Some(self.shared.now());
         batch.patch_session(patch.clone());
-        batch.append_event(EventPayload::SessionUpdated(patch));
+        batch.append_event_at(self.shared.now(), EventPayload::SessionUpdated(patch));
     }
 
     /// Adds a status change to a batch when the status should change.
@@ -127,16 +131,22 @@ impl Actor {
     /// without image data).
     pub(super) fn add_item_started(&self, batch: &mut SessionBatch, item: &Item) {
         batch.put_item(item.clone());
-        batch.append_event(EventPayload::ItemStarted(ItemStartedData {
-            item: fit::for_wire(item, self.fit_limits()),
-        }));
+        batch.append_event_at(
+            self.shared.now(),
+            EventPayload::ItemStarted(ItemStartedData {
+                item: fit::for_wire(item, self.fit_limits()),
+            }),
+        );
     }
 
     /// Adds `item.completed` for an item.
     pub(super) fn add_item_completed(&self, batch: &mut SessionBatch, item: &Item) {
         batch.put_item(item.clone());
-        batch.append_event(EventPayload::ItemCompleted(ItemCompletedData {
-            item: fit::for_wire(item, self.fit_limits()),
-        }));
+        batch.append_event_at(
+            self.shared.now(),
+            EventPayload::ItemCompleted(ItemCompletedData {
+                item: fit::for_wire(item, self.fit_limits()),
+            }),
+        );
     }
 }

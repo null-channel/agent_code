@@ -1,16 +1,16 @@
 //! `session/*` (except sync), `turn/*` and `request/respond`: each routed to
 //! the session's actor.
 
-use ac_protocol::ErrorObject;
 use ac_protocol::methods::{
     RequestRespondParams, SessionCreateParams, SessionCreateResult, SessionDeleteParams,
-    SessionDeleteResult, SessionForkParams, SessionGetParams, SessionGetResult, SessionListParams,
+    SessionForkParams, SessionGetParams, SessionGetResult, SessionListParams,
     SessionSetConfigParams, SessionUpdateParams, TurnInterruptParams, TurnStartParams,
     TurnSteerParams,
 };
 use ac_protocol::model::{ClientKind, ResolvedBy};
+use ac_protocol::{ErrorObject, RpcResponse};
 
-use super::{Ctx, Reply, ok};
+use super::{Ctx, Reply, ok, via_actor};
 use crate::actor::Command;
 use crate::hub;
 
@@ -27,7 +27,17 @@ pub(super) async fn create(
     p: SessionCreateParams,
 ) -> Result<Reply, ErrorObject> {
     let session = crate::actor::create::create_session(ctx.shared, p).await?;
-    ok(SessionCreateResult { session })
+    // The response goes out before the `session.created` it caused.
+    let result = serde_json::to_value(SessionCreateResult {
+        session: session.clone(),
+    })
+    .map_err(|e| ErrorObject::internal(format!("cannot encode result: {e}")))?;
+    ctx.out
+        .push_response(RpcResponse::success(ctx.id.clone(), result.clone()));
+    ctx.shared
+        .feed
+        .publish(crate::actor::create::session_created(&session));
+    Ok(Reply::Pushed(Ok(result)))
 }
 
 pub(super) async fn get(ctx: &mut Ctx<'_>, p: SessionGetParams) -> Result<Reply, ErrorObject> {
@@ -53,76 +63,69 @@ pub(super) async fn update(
     ctx: &mut Ctx<'_>,
     p: SessionUpdateParams,
 ) -> Result<Reply, ErrorObject> {
-    let r = hub::call(ctx.shared, &p.session_id, |reply| Command::Update {
+    via_actor(ctx, &p.session_id, |reply| Command::Update {
         title: p.title,
         archived: p.archived,
         reply,
     })
-    .await?;
-    ok(r)
+    .await
 }
 
 pub(super) async fn delete(
     ctx: &mut Ctx<'_>,
     p: SessionDeleteParams,
 ) -> Result<Reply, ErrorObject> {
-    hub::call(ctx.shared, &p.session_id, |reply| Command::Delete { reply }).await?;
-    ctx.conn.sessions.remove(&p.session_id);
-    ok(SessionDeleteResult {})
+    let r = via_actor(ctx, &p.session_id, |reply| Command::Delete { reply }).await?;
+    if matches!(r, Reply::Pushed(Ok(_))) {
+        ctx.conn.sessions.remove(&p.session_id);
+    }
+    Ok(r)
 }
 
 pub(super) async fn fork(ctx: &mut Ctx<'_>, p: SessionForkParams) -> Result<Reply, ErrorObject> {
     let sid = p.session_id.clone();
-    let r = hub::call(ctx.shared, &sid, |reply| Command::Fork { params: p, reply }).await?;
-    ok(r)
+    via_actor(ctx, &sid, |reply| Command::Fork { params: p, reply }).await
 }
 
 pub(super) async fn set_config(
     ctx: &mut Ctx<'_>,
     p: SessionSetConfigParams,
 ) -> Result<Reply, ErrorObject> {
-    let r = hub::call(ctx.shared, &p.session_id, |reply| Command::SetConfig {
+    via_actor(ctx, &p.session_id, |reply| Command::SetConfig {
         key: p.key,
         value: p.value,
         reply,
     })
-    .await?;
-    ok(r)
+    .await
 }
 
 pub(super) async fn turn_start(
     ctx: &mut Ctx<'_>,
     p: TurnStartParams,
 ) -> Result<Reply, ErrorObject> {
-    let r = hub::call(ctx.shared, &p.session_id, |reply| Command::StartTurn {
+    via_actor(ctx, &p.session_id, |reply| Command::StartTurn {
         input: p.input,
         reply,
     })
-    .await?;
-    ok(r)
+    .await
 }
 
 pub(super) async fn turn_steer(
     ctx: &mut Ctx<'_>,
     p: TurnSteerParams,
 ) -> Result<Reply, ErrorObject> {
-    let r = hub::call(ctx.shared, &p.session_id, |reply| Command::Steer {
+    via_actor(ctx, &p.session_id, |reply| Command::Steer {
         input: p.input,
         reply,
     })
-    .await?;
-    ok(r)
+    .await
 }
 
 pub(super) async fn turn_interrupt(
     ctx: &mut Ctx<'_>,
     p: TurnInterruptParams,
 ) -> Result<Reply, ErrorObject> {
-    let r = hub::call(ctx.shared, &p.session_id, |reply| Command::Interrupt {
-        reply,
-    })
-    .await?;
-    ok(r)
+    via_actor(ctx, &p.session_id, |reply| Command::Interrupt { reply }).await
 }
 
 pub(super) async fn respond(
@@ -139,12 +142,11 @@ pub(super) async fn respond(
             kind: Some(ClientKind::Other),
         },
     };
-    let r = hub::call(ctx.shared, &p.session_id, |reply| Command::Respond {
+    via_actor(ctx, &p.session_id, |reply| Command::Respond {
         request_id: p.request_id,
         resolution: p.resolution,
         by,
         reply,
     })
-    .await?;
-    ok(r)
+    .await
 }

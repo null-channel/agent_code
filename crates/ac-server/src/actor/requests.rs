@@ -4,7 +4,7 @@ use ac_driver_api::protocol::DriverError;
 use ac_protocol::events::{EventPayload, RequestResolvedData};
 use ac_protocol::methods::RequestRespondResult;
 use ac_protocol::model::{Request, RequestBody, RequestStatus, Resolution, ResolvedBy};
-use ac_protocol::{ErrorObject, RequestId, Timestamp};
+use ac_protocol::{ErrorObject, RequestId};
 use ac_store::SessionBatch;
 use tokio::time::Instant;
 
@@ -56,11 +56,14 @@ impl Actor {
         request.status = status;
         request.resolution = resolution;
         request.resolved_by = by;
-        request.resolved_at = Some(Timestamp::now());
+        request.resolved_at = Some(self.shared.now());
         batch.put_request(request.clone());
-        batch.append_event(EventPayload::RequestResolved(RequestResolvedData {
-            request: request.clone(),
-        }));
+        batch.append_event_at(
+            self.shared.now(),
+            EventPayload::RequestResolved(RequestResolvedData {
+                request: request.clone(),
+            }),
+        );
         Some(request)
     }
 

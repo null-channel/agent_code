@@ -7,12 +7,14 @@
 //! item updates are kept in memory only and published as ephemeral events.
 //!
 //! Module map: [`link`] (the driver session and its events), [`publish`]
-//! (commit, publish, status), [`turns`], [`items`] and [`events`] (driver
+//! (commit, publish, status), [`answer`] (a command's response before the
+//! events it caused), [`turns`], [`items`] and [`events`] (driver
 //! events), [`requests`], [`manage`] (config, update, delete, reopening the
 //! driver), [`subscribe`] (sync), [`revert`], [`create`] (new sessions and
 //! forks), [`recovery`] (repair after a crash) and [`reload`] (after a
 //! failed commit).
 
+mod answer;
 pub(crate) mod create;
 mod events;
 mod items;
@@ -30,11 +32,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ac_protocol::methods::{
-    RequestRespondResult, SessionForkParams, SessionForkResult, SessionSetConfigResult,
-    SessionSubscribeParams, SessionUpdateResult, TurnInterruptResult, TurnStartResult,
-    TurnSteerResult, WorkspaceRevertParams, WorkspaceRevertResult,
-};
+use ac_protocol::methods::{SessionForkParams, SessionSubscribeParams, WorkspaceRevertParams};
 use ac_protocol::model::{
     ConfigValue, ContentBlock, Item, Project, Request, Resolution, ResolvedBy, Session, Turn, Usage,
 };
@@ -48,6 +46,8 @@ use crate::server::Shared;
 use crate::server::agents::AgentEntry;
 use crate::server::memory::SessionNotes;
 use crate::services::WorkspaceCtx;
+use answer::Deferred;
+pub(crate) use answer::Responder;
 use link::DriverLink;
 
 /// A reply channel.
@@ -59,7 +59,9 @@ pub(crate) struct Subscriber {
     pub outbound: Arc<Outbound>,
 }
 
-/// What a session actor can be asked to do.
+/// What a session actor can be asked to do. Commands that change the
+/// session carry a [`Responder`]: the actor queues their response itself,
+/// before any event they caused.
 pub(crate) enum Command {
     Subscribe {
         sub: Subscriber,
@@ -78,41 +80,41 @@ pub(crate) enum Command {
     },
     StartTurn {
         input: Vec<ContentBlock>,
-        reply: Reply<TurnStartResult>,
+        reply: Responder,
     },
     Steer {
         input: Vec<ContentBlock>,
-        reply: Reply<TurnSteerResult>,
+        reply: Responder,
     },
     Interrupt {
-        reply: Reply<TurnInterruptResult>,
+        reply: Responder,
     },
     Respond {
         request_id: RequestId,
         resolution: Resolution,
         by: ResolvedBy,
-        reply: Reply<RequestRespondResult>,
+        reply: Responder,
     },
     SetConfig {
         key: String,
         value: ConfigValue,
-        reply: Reply<SessionSetConfigResult>,
+        reply: Responder,
     },
     Update {
         title: Option<String>,
         archived: Option<bool>,
-        reply: Reply<SessionUpdateResult>,
+        reply: Responder,
     },
     Delete {
-        reply: Reply<()>,
+        reply: Responder,
     },
     Fork {
         params: SessionForkParams,
-        reply: Reply<SessionForkResult>,
+        reply: Responder,
     },
     Revert {
         params: WorkspaceRevertParams,
-        reply: Reply<WorkspaceRevertResult>,
+        reply: Responder,
     },
     Shutdown {
         reply: oneshot::Sender<()>,
@@ -174,6 +176,8 @@ pub(crate) struct Actor {
     /// starts running (not in `load`: two racing loads must not both repair
     /// it, and only the installed actor runs).
     orphan: Option<Turn>,
+    /// Events held while a command runs, published once it is answered.
+    deferred: Option<Vec<Deferred>>,
 }
 
 impl Actor {
@@ -287,6 +291,7 @@ impl Actor {
             stop: false,
             shutdown: Vec::new(),
             orphan,
+            deferred: None,
         };
         Ok((actor, tx))
     }
@@ -328,6 +333,7 @@ impl Actor {
             stop: false,
             shutdown: Vec::new(),
             orphan: None,
+            deferred: None,
         };
         (actor, tx)
     }
@@ -398,32 +404,6 @@ impl Actor {
         }
     }
 
-    /// Answers a command the stopping actor will not run.
-    fn refuse(&self, cmd: Command) {
-        let e = ErrorObject::not_found(self.sid.as_str());
-        match cmd {
-            Command::Subscribe { sub, rpc_id, .. } => {
-                sub.outbound.push_response(ac_protocol::RpcResponse::error(
-                    Some(rpc_id),
-                    ErrorObject::not_found(self.sid.as_str()),
-                ));
-            }
-            Command::Unsubscribe { .. } => {}
-            Command::GetSession { reply } => drop(reply.send(Err(e))),
-            Command::GetItem { reply, .. } => drop(reply.send(Err(e))),
-            Command::StartTurn { reply, .. } => drop(reply.send(Err(e))),
-            Command::Steer { reply, .. } => drop(reply.send(Err(e))),
-            Command::Interrupt { reply } => drop(reply.send(Err(e))),
-            Command::Respond { reply, .. } => drop(reply.send(Err(e))),
-            Command::SetConfig { reply, .. } => drop(reply.send(Err(e))),
-            Command::Update { reply, .. } => drop(reply.send(Err(e))),
-            Command::Delete { reply } => drop(reply.send(Err(e))),
-            Command::Fork { reply, .. } => drop(reply.send(Err(e))),
-            Command::Revert { reply, .. } => drop(reply.send(Err(e))),
-            Command::Shutdown { reply } => drop(reply.send(())),
-        }
-    }
-
     async fn handle(&mut self, cmd: Command) {
         match cmd {
             Command::Subscribe {
@@ -441,17 +421,35 @@ impl Actor {
                 let r = self.get_item(item_id).await;
                 let _ = reply.send(r);
             }
+            Command::Shutdown { reply } => {
+                self.stop = true;
+                self.shutdown.push(reply);
+            }
+            cmd => {
+                self.hold_events();
+                self.handle_answered(cmd).await;
+                // Every arm answers; this only covers a future one that
+                // does not.
+                self.release_events();
+            }
+        }
+    }
+
+    /// Runs a command that carries a [`Responder`] and answers it, while
+    /// the events it causes are held.
+    async fn handle_answered(&mut self, cmd: Command) {
+        match cmd {
             Command::StartTurn { input, reply } => {
                 let r = self.start_turn(input).await;
-                let _ = reply.send(r);
+                self.answer(reply, r);
             }
             Command::Steer { input, reply } => {
                 let r = self.steer(input).await;
-                let _ = reply.send(r);
+                self.answer(reply, r);
             }
             Command::Interrupt { reply } => {
                 let r = self.interrupt().await;
-                let _ = reply.send(r);
+                self.answer(reply, r);
             }
             Command::Respond {
                 request_id,
@@ -460,11 +458,11 @@ impl Actor {
                 reply,
             } => {
                 let r = self.respond(request_id, resolution, by).await;
-                let _ = reply.send(r);
+                self.answer(reply, r);
             }
             Command::SetConfig { key, value, reply } => {
                 let r = self.set_config(key, value).await;
-                let _ = reply.send(r);
+                self.answer(reply, r);
             }
             Command::Update {
                 title,
@@ -472,24 +470,24 @@ impl Actor {
                 reply,
             } => {
                 let r = self.update(title, archived).await;
-                let _ = reply.send(r);
+                self.answer(reply, r);
             }
             Command::Delete { reply } => {
-                let r = self.delete().await;
-                let _ = reply.send(r);
+                let r = self
+                    .delete()
+                    .await
+                    .map(|()| ac_protocol::methods::SessionDeleteResult {});
+                self.answer(reply, r);
             }
             Command::Fork { params, reply } => {
                 let r = self.fork(params).await;
-                let _ = reply.send(r);
+                self.answer(reply, r);
             }
             Command::Revert { params, reply } => {
                 let r = self.revert(params).await;
-                let _ = reply.send(r);
+                self.answer(reply, r);
             }
-            Command::Shutdown { reply } => {
-                self.stop = true;
-                self.shutdown.push(reply);
-            }
+            other => self.refuse(other),
         }
     }
 }
