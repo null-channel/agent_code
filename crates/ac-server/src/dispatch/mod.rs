@@ -24,6 +24,7 @@ use ac_protocol::{ClientCall, ErrorObject, RpcId, RpcRequest, RpcResponse};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::actor::{Command, Responder};
 use crate::conn::ConnState;
 use crate::conn::outbound::Outbound;
 use crate::server::Shared;
@@ -35,6 +36,27 @@ pub(crate) enum Reply {
     /// The handler already queued the response (`session/subscribe`, whose
     /// response must precede the session's live events).
     Sent,
+    /// The session actor already queued the response, before the events
+    /// the call caused; this is what it sent (for idempotency records).
+    Pushed(Result<Value, ErrorObject>),
+}
+
+/// Runs a call on the session's actor, which answers it on this
+/// connection before publishing what it caused.
+pub(crate) async fn via_actor(
+    ctx: &Ctx<'_>,
+    sid: &ac_protocol::SessionId,
+    make: impl FnOnce(Responder) -> Command,
+) -> Result<Reply, ErrorObject> {
+    let (responder, rx) = Responder::new(ctx.out.clone(), ctx.id.clone());
+    crate::hub::send(ctx.shared, sid, make(responder)).await?;
+    match rx.await {
+        Ok(r) => Ok(Reply::Pushed(r)),
+        // Dropped unanswered: nothing was queued, so the caller answers.
+        Err(_) => Err(ErrorObject::internal(
+            "the session stopped before answering",
+        )),
+    }
 }
 
 /// Serialises a typed result.
@@ -109,7 +131,7 @@ pub(crate) async fn handle(
         Ok(Reply::Value(v)) => {
             out.push_response(RpcResponse::success(id, v));
         }
-        Ok(Reply::Sent) => {}
+        Ok(Reply::Sent | Reply::Pushed(_)) => {}
         Err(e) => {
             out.push_response(RpcResponse::error(Some(id), e));
         }
@@ -126,8 +148,23 @@ fn params_value(p: Option<Value>) -> Value {
     }
 }
 
-/// Runs the handler for a parsed call.
+/// Runs the handler for a parsed call. A result too large for one message
+/// becomes `invalid_params` asking the caller to narrow the request
+/// (handlers that can cut a result short, with a field saying so, already
+/// did).
 pub(crate) async fn run(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObject> {
+    match run_call(ctx, call).await? {
+        Reply::Value(v) if !crate::fit::fits_in_response(&v) => {
+            tracing::warn!("a result over the message size limit");
+            Err(ErrorObject::invalid_params(
+                "the result is too large to send in one message; narrow the request",
+            ))
+        }
+        r => Ok(r),
+    }
+}
+
+async fn run_call(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObject> {
     match call {
         ClientCall::Initialize(p) => auth::initialize(ctx, p).await,
         ClientCall::Ping(_) => ok(PingResult {}),

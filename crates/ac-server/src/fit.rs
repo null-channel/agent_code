@@ -2,7 +2,7 @@
 //! content (head and tail kept), measuring JSON, splitting deltas.
 
 use ac_protocol::framing::MAX_MESSAGE_BYTES;
-use ac_protocol::methods::{FileDiff, FsEncoding, FsReadResult};
+use ac_protocol::methods::{FileDiff, FsEncoding, FsReadResult, FsSearchResult};
 use ac_protocol::model::{ContentBlock, Item, ItemBody, RequestBody, ToolContent};
 use serde::Serialize;
 
@@ -272,6 +272,35 @@ pub(crate) fn fit_read(r: &mut FsReadResult, cap: usize) {
         }
     };
     r.content.truncate(cut);
+    r.truncated = true;
+}
+
+/// The largest result one response may carry.
+pub(crate) const MAX_RESULT_BYTES: u64 = MAX_MESSAGE_BYTES as u64 - ENVELOPE_RESERVE;
+
+/// True when `v` fits in one response.
+pub(crate) fn fits_in_response<T: Serialize + ?Sized>(v: &T) -> bool {
+    json_len(v) <= MAX_RESULT_BYTES
+}
+
+/// Keeps the `fs/search` matches that fit in one response (best first, so
+/// the leading ones), marking the result `truncated` when any were left
+/// out.
+pub(crate) fn fit_search(r: &mut FsSearchResult) {
+    if fits_in_response(r) {
+        return;
+    }
+    // Room for the envelope of the result itself.
+    let mut used: u64 = 64;
+    let keep = r
+        .matches
+        .iter()
+        .take_while(|m| {
+            used += json_len(*m) + 1;
+            used <= MAX_RESULT_BYTES
+        })
+        .count();
+    r.matches.truncate(keep);
     r.truncated = true;
 }
 

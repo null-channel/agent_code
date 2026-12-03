@@ -106,12 +106,16 @@ pub(crate) async fn run_keyed(
         Ok(Idempotency::Miss) => {
             let out = run(ctx, call).await;
             let record = match &out {
-                Ok(Reply::Value(_)) if carries_secret(&method) => Some(json!({"redacted": true})),
-                Ok(Reply::Value(v)) => Some(json!({ "result": v })),
                 Ok(Reply::Sent) => None,
-                Err(e) if e.code == ErrorCode::INTERNAL_ERROR => None,
-                Err(e) => Some(json!({ "error": e })),
+                Ok(Reply::Value(_) | Reply::Pushed(Ok(_))) if carries_secret(&method) => {
+                    Some(json!({"redacted": true}))
+                }
+                Ok(Reply::Value(v) | Reply::Pushed(Ok(v))) => Some(json!({ "result": v })),
+                Ok(Reply::Pushed(Err(e))) | Err(e) if e.code == ErrorCode::INTERNAL_ERROR => None,
+                Ok(Reply::Pushed(Err(e))) | Err(e) => Some(json!({ "error": e })),
             };
+            // A response the actor already sent cannot be replaced.
+            let sent = matches!(out, Ok(Reply::Pushed(_)));
             match record {
                 None => out,
                 Some(stored) => {
@@ -125,6 +129,7 @@ pub(crate) async fn run_keyed(
                         .await;
                     match recorded {
                         Ok(Recorded::Stored) | Err(_) => out,
+                        _ if sent => out,
                         Ok(Recorded::AlreadyRecorded(first)) => replay(first),
                         Ok(Recorded::Conflict { .. }) => Err(conflict()),
                     }

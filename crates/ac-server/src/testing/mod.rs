@@ -18,8 +18,9 @@ mod workspace;
 use std::sync::Arc;
 
 use ac_driver_api::{DriverRegistry, MockDriver};
+use ac_protocol::ProjectId;
+use ac_protocol::methods::ServerIdentity;
 use ac_protocol::model::Project;
-use ac_protocol::{ProjectId, Timestamp};
 use ac_store::Store;
 use serde_json::{Map, Value};
 
@@ -30,7 +31,9 @@ use crate::config::{AgentDefinition, Limits, ServerConfig};
 use crate::conn::PeerInfo;
 use crate::error::ServerError;
 use crate::server::Server;
-use crate::services::{Clock, Observer, TelemetryService, UsageService, WorkspaceService};
+use crate::services::{
+    Clock, Observer, SystemClock, TelemetryService, UsageService, WorkspaceService,
+};
 use ac_driver_api::Driver;
 
 /// The id of the default mock agent.
@@ -62,6 +65,7 @@ pub struct TestServerBuilder {
     config: Option<ServerConfig>,
     no_maintenance: bool,
     zone: Option<crate::services::usage::LocalZone>,
+    identity: Option<ServerIdentity>,
 }
 
 impl TestServerBuilder {
@@ -112,6 +116,13 @@ impl TestServerBuilder {
     /// Sets the wall clock.
     pub fn clock(mut self, c: Arc<dyn Clock>) -> Self {
         self.clock = Some(c);
+        self
+    }
+
+    /// Sets the server's identity (default: a fresh random id), so a
+    /// recorded session can be the same from run to run.
+    pub fn identity(mut self, identity: ServerIdentity) -> Self {
+        self.identity = Some(identity);
         self
     }
 
@@ -205,6 +216,10 @@ impl TestServerBuilder {
         if let Some(l) = self.limits {
             config.limits = l;
         }
+        if let Some(id) = self.identity {
+            config.identity = id;
+        }
+        let clock: Arc<dyn Clock> = self.clock.unwrap_or_else(|| Arc::new(SystemClock));
         let mut b = Server::builder(store.clone(), registry)
             .agents(agents)
             .config(config);
@@ -214,9 +229,7 @@ impl TestServerBuilder {
         if let Some(o) = self.observer {
             b = b.observer(o);
         }
-        if let Some(c) = self.clock {
-            b = b.clock(c);
-        }
+        b = b.clock(clock.clone());
         if let Some(z) = self.zone {
             b = b.usage_zone(z);
         }
@@ -243,7 +256,7 @@ impl TestServerBuilder {
                     name: "test".to_owned(),
                     root,
                     git: false,
-                    created_at: Timestamp::now(),
+                    created_at: clock.now(),
                 };
                 s.insert_project(p.clone()).await?;
                 Ok(p)

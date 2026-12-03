@@ -132,6 +132,14 @@ async fn cleanup(shared: &Arc<Shared>, project: &Project, ws: &Workspace) {
     }
 }
 
+/// The `session.created` feed event for a new session. Published by the
+/// caller after the response that returns the session.
+pub(crate) fn session_created(session: &Session) -> EventPayload {
+    EventPayload::SessionCreated(SessionCreatedData {
+        session: SessionSummary::from(session),
+    })
+}
+
 /// Opens the driver, stores the session and starts its actor. On failure
 /// the worktree (if one was made) is removed and nothing is stored.
 async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObject> {
@@ -193,11 +201,6 @@ async fn launch(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObj
     if shared.hub.install(actor, tx).is_err() {
         return Err(ErrorObject::internal("session id collision"));
     }
-    shared
-        .feed
-        .publish(EventPayload::SessionCreated(SessionCreatedData {
-            session: SessionSummary::from(&session),
-        }));
     let observer = &shared.services.observer;
     observer.session_started(&agent.def.driver);
     if worktree {
@@ -213,8 +216,8 @@ fn blank_session(
     workspace: Workspace,
     config: SessionConfig,
     title: Option<String>,
+    now: Timestamp,
 ) -> Session {
-    let now = Timestamp::now();
     Session {
         id,
         project_id: project.id.clone(),
@@ -253,7 +256,15 @@ pub(crate) async fn create_session(
     let config = merge_config(&agent.def.default_config, p.config);
     let sid = SessionId::generate();
     let workspace = make_workspace(shared, &project, &sid, p.workspace, None).await?;
-    let session = blank_session(sid, &project, &agent, workspace, config, p.title);
+    let session = blank_session(
+        sid,
+        &project,
+        &agent,
+        workspace,
+        config,
+        p.title,
+        shared.now(),
+    );
     launch(
         shared,
         NewSession {
@@ -353,6 +364,7 @@ impl Actor {
             workspace,
             self.session.config.clone(),
             title,
+            self.shared.now(),
         );
         session.forked_from = Some(ForkOrigin {
             session_id: self.sid.clone(),
@@ -406,6 +418,7 @@ impl Actor {
             },
         )
         .await?;
+        self.publish_feed(session_created(&session));
         self.shared.services.observer.fork(&agent.def.driver);
         Ok(SessionForkResult { session })
     }
@@ -459,7 +472,7 @@ impl Actor {
                 Ok(s.snapshot(sid, w).await?.requests)
             })
             .await?;
-        let now = Timestamp::now();
+        let now = self.shared.now();
         let out_requests = all
             .into_iter()
             .filter_map(|r| {

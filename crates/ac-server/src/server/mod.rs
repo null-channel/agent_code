@@ -190,6 +190,8 @@ impl ServerBuilder {
             .zone
             .unwrap_or(LocalZone::Fixed(self.config.usage_offset));
         let pairing = crate::dispatch::auth::PairingLimiter::new(&self.config.limits);
+        let feed = Feed::new(self.services.clock.clone());
+        let started_at = self.services.clock.now();
         let shared = Arc::new(Shared {
             usage: ac_usage::UsageQueries::new(self.store.clone(), zone),
             pairing,
@@ -200,11 +202,11 @@ impl ServerBuilder {
             agents,
             services: self.services,
             hub: Hub::default(),
-            feed: Feed::default(),
+            feed,
             conns: ConnRegistry::default(),
             memory: SessionMemory::default(),
             key_locks: KeyLocks::default(),
-            started_at: Timestamp::now(),
+            started_at,
             next_conn: AtomicU64::new(0),
         });
         crate::actor::recovery::repair(&shared).await?;

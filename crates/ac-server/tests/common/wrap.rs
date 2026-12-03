@@ -8,13 +8,13 @@ use std::sync::{Arc, Mutex};
 
 use ac_driver_api::protocol::{
     DriverError, DriverEvent, DriverProbeParams, ItemStartedEvent, OpenParams, ProbeReport,
-    ResumeToken,
+    ResumeToken, TurnCompletedEvent,
 };
 use ac_driver_api::{Driver, DriverHost, DriverSession, EventSender, MockDriver};
 use ac_protocol::driver::{DriverDescriptor, DriverItem};
 use ac_protocol::model::{
     AgentMessageItem, Capabilities, ConfigEffect, ConfigValue, ContentBlock, ItemBody, ItemStatus,
-    Liveness, Resolution,
+    Liveness, Resolution, StopReason, Usage,
 };
 use async_trait::async_trait;
 use tokio::sync::{Notify, mpsc};
@@ -26,6 +26,10 @@ pub struct Hooks {
     pub closes: AtomicUsize,
     /// `interrupt` fails with this (and does not stop the turn).
     pub interrupt_error: Mutex<Option<DriverError>>,
+    /// Before failing (with `interrupt_error`), `interrupt` sends a turn
+    /// completion carrying this usage, as a harness that finished the turn
+    /// just as the interrupt went wrong would.
+    pub complete_before_failing: Mutex<Option<Usage>>,
     /// Requests the mock opens are made `resumable`.
     pub resumable: AtomicBool,
     /// `resolve_request` records the id and succeeds without the mock.
@@ -132,10 +136,11 @@ impl Driver for Wrap {
                 }
             }
         });
-        let inner = self.inner.open(params, host, tx).await?;
+        let inner = self.inner.open(params, host, tx.clone()).await?;
         Ok(Box::new(WrapSession {
             inner,
             hooks: self.hooks.clone(),
+            tx,
         }))
     }
 }
@@ -143,6 +148,7 @@ impl Driver for Wrap {
 struct WrapSession {
     inner: Box<dyn DriverSession>,
     hooks: Arc<Hooks>,
+    tx: mpsc::Sender<DriverEvent>,
 }
 
 #[async_trait]
@@ -156,7 +162,18 @@ impl DriverSession for WrapSession {
     }
 
     async fn interrupt(&mut self) -> Result<(), DriverError> {
-        if let Some(e) = self.hooks.interrupt_error.lock().unwrap().clone() {
+        let error = self.hooks.interrupt_error.lock().unwrap().clone();
+        if let Some(e) = error {
+            let usage = self.hooks.complete_before_failing.lock().unwrap().clone();
+            if let Some(usage) = usage {
+                let done = DriverEvent::TurnCompleted(TurnCompletedEvent {
+                    turn_id: "wrapped".into(),
+                    stop_reason: StopReason::EndTurn,
+                    usage: Some(usage),
+                    error: None,
+                });
+                let _ = self.tx.send(done).await;
+            }
             return Err(e);
         }
         self.inner.interrupt().await

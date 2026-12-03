@@ -159,6 +159,22 @@ async fn preview(c: &mut TestClient) -> Value {
     c.request("telemetry/preview", json!({})).await.unwrap()["report"].clone()
 }
 
+/// The preview once `done` holds, or after about two seconds of real time.
+/// Counts are written by a background task on the blocking pool, which a
+/// paused clock does not wait for.
+async fn preview_when(c: &mut TestClient, done: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..100 {
+        let p = preview(c).await;
+        if done(&p) {
+            return p;
+        }
+        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(20)))
+            .await
+            .unwrap();
+    }
+    preview(c).await
+}
+
 #[tokio::test(start_paused = true)]
 async fn telemetry_methods_off_on_and_preview_with_observer_counts() {
     let e = env();
@@ -198,8 +214,7 @@ async fn telemetry_methods_off_on_and_preview_with_observer_counts() {
     d.request("session/fork", json!({"session_id": sid}))
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let p = preview(&mut c).await;
+    let p = preview_when(&mut c, |p| p["features"]["forks"] == 1).await;
     let clients: u64 = p["clients"]
         .as_object()
         .unwrap()

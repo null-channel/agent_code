@@ -6,8 +6,13 @@
 //! `expired` unless they are `resumable` and their driver id is stored (the
 //! driver can still answer those after it resumes), running turns `failed`
 //! with a usage row, and the session `idle` (or `waiting` while a resumable
-//! request stays open). Each change gets its durable event, so a client
-//! replaying from an old cursor sees the same story.
+//! request stays open). A session stored as `idle` or `error` can still hold
+//! items in progress (the process died just after its turn ended, while
+//! the driver was still sending items); those are cancelled too, and its
+//! status is kept. Each change gets its durable event, so a client
+//! replaying from an old cursor sees the same story; a session with
+//! nothing to fix (one kept `waiting` on a resumable request, say) gets no
+//! batch and no event, however often the server restarts.
 
 use std::sync::Arc;
 
@@ -43,7 +48,23 @@ fn driver_kind(shared: &Shared, session: &Session) -> DriverKind {
         .map_or_else(|| DriverKind::from("unknown"), |a| a.def.driver.clone())
 }
 
-/// The batch that closes everything left open.
+/// The status a repaired session ends with: `waiting` while a resumable
+/// request stays open; otherwise `idle` for a session that was in a turn,
+/// and the stored status (`idle` or `error`) for one that was not.
+fn repaired_status(session: &Session, still_waiting: bool) -> SessionStatus {
+    if still_waiting {
+        SessionStatus::Waiting
+    } else if matches!(
+        session.status,
+        SessionStatus::Running | SessionStatus::Waiting
+    ) {
+        SessionStatus::Idle
+    } else {
+        session.status.clone()
+    }
+}
+
+/// The batch that closes everything left open, or `None` when nothing is.
 fn repair_batch(
     shared: &Shared,
     session: &Session,
@@ -51,8 +72,13 @@ fn repair_batch(
     items: Vec<Item>,
     requests: Vec<Request>,
     still_waiting: bool,
-) -> SessionBatch {
-    let now = Timestamp::now();
+) -> Option<SessionBatch> {
+    let status = repaired_status(session, still_waiting);
+    if running.is_empty() && items.is_empty() && requests.is_empty() && status == session.status {
+        return None;
+    }
+    let failed_turns = !running.is_empty();
+    let now = shared.now();
     let limits = fit_limits(shared);
     let mut batch = SessionBatch::new(session.id.clone());
     for mut item in items {
@@ -60,17 +86,21 @@ fn repair_batch(
         item.completed_at = Some(now);
         fit::fit_body(&mut item.body, limits);
         batch.put_item(item.clone());
-        batch.append_event(EventPayload::ItemCompleted(ItemCompletedData {
-            item: fit::for_wire(&item, limits),
-        }));
+        batch.append_event_at(
+            now,
+            EventPayload::ItemCompleted(ItemCompletedData {
+                item: fit::for_wire(&item, limits),
+            }),
+        );
     }
     for mut r in requests {
         r.status = RequestStatus::Expired;
         r.resolved_at = Some(now);
         batch.put_request(r.clone());
-        batch.append_event(EventPayload::RequestResolved(RequestResolvedData {
-            request: r,
-        }));
+        batch.append_event_at(
+            now,
+            EventPayload::RequestResolved(RequestResolvedData { request: r }),
+        );
     }
     let mut totals = UsageTotals::new();
     if let Some(epoch) = Timestamp::from_unix_millis(0) {
@@ -82,9 +112,10 @@ fn repair_batch(
         t.completed_at = Some(now);
         t.error = Some(STOPPED.to_owned());
         batch.put_turn(t.clone());
-        batch.append_event(EventPayload::TurnCompleted(TurnCompletedData {
-            turn: t.clone(),
-        }));
+        batch.append_event_at(
+            now,
+            EventPayload::TurnCompleted(TurnCompletedData { turn: t.clone() }),
+        );
         batch.insert_usage(UsageRow {
             turn_id: Some(t.id.clone()),
             session_id: session.id.clone(),
@@ -98,20 +129,18 @@ fn repair_batch(
         });
         totals.add(&t.usage, t.started_at);
     }
-    let status = if still_waiting {
-        SessionStatus::Waiting
-    } else {
-        SessionStatus::Idle
-    };
-    let patch = SessionPatch {
-        status: (session.status != status).then_some(status),
-        usage: Some(totals.total()),
-        updated_at: Some(now),
-        ..SessionPatch::default()
-    };
-    batch.patch_session(patch.clone());
-    batch.append_event(EventPayload::SessionUpdated(patch));
-    batch
+    let status_changed = session.status != status;
+    if status_changed || failed_turns {
+        let patch = SessionPatch {
+            status: status_changed.then_some(status),
+            usage: failed_turns.then(|| totals.total()),
+            updated_at: Some(now),
+            ..SessionPatch::default()
+        };
+        batch.patch_session(patch.clone());
+        batch.append_event_at(now, EventPayload::SessionUpdated(patch));
+    }
+    Some(batch)
 }
 
 /// Repairs one session from what the store holds.
@@ -138,7 +167,10 @@ async fn repair_session(shared: &Arc<Shared>, sid: SessionId) -> Result<(), ac_s
         .filter(|t| t.status == TurnStatus::Running)
         .collect();
     let (keep, expire) = split_requests(open, |r| ids.requests.contains_key(&r.id));
-    let batch = repair_batch(shared, &session, running, items, expire, !keep.is_empty());
+    let Some(batch) = repair_batch(shared, &session, running, items, expire, !keep.is_empty())
+    else {
+        return Ok(());
+    };
     shared
         .db
         .run(move |s| async move { s.commit(batch).await })
@@ -157,29 +189,43 @@ fn split_requests(
         .partition(|r| r.liveness == Liveness::Resumable && has_driver_id(r))
 }
 
-/// Repairs every session left `running` or `waiting`.
+/// Repairs every session left `running` or `waiting`, and every other
+/// session that still holds items in progress.
 pub(crate) async fn repair(shared: &Arc<Shared>) -> Result<(), ServerError> {
-    let mut ids = Vec::new();
+    let mut sessions = Vec::new();
     let mut cursor = None;
     loop {
+        // CONTRACT: a store query for the sessions holding items in
+        // progress would avoid looking at every session here.
         let params = SessionListParams {
             cursor: cursor.take(),
             limit: Some(500),
             project_id: None,
-            status: Some(vec![SessionStatus::Running, SessionStatus::Waiting]),
+            status: None,
             include_archived: true,
         };
         let page = shared
             .db
             .run(move |s| async move { s.list_sessions(params).await })
             .await?;
-        ids.extend(page.items.into_iter().map(|s| s.id));
+        sessions.extend(page.items.into_iter().map(|s| (s.id, s.status)));
         match page.next_cursor {
             Some(c) => cursor = Some(c),
             None => break,
         }
     }
-    for sid in ids {
+    for (sid, status) in sessions {
+        let in_turn = matches!(status, SessionStatus::Running | SessionStatus::Waiting);
+        if !in_turn {
+            let id = sid.clone();
+            let items = shared
+                .db
+                .run(move |s| async move { s.in_progress_items(id).await })
+                .await?;
+            if items.is_empty() {
+                continue;
+            }
+        }
         repair_session(shared, sid).await?;
     }
     Ok(())
@@ -211,14 +257,15 @@ impl Actor {
         self.request_ids
             .retain(|_, rid| self.requests.contains_key(rid));
         let waiting = !self.requests.is_empty();
-        let batch = repair_batch(
+        if let Some(batch) = repair_batch(
             &self.shared,
             &self.session,
             vec![turn],
             items,
             requests,
             waiting,
-        );
-        self.commit_logged(batch).await;
+        ) {
+            self.commit_logged(batch).await;
+        }
     }
 }

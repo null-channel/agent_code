@@ -59,7 +59,37 @@ impl DriverLink {
         }
         drop((forwarder, events, pending));
     }
+
+    /// Closes the driver session (with a timeout) and returns the events it
+    /// had already sent, in order: those queued, then those still in flight
+    /// until the driver drops its channel, waiting at most `grace` for that.
+    pub(crate) async fn close_draining(
+        self,
+        timeout: Duration,
+        grace: Duration,
+    ) -> Vec<DriverEvent> {
+        let DriverLink {
+            session,
+            forwarder,
+            mut events,
+            pending,
+        } = self;
+        if let Ok(Err(e)) = tokio::time::timeout(timeout, session.close()).await {
+            tracing::warn!(error = %e, "closing a driver session failed");
+        }
+        let mut out: Vec<DriverEvent> = pending.into();
+        let deadline = tokio::time::Instant::now() + grace;
+        while let Ok(Some(e)) = tokio::time::timeout_at(deadline, events.recv()).await {
+            out.push(e);
+        }
+        drop(forwarder);
+        out
+    }
 }
+
+/// How long [`DriverLink::close_draining`] waits for events still in flight
+/// after a failed interrupt.
+pub(crate) const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// What [`open`] produced.
 pub(crate) struct Opened {

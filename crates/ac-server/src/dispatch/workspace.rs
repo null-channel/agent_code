@@ -8,9 +8,8 @@ use ac_protocol::methods::{
 use ac_protocol::model::{Session, Turn};
 use ac_protocol::{ErrorObject, SessionId};
 
-use super::{Ctx, Reply, ok};
+use super::{Ctx, Reply, ok, via_actor};
 use crate::actor::Command;
-use crate::hub;
 use crate::services::WorkspaceCtx;
 use crate::services::workspace::CHECKPOINTS;
 
@@ -117,7 +116,20 @@ pub(super) async fn diff(ctx: &mut Ctx<'_>, p: WorkspaceDiffParams) -> Result<Re
         .await
         .map_err(|e| e.to_error_object())?;
     crate::fit::fit_diffs(&mut files, ctx.shared.config.limits.result_bytes);
-    ok(WorkspaceDiffResult { files })
+    let result = WorkspaceDiffResult { files };
+    // Every changed file keeps its entry; when the entries alone are too
+    // many for one message, the caller narrows the diff.
+    if !crate::fit::fits_in_response(&result) {
+        return Err(ErrorObject::invalid_param(
+            "paths",
+            format!(
+                "the diff lists too many files ({}) to send in one message; \
+                 narrow it with `paths`",
+                result.files.len()
+            ),
+        ));
+    }
+    ok(result)
 }
 
 pub(super) async fn revert(
@@ -125,12 +137,7 @@ pub(super) async fn revert(
     p: WorkspaceRevertParams,
 ) -> Result<Reply, ErrorObject> {
     let sid = p.session_id.clone();
-    let r = hub::call(ctx.shared, &sid, |reply| Command::Revert {
-        params: p,
-        reply,
-    })
-    .await?;
-    ok(r)
+    via_actor(ctx, &sid, |reply| Command::Revert { params: p, reply }).await
 }
 
 /// The directory an `fs/*` call is scoped to.
@@ -166,13 +173,25 @@ async fn fs_ctx(ctx: &Ctx<'_>, root: &FsRoot) -> Result<(WorkspaceCtx, Vec<Turn>
 
 pub(super) async fn fs_list(ctx: &mut Ctx<'_>, p: FsListParams) -> Result<Reply, ErrorObject> {
     let (w, _) = fs_ctx(ctx, &p.root).await?;
-    ok(ctx
+    let r = ctx
         .shared
         .services
         .workspace
         .list(&w, &p.path)
         .await
-        .map_err(|e| e.to_error_object())?)
+        .map_err(|e| e.to_error_object())?;
+    // `fs/list` has no way to say it was cut short.
+    if !crate::fit::fits_in_response(&r) {
+        return Err(ErrorObject::invalid_param(
+            "path",
+            format!(
+                "the directory has too many entries ({}) to list in one message; \
+                 list a subdirectory or use `fs/search`",
+                r.entries.len()
+            ),
+        ));
+    }
+    ok(r)
 }
 
 pub(super) async fn fs_read(ctx: &mut Ctx<'_>, p: FsReadParams) -> Result<Reply, ErrorObject> {
@@ -199,11 +218,13 @@ pub(super) async fn fs_read(ctx: &mut Ctx<'_>, p: FsReadParams) -> Result<Reply,
 
 pub(super) async fn fs_search(ctx: &mut Ctx<'_>, p: FsSearchParams) -> Result<Reply, ErrorObject> {
     let (w, _) = fs_ctx(ctx, &p.root).await?;
-    ok(ctx
+    let mut r = ctx
         .shared
         .services
         .workspace
         .search(&w, &p.query, &p.kind, p.limit)
         .await
-        .map_err(|e| e.to_error_object())?)
+        .map_err(|e| e.to_error_object())?;
+    crate::fit::fit_search(&mut r);
+    ok(r)
 }
