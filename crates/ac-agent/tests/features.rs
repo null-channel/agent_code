@@ -12,8 +12,8 @@ use ac_agent::{AgentDefinition, AgentMode};
 use ac_llm::{ContentBlock, ModelRequest};
 use ac_protocol::driver::DriverEvent;
 use ac_protocol::model::{
-    Answer, AnswersResolution, ContentBlock as UserBlock, ItemBody, ItemStatus, NoticeCode,
-    PermissionMode, RequestBody, Resolution, StopReason, ToolKind,
+    Answer, AnswersResolution, ContentBlock as UserBlock, ItemBody, ItemStatus, PermissionMode,
+    RequestBody, Resolution, StopReason, ToolKind,
 };
 use common::*;
 use serde_json::json;
