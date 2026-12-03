@@ -59,6 +59,7 @@ async fn a_silent_app_server_fails_the_probe_after_the_probe_timeout() {
         .probe(&DriverProbeParams {
             agent_id: "codex".into(),
             agent_settings: settings,
+            cwd: None,
         })
         .await;
     let took = started.elapsed();

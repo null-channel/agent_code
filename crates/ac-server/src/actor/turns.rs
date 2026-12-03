@@ -116,7 +116,7 @@ impl Actor {
             .collect();
         driver_input.extend(input.iter().cloned());
         // Taken before the harness can act on the turn.
-        let config = self.watch_config().await;
+        let (config, config_notice) = self.watch_config().await;
         let timeout = self.timeout();
         let started = match self.driver.as_mut() {
             Some(link) => timed(timeout, link.session.start_turn(driver_input)).await,
@@ -126,6 +126,8 @@ impl Actor {
         };
         if let Err(e) = started {
             memory::lock(&self.notes).pending_notices = notices;
+            drop(config);
+            self.forget_turn_digest().await;
             if matches!(e, DriverError::Crashed { .. }) {
                 self.on_fatal(e.clone()).await;
             }
@@ -171,7 +173,7 @@ impl Actor {
         let user = self.user_item(&turn_id, &input);
         self.add_item_started(&mut batch, &user);
         self.add_item_completed(&mut batch, &user);
-        for notice in notices {
+        for notice in notices.into_iter().chain(config_notice) {
             let now = self.shared.now();
             let item = Item {
                 id: ItemId::generate(),

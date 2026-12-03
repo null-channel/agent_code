@@ -188,6 +188,7 @@ async fn probe_leaves_nothing_running() {
     let params = DriverProbeParams {
         agent_id: AgentId::from("fixture"),
         agent_settings: settings(&[], json!({})),
+        cwd: None,
     };
     let report = d.probe(&params).await;
     assert!(report.installed, "{report:?}");

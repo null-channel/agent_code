@@ -149,6 +149,79 @@ fn project_deny_beats_agent_allow() {
     );
 }
 
+/// agents.md 8.3: a deny in the user's or the project's rules cannot be
+/// overridden by an agent file, for any action, however exactly the agent
+/// file's allow names the resource; nor by a saved or session answer.
+#[test]
+fn a_user_or_project_deny_wins_over_an_agent_allow_for_the_same_action() {
+    let cases: [(RuleAction, &str, &str); 6] = [
+        (RuleAction::Execute, "git push*", "git push origin main"),
+        (RuleAction::Edit, "secrets/**", "/work/proj/secrets/key"),
+        (RuleAction::Read, "/etc/**", "/etc/shadow"),
+        (
+            RuleAction::Fetch,
+            "https://evil.example/*",
+            "https://evil.example/x",
+        ),
+        (RuleAction::Mcp, "github:*", "github:delete_repo"),
+        (RuleAction::Task, "deployer", "deployer"),
+    ];
+    for layer in [Layer::User, Layer::Project] {
+        for (action, pattern, resource) in cases {
+            let agent = vec![
+                Rule::new(action, "*", Effect::Allow),
+                Rule::new(action, "**", Effect::Allow),
+                Rule::new(action, "/**", Effect::Allow),
+                Rule::exact(action, resource, Effect::Allow),
+            ];
+            let mut s = set(
+                PermissionMode::Ask,
+                &[
+                    (layer, vec![Rule::new(action, pattern, Effect::Deny)]),
+                    (Layer::Agent, agent),
+                ],
+            );
+            let d = s.evaluate(action, resource);
+            assert_eq!(d.effect, Effect::Deny, "{layer:?} {action:?} {resource}");
+            assert_eq!(d.layer, Some(layer), "{action:?}");
+            // Nor does a person's saved or session answer lift it.
+            s.push_layer(
+                Layer::Saved,
+                &[Rule::exact(action, resource, Effect::Allow)],
+                Path::new(ROOT),
+            );
+            s.push_layer(
+                Layer::Session,
+                &[Rule::exact(action, resource, Effect::Allow)],
+                Path::new(ROOT),
+            );
+            assert_eq!(
+                s.evaluate(action, resource).effect,
+                Effect::Deny,
+                "{layer:?} {action:?} after answers"
+            );
+        }
+    }
+    // Full access does not lift it either.
+    let s = set(
+        PermissionMode::FullAccess,
+        &[
+            (
+                Layer::User,
+                vec![Rule::new(RuleAction::Execute, "rm *", Effect::Deny)],
+            ),
+            (
+                Layer::Agent,
+                vec![Rule::new(RuleAction::Execute, "rm *", Effect::Allow)],
+            ),
+        ],
+    );
+    assert_eq!(
+        s.evaluate(RuleAction::Execute, "rm -rf build").effect,
+        Effect::Deny
+    );
+}
+
 #[test]
 fn project_can_relax_user_deny() {
     let s = set(

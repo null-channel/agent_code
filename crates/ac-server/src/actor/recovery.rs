@@ -200,7 +200,7 @@ async fn repair_session(shared: &Arc<Shared>, sid: SessionId) -> Result<(), ac_s
     let notice = if running.is_empty() {
         None
     } else {
-        suspend_after_lost_turn(shared, &session.project_id).await
+        suspend_after_lost_turn(shared, &session.project_id, &session.id).await
     };
     let Some(batch) = repair_batch(
         shared,
@@ -259,16 +259,29 @@ pub(crate) async fn repair(shared: &Arc<Shared>) -> Result<(), ServerError> {
             .db
             .run(move |s| async move { s.list_sessions(params).await })
             .await?;
-        sessions.extend(page.items.into_iter().map(|s| (s.id, s.status)));
+        sessions.extend(
+            page.items
+                .into_iter()
+                .map(|s| (s.id, s.status, s.project_id)),
+        );
         match page.next_cursor {
             Some(c) => cursor = Some(c),
             None => break,
         }
     }
-    shared
-        .repair
-        .listed(sessions.iter().map(|(sid, _)| sid.clone()));
-    for (sid, status) in sessions {
+    // Sessions in a turn first: their projects' configuration waits for
+    // them (see `RepairGate::wait_project`).
+    let in_turn =
+        |st: &SessionStatus| matches!(st, SessionStatus::Running | SessionStatus::Waiting);
+    sessions.sort_by_key(|(_, st, _)| !in_turn(st));
+    shared.repair.listed(
+        sessions.iter().map(|(sid, _, _)| sid.clone()),
+        sessions
+            .iter()
+            .filter(|(sid, st, _)| in_turn(st) && !shared.hub.is_live(sid))
+            .map(|(sid, _, pid)| (sid.clone(), pid.clone())),
+    );
+    for (sid, status, _) in sessions {
         let r = check_session(shared, &sid, &status).await;
         shared.repair.checked(&sid);
         r?;
@@ -328,7 +341,8 @@ impl Actor {
         self.request_ids
             .retain(|_, rid| self.requests.contains_key(rid));
         let waiting = !self.requests.is_empty();
-        let notice = suspend_after_lost_turn(&self.shared, &self.session.project_id).await;
+        let notice =
+            suspend_after_lost_turn(&self.shared, &self.session.project_id, &self.sid).await;
         if notice.is_some() {
             self.project.trusted = false;
         }

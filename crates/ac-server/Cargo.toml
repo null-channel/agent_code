@@ -17,6 +17,8 @@ ac-usage = { path = "../ac-usage" }
 ac-workspace = { path = "../ac-workspace" }
 async-trait = { workspace = true }
 futures = { workspace = true }
+# Checking a permission rule's glob when configuration is read.
+globset = { workspace = true }
 # The operating system's random source, for token secrets and pairing codes.
 getrandom = "0.4.3"
 serde = { workspace = true }

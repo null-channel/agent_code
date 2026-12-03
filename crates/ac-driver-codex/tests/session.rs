@@ -240,6 +240,7 @@ fn probe_params() -> DriverProbeParams {
     DriverProbeParams {
         agent_id: AgentId::from("codex"),
         agent_settings: Map::new(),
+        cwd: None,
     }
 }
 

@@ -2,7 +2,9 @@
 //! `<root>/.agentcode/agents/*.md`, read only from inside the root.
 //!
 //! [`read_project`] reads and parses the files and does nothing else. What a
-//! project's configuration may set is narrow: `[agents.*]` and `[mcp.*]`.
+//! project's configuration may set is narrow: `[agents.*]`, `[mcp.*]` and
+//! `[permissions]` (rules for the sessions in the project, see
+//! [`super::rules`]).
 //! Every other table (server settings, providers, drivers, listeners,
 //! usage, telemetry, limits) is reported as a problem and ignored, so a
 //! project can never change where the server keeps its data, what it
@@ -29,11 +31,12 @@ use toml::Table;
 use super::agent_file::{self, AgentFile};
 use super::file::ConfigError;
 use super::paths::{AGENTS_DIR, CONFIG_FILE, PROJECT_DIR};
+use super::rules::{PERMISSIONS_TABLE, PermissionRule, parse_rules};
 use super::tables::{McpServerConfig, agent_table};
 use super::{AgentDefinition, Limits};
 
 /// The tables a project's `config.toml` may set.
-pub const PROJECT_TABLES: &[&str] = &["agents", "mcp"];
+pub const PROJECT_TABLES: &[&str] = &["agents", "mcp", PERMISSIONS_TABLE];
 
 /// How much of a project's `.agentcode/` the server reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +99,9 @@ pub struct ProjectConfig {
     pub table_agents: Vec<ProjectTableAgent>,
     /// Agent files that parsed, in name order.
     pub agent_files: Vec<ProjectAgentFile>,
+    /// `[permissions] rules` that read, in file order (a malformed rule is
+    /// a problem and is left out).
+    pub permissions: Vec<PermissionRule>,
 }
 
 impl ProjectConfig {
@@ -327,7 +333,8 @@ fn split_error(e: ConfigError) -> (String, Option<String>) {
 }
 
 /// The tables of a project's `config.toml`: `[mcp]` first (agents name its
-/// servers), then `[agents]`; anything else is a problem.
+/// servers), then `[agents]`, then `[permissions]`; anything else is a
+/// problem.
 fn config_tables(
     rel: &str,
     t: Table,
@@ -337,7 +344,8 @@ fn config_tables(
     for key in t.keys().filter(|k| !PROJECT_TABLES.contains(&k.as_str())) {
         out.problem(
             format!(
-                "a project's configuration may only set [agents] and [mcp]; `{key}` is ignored"
+                "a project's configuration may only set [agents], [mcp] and [permissions]; \
+                 `{key}` is ignored"
             ),
             Some(rel),
             Some(key.clone()),
@@ -395,5 +403,16 @@ fn config_tables(
                 }
             }
         }
+    }
+    if let Some(v) = t.get(PERMISSIONS_TABLE) {
+        let (rules, bad) = parse_rules(v);
+        for p in bad {
+            out.problem(
+                format!("{}; it is ignored", p.message),
+                Some(rel),
+                Some(p.key),
+            );
+        }
+        out.permissions = rules;
     }
 }

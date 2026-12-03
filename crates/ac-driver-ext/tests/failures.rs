@@ -201,5 +201,6 @@ fn probe_params(agent_settings: Map<String, Value>) -> DriverProbeParams {
     DriverProbeParams {
         agent_id: AgentId::from("fixture"),
         agent_settings,
+        cwd: None,
     }
 }

@@ -19,11 +19,13 @@ use ac_protocol::model::Project;
 use ac_protocol::{AgentId, DriverKind, ProjectId};
 
 use super::agents::{AgentEntry, Agents};
+use super::repair::RepairGate;
 use super::trust::ConfigWatch;
 use crate::config::project_agents::{ProjectAgent, with_project_mcp};
 use crate::config::{
-    AgentDefinition, AgentFile, ConfigDigest, ProjectConfig, ProjectFileLimits, has_project_config,
-    project_config_digest, read_project, resolve_project_agents,
+    AgentDefinition, AgentFile, ConfigDigest, PermissionRule, ProjectConfig, ProjectFileLimits,
+    has_project_config, project_config_digest, project_config_stamp, read_project,
+    resolve_project_agents,
 };
 use crate::services::{ProjectDriverContext, ProjectDrivers};
 
@@ -74,6 +76,10 @@ pub(crate) struct ProjectAgents {
     cache: Mutex<HashMap<ProjectId, Vec<Arc<AgentEntry>>>>,
     /// What each running turn started with (see [`super::trust`]).
     watch: ConfigWatch,
+    /// The user's permission rules, for sessions on rule-enforcing drivers.
+    user_rules: Vec<PermissionRule>,
+    /// Start-up repair, which a project's configuration waits for.
+    repair: Option<Arc<RepairGate>>,
 }
 
 /// A project's files as read, with the agents they define over the
@@ -99,12 +105,103 @@ impl ProjectAgents {
             limits,
             cache: Mutex::new(HashMap::new()),
             watch: ConfigWatch::default(),
+            user_rules: Vec::new(),
+            repair: None,
+        }
+    }
+
+    /// Sets the user's permission rules.
+    pub(crate) fn with_user_rules(mut self, rules: Vec<PermissionRule>) -> Self {
+        self.user_rules = rules;
+        self
+    }
+
+    /// Sets the start-up repair to wait for.
+    pub(crate) fn with_repair(mut self, repair: Arc<RepairGate>) -> Self {
+        self.repair = Some(repair);
+        self
+    }
+
+    /// Waits until start-up repair is done with the project's interrupted
+    /// turns (its trust and files are settled then).
+    pub(crate) async fn wait_repaired(&self, project: &ProjectId) {
+        if let Some(r) = &self.repair {
+            r.wait_project(project).await;
         }
     }
 
     /// The running turns' baselines.
     pub(crate) fn watch(&self) -> &ConfigWatch {
         &self.watch
+    }
+
+    /// True when drivers of this kind enforce permission rules (and take
+    /// the user's and the project's as settings).
+    pub(crate) fn enforces_rules(&self, kind: &DriverKind) -> bool {
+        self.rule_enforcing.contains(kind)
+    }
+
+    /// The user's permission rules.
+    pub(crate) fn user_rules(&self) -> &[PermissionRule] {
+        &self.user_rules
+    }
+
+    /// The user's and the project's permission rules for a session in
+    /// `project`: the project's only while it is trusted (as `project`
+    /// says; pass it as stored now) and its files did not change under a
+    /// running turn.
+    pub(crate) async fn rule_layers(
+        &self,
+        project: &Project,
+    ) -> (Vec<PermissionRule>, Vec<PermissionRule>) {
+        let user = self.user_rules.clone();
+        if !project.trusted || self.changed_under_turn(project).await {
+            return (user, Vec::new());
+        }
+        let root = project.root.clone();
+        let limits = self.limits;
+        let mcp = self.user_mcp.clone();
+        let config =
+            tokio::task::spawn_blocking(move || read_project(Path::new(&root), limits, &mcp))
+                .await
+                .unwrap_or_default();
+        if self.changed_under_turn(project).await {
+            return (user, Vec::new());
+        }
+        (user, config.permissions)
+    }
+
+    /// Reads a project's files like [`Self::read`], with the digest of
+    /// exactly what was read. The files are stamped (content, inodes and
+    /// change times, [`project_config_stamp`]) before the digest and after
+    /// the read, and read again (up to three times) while they change
+    /// underneath: equal stamps mean nothing was written between, not even
+    /// a change undone again, which comparing digests alone would miss.
+    /// `None` when they never held still.
+    pub(crate) async fn read_with_digest(
+        &self,
+        agents: &Agents,
+        root: &str,
+    ) -> Option<(ProjectRead, ConfigDigest)> {
+        for _ in 0..3 {
+            let before = self.stamp(root).await?;
+            let digest = self.digest(root).await;
+            let read = self.read(agents, root).await;
+            if self.stamp(root).await? == before {
+                return Some((read, digest));
+            }
+        }
+        None
+    }
+
+    /// [`project_config_stamp`] on a blocking thread; `None` when it
+    /// cannot be worked out.
+    async fn stamp(&self, root: &str) -> Option<ConfigDigest> {
+        let root = root.to_owned();
+        let limits = self.limits;
+        tokio::task::spawn_blocking(move || project_config_stamp(Path::new(&root), limits))
+            .await
+            .ok()
     }
 
     /// The digest of the project's own configuration files under `root`
@@ -256,7 +353,11 @@ impl ProjectAgents {
                 .find(|e| e.def == def && Arc::ptr_eq(&e.driver, &driver))
                 .cloned()
                 .unwrap_or_else(|| {
-                    Arc::new(AgentEntry::new(def, driver, Some(project.id.clone())))
+                    // Probed in the project's root, as it runs there.
+                    Arc::new(
+                        AgentEntry::new(def, driver, Some(project.id.clone()))
+                            .with_cwd(project.root.clone()),
+                    )
                 });
             kept.push(entry.clone());
             if is_project {

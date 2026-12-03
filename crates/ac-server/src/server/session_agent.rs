@@ -82,12 +82,32 @@ pub(crate) async fn for_new_session(
     Err(ErrorObject::not_found(id.as_str()))
 }
 
+/// The project as stored once start-up repair is done with its interrupted
+/// turns: a turn interrupted by a crash may have changed its own
+/// configuration, and repair decides whether it stays trusted. Anything
+/// that loads a project's configuration (or tells a driver whether the
+/// project is trusted) reads the project through this. Not for repair
+/// itself, which would wait for itself.
+pub(crate) async fn settled_project(
+    shared: &Arc<Shared>,
+    id: &ProjectId,
+) -> Result<Option<Project>, ErrorObject> {
+    shared.projects.wait_repaired(id).await;
+    let pid = id.clone();
+    shared
+        .db
+        .rpc(move |s| async move { s.project(pid).await })
+        .await
+}
+
 /// The agent a session's driver session opens with now.
 pub(crate) async fn for_session(
     shared: &Arc<Shared>,
     session: &Session,
 ) -> Result<Arc<AgentEntry>, ErrorObject> {
-    let project = current_project(shared, &session.project_id).await?;
+    let project = settled_project(shared, &session.project_id)
+        .await?
+        .ok_or_else(|| ErrorObject::internal("the session's project is missing"))?;
     let id = &session.agent_id;
     if shared.bindings.is_bound(&shared.db, &session.id).await? {
         if !project.trusted {

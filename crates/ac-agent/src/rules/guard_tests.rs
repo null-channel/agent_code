@@ -102,6 +102,59 @@ fn a_rule_that_names_the_protected_part_lifts_it() {
     assert_eq!(edit(&s, "/work/proj/.git/hooks/pre-commit"), Effect::Ask);
 }
 
+/// An agent file's rules never lift the protection on git's directory or
+/// on `.agentcode`, however they name it, in any mode short of
+/// `full_access`; only the user's configuration or a person's answer can.
+#[test]
+fn an_agent_file_cannot_remove_the_protection_on_git_or_agentcode() {
+    let named = [
+        Rule::new(RuleAction::Edit, ".git/**", Effect::Allow),
+        Rule::new(RuleAction::Edit, "**/.git/**", Effect::Allow),
+        Rule::new(RuleAction::Edit, "/work/proj/.git/config", Effect::Allow),
+        Rule::new(RuleAction::Edit, ".agentcode/**", Effect::Allow),
+        Rule::new(RuleAction::Edit, "**/.agentcode/**", Effect::Allow),
+        Rule::exact(
+            RuleAction::Edit,
+            "/work/proj/.agentcode/agents/reviewer.md",
+            Effect::Allow,
+        ),
+        Rule::new(RuleAction::Edit, "/**", Effect::Allow),
+        Rule::new(RuleAction::Read, ".git/**", Effect::Allow),
+        Rule::new(RuleAction::Read, "/**", Effect::Allow),
+    ];
+    for mode in [PermissionMode::Ask, PermissionMode::AcceptEdits] {
+        let root = Path::new(ROOT);
+        let mut s = RuleSet::for_mode(&mode, root);
+        s.push_layer(Layer::User, &[], root);
+        s.push_layer(Layer::Project, &[], root);
+        s.push_layer(Layer::Agent, &named, root);
+        for p in [
+            "/work/proj/.git/config",
+            "/work/proj/.git/hooks/pre-commit",
+            "/work/proj/.agentcode/config.toml",
+            "/work/proj/.agentcode/agents/reviewer.md",
+        ] {
+            assert_eq!(edit(&s, p), Effect::Ask, "{mode:?} {p}");
+        }
+        assert_eq!(read(&s, "/work/proj/.git/config"), Effect::Ask, "{mode:?}");
+        // An allow naming the part, in the user's configuration, does.
+        for (rule, p) in [
+            (&named[3], "/work/proj/.agentcode/config.toml"),
+            (&named[0], "/work/proj/.git/config"),
+        ] {
+            let mut u = RuleSet::for_mode(&mode, root);
+            u.push_layer(Layer::User, std::slice::from_ref(rule), root);
+            assert_eq!(edit(&u, p), Effect::Allow, "{mode:?} {p}");
+        }
+    }
+    // A project's rules cannot lift it either.
+    let root = Path::new(ROOT);
+    let mut s = RuleSet::for_mode(&PermissionMode::AcceptEdits, root);
+    s.push_layer(Layer::Project, &named, root);
+    assert_eq!(edit(&s, "/work/proj/.agentcode/config.toml"), Effect::Ask);
+    assert_eq!(edit(&s, "/work/proj/.git/config"), Effect::Ask);
+}
+
 #[test]
 fn reading_inside_a_git_directory_asks() {
     for mode in [

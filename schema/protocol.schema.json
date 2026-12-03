@@ -1979,6 +1979,13 @@
           "default": {},
           "description": "The agent's driver-specific settings, as in `OpenParams`.",
           "type": "object"
+        },
+        "cwd": {
+          "description": "The directory to start the agent's program in, when the check\nstarts one: the project's root for an agent that comes from (or\nruns with) a project's own configuration, so a relative command\nbehaves as it will in a session there. Absent: the driver's own\nworking directory.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -4638,6 +4645,43 @@
       ],
       "type": "object"
     },
+    "PermissionRuleAction": {
+      "anyOf": [
+        {
+          "enum": [
+            "read",
+            "edit",
+            "execute",
+            "fetch",
+            "mcp",
+            "task"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "What a permission rule is about.\n\nOpen enum: readers must accept values not listed here.\n\n- `read`: Reading files.\n- `edit`: Creating or changing files.\n- `execute`: Running commands.\n- `fetch`: Fetching URLs.\n- `mcp`: Calling MCP tools (`server:tool`).\n- `task`: Running a subagent.",
+      "x-open-enum": true
+    },
+    "PermissionRuleEffect": {
+      "anyOf": [
+        {
+          "enum": [
+            "allow",
+            "ask",
+            "deny"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "What a matching permission rule decides.\n\nOpen enum: readers must accept values not listed here.\n\n- `allow`: Go ahead without asking: widens what an agent may do.\n- `ask`: Ask the person.\n- `deny`: Refuse.",
+      "x-open-enum": true
+    },
     "PingParams": {
       "description": "Params of `ping`: none.",
       "type": "object"
@@ -4854,12 +4898,43 @@
       ],
       "type": "object"
     },
+    "ProjectChangeReason": {
+      "anyOf": [
+        {
+          "enum": [
+            "added",
+            "removed",
+            "trusted",
+            "untrusted",
+            "suspended",
+            "suspended_unchecked"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Why `project.changed` was sent.\n\nOpen enum: readers must accept values not listed here.\n\n- `added`: The project was added.\n- `removed`: The project was removed (`removed` is true).\n- `trusted`: A person trusted it (`project/trust`).\n- `untrusted`: A person withdrew trust (`project/trust`).\n- `suspended`: The server withdrew trust because a turn changed the project's own configuration (`.agentcode/`). Trusting it again, after reviewing it, loads the files as they are then.\n- `suspended_unchecked`: The server withdrew trust because a turn was cut off (the server or its session stopped) before it could check whether the turn changed the project's own configuration.",
+      "x-open-enum": true
+    },
     "ProjectChangedData": {
       "description": "Data of `project.changed`.",
       "properties": {
         "project": {
           "$ref": "#/$defs/Project",
           "description": "The project."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectChangeReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it changed. Absent from older servers; treat an unknown value\nas an ordinary change."
         },
         "removed": {
           "default": false,
@@ -5131,6 +5206,13 @@
           },
           "type": "array"
         },
+        "digest": {
+          "description": "A digest of exactly what trusting would load: the files above as\nthey were read for this answer (every byte, values not shown here\nincluded), which of them are present, and where `.agentcode` and\neach file resolve. Pass it to `project/trust` to trust exactly\nthis. Lower-case hexadecimal; compare it only for equality. Absent\nfrom older servers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "files": {
           "default": [],
           "description": "The configuration and agent files found under the root's\n`.agentcode/` directory, by path. Empty when there are none.",
@@ -5144,6 +5226,13 @@
           "description": "The MCP servers those files define, by name.",
           "items": {
             "$ref": "#/$defs/ProjectConfigMcpServer"
+          },
+          "type": "array"
+        },
+        "permission_rules": {
+          "description": "The permission rules the configuration file's `[permissions]` table\nsets, in file order. Once trusted they apply to every session in\nthis project on an agent whose driver enforces permission rules. An\n`allow` rule widens what an agent may do without asking: show those\nprominently. Empty when there are none.",
+          "items": {
+            "$ref": "#/$defs/ProjectConfigRule"
           },
           "type": "array"
         },
@@ -5166,6 +5255,34 @@
         "agents",
         "mcp_servers",
         "problems"
+      ],
+      "type": "object"
+    },
+    "ProjectConfigRule": {
+      "description": "A permission rule a project's configuration file sets\n(`[permissions] rules`).",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/PermissionRuleAction",
+          "description": "What the rule is about."
+        },
+        "effect": {
+          "$ref": "#/$defs/PermissionRuleEffect",
+          "description": "What it decides."
+        },
+        "file": {
+          "description": "The file that sets it, relative to the project root.",
+          "type": "string"
+        },
+        "resource": {
+          "description": "The glob over the resource (a path, a command line, a URL,\n`server:tool` or an agent id).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "action",
+        "resource",
+        "effect"
       ],
       "type": "object"
     },
@@ -5222,6 +5339,13 @@
     "ProjectTrustParams": {
       "description": "Params of `project/trust`. Needs the `admin` scope: trusting lets files in\nthe repository define commands the server will run.",
       "properties": {
+        "digest": {
+          "description": "The `digest` of the `project/config` answer the person reviewed\nbefore trusting. When given with `trusted` true and the project's\nfiles no longer match it, the call changes nothing and fails with\n`conflict`, saying the configuration changed since it was\npreviewed: what is trusted is exactly what was shown. Absent: the\nfiles are trusted as they are when the call arrives (older\nclients). Ignored when `trusted` is false.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "idempotency_key": {
           "description": "Makes a repeat return the first result.",
           "type": [

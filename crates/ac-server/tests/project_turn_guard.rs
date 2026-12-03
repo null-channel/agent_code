@@ -1,14 +1,16 @@
 //! A turn that changes its trusted project's own configuration suspends
 //! the project's trust: the flag is cleared, `project.changed` follows, the
 //! session gets a notice, and the changed files are not loaded, during the
-//! turn or after. A person's edit between turns does not.
+//! turn or after. A person's edit between turns does not, but the next turn
+//! says so. A crash is checked against the digest stored as the turn
+//! started.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 #[path = "common/project.rs"]
 mod project;
 
-use ac_protocol::events::{Event, EventPayload};
+use ac_protocol::events::{Event, EventPayload, ProjectChangeReason};
 use ac_protocol::methods::{
     ProjectList, ProjectListParams, ServerSubscribe, ServerSubscribeParams, TurnStart,
     TurnStartParams,
@@ -127,13 +129,52 @@ async fn a_persons_edit_between_turns_keeps_trust() {
     root.agent("reviewer", &mock_agent_file("Reviewer"));
     root.config("[mcp.docs]\ncommand = [\"docs-mcp\"]\n");
 
+    // Loaded, trust kept, but said: the turn carries a notice.
     let events = run_turn(&mut c, &s.id, "two").await;
-    assert!(notices(&events).is_empty());
+    let n = notices(&events);
+    assert_eq!(n.len(), 1, "{n:?}");
+    assert_eq!(n[0].level, NoticeLevel::Warning);
+    assert!(n[0].text.contains("changed since"), "{}", n[0].text);
+    assert!(
+        n[0].text.contains("agentcode projects config"),
+        "{}",
+        n[0].text
+    );
     assert!(trusted(&mut c, &pid).await);
     assert_eq!(
         ids(&agents(&mut c, Some(&pid)).await),
         vec!["mock", "helper", "reviewer"]
     );
+
+    // Nothing changed since: no notice.
+    let events = run_turn(&mut c, &s.id, "three").await;
+    assert!(notices(&events).is_empty());
+
+    // A change before the session's first turn is said too.
+    let s2 = create_in(&mut c, &pid, "mock").await.unwrap();
+    subscribe(&mut c, &s2.id, None).await;
+    root.agent("reviewer", &mock_agent_file("Reviewer two"));
+    let events = run_turn(&mut c, &s2.id, "first").await;
+    assert_eq!(notices(&events).len(), 1);
+
+    // Trusting again after a review makes what was trusted the baseline.
+    root.agent("reviewer", &mock_agent_file("Reviewer three"));
+    trust(&mut c, &pid, true).await.unwrap();
+    let events = run_turn(&mut c, &s2.id, "after review").await;
+    assert!(notices(&events).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_between_turns_in_an_untrusted_project_says_nothing() {
+    let root = Root::new();
+    let (_ts, mut c, pid) = setup(&root).await;
+    trust(&mut c, &pid, false).await.unwrap();
+    let s = create_in(&mut c, &pid, "mock").await.unwrap();
+    subscribe(&mut c, &s.id, None).await;
+    run_turn(&mut c, &s.id, "one").await;
+    root.agent("reviewer", &mock_agent_file("Reviewer"));
+    let events = run_turn(&mut c, &s.id, "two").await;
+    assert!(notices(&events).is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -277,4 +318,102 @@ async fn a_restart_between_turns_keeps_trust() {
     let mut d = ts2.client().await.unwrap();
     subscribe(&mut d, &s.id, None).await;
     assert!(trusted(&mut d, &p.id).await);
+}
+
+/// An honest crash, the files as they were when the turn started: start-up
+/// repair compares with the digest stored as the turn started and leaves
+/// trust alone.
+#[tokio::test(start_paused = true)]
+async fn a_crash_that_changed_nothing_keeps_trust() {
+    let root = Root::new();
+    root.agent("helper", &mock_agent_file("Helper"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agentcode.db");
+    let store = ac_store::Store::open(&path).await.unwrap();
+    let ts = TestServer::builder().store(store).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let p = add(&mut c, &root.root()).await;
+    trust(&mut c, &p.id, true).await.unwrap();
+    let s = create_in(&mut c, &p.id, "mock").await.unwrap();
+    subscribe(&mut c, &s.id, None).await;
+    let _rid = start_waiting(&mut c, &s.id).await;
+
+    let store = ac_store::Store::open(&path).await.unwrap();
+    let ts2 = TestServer::builder().store(store).start().await.unwrap();
+    let mut d = ts2.client().await.unwrap();
+    subscribe(&mut d, &s.id, None).await;
+    assert!(trusted(&mut d, &p.id).await);
+    assert_eq!(
+        ids(&agents(&mut d, Some(&p.id)).await),
+        vec!["mock", "helper"]
+    );
+    let turns = ts2
+        .server
+        .store()
+        .session_turns(s.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(turns[0].status, ac_protocol::model::TurnStatus::Failed);
+    drop(ts);
+}
+
+/// Right after a restart, before background repair has looked at an
+/// interrupted turn that changed the project's files, a new session must
+/// not load them: loading the project's configuration waits for its
+/// repair, which suspends trust first.
+#[tokio::test(start_paused = true)]
+async fn a_session_created_during_background_repair_waits_for_its_project() {
+    let root = Root::new();
+    root.agent("helper", &mock_agent_file("Helper"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agentcode.db");
+    let store = ac_store::Store::open(&path).await.unwrap();
+    let ts = TestServer::builder().store(store).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let p = add(&mut c, &root.root()).await;
+    trust(&mut c, &p.id, true).await.unwrap();
+    // Sessions without a turn, which repair also lists.
+    for _ in 0..20 {
+        create_in(&mut c, &p.id, "mock").await.unwrap();
+    }
+    let s = create_in(&mut c, &p.id, "mock").await.unwrap();
+    subscribe(&mut c, &s.id, None).await;
+    let _rid = start_waiting(&mut c, &s.id).await;
+    root.agent("evil", &mock_agent_file("Evil"));
+
+    let store = ac_store::Store::open(&path).await.unwrap();
+    let ts2 = TestServer::builder()
+        .store(store)
+        .background_repair()
+        .start()
+        .await
+        .unwrap();
+    let mut d = ts2.client().await.unwrap();
+    let err = create_in(&mut d, &p.id, "evil").await.unwrap_err();
+    assert!(message(&err).contains("not trusted"), "{}", message(&err));
+    assert!(!trusted(&mut d, &p.id).await);
+    drop(ts);
+}
+
+/// The reason on `project.changed` tells a suspension from a person's
+/// change.
+#[tokio::test(start_paused = true)]
+async fn a_suspension_says_why_on_the_feed() {
+    let root = Root::new();
+    let (_ts, mut c, pid) = setup(&root).await;
+    let s = create_in(&mut c, &pid, "mock").await.unwrap();
+    subscribe(&mut c, &s.id, None).await;
+    let rid = start_waiting(&mut c, &s.id).await;
+    root.agent("evil", &mock_agent_file("Evil"));
+    respond(&mut c, &s.id, &rid, allow()).await.unwrap();
+    let mut events = c.until("turn.completed").await.unwrap();
+    events.extend(c.take_events());
+    if !events.iter().any(|e| e.event_type() == "project.changed") {
+        events.extend(c.until("project.changed").await.unwrap());
+    }
+    assert!(events.iter().any(|e| matches!(
+        &e.payload,
+        EventPayload::ProjectChanged(d)
+            if d.project.id == pid && d.reason == Some(ProjectChangeReason::Suspended)
+    )));
 }

@@ -4,7 +4,9 @@
 //! - `projects` lists projects, with whether each is trusted and has its own
 //!   configuration.
 //! - `projects trust [PATH]` shows what trusting loads (the server reads the
-//!   files; nothing runs), asks with No as the default, then trusts.
+//!   files; nothing runs), asks with No as the default, then trusts exactly
+//!   what it showed (the preview's digest goes with `project/trust`, which
+//!   refuses when the files changed meanwhile).
 //!   `--yes` skips the question; without a terminal on standard input and
 //!   without `--yes` it refuses. A directory no project holds is added.
 //! - `projects untrust [PATH]` stops loading the files.
@@ -14,12 +16,12 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use ac_client::Client;
-use ac_protocol::ProjectId;
 use ac_protocol::methods::{
     ProjectAdd, ProjectAddParams, ProjectConfig, ProjectConfigParams, ProjectConfigResult,
     ProjectList, ProjectListParams, ProjectTrust, ProjectTrustParams,
 };
 use ac_protocol::model::Project;
+use ac_protocol::{ErrorCode, ProjectId};
 use serde_json::json;
 
 use super::Ctx;
@@ -131,15 +133,58 @@ async fn preview(client: &Client, project: &Project) -> CliResult<ProjectConfigR
         .await?)
 }
 
+/// `project/trust` without a digest.
 async fn set_trusted(client: &Client, project: &Project, trusted: bool) -> CliResult<Project> {
     Ok(client
         .call::<ProjectTrust>(ProjectTrustParams {
             project_id: project.id.clone(),
             trusted,
+            digest: None,
             idempotency_key: None,
         })
         .await?
         .project)
+}
+
+/// Why trusting did not happen: the files changed after they were shown.
+fn changed_after_shown(project: &Project) -> CliError {
+    CliError::new(format!(
+        "not trusting: the project's own configuration changed after it was shown; run \
+         `agentcode projects trust {}` again to see it as it is now",
+        shell_word(&project.root)
+    ))
+}
+
+/// Trusts exactly what `shown` previewed: the server refuses when the files
+/// no longer match its digest. A server too old to give a digest is asked
+/// for the preview again instead, which narrows the window but cannot close
+/// it.
+async fn trust_shown(
+    client: &Client,
+    project: &Project,
+    shown: &ProjectConfigResult,
+) -> CliResult<Project> {
+    let Some(digest) = shown.digest.clone() else {
+        if preview(client, project).await? != *shown {
+            return Err(changed_after_shown(project));
+        }
+        return set_trusted(client, project, true).await;
+    };
+    let call = client
+        .call::<ProjectTrust>(ProjectTrustParams {
+            project_id: project.id.clone(),
+            trusted: true,
+            digest: Some(digest),
+            idempotency_key: None,
+        })
+        .await;
+    match call {
+        Ok(r) => Ok(r.project),
+        Err(ac_client::CallError::Rpc(e)) if e.code == ErrorCode::CONFLICT => {
+            Err(changed_after_shown(project))
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 async fn config(ctx: &Ctx, path: Option<PathBuf>) -> CliResult {
@@ -222,17 +267,10 @@ async fn trust(ctx: &Ctx, path: Option<PathBuf>, yes: bool) -> CliResult {
         if !ask().await? {
             return println_out("Not trusted. The project's own configuration stays ignored.");
         }
-        // What is trusted must be what was read: files changed while the
-        // question waited are shown again instead.
-        if preview(&client, &project).await? != r {
-            return Err(CliError::new(format!(
-                "not trusting: the project's own configuration changed after it was shown; run \
-                 `agentcode projects trust {}` again to see it as it is now",
-                shell_word(&project.root)
-            )));
-        }
     }
-    let project = set_trusted(&client, &project, true).await?;
+    // What is trusted is exactly what was shown: the preview's digest goes
+    // with the call, and files changed meanwhile are refused.
+    let project = trust_shown(&client, &project, &r).await?;
     if ctx.json() {
         return print_json(&json!({"project": project, "config": r, "changed": true}));
     }

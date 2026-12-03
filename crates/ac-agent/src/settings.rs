@@ -30,7 +30,10 @@
 //!   defaults; `OpenParams.config` overrides each when set.
 //! - `permissions` are the agent file's rules; `user_permissions` and
 //!   `project_permissions` the rules from the user's and the project's
-//!   config. See [`crate::rules`] for how they combine.
+//!   config (`[permissions] rules`). The server sets both for every
+//!   session on a rule-enforcing driver, replacing whatever an agent file
+//!   says, and the project's only while the project is trusted. See
+//!   [`crate::rules`] for how they combine.
 //! - `mcp` names which of the MCP servers passed in `OpenParams.mcp_servers`
 //!   this agent uses. Absent: all of them. A name that was not passed is an
 //!   error.

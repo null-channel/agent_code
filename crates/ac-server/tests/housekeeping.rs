@@ -187,7 +187,8 @@ async fn a_probe_that_hangs_times_out() {
         .request("agent/probe", json!({"agent_id": "w"}))
         .await
         .unwrap();
-    assert_eq!(r["agent"]["availability"], "not_installed");
+    // Failing, with the reason: not "not installed".
+    assert_eq!(r["agent"]["availability"], "error");
     assert!(
         r["agent"]["probe"]["message"]
             .as_str()

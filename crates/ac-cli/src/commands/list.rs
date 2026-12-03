@@ -65,15 +65,22 @@ pub async fn sessions(ctx: &Ctx, args: SessionsArgs) -> CliResult {
     t.print_or("No sessions.")
 }
 
-fn availability(a: &AgentInfo) -> String {
-    let base = match &a.availability {
+/// An agent's availability in words, the same in `agents` and `doctor`. An
+/// agent whose check started its program but got no answer is `failing`
+/// (the server reports `error` with the reason), never available.
+pub fn availability_state(a: &Availability) -> String {
+    match a {
         Availability::Available => "available".to_owned(),
         Availability::NotInstalled => "not installed".to_owned(),
         Availability::Unauthenticated => "not signed in".to_owned(),
-        Availability::Error => "error".to_owned(),
+        Availability::Error => "failing".to_owned(),
         Availability::NotProbed => "not checked".to_owned(),
         Availability::Unknown(s) => s.clone(),
-    };
+    }
+}
+
+fn availability(a: &AgentInfo) -> String {
+    let base = availability_state(&a.availability);
     match a.probe.as_ref().and_then(|p| p.message.as_deref()) {
         Some(m) if !matches!(a.availability, Availability::Available) => {
             format!("{base}: {}", shorten(m, 60))

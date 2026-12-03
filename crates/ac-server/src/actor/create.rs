@@ -252,10 +252,7 @@ pub(crate) async fn create_session(
     shared: &Arc<Shared>,
     p: SessionCreateParams,
 ) -> Result<Session, ErrorObject> {
-    let pid = p.project_id.clone();
-    let project = shared
-        .db
-        .rpc(move |s| async move { s.project(pid).await })
+    let project = crate::server::session_agent::settled_project(shared, &p.project_id)
         .await?
         .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
     let (agent, own) =

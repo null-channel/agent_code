@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ac_protocol::driver::McpServer;
 use ac_protocol::methods::{
     McpTransport, ProjectConfigAgent, ProjectConfigMcpServer, ProjectConfigProblem,
-    ProjectConfigResult,
+    ProjectConfigResult, ProjectConfigRule,
 };
 use ac_protocol::model::Project;
 use serde_json::Value;
@@ -171,5 +171,17 @@ pub(super) fn preview(
             .map(|(n, s)| mcp_server(shared, n, s))
             .collect(),
         problems,
+        permission_rules: config
+            .permissions
+            .iter()
+            .map(|r| ProjectConfigRule {
+                file: config_rel(),
+                action: r.action.clone(),
+                resource: r.resource.clone(),
+                effect: r.effect.clone(),
+            })
+            .collect(),
+        // Filled by the caller, which knows what was read.
+        digest: None,
     }
 }

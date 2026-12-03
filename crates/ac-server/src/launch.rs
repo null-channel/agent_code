@@ -212,6 +212,7 @@ impl ServerSetup {
         let mut builder = Server::builder(store, registry)
             .agents(agents)
             .user_mcp(config.mcp_servers.clone())
+            .user_rules(config.permission_rules.clone())
             .rule_enforcing(rule_enforcing);
         if let Some(d) = project_drivers {
             builder = builder.project_drivers(d);

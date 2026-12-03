@@ -45,11 +45,7 @@ async fn agents_for(
     let Some(pid) = project else {
         return Ok(ctx.shared.agents.all().to_vec());
     };
-    let id = pid.clone();
-    let project = ctx
-        .shared
-        .db
-        .rpc(move |s| async move { s.project(id).await })
+    let project = crate::server::session_agent::settled_project(ctx.shared, &pid)
         .await?
         .ok_or_else(|| ErrorObject::not_found(pid.as_str()))?;
     Ok(ctx

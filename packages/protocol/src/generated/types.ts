@@ -850,6 +850,14 @@ export interface DriverProbeParams {
   agent_id: AgentId;
   /** The agent's driver-specific settings, as in `OpenParams`. */
   agent_settings?: { [key: string]: unknown };
+  /**
+   * The directory to start the agent's program in, when the check
+   * starts one: the project's root for an agent that comes from (or
+   * runs with) a project's own configuration, so a relative command
+   * behaves as it will in a session there. Absent: the driver's own
+   * working directory.
+   */
+  cwd?: string;
 }
 
 /**
@@ -1826,6 +1834,31 @@ export interface PermissionRequest {
   permission: PermissionPrompt;
 }
 
+/**
+ * What a permission rule is about.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `read`: Reading files.
+ * - `edit`: Creating or changing files.
+ * - `execute`: Running commands.
+ * - `fetch`: Fetching URLs.
+ * - `mcp`: Calling MCP tools (`server:tool`).
+ * - `task`: Running a subagent.
+ */
+export type PermissionRuleAction = "read" | "edit" | "execute" | "fetch" | "mcp" | "task" | (string & {});
+
+/**
+ * What a matching permission rule decides.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `allow`: Go ahead without asking: widens what an agent may do.
+ * - `ask`: Ask the person.
+ * - `deny`: Refuse.
+ */
+export type PermissionRuleEffect = "allow" | "ask" | "deny" | (string & {});
+
 /** Params of `ping`: none. */
 export type PingParams = Record<string, never>;
 
@@ -1946,10 +1979,29 @@ export interface ProjectAddResult {
   project: Project;
 }
 
+/**
+ * Why `project.changed` was sent.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `added`: The project was added.
+ * - `removed`: The project was removed (`removed` is true).
+ * - `trusted`: A person trusted it (`project/trust`).
+ * - `untrusted`: A person withdrew trust (`project/trust`).
+ * - `suspended`: The server withdrew trust because a turn changed the project's own configuration (`.agentcode/`). Trusting it again, after reviewing it, loads the files as they are then.
+ * - `suspended_unchecked`: The server withdrew trust because a turn was cut off (the server or its session stopped) before it could check whether the turn changed the project's own configuration.
+ */
+export type ProjectChangeReason = "added" | "removed" | "trusted" | "untrusted" | "suspended" | "suspended_unchecked" | (string & {});
+
 /** Data of `project.changed`. */
 export interface ProjectChangedData {
   /** The project. */
   project: Project;
+  /**
+   * Why it changed. Absent from older servers; treat an unknown value
+   * as an ordinary change.
+   */
+  reason?: ProjectChangeReason;
   /** True when it was removed. */
   removed: boolean;
 }
@@ -2119,12 +2171,29 @@ export interface ProjectConfigResult {
   /** The agents those files define, by id. */
   agents: ProjectConfigAgent[];
   /**
+   * A digest of exactly what trusting would load: the files above as
+   * they were read for this answer (every byte, values not shown here
+   * included), which of them are present, and where `.agentcode` and
+   * each file resolve. Pass it to `project/trust` to trust exactly
+   * this. Lower-case hexadecimal; compare it only for equality. Absent
+   * from older servers.
+   */
+  digest?: string;
+  /**
    * The configuration and agent files found under the root's
    * `.agentcode/` directory, by path. Empty when there are none.
    */
   files: ProjectConfigFile[];
   /** The MCP servers those files define, by name. */
   mcp_servers: ProjectConfigMcpServer[];
+  /**
+   * The permission rules the configuration file's `[permissions]` table
+   * sets, in file order. Once trusted they apply to every session in
+   * this project on an agent whose driver enforces permission rules. An
+   * `allow` rule widens what an agent may do without asking: show those
+   * prominently. Empty when there are none.
+   */
+  permission_rules?: ProjectConfigRule[];
   /**
    * Problems that concern the configuration as a whole rather than one
    * file that cannot be read, for example a table or key a project's file
@@ -2134,6 +2203,24 @@ export interface ProjectConfigResult {
   problems: ProjectConfigProblem[];
   /** Whether the project is trusted now (its `trusted` flag). */
   trusted: boolean;
+}
+
+/**
+ * A permission rule a project's configuration file sets
+ * (`[permissions] rules`).
+ */
+export interface ProjectConfigRule {
+  /** What the rule is about. */
+  action: PermissionRuleAction;
+  /** What it decides. */
+  effect: PermissionRuleEffect;
+  /** The file that sets it, relative to the project root. */
+  file: string;
+  /**
+   * The glob over the resource (a path, a command line, a URL,
+   * `server:tool` or an agent id).
+   */
+  resource: string;
 }
 
 /** Identifies a project (a root directory on the server). Prefix `prj_`. */
@@ -2167,6 +2254,16 @@ export type ProjectRemoveResult = Record<string, never>;
  * the repository define commands the server will run.
  */
 export interface ProjectTrustParams {
+  /**
+   * The `digest` of the `project/config` answer the person reviewed
+   * before trusting. When given with `trusted` true and the project's
+   * files no longer match it, the call changes nothing and fails with
+   * `conflict`, saying the configuration changed since it was
+   * previewed: what is trusted is exactly what was shown. Absent: the
+   * files are trusted as they are when the call arrives (older
+   * clients). Ignored when `trusted` is false.
+   */
+  digest?: string;
   /** Makes a repeat return the first result. */
   idempotency_key?: string;
   /** The project. An unknown project is `not_found`. */

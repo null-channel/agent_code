@@ -78,9 +78,20 @@ pub async fn trust(
     id: &ProjectId,
     trusted: bool,
 ) -> Result<Project, TestError> {
+    trust_previewed(c, id, trusted, None).await
+}
+
+/// `project/trust` with the digest of a preview.
+pub async fn trust_previewed(
+    c: &mut TestClient,
+    id: &ProjectId,
+    trusted: bool,
+    digest: Option<String>,
+) -> Result<Project, TestError> {
     c.call::<ProjectTrust>(ProjectTrustParams {
         project_id: id.clone(),
         trusted,
+        digest,
         idempotency_key: None,
     })
     .await
@@ -135,6 +146,7 @@ pub struct Recorder {
     inner: MockDriver,
     kind: String,
     pub opens: Mutex<Vec<OpenParams>>,
+    pub probes: Mutex<Vec<DriverProbeParams>>,
 }
 
 impl Recorder {
@@ -143,11 +155,16 @@ impl Recorder {
             inner: MockDriver::new(),
             kind: kind.to_owned(),
             opens: Mutex::new(Vec::new()),
+            probes: Mutex::new(Vec::new()),
         })
     }
 
     pub fn opened(&self) -> Vec<OpenParams> {
         self.opens.lock().unwrap().clone()
+    }
+
+    pub fn probed(&self) -> Vec<DriverProbeParams> {
+        self.probes.lock().unwrap().clone()
     }
 }
 
@@ -160,6 +177,7 @@ impl Driver for Recorder {
     }
 
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
+        self.probes.lock().unwrap().push(params.clone());
         self.inner.probe(params).await
     }
 

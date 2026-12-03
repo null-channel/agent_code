@@ -10,6 +10,8 @@
 //!   files, read from inside its root only, and the agents they define.
 //!   The server loads them only for a trusted project. [`digest`] tells
 //!   whether they changed.
+//! - [`rules`]: the `[permissions]` table (user and project permission
+//!   rules).
 
 pub mod agent_file;
 pub mod agents;
@@ -18,15 +20,19 @@ pub mod file;
 pub mod paths;
 pub mod project;
 pub mod project_agents;
+pub mod rules;
 mod tables;
 
 pub use agent_file::{AgentFile, AgentFileError};
 pub use agents::{AgentSources, DefaultAgent, default_agents, resolve_agents};
-pub use digest::{ConfigDigest, project_config_digest};
+pub use digest::{
+    ConfigDigest, digest_from_hex, digest_hex, project_config_digest, project_config_stamp,
+};
 pub use file::{ConfigError, LoadedConfig, ServerSettings, load};
 pub use paths::{ConfigPaths, UsageTimeZone};
 pub use project::{ProjectConfig, ProjectFileLimits, has_project_config, read_project};
 pub use project_agents::{ProjectAgent, resolve_project_agents};
+pub use rules::PermissionRule;
 pub use tables::McpServerConfig;
 
 use std::time::Duration;

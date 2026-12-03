@@ -364,6 +364,9 @@ impl Actor {
         if let Some(t) = self.orphan.take() {
             self.repair_orphan_turn(t).await;
         }
+        // What a change between turns is compared with, from creation (or
+        // the first load after a restart).
+        self.settle_config_baseline().await;
         loop {
             let idle = self.idle();
             let idle_timeout = self.shared.config.limits.idle_timeout;

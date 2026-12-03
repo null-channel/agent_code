@@ -17,7 +17,7 @@ use ac_protocol::model::{AgentInfo, Availability};
 use serde::Serialize;
 
 use super::Ctx;
-use super::list::agent_list;
+use super::list::{agent_list, availability_state};
 use super::projects;
 use crate::claude;
 use crate::error::{CliError, CliResult};
@@ -134,13 +134,12 @@ fn agent_line(a: &AgentInfo) -> (Level, String) {
     let p = a.probe.as_ref();
     let version = p.and_then(|p| p.version.as_deref()).unwrap_or("");
     let message = p.and_then(|p| p.message.as_deref()).unwrap_or("");
-    let (level, state) = match &a.availability {
-        Availability::Available => (Level::Ok, "installed and ready"),
-        Availability::NotInstalled => (Level::Warn, "not installed"),
-        Availability::Unauthenticated => (Level::Warn, "installed, not signed in"),
-        Availability::Error => (Level::Warn, "error"),
-        _ => (Level::Warn, "not checked"),
+    // The same words as `agentcode agents`.
+    let level = match &a.availability {
+        Availability::Available => Level::Ok,
+        _ => Level::Warn,
     };
+    let state = availability_state(&a.availability);
     let mut detail = format!("{} ({}): {state}", a.name, a.driver);
     if !version.is_empty() {
         detail.push_str(&format!(", version {version}"));
@@ -355,5 +354,38 @@ mod tests {
         assert_eq!(node_major("v22.3.1"), Some(22));
         assert_eq!(node_major("18.0.0\n"), Some(18));
         assert_eq!(node_major("node"), None);
+    }
+
+    /// An agent whose program started but never answered is failing, with
+    /// the reason, in the same words `agentcode agents` uses.
+    #[test]
+    fn a_failing_agent_says_so_with_the_reason() {
+        let a = AgentInfo {
+            id: "x".into(),
+            driver: "acp".into(),
+            name: "X".into(),
+            description: None,
+            availability: Availability::Error,
+            probed_at: None,
+            probe: Some(ac_protocol::driver::ProbeReport {
+                installed: true,
+                message: Some("the agent did not answer `initialize`".into()),
+                ..Default::default()
+            }),
+            models: Vec::new(),
+            config: Vec::new(),
+            capabilities: Default::default(),
+            permission_rules_enforced: None,
+            origin: None,
+        };
+        let (level, detail) = agent_line(&a);
+        assert_eq!(level, Level::Warn);
+        assert!(
+            detail.contains(&availability_state(&a.availability)),
+            "{detail}"
+        );
+        assert!(detail.contains("failing"), "{detail}");
+        assert!(!detail.contains("ready"), "{detail}");
+        assert!(detail.contains("did not answer"), "{detail}");
     }
 }

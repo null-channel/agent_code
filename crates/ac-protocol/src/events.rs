@@ -324,6 +324,32 @@ pub struct ProjectChangedData {
     /// True when it was removed.
     #[serde(default, deserialize_with = "crate::util::null_default")]
     pub removed: bool,
+    /// Why it changed. Absent from older servers; treat an unknown value
+    /// as an ordinary change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<ProjectChangeReason>,
+}
+
+open_enum! {
+    /// Why `project.changed` was sent.
+    pub enum ProjectChangeReason {
+        /// The project was added.
+        Added = "added",
+        /// The project was removed (`removed` is true).
+        Removed = "removed",
+        /// A person trusted it (`project/trust`).
+        Trusted = "trusted",
+        /// A person withdrew trust (`project/trust`).
+        Untrusted = "untrusted",
+        /// The server withdrew trust because a turn changed the project's
+        /// own configuration (`.agentcode/`). Trusting it again, after
+        /// reviewing it, loads the files as they are then.
+        Suspended = "suspended",
+        /// The server withdrew trust because a turn was cut off (the server
+        /// or its session stopped) before it could check whether the turn
+        /// changed the project's own configuration.
+        SuspendedUnchecked = "suspended_unchecked",
+    }
 }
 
 impl Event {
