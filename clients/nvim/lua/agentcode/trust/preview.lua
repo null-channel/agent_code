@@ -27,15 +27,23 @@ M.value = u
 
 --- One command-line argument as a shell would need it to mean the same
 --- word: plain words as they are, anything else in single quotes, so an
---- argument holding spaces cannot read as several. Then made inert.
+--- argument holding spaces cannot read as several. Raw: for text made
+--- visible later, once (a notification).
+---@param arg any
+---@return string
+function M.quote(arg)
+  local s = tostring(arg)
+  if s ~= "" and s:match("^[%w@%%+=:,./_-]+$") then
+    return s
+  end
+  return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
+--- M.quote, made inert.
 ---@param arg any
 ---@return string
 function M.arg(arg)
-  local s = tostring(arg)
-  if s ~= "" and s:match("^[%w@%%+=:,./_-]+$") then
-    return u(s)
-  end
-  return u("'" .. s:gsub("'", "'\\''") .. "'")
+  return u(M.quote(arg))
 end
 
 --- A command line, program first, each argument quoted when needed.
@@ -143,6 +151,13 @@ function M.render(project, cfg)
       #problems
     )
   )
+  add(
+    string.format(
+      "Permission rules: %d, of which %d allow an agent to act without asking.",
+      #(cfg.permission_rules or {}),
+      require("agentcode.trust.rules").allow_count(cfg)
+    )
+  )
   add("Nothing here is shortened: long lines wrap. Text from the files is shown as")
   add("written, with control characters as symbols and line breaks as ⏎.")
   add("Values of environment variables and headers are never shown, only their names.")
@@ -165,6 +180,9 @@ function M.render(project, cfg)
       end
     end
   end
+
+  -- What agents may do without asking, before what defines them.
+  require("agentcode.trust.rules").render(cfg, add, problem)
 
   add("")
   add(string.format("## Files (%d)", #files))
@@ -281,14 +299,33 @@ function M.content(cfg)
     agents = cfg.agents or {},
     mcp_servers = cfg.mcp_servers or {},
     problems = cfg.problems or {},
+    permission_rules = cfg.permission_rules or {},
   }
 end
 
---- True when two `project/config` answers define the same.
+--- The answer's digest of what trusting would load, or nil from a server
+--- that sends none.
+---@param cfg table|nil
+---@return string|nil
+function M.digest(cfg)
+  local d = type(cfg) == "table" and cfg.digest or nil
+  if type(d) == "string" and d ~= "" then
+    return d
+  end
+  return nil
+end
+
+--- True when two `project/config` answers define the same. When both carry
+--- a digest, the digests must match too: it covers what the answer does
+--- not show (values of variables, every byte of the files).
 ---@param a table
 ---@param b table
 ---@return boolean
 function M.same(a, b)
+  local da, db = M.digest(a), M.digest(b)
+  if da and db and da ~= db then
+    return false
+  end
   return vim.deep_equal(M.content(a), M.content(b))
 end
 

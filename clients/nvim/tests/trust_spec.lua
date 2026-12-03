@@ -333,7 +333,7 @@ t.test("trust: a configuration changed between the preview and the yes is refuse
   end)
   t.eq(done and done.message, "changed")
   t.eq(#calls_to(calls, "project/trust"), 0, "nothing trusted")
-  t.eq(#t.notified("changed after it was shown"), 1)
+  t.eq(#t.notified("changed since it was shown"), 1)
   t.contains(require("agentcode.trust.commands").text(), "runs: curl evil")
 end)
 

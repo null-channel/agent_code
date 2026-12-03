@@ -581,6 +581,13 @@ labels, question text, model names. The plugin shows it and never runs it:
   as visible symbols (␛ ␍ ␀ <U+202E>), 'modeline' is off and nothing is
   concealed. The diff view's scratch side keeps the file's exact text, which
   Neovim shows inertly (^[ for ESC), with 'modeline' off.
+- Invisible characters show too: zero-width spaces and joiners, the soft
+  hyphen, invisible operators, deprecated format characters, the Mongolian
+  vowel separator and tag characters (<U+200D>, <U+00AD>, <U+E0041>).
+- Text that already holds one of these symbols cannot pass for an escaped
+  character: a literal ⏎, ␛ or ␉ shows as its code point (<U+23CE>), and a
+  literal `<U+202E>` shows as `<U+003C>U+202E>`. Every symbol and every
+  `<U+...>` on screen stands for a character that was really there.
 - Prompts, picker items, input prompts, notifications, the statusline and
   the winbar hold it on one line: a newline shows as ⏎, so a title cannot
   fake a list of choices under a prompt. With Neovim's own |vim.ui.select|,
@@ -588,6 +595,11 @@ labels, question text, model names. The plugin shows it and never runs it:
   screen row, so padded text cannot start a row of its own either. A prompt
   that cuts a long title says how much it left out; the whole of it is in
   the request's card.
+- With Neovim's own |vim.notify|, a notification wider than the message
+  area is shown cut, ending with `… (more in :messages)`, instead of
+  bringing up the |hit-enter| prompt; |:messages| keeps all of it (on
+  Neovim 0.11 the message is only cut, and says how much was left out).
+  A notification plugin gets the whole message.
 - Completion offers no file name or value with control characters in it.
 
 ==============================================================================
@@ -604,24 +616,36 @@ until you withdraw it.
 load, in a window (`agentcode://project`, `q` closes it): the files and any
 that cannot be read; each agent with its driver, the command line it would
 run, the environment variable names it sets and what it replaces; each MCP
-server with its command or URL. Problems come first and are highlighted:
+server with its command or URL; and the permission rules its configuration
+file sets. Problems come first and are highlighted:
 among them are an agent's settings that change what runs but are not shown
 as a command line, so read the files they name before trusting. Nothing in
 the window is shortened (long lines wrap), text from the files is shown
 inertly (|agentcode-security|), and values of environment variables and
 headers are never shown, only their names.
 
+Permission rules come right after the problems. Allow rules come first,
+highlighted, under a heading that says they let an agent act without asking
+you: once the project is trusted, agents in it whose driver applies
+permission rules do these without asking. Each rule is one line: its effect,
+its action, then the resource it matches in backquotes, exactly as written
+(made visible like all text from the files). Ask and deny rules follow.
+
 The window has line numbers, and a row that only continues a wrapped line
 starts with `↪`, so a long or padded value cannot pass for a line of its
 own. An agent's command line comes right after its driver, before its name
 and description.
 
-|:AgentCode-trust| shows the same window and asks, with No as the default.
-When the preview is longer than the window, it asks only once you have
-scrolled it to the end: the first time it focuses the window and says so;
-read it (`G` goes to the end) and run |:AgentCode-trust| again. After a yes it reads the preview again: if any file changed after it was
-shown, nothing is trusted and the window shows the new state. Otherwise it
-asks the server to trust the project. Its agents are then offered in the
+|:AgentCode-trust| shows the same window and asks, with No as the default;
+when the project has allow rules, the question says how many. When the
+preview is longer than the window, it asks only once you have scrolled it to
+the end: the first time it focuses the window and says so; read it (`G` goes
+to the end) and run |:AgentCode-trust| again. After a yes it asks the server
+to trust exactly what the window showed (by the preview's digest): if any
+file changed since it was shown, the server refuses, nothing is trusted, the
+plugin says the configuration changed since it was shown and the window
+shows it as it is now. (With a server that sends no digest, the plugin reads
+the preview again and compares it itself.) Its agents are then offered in the
 agent pickers (|:AgentCode-new| without an agent, |:AgentCode-agent|), marked
 `[project]`; every agent shows where it comes from (built in, your config,
 this project's .agentcode/). |:AgentCode-untrust| asks, then withdraws trust.
@@ -631,8 +655,11 @@ the panel opens in a project that has its own configuration and is not
 trusted, it says so once per Neovim session, and the panel header shows
 `project config not trusted (:AgentCode project)` while that is so.
 
-When trust is withdrawn elsewhere (another editor, `agentcode projects
-untrust`, the server), the plugin says so once. Sessions on one of the
+When trust is withdrawn elsewhere, the plugin says so once, and why: revoked
+(another editor, `agentcode projects untrust`); withdrawn by the server
+because a turn changed the project's own configuration, in which case look
+at what changed (|:AgentCode-project|) before trusting it again; or
+withdrawn because a turn was cut off before the server could check. Sessions on one of the
 project's own agents can finish a running turn and then cannot start another;
 sending to one says why and what to do. Starting a session on a project's
 agent while the project is not trusted says the same. Trusting needs the

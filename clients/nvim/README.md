@@ -73,9 +73,10 @@ project. When the panel opens in such a project the plugin says so once and
 the panel header shows a marker; it never asks by itself. `:AgentCode
 project` shows everything trusting it would load (each agent's driver and
 command line, MCP servers, what replaces what, and problems first);
-`:AgentCode trust` shows the same and asks, No by default (once you have
-scrolled a preview longer than its window to the end), and trusts only if
-nothing changed in between; `:AgentCode untrust` withdraws it. A trusted
+`:AgentCode trust` shows the same, permission rules that let an agent act
+without asking first, and asks, No by default (once you have scrolled a
+preview longer than its window to the end); the server then trusts exactly
+what was shown, or nothing if a file changed in between; `:AgentCode untrust` withdraws it. A trusted
 project's agents appear in the agent pickers marked `[project]`. See
 `:h agentcode-trust`.
 
@@ -131,7 +132,8 @@ lua/agentcode/
   startup.lua       the reopen offer
   telemetry.lua     :AgentCode telemetry
   trust/            trusting a project: state, notices, error messages (init.lua),
-                    the preview text (preview.lua), trust/untrust/project (commands.lua)
+                    the preview text (preview.lua) and its permission rules (rules.lua),
+                    trust/untrust/project (commands.lua)
   health.lua        :checkhealth agentcode
   format.lua        usage numbers (crates/ac-usage/format-vectors.json)
   context.lua       content blocks: text, selection, file, diagnostics, quickfix
