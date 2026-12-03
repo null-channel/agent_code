@@ -8,7 +8,7 @@ use ac_driver_api::{Driver, DriverRegistry};
 use ac_protocol::model::{AgentInfo, Availability, Billing};
 use ac_protocol::{AgentId, ProjectId, Timestamp};
 
-use crate::config::AgentDefinition;
+use crate::config::{AgentDefinition, relative_command};
 use crate::error::ServerError;
 
 /// A client's `agent/probe` (read scope) within this long of the last
@@ -27,7 +27,9 @@ pub(crate) struct AgentEntry {
     /// `None` for the server's own agents.
     pub scope: Option<ProjectId>,
     /// Where a probe starts the agent's program: the project's root for a
-    /// scoped entry. `None`: the driver's own working directory.
+    /// scoped entry. `None`: no directory applies, and an agent whose
+    /// command line is relative is not started at all (see
+    /// [`not_checkable`]).
     cwd: Option<String>,
     probe: Mutex<Option<Probed>>,
     /// Held while probing, so probes of one agent never overlap; holds
@@ -43,6 +45,21 @@ struct Probed {
     /// The check started the program but got no answer from it (it timed
     /// out, or the driver said so; see [`learned_nothing`]).
     failed: bool,
+    /// Nothing was started: the report only says why ([`not_checkable`]).
+    unchecked: bool,
+}
+
+/// Why an agent whose command line is relative is not checked when no
+/// directory applies, or `None` when it can be. A relative command is
+/// resolved in each session's own directory; started in the server's own
+/// working directory instead, a probe could run a different program than
+/// any session would, so nothing is started.
+fn not_checkable(settings: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    let rel = relative_command(settings)?;
+    Some(format!(
+        "its command `{rel}` is relative: it is resolved in each session's own directory, so \
+         it is not started to check it here; give an absolute path to make it checkable"
+    ))
 }
 
 /// True when a report says the program is installed yet carries a message
@@ -83,15 +100,15 @@ impl AgentEntry {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-            .map(|p| (p.report, p.at, p.failed));
+            .map(|p| (p.report, p.at, p.failed, p.unchecked));
         let availability = match &probe {
-            None => Availability::NotProbed,
-            Some((_, _, true)) => Availability::Error,
-            Some((p, _, _)) if !p.installed => Availability::NotInstalled,
-            Some((p, _, _)) if p.authenticated == Some(false) => Availability::Unauthenticated,
+            None | Some((_, _, _, true)) => Availability::NotProbed,
+            Some((_, _, true, _)) => Availability::Error,
+            Some((p, _, _, _)) if !p.installed => Availability::NotInstalled,
+            Some((p, _, _, _)) if p.authenticated == Some(false) => Availability::Unauthenticated,
             Some(_) => Availability::Available,
         };
-        let probe = probe.map(|(p, t, _)| (p, t));
+        let probe = probe.map(|(p, t, _, _)| (p, t));
         let (models, config, capabilities) = match &probe {
             Some((p, _)) => (
                 p.models.clone(),
@@ -159,8 +176,46 @@ impl AgentEntry {
             agent_settings: self.def.settings.clone(),
             cwd: self.cwd.clone(),
         };
-        let (report, failed) = match tokio::time::timeout(timeout, self.driver.probe(&params)).await
-        {
+        let unchecked = match &self.cwd {
+            Some(_) => None,
+            None => not_checkable(&self.def.settings),
+        };
+        let (report, failed) = match &unchecked {
+            Some(message) => (
+                ProbeReport {
+                    installed: false,
+                    message: Some(message.clone()),
+                    ..ProbeReport::default()
+                },
+                false,
+            ),
+            None => self.probe_driver(&params, timeout).await,
+        };
+        *self.probe.lock().unwrap_or_else(PoisonError::into_inner) = Some(Probed {
+            report,
+            at: now,
+            failed,
+            unchecked: unchecked.is_some(),
+        });
+        let after = self.info();
+        let changed = AgentInfo {
+            probed_at: None,
+            ..after.clone()
+        } != AgentInfo {
+            probed_at: None,
+            ..before
+        };
+        (after, changed)
+    }
+
+    /// Asks the driver, within `timeout`: the report, and whether the check
+    /// started the program but learned nothing (or timed out).
+    async fn probe_driver(
+        &self,
+        params: &DriverProbeParams,
+        timeout: Duration,
+    ) -> (ProbeReport, bool) {
+        match tokio::time::timeout(timeout, self.driver.probe(params)).await {
             Ok(r) => {
                 let failed = learned_nothing(&r);
                 (r, failed)
@@ -176,21 +231,20 @@ impl AgentEntry {
                 },
                 true,
             ),
-        };
-        *self.probe.lock().unwrap_or_else(PoisonError::into_inner) = Some(Probed {
-            report,
-            at: now,
-            failed,
-        });
-        let after = self.info();
-        let changed = AgentInfo {
-            probed_at: None,
-            ..after.clone()
-        } != AgentInfo {
-            probed_at: None,
-            ..before
-        };
-        (after, changed)
+        }
+    }
+
+    /// True for one of the server's own entries (what `agent/list` without
+    /// a project lists and the server feed announces), not one made for a
+    /// project.
+    pub(crate) fn is_servers_own(&self) -> bool {
+        self.scope.is_none() && self.cwd.is_none()
+    }
+
+    /// True when a probe of this entry would start nothing because its
+    /// command line is relative and no directory applies.
+    pub(crate) fn needs_directory(&self) -> bool {
+        self.cwd.is_none() && not_checkable(&self.def.settings).is_some()
     }
 }
 

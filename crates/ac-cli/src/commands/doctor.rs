@@ -13,6 +13,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::Command;
 
+use ac_protocol::ProjectId;
 use ac_protocol::model::{AgentInfo, Availability};
 use serde::Serialize;
 
@@ -150,24 +151,36 @@ fn agent_line(a: &AgentInfo) -> (Level, String) {
     (level, detail)
 }
 
-/// The current directory's project as `(root, has its own configuration,
-/// trusted)`: the server's project holding the directory or, on the local
-/// server, the directory itself when no project holds it yet (as `run`
-/// would add it). `None` when there is none or it cannot be told.
-async fn current_project(
-    client: &ac_client::Client,
-    target: &Target,
-) -> Option<(String, bool, bool)> {
+/// The current directory's project: the server's project holding the
+/// directory (the one `run` would use) or, on the local server, the
+/// directory itself when no project holds it yet (as `run` would add it).
+struct CurrentProject {
+    root: String,
+    /// It has its own configuration (`.agentcode/`).
+    local_config: bool,
+    trusted: bool,
+    /// The server's project, when one holds the directory.
+    id: Option<ProjectId>,
+}
+
+/// The [`CurrentProject`]; `None` when there is none or it cannot be told.
+async fn current_project(client: &ac_client::Client, target: &Target) -> Option<CurrentProject> {
     let dir = projects::directory(None).ok()?;
     if let Ok(Some(p)) = projects::holding(client, &dir).await {
-        return Some((p.root, p.local_config, p.trusted));
+        return Some(CurrentProject {
+            root: p.root,
+            local_config: p.local_config,
+            trusted: p.trusted,
+            id: Some(p.id),
+        });
     }
     match target {
-        Target::Local { .. } => Some((
-            dir.to_string_lossy().into_owned(),
-            ac_server::config::has_project_config(&dir),
-            false,
-        )),
+        Target::Local { .. } => Some(CurrentProject {
+            root: dir.to_string_lossy().into_owned(),
+            local_config: ac_server::config::has_project_config(&dir),
+            trusted: false,
+            id: None,
+        }),
         _ => None,
     }
 }
@@ -285,7 +298,13 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
                 format!("{} is reachable (version {version})", target.describe()),
             );
             let project = current_project(&client, &target).await;
-            if let Some((root, true, false)) = &project {
+            if let Some(CurrentProject {
+                root,
+                local_config: true,
+                trusted: false,
+                ..
+            }) = &project
+            {
                 check(
                     &mut list,
                     "project",
@@ -297,14 +316,10 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
                     ),
                 );
             }
-            let pid = match &project {
-                Some((root, _, true)) => projects::holding(&client, Path::new(root))
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|p| p.id),
-                _ => None,
-            };
+            // The agents as a session in this project would run them: the
+            // same entries (a trusted project's own agents included), each
+            // checked in the project's root.
+            let pid = project.and_then(|p| p.id);
             match agent_list(&client, true, pid.as_ref()).await {
                 Ok(agents) => {
                     for a in &agents {

@@ -312,6 +312,28 @@ fn unknown_mcp_transport_and_config_effect() {
     assert!(!e.is_known());
 }
 
+/// A preview's agent lists its own rules; from an older server (only the
+/// boolean) or with `null`, the list is empty, and an empty list is not
+/// written.
+#[test]
+fn a_preview_agent_lists_its_own_rules() {
+    use ac_protocol::methods::{PermissionRuleEffect, ProjectConfigAgent};
+    let old = json!({"id": "r", "file": ".agentcode/agents/r.md", "permission_rules": true});
+    let a: ProjectConfigAgent = serde_json::from_value(old.clone()).unwrap();
+    assert!(a.permission_rules && a.rules.is_empty());
+    let mut with_null = old.clone();
+    with_null["rules"] = Value::Null;
+    let a: ProjectConfigAgent = serde_json::from_value(with_null).unwrap();
+    assert!(a.rules.is_empty());
+    assert_eq!(serde_json::to_value(&a).unwrap(), old);
+    let mut new = old;
+    new["rules"] = json!([{"file": ".agentcode/agents/r.md", "action": "execute",
+                           "resource": "make*", "effect": "allow"}]);
+    let a: ProjectConfigAgent = serde_json::from_value(new.clone()).unwrap();
+    assert_eq!(a.rules[0].effect, PermissionRuleEffect::Allow);
+    assert_eq!(serde_json::to_value(&a).unwrap(), new);
+}
+
 #[test]
 fn error_data_that_does_not_fit_is_kept_raw() {
     use ac_protocol::error::ErrorObject;

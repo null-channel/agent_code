@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use ac_protocol::driver::McpServer;
 use ac_protocol::methods::{
-    McpTransport, ProjectConfigAgent, ProjectConfigMcpServer, ProjectConfigProblem,
-    ProjectConfigResult, ProjectConfigRule,
+    McpTransport, PermissionRuleAction, PermissionRuleEffect, ProjectConfigAgent,
+    ProjectConfigMcpServer, ProjectConfigProblem, ProjectConfigResult, ProjectConfigRule,
 };
 use ac_protocol::model::Project;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::config::ProjectAgent;
@@ -80,6 +81,71 @@ fn hidden_settings(a: &ProjectAgent) -> Option<ProjectConfigProblem> {
     })
 }
 
+/// One of an agent's own rules as written. Read leniently: an action or
+/// effect this server does not know is still shown (as written), so the
+/// person sees every rule the driver will be given.
+#[derive(Deserialize)]
+struct AgentRule {
+    action: PermissionRuleAction,
+    resource: String,
+    effect: PermissionRuleEffect,
+}
+
+/// The key an agent's setting has in its file, for a problem.
+fn agent_key(a: &ProjectAgent, setting: &str) -> String {
+    if a.file == config_rel() {
+        format!("agents.{}.{setting}", a.def.id)
+    } else {
+        setting.to_owned()
+    }
+}
+
+/// The permission rules `a` carries itself (its `permissions` setting), in
+/// its order, and a problem naming those that cannot be read.
+fn agent_rules(a: &ProjectAgent) -> (Vec<ProjectConfigRule>, Option<ProjectConfigProblem>) {
+    let key = crate::config::agent_file::PERMISSIONS_KEY;
+    let Some(v) = a.def.settings.get(key) else {
+        return (Vec::new(), None);
+    };
+    let problem = |what: String| ProjectConfigProblem {
+        message: format!(
+            "agent `{}`: {what}; read {} before trusting",
+            a.def.id, a.file
+        ),
+        file: Some(a.file.clone()),
+        key: Some(agent_key(a, key)),
+    };
+    let Value::Array(list) = v else {
+        return (
+            Vec::new(),
+            Some(problem(format!(
+                "`{key}` is not a list of rules, so its rules cannot be shown"
+            ))),
+        );
+    };
+    let mut rules = Vec::new();
+    let mut bad = Vec::new();
+    for (i, r) in list.iter().enumerate() {
+        match AgentRule::deserialize(r) {
+            Ok(r) => rules.push(ProjectConfigRule {
+                file: a.file.clone(),
+                action: r.action,
+                resource: r.resource,
+                effect: r.effect,
+            }),
+            Err(_) => bad.push((i + 1).to_string()),
+        }
+    }
+    let problem = (!bad.is_empty()).then(|| {
+        problem(format!(
+            "permission rule {} of `{key}` cannot be read (each needs `action`, `resource` and \
+             `effect`), so it is not shown",
+            bad.join(", ")
+        ))
+    });
+    (rules, problem)
+}
+
 fn agent(shared: &Arc<Shared>, a: &ProjectAgent) -> ProjectConfigAgent {
     let def = &a.def;
     ProjectConfigAgent {
@@ -93,6 +159,7 @@ fn agent(shared: &Arc<Shared>, a: &ProjectAgent) -> ProjectConfigAgent {
         model: def.default_config.model.clone(),
         permission_mode: def.default_config.permission_mode.clone(),
         permission_rules: a.permission_rules,
+        rules: agent_rules(a).0,
         mcp: def
             .mcp_servers
             .iter()
@@ -145,6 +212,7 @@ pub(super) fn preview(
     let mut problems: Vec<ProjectConfigProblem> = config.problems.clone();
     for a in &agents {
         problems.extend(hidden_settings(a));
+        problems.extend(agent_rules(a).1);
         if !shared.projects.known_driver(&a.def.driver) {
             problems.push(ProjectConfigProblem {
                 message: format!(
@@ -153,11 +221,7 @@ pub(super) fn preview(
                     a.def.id, a.def.driver
                 ),
                 file: Some(a.file.clone()),
-                key: Some(if a.file == config_rel() {
-                    format!("agents.{}.driver", a.def.id)
-                } else {
-                    "driver".to_owned()
-                }),
+                key: Some(agent_key(a, "driver")),
             });
         }
     }

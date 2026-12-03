@@ -25,7 +25,7 @@ use ac_protocol::{ErrorCode, ProjectId};
 use serde_json::json;
 
 use super::Ctx;
-use super::preview::render;
+use super::preview::{render, summary};
 use crate::cli::{ProjectsArgs, ProjectsCommand};
 use crate::error::{CliError, CliResult, EXIT_NEEDS_INPUT};
 use crate::output::{Table, print_json, println_out};
@@ -244,6 +244,9 @@ async fn trust(ctx: &Ctx, path: Option<PathBuf>, yes: bool) -> CliResult {
         }
     } else {
         println_out(&shown)?;
+        if !r.trusted && !r.files.is_empty() {
+            println_out(&format!("\n{}", summary(&r)))?;
+        }
     }
     if r.trusted {
         if ctx.json() {

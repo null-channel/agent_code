@@ -39,6 +39,80 @@ fn layer(settings: &serde_json::Map<String, Value>, key: &str) -> Value {
     settings.get(key).cloned().unwrap_or(Value::Null)
 }
 
+/// Each agent the project defines lists its own rules in the preview, in
+/// the project rules' shape, whether an agent file or a `[agents.*]` table
+/// sets them; a rule that cannot be read is named as a problem.
+#[tokio::test(start_paused = true)]
+async fn the_preview_lists_each_agents_own_rules() {
+    let root = Root::new();
+    root.agent(
+        "builder",
+        "---\ndriver: mock\npermission_mode: full_access\npermissions:\n  \
+         - { action: edit, resource: \"secrets/**\", effect: deny }\n  \
+         - { action: execute, resource: \"make*\", effect: allow }\n  \
+         - just a string\n---\nBuild.\n",
+    );
+    root.config(
+        "[agents.fetcher]\ndriver = \"mock\"\npermission_mode = \"auto\"\npermissions = [\n  \
+         { action = \"fetch\", resource = \"https://*\", effect = \"allow\" },\n]\n",
+    );
+    let ts = TestServer::start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let p = add(&mut c, &root.root()).await;
+    let r = preview(&mut c, &p.id).await;
+
+    let builder = r
+        .agents
+        .iter()
+        .find(|a| a.id.as_str() == "builder")
+        .unwrap();
+    assert!(builder.permission_rules);
+    let shown: Vec<_> = builder
+        .rules
+        .iter()
+        .map(|x| (x.action.clone(), x.resource.as_str(), x.effect.clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        vec![
+            (
+                PermissionRuleAction::Edit,
+                "secrets/**",
+                PermissionRuleEffect::Deny
+            ),
+            (
+                PermissionRuleAction::Execute,
+                "make*",
+                PermissionRuleEffect::Allow
+            ),
+        ]
+    );
+    assert!(
+        builder
+            .rules
+            .iter()
+            .all(|x| x.file == ".agentcode/agents/builder.md")
+    );
+    let bad = r
+        .problems
+        .iter()
+        .find(|x| x.file.as_deref() == Some(".agentcode/agents/builder.md"))
+        .expect("the unreadable rule is named");
+    assert_eq!(bad.key.as_deref(), Some("permissions"));
+    assert!(bad.message.contains("rule 3"), "{}", bad.message);
+
+    let fetcher = r
+        .agents
+        .iter()
+        .find(|a| a.id.as_str() == "fetcher")
+        .unwrap();
+    assert_eq!(fetcher.rules.len(), 1);
+    assert_eq!(fetcher.rules[0].effect, PermissionRuleEffect::Allow);
+    assert_eq!(fetcher.rules[0].file, ".agentcode/config.toml");
+    // The project's own table holds none of them.
+    assert!(r.permission_rules.is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_user_and_trusted_project_rules_reach_a_rule_enforcing_driver() {
     let root = Root::new();

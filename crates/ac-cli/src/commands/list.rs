@@ -82,6 +82,8 @@ pub fn availability_state(a: &Availability) -> String {
 fn availability(a: &AgentInfo) -> String {
     let base = availability_state(&a.availability);
     match a.probe.as_ref().and_then(|p| p.message.as_deref()) {
+        // Why it was not checked, and how to make it checkable: in full.
+        Some(m) if matches!(a.availability, Availability::NotProbed) => format!("{base}: {m}"),
         Some(m) if !matches!(a.availability, Availability::Available) => {
             format!("{base}: {}", shorten(m, 60))
         }
@@ -135,10 +137,13 @@ const FIRST_PROBES_WAIT: Duration = Duration::from_secs(5);
 /// How often it looks again meanwhile.
 const FIRST_PROBES_POLL: Duration = Duration::from_millis(100);
 
+/// True when an agent has not been checked yet. One the server chose not
+/// to check (its report says why, for example a relative command) is not
+/// waited for: no probe will change it.
 fn unprobed(agents: &[AgentInfo]) -> bool {
     agents
         .iter()
-        .any(|a| matches!(a.availability, Availability::NotProbed))
+        .any(|a| matches!(a.availability, Availability::NotProbed) && a.probe.is_none())
 }
 
 /// The agent list, waiting briefly for the first probes of a server that

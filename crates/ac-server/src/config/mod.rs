@@ -12,9 +12,12 @@
 //!   whether they changed.
 //! - [`rules`]: the `[permissions]` table (user and project permission
 //!   rules).
+//! - [`command`]: whether an agent's command line depends on the directory
+//!   it starts in.
 
 pub mod agent_file;
 pub mod agents;
+pub mod command;
 pub mod digest;
 pub mod file;
 pub mod paths;
@@ -25,6 +28,7 @@ mod tables;
 
 pub use agent_file::{AgentFile, AgentFileError};
 pub use agents::{AgentSources, DefaultAgent, default_agents, resolve_agents};
+pub use command::relative_command;
 pub use digest::{
     ConfigDigest, digest_from_hex, digest_hex, project_config_digest, project_config_stamp,
 };

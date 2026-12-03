@@ -5027,7 +5027,7 @@
           "description": "The default permission mode it sets. Absent when none."
         },
         "permission_rules": {
-          "description": "True when it carries `permissions` rules (which allow, ask for or\ndeny actions).",
+          "description": "True when it carries `permissions` rules (which allow, ask for or\ndeny actions). Kept for older clients; `rules` lists them.",
           "type": "boolean"
         },
         "replaces": {
@@ -5040,6 +5040,13 @@
             }
           ],
           "description": "When an agent with this id already exists outside the project, where\nthat agent comes from: trusting the project replaces it with this\ndefinition whenever this project is given. Absent for a new id."
+        },
+        "rules": {
+          "description": "The permission rules it carries (its own `permissions`), in the\norder it gives them, in the same shape as the project's\n`permission_rules`; `file` is the file that defines the agent. An\n`allow` rule lets this agent act without asking: show those\nprominently. A rule that cannot be read is left out and named in\n`problems`. Empty when it carries none, and from older servers\n(which give only `permission_rules`).",
+          "items": {
+            "$ref": "#/$defs/ProjectConfigRule"
+          },
+          "type": "array"
         }
       },
       "required": [
