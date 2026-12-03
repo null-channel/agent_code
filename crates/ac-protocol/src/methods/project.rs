@@ -6,6 +6,9 @@
 //! rules, so a project starts untrusted and the server ignores them. A person
 //! reviews what they define with `project/config`, then marks the project
 //! trusted with `project/trust`; from then on the server loads them.
+//! `project/config` answers with a `digest` of what it read, and
+//! `project/trust` given that digest trusts only while the files still
+//! match it.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,6 +27,15 @@ pub struct ProjectTrustParams {
     /// now on. False to withdraw trust: they are ignored again. Setting the
     /// value the project already has succeeds and changes nothing.
     pub trusted: bool,
+    /// The `digest` of the `project/config` answer the person reviewed
+    /// before trusting. When given with `trusted` true and the project's
+    /// files no longer match it, the call changes nothing and fails with
+    /// `conflict`, saying the configuration changed since it was
+    /// previewed: what is trusted is exactly what was shown. Absent: the
+    /// files are trusted as they are when the call arrives (older
+    /// clients). Ignored when `trusted` is false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
     /// Makes a repeat return the first result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
@@ -72,6 +84,70 @@ pub struct ProjectConfigResult {
     /// none.
     #[serde(default, deserialize_with = "crate::util::null_default")]
     pub problems: Vec<ProjectConfigProblem>,
+    /// The permission rules the configuration file's `[permissions]` table
+    /// sets, in file order. Once trusted they apply to every session in
+    /// this project on an agent whose driver enforces permission rules. An
+    /// `allow` rule widens what an agent may do without asking: show those
+    /// prominently. Empty when there are none.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub permission_rules: Vec<ProjectConfigRule>,
+    /// A digest of exactly what trusting would load: the files above as
+    /// they were read for this answer (every byte, values not shown here
+    /// included), which of them are present, and where `.agentcode` and
+    /// each file resolve. Pass it to `project/trust` to trust exactly
+    /// this. Lower-case hexadecimal; compare it only for equality. Absent
+    /// from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+}
+
+/// A permission rule a project's configuration file sets
+/// (`[permissions] rules`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectConfigRule {
+    /// The file that sets it, relative to the project root.
+    pub file: String,
+    /// What the rule is about.
+    pub action: PermissionRuleAction,
+    /// The glob over the resource (a path, a command line, a URL,
+    /// `server:tool` or an agent id).
+    pub resource: String,
+    /// What it decides.
+    pub effect: PermissionRuleEffect,
+}
+
+open_enum! {
+    /// What a permission rule is about.
+    pub enum PermissionRuleAction {
+        /// Reading files.
+        Read = "read",
+        /// Creating or changing files.
+        Edit = "edit",
+        /// Running commands.
+        Execute = "execute",
+        /// Fetching URLs.
+        Fetch = "fetch",
+        /// Calling MCP tools (`server:tool`).
+        Mcp = "mcp",
+        /// Running a subagent.
+        Task = "task",
+    }
+}
+
+open_enum! {
+    /// What a matching permission rule decides.
+    pub enum PermissionRuleEffect {
+        /// Go ahead without asking: widens what an agent may do.
+        Allow = "allow",
+        /// Ask the person.
+        Ask = "ask",
+        /// Refuse.
+        Deny = "deny",
+    }
 }
 
 /// One file under a project's `.agentcode/` directory that trusting would

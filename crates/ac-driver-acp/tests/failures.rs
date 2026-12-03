@@ -154,6 +154,7 @@ async fn a_missing_command_is_not_installed() {
         .probe(&DriverProbeParams {
             agent_id: AgentId::from("x"),
             agent_settings: settings(json!(["agentcode-no-such-agent-xyz"])),
+            cwd: None,
         })
         .await;
     assert!(!probe.installed);
@@ -177,6 +178,7 @@ async fn a_command_that_exits_at_once_fails_open_without_events() {
         .probe(&DriverProbeParams {
             agent_id: AgentId::from("x"),
             agent_settings: settings(json!(["sh", "-c", "exit 3"])),
+            cwd: None,
         })
         .await;
     assert!(probe.installed);

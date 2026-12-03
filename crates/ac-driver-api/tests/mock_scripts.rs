@@ -383,6 +383,7 @@ async fn open_errors_and_probe_overrides_come_from_settings() {
                 json!({"probe": {"installed": false, "message": "missing"}}),
             )
             .agent_settings,
+            cwd: None,
         })
         .await;
     assert!(!probe.installed);
@@ -390,6 +391,7 @@ async fn open_errors_and_probe_overrides_come_from_settings() {
         .probe(&ac_protocol::driver::DriverProbeParams {
             agent_id: "test".into(),
             agent_settings: Default::default(),
+            cwd: None,
         })
         .await;
     assert!(probe.installed && probe.capabilities.is_some() && probe.models.len() == 2);

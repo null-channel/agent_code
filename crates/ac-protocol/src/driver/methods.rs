@@ -199,6 +199,13 @@ pub struct DriverProbeParams {
     /// The agent's driver-specific settings, as in `OpenParams`.
     #[serde(default, deserialize_with = "crate::util::null_default")]
     pub agent_settings: Map<String, Value>,
+    /// The directory to start the agent's program in, when the check
+    /// starts one: the project's root for an agent that comes from (or
+    /// runs with) a project's own configuration, so a relative command
+    /// behaves as it will in a session there. Absent: the driver's own
+    /// working directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 /// Params of `session/open` (driver protocol).

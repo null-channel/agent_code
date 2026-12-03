@@ -225,6 +225,7 @@ async fn an_agent_file_marked_as_a_subagent_opens_and_probes() {
         .probe(&DriverProbeParams {
             agent_id: "reviewer".into(),
             agent_settings: settings.clone(),
+            cwd: None,
         })
         .await;
     assert!(

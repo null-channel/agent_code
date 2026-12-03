@@ -90,6 +90,7 @@ mod tests {
         let params = DriverProbeParams {
             agent_id: "a".into(),
             agent_settings: Map::new(),
+            cwd: None,
         };
         let r = d.probe(&params).await;
         assert!(!r.installed);
@@ -115,6 +116,7 @@ mod tests {
         let params = DriverProbeParams {
             agent_id: "x".into(),
             agent_settings: settings,
+            cwd: None,
         };
         assert!(d.probe(&params).await.installed);
     }

@@ -301,6 +301,7 @@ async fn probe_reports_the_agent() {
         .probe(&ac_protocol::driver::DriverProbeParams {
             agent_id: ac_protocol::AgentId::from("fake"),
             agent_settings: open_params("/tmp").agent_settings,
+            cwd: None,
         })
         .await;
     assert!(report.installed);
