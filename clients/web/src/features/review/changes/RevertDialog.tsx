@@ -1,0 +1,173 @@
+// Revert to before a chosen turn: shows which files will change (the diff from before that
+// turn to now) and whether the conversation is rewound too, which follows the agent's
+// `rewind` capability: files only when it cannot rewind. Asks, calls `workspace/revert`,
+// and shows the result.
+
+import type { SessionView } from "@agentcode/client";
+import type {
+  Capabilities,
+  Session,
+  Turn,
+  WorkspaceRevertParams,
+  WorkspaceRevertResult,
+} from "@agentcode/protocol";
+import { useState } from "react";
+import { Button, Dialog, hasCapability } from "../../../common";
+import type { Call } from "../../../extensions/types";
+import { ChangeBadge, LineCounts } from "../diff/DiffView";
+import { useLoad } from "../shared/load";
+import { ErrorLine, LoadState } from "../shared/ui";
+import { namesOf, turnName, turnRange, turnsUndoneBy } from "./turns";
+
+type Phase =
+  | { readonly state: "asking" }
+  | { readonly state: "running" }
+  | { readonly state: "done"; readonly result: WorkspaceRevertResult }
+  | { readonly state: "error"; readonly error: unknown };
+
+/** True when reverting rewinds the conversation too (the agent's `rewind` is not `none`). */
+export function rewindsConversation(caps: Capabilities): boolean {
+  return hasCapability(caps, "rewind");
+}
+
+export function RevertDialog({
+  turn,
+  view,
+  session,
+  capabilities,
+  call,
+  onClose,
+}: {
+  readonly turn: Turn;
+  readonly view: SessionView;
+  readonly session: Session;
+  readonly capabilities: Capabilities;
+  readonly call: Call;
+  readonly onClose: () => void;
+}) {
+  const [phase, setPhase] = useState<Phase>({ state: "asking" });
+  const rewinds = rewindsConversation(capabilities);
+  const undone = turnsUndoneBy(view, turn);
+  const range = turnRange(undone);
+  const running = view.runningTurn !== null;
+
+  // What reverting will change: the difference between before the turn and now.
+  const [preview] = useLoad(`${session.id}:${turn.id}`, () =>
+    call("workspace/diff", { session_id: session.id, from: turn.id }),
+  );
+
+  const revert = () => {
+    setPhase({ state: "running" });
+    const params: WorkspaceRevertParams = { session_id: session.id, to_turn: turn.id };
+    if (!rewinds) params.files_only = true;
+    call("workspace/revert", params).then(
+      (result) => setPhase({ state: "done", result }),
+      (error: unknown) => setPhase({ state: "error", error }),
+    );
+  };
+
+  const title = `Revert to before ${turnName(turn).toLowerCase()}`;
+  const files = preview.state === "ok" ? preview.value.files : null;
+
+  if (phase.state === "done") {
+    const r = phase.result;
+    return (
+      <Dialog
+        open
+        onClose={onClose}
+        title="Reverted"
+        footer={
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        }
+      >
+        <div role="status" className="flex flex-col gap-2 text-sm">
+          <p>
+            {r.files.length === 0
+              ? "No files needed restoring."
+              : `Restored ${r.files.length === 1 ? "1 file" : `${r.files.length} files`}:`}
+          </p>
+          {r.files.length > 0 ? (
+            <ul aria-label="Restored files" className="list-disc pl-5 font-mono text-xs">
+              {r.files.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          ) : null}
+          <p>
+            {r.conversation_rewound
+              ? `The conversation was rewound: ${namesOf(view, r.rewound_turn_ids).join(", ") || "no turns"} undone. They stay in the history, and their usage stays counted.`
+              : "The conversation was not rewound. The agent is told at the start of the next turn that the files were reverted."}
+          </p>
+        </div>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={title}
+      description={`Restores the files as they were before ${turnName(turn).toLowerCase()}.`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="danger" disabled={phase.state === "running" || running} onClick={revert}>
+            {rewinds ? "Revert files and conversation" : "Revert files only"}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm">
+        <section aria-label="Files that will change" className="flex flex-col gap-1">
+          <h3 className="font-medium">Files that will change</h3>
+          <LoadState loaded={preview} what="the files" />
+          {files !== null && files.length === 0 ? (
+            <p className="text-muted">No files differ from before this turn.</p>
+          ) : null}
+          {files !== null && files.length > 0 ? (
+            <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+              {files.map((f) => (
+                <li key={`${f.old_path ?? ""}>${f.path}`} className="flex items-center gap-2">
+                  <ChangeBadge change={f.change} />
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
+                  {f.binary ? (
+                    <span className="text-xs text-muted">binary</span>
+                  ) : (
+                    <LineCounts added={f.added} removed={f.removed} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+        <section aria-label="Conversation" className="flex flex-col gap-1">
+          <h3 className="font-medium">Conversation</h3>
+          {rewinds ? (
+            <p data-rewind="conversation">
+              The conversation is rewound too: {range} will be undone and the agent will no longer
+              see {undone.length === 1 ? "it" : "them"}. Undone turns stay in the history, and their
+              usage stays counted.
+            </p>
+          ) : (
+            <p data-rewind="files_only">
+              Files only: this agent cannot rewind its conversation, so it keeps {range} in its
+              memory and is told at the start of the next turn that the files were reverted.
+            </p>
+          )}
+        </section>
+        {running ? (
+          <p className="text-warn">A turn is running. Wait for it to finish before reverting.</p>
+        ) : null}
+        {phase.state === "running" ? (
+          <p role="status" className="text-muted">
+            Reverting…
+          </p>
+        ) : null}
+        {phase.state === "error" ? <ErrorLine error={phase.error} /> : null}
+      </div>
+    </Dialog>
+  );
+}

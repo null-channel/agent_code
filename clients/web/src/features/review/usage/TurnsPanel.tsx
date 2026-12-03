@@ -1,0 +1,185 @@
+// The turns behind a usage total, from `usage/turns`: one row per turn (or background model
+// call), newest first, paged, with an export of the rows loaded.
+
+import type { UsageRow } from "@agentcode/protocol";
+import { useEffect, useState } from "react";
+import {
+  Button,
+  DASH,
+  formatDateTime,
+  formatUsage,
+  IconButton,
+  USAGE_LABELS,
+} from "../../../common";
+import type { Call } from "../../../extensions/types";
+import { ErrorLine, USAGE_ORDER, UsageCell } from "../shared/ui";
+import { download, toJson, turnRowsToCsv } from "./export";
+import type { DrillDown } from "./period";
+
+/** Rows asked for per page. */
+export const TURNS_PAGE = 50;
+
+const PURPOSES: Readonly<Record<string, string>> = {
+  turn: "Turn",
+  title: "Session title",
+  compaction: "Compaction",
+};
+
+/** A label for why a row's model calls were made; an unknown purpose is shown as it is. */
+export function purposeLabel(purpose: string): string {
+  return PURPOSES[purpose] ?? purpose;
+}
+
+interface Page {
+  readonly key: string;
+  readonly rows: readonly UsageRow[];
+  readonly cursor: string | undefined;
+}
+
+export function TurnsPanel({
+  call,
+  title,
+  drill,
+  sessionName,
+  agentName,
+  onClose,
+}: {
+  readonly call: Call;
+  /** What the rows are behind, for the heading: `Turns behind Mock Agent`. */
+  readonly title: string;
+  readonly drill: DrillDown;
+  readonly sessionName: (id: string) => string;
+  readonly agentName: (id: string) => string;
+  readonly onClose: () => void;
+}) {
+  const key = JSON.stringify(drill);
+  const [page, setPage] = useState<Page | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const fetchPage = (cursor: string | undefined, prev: readonly UsageRow[]) => {
+    setBusy(true);
+    setError(null);
+    let live = true;
+    call("usage/turns", {
+      ...drill,
+      limit: TURNS_PAGE,
+      ...(cursor !== undefined ? { cursor } : {}),
+    }).then(
+      (r) => {
+        if (!live) return;
+        setPage({ key, rows: [...prev, ...r.items], cursor: r.next_cursor ?? undefined });
+        setBusy(false);
+      },
+      (e: unknown) => {
+        if (!live) return;
+        setError(e);
+        setBusy(false);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures `drill`.
+  useEffect(() => {
+    setPage(null);
+    return fetchPage(undefined, []);
+  }, [key]);
+
+  const rows = page?.key === key ? page.rows : [];
+  const more = page?.key === key ? page.cursor : undefined;
+  const stamp = new Date().toISOString().slice(0, 10);
+
+  return (
+    <section aria-label={title} className="flex flex-col gap-2 rounded-md border border-line p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex-1 text-sm font-semibold">{title}</h2>
+        <Button
+          size="sm"
+          disabled={rows.length === 0}
+          onClick={() => download(`usage-turns-${stamp}.csv`, turnRowsToCsv(rows), "text/csv")}
+        >
+          Export turns as CSV
+        </Button>
+        <Button
+          size="sm"
+          disabled={rows.length === 0}
+          onClick={() => download(`usage-turns-${stamp}.json`, toJson(rows), "application/json")}
+        >
+          Export turns as JSON
+        </Button>
+        <IconButton icon="close" label="Close the turns" size="sm" onClick={onClose} />
+      </div>
+      {error !== null ? <ErrorLine error={error} /> : null}
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs" aria-label="Turns">
+          <thead className="text-muted">
+            <tr>
+              <th scope="col" className="px-2 py-1 font-medium">
+                Started
+              </th>
+              <th scope="col" className="px-2 py-1 font-medium">
+                Session
+              </th>
+              <th scope="col" className="px-2 py-1 font-medium">
+                Agent
+              </th>
+              <th scope="col" className="px-2 py-1 font-medium">
+                Model
+              </th>
+              <th scope="col" className="px-2 py-1 font-medium">
+                For
+              </th>
+              {USAGE_ORDER.map((c) => (
+                <th key={c} scope="col" className="px-2 py-1 font-medium whitespace-nowrap">
+                  {USAGE_LABELS[c]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => {
+              const view = formatUsage(r.usage, null);
+              return (
+                <tr
+                  // biome-ignore lint/suspicious/noArrayIndexKey: background rows have no id.
+                  key={`${r.turn_id ?? "bg"}:${r.started_at}:${i}`}
+                  className="border-t border-line align-top"
+                  data-turn={r.turn_id ?? ""}
+                >
+                  <td className="px-2 py-1 whitespace-nowrap">{formatDateTime(r.started_at)}</td>
+                  <td className="px-2 py-1">{sessionName(r.session_id)}</td>
+                  <td className="px-2 py-1">{agentName(r.agent_id)}</td>
+                  <td className="px-2 py-1 font-mono">{r.model ?? DASH}</td>
+                  <td className="px-2 py-1">{purposeLabel(r.purpose)}</td>
+                  {USAGE_ORDER.map((c) => (
+                    <td key={c} className="px-2 py-1" data-usage={c}>
+                      <UsageCell usage={r.usage} view={view} name={c} />
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {busy ? (
+        <p role="status" className="text-xs text-muted">
+          Loading turns…
+        </p>
+      ) : null}
+      {!busy && page?.key === key && rows.length === 0 ? (
+        <p className="text-xs text-muted">No turns.</p>
+      ) : null}
+      {more !== undefined && !busy ? (
+        <div>
+          <Button size="sm" onClick={() => fetchPage(more, rows)}>
+            Load older turns
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
