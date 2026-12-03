@@ -4,6 +4,15 @@
 //! The output is checked in as `crates/ac-telemetry/telemetry-fields.md`; a
 //! test fails when it is stale. Regenerate with
 //! `AC_TELEMETRY_BLESS=1 cargo test -p ac-telemetry --test fields_doc`.
+//!
+//! # Row order
+//!
+//! Rows are sorted by field name at every level, depth first: a field is
+//! followed by its own sub-fields (also sorted) before its next sibling. The
+//! order of keys in the schema is never used, because `serde_json` keeps
+//! insertion order in some builds (its `preserve_order` feature, unified
+//! across the workspace) and sorts keys in others; the file must come out
+//! the same either way.
 
 use serde_json::{Map, Value};
 
@@ -91,6 +100,9 @@ fn collect(
     let Some(props) = s.get("properties").and_then(Value::as_object) else {
         return;
     };
+    // Sorted explicitly: see "Row order" above.
+    let mut props: Vec<(&String, &Value)> = props.iter().collect();
+    props.sort_unstable_by(|a, b| a.0.cmp(b.0));
     for (name, prop) in props {
         let field = if prefix.is_empty() {
             name.clone()
