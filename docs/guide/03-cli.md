@@ -7,6 +7,13 @@ Output is a table or a sentence by default. With `--json` it is JSON instead,
 for scripts. Errors go to standard error, prefixed `agentcode:`, with a
 non-zero exit status.
 
+Much of what the commands print comes from elsewhere: agents' messages,
+session titles, model names, file names, a project's own files. On a
+terminal, control characters and escape sequences in such text are shown as
+escapes (`\u001b`, and `\n` inside a table cell) instead of reaching your
+terminal, so text cannot clear the screen, retitle the window or forge a
+line. When the output is a pipe or a file, the bytes pass through unchanged.
+
 Except for `serve`, `service` and `models`, every command talks to a server.
 Unless told otherwise it uses the local server and starts one in the
 background when none is running ([chapter 1](01-install.md)).
@@ -20,7 +27,7 @@ background when none is running ([chapter 1](01-install.md)).
 | `--no-start` | Do not start a local server when none is running; fail instead. |
 | `--server NAME` | Use the server named `NAME` in `servers.toml` ([chapter 7](07-remote.md)). |
 | `--url URL` | Reach a server by WebSocket (`ws://` or `wss://`). |
-| `--token-file FILE` | The file holding the token for `--url`. Default: the `AGENTCODE_TOKEN` environment variable. |
+| `--token-file FILE` | The file holding the token for `--url`. Default: the `AGENTCODE_TOKEN` environment variable. The file must be yours and readable by you alone (mode 0600), or it is refused ([chapter 7](07-remote.md#private-files)). |
 | `--ssh HOST` | Reach a server through `ssh HOST agentcode connect --stdio`. |
 
 `--server` cannot be combined with `--url` or `--ssh`, nor `--url` with
@@ -32,7 +39,7 @@ background when none is running ([chapter 1](01-install.md)).
 |--------|---------|
 | 0 | Success. |
 | 1 | The command failed (the message says why), or `doctor` found a failing check. |
-| 3 | `run`: the agent asked for permission or asked a question, and no flag said how to answer. |
+| 3 | `run`: the agent asked for permission or asked a question, and no flag said how to answer. `projects trust`: there was no terminal to confirm on and no `--yes`. |
 | 69 | The server could not be reached, or refused the connection. |
 | 130 | `run`: the turn was interrupted. |
 
@@ -48,6 +55,21 @@ agentcode run [--agent ID] [--model MODEL] [--project DIR] \
 it), sends the prompt, and prints the agent's text as it streams. All words
 after the options form the prompt.
 
+`run` picks agents as that project sees them: a trusted project's own agents
+are available to `--agent` ([chapter 10](10-project-trust.md)). When the
+project has its own configuration that is not trusted, `run` says so on
+standard error and goes on with your own agents:
+
+```
+agentcode: note: this project has its own agent configuration (.agentcode/) that is not trusted, so it is ignored; `agentcode projects trust /home/you/code/proj` shows it and trusts it
+```
+
+An `--agent` the project does not offer is an error:
+
+```
+agentcode: no agent `helper`; `agentcode agents --project .` lists them
+```
+
 ```sh
 agentcode run --agent mock "hello there"
 ```
@@ -60,10 +82,29 @@ Without `--agent` it takes the first agent that is available. `--model` sets
 the session's model (`agentcode --json agents` lists each agent's models).
 
 When the agent asks for something, `run` stops the turn unless a flag says
-how to answer, and exits with status 3:
+how to answer, and exits with status 3. It shows everything the request is
+about, not only its one-line title: the tool, and every line of the command,
+the files or the change it would make:
 
 ```
-agentcode: the agent asked for permission: Run `rm -rf build`. Rerun with `--permission allow` or `--permission deny` to answer such requests.
+agentcode: the agent asked for permission: Run `rm -rf build`
+  | Deletes the build directory.
+  What it would do, with tool `bash` (execute):
+    command (every line):
+      | rm -rf build
+Rerun with `--permission allow` or `--permission deny` to answer such requests.
+```
+
+A question is shown in full the same way:
+
+```
+agentcode: the agent asked:
+  Branch:
+    | Which branch should I use?
+    - main
+    - dev
+  | Anything else?
+Rerun with `--question decline` or `--question first` to answer questions.
 ```
 
 `--permission allow` allows each request once; `--permission deny` denies.
@@ -107,20 +148,28 @@ and `--limit` caps the count. With no sessions it prints `No sessions.`
 ## `agentcode agents`
 
 ```sh
-agentcode agents [--probe]
+agentcode agents [--probe] [--project DIR|ID]
 ```
 
 ```
-ID      NAME    DRIVER  STATE      NOTES
-codex   Codex   codex   available
-claude  Claude  claude  not installed: Claude is not installed: no `claude` program on PATH. Insta…
-tidy    Tidy    native  available
+ID      NAME    DRIVER  ORIGIN       STATE      NOTES
+codex   Codex   codex   built in     available
+claude  Claude  claude  built in     not installed: Claude is not installed: no `claude` program on PATH. Insta…
+tidy    Tidy    native  your config  available
 ```
 
-Lists the agents you can pick and their state as the server last checked it:
-`available`, `not installed`, `not signed in`, `error`, or `not checked`,
-followed by the agent's own message when it is not available. The server
-checks every agent when it starts; `--probe` checks them again now, which is
+Lists the agents you can pick, where each comes from, and their state as the
+server last checked it. `ORIGIN` is `built in` (offered by agentcode itself),
+`your config` (your `config.toml` or agent files) or `project` (a trusted
+project's own files). Without `--project` the list is the server's own
+agents. `--project` takes a directory inside a project, or a project id, and
+lists the agents as that project sees them: a trusted project's agents are
+added, and replace any of yours with the same id ([chapter 10](10-project-trust.md)).
+
+The state is `available`, `not installed`, `not signed in`, `error`, or
+`not checked`, followed by the agent's own message when it is not available.
+The server checks its own agents when it starts (a project's agents only
+when asked); `--probe` checks them again now, which is
 what you want after installing an agent or signing in. A note says when an
 agent file has permission rules that its driver does not enforce
 ([chapter 5](05-agents.md)).
@@ -130,14 +179,42 @@ its probe report, models, options and capabilities.
 
 ## `agentcode projects`
 
-```
-ID                                    NAME   GIT  ROOT
-prj_01a23b81dc1270c5b00a3643b3159a14  proj   yes  /home/you/code/proj
+```sh
+agentcode projects
+agentcode projects config [PATH]
+agentcode projects trust [PATH] [--yes]
+agentcode projects untrust [PATH]
 ```
 
-Lists the projects the server knows. A project is added the first time a
-session is started in it. `GIT` says whether it was a git repository when it
-was added.
+```
+ID                                    NAME  GIT  TRUSTED  OWN CONFIG  ROOT
+prj_01a23ccbcfe6768384cc5844809ad486  proj  yes  no       yes         /home/you/code/proj
+```
+
+Without a subcommand, lists the projects the server knows (`No projects.`
+when there are none). A project is added the first time a session is started
+in it, or by `projects trust`. `GIT` says whether it was a git repository
+when it was added. `TRUSTED` says whether the project's own configuration is
+loaded, and `OWN CONFIG` whether the project has any: a
+`.agentcode/config.toml` or `.agentcode/agents/*.md` at its root.
+
+The subcommands take `PATH`, any directory inside the project (default: the
+current directory):
+
+- `config` prints what trusting the project would load: its files, each
+  agent with the command line it would run, each MCP server, what each
+  replaces, and a list of problems. It changes nothing. It needs a project
+  that already holds `PATH`.
+- `trust` prints the same, asks `Trust this project? [y/N]`, and trusts the
+  project on `y`. A directory no project holds is added first. `--yes` (`-y`)
+  trusts without asking; without a terminal on standard input and without
+  `--yes` it refuses with exit status 3. It refuses, too, if the files
+  changed between showing them and your answer. It needs the `admin` scope.
+- `untrust` stops loading the project's own configuration. It needs the
+  `admin` scope.
+
+[Chapter 10](10-project-trust.md) explains the preview line by line, what
+trusting changes and what happens to sessions when trust is withdrawn.
 
 ## `agentcode usage`
 
@@ -263,7 +340,9 @@ catalog built into the program. The URL must start with `https://` or
 ## `agentcode doctor`
 
 Checks the install; see [chapter 1](01-install.md). Exits 1 when a check
-fails.
+fails. Run inside a project that has its own configuration it is not
+trusted with, it adds a `project` warning; inside a trusted project it also
+checks the project's agents (which starts their programs).
 
 ## `agentcode serve`
 
@@ -302,4 +381,6 @@ agentcode service install [--print] | start | stop | status | uninstall
 ```
 
 Manages a systemd user unit on Linux, or a launchd agent on macOS, that runs
-`agentcode serve`. See [chapter 1](01-install.md).
+`agentcode serve`. See [chapter 1](01-install.md). `install` refuses when the
+program's path or your `PATH` holds a line break or another control
+character, which would add lines of their own to the service file.

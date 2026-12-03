@@ -78,8 +78,9 @@ agentcode doctor
 ```
 
 `doctor` checks git, your configuration file, Node and the Claude driver, the
-config, data and socket directories, whether a server is reachable, and each
-agent's install and sign-in state. A first run looks like this (paths
+config, data and socket directories, whether a server is reachable, each
+agent's install and sign-in state, and whether the current directory's
+project has configuration of its own that is not trusted. A first run looks like this (paths
 shortened):
 
 ```
@@ -104,6 +105,10 @@ as a JSON array of `{"check", "status", "detail"}` objects.
 The config line names the file even when it does not exist yet: you do not
 need one to start.
 
+Run inside a project that carries its own agent configuration
+(`.agentcode/`) you have not trusted, `doctor` adds a `project` warning
+saying so; [chapter 10](10-project-trust.md) explains what to do about it.
+
 Like most commands, `doctor` starts a server in the background when none is
 running, so that it can check the agents. `agentcode --no-start doctor` checks
 everything else and reports the server as a warning instead.
@@ -115,9 +120,9 @@ agentcode agents
 ```
 
 ```
-ID      NAME    DRIVER  STATE      NOTES
-codex   Codex   codex   available
-claude  Claude  claude  available
+ID      NAME    DRIVER  ORIGIN    STATE      NOTES
+codex   Codex   codex   built in  available
+claude  Claude  claude  built in  available
 ```
 
 ## The server
