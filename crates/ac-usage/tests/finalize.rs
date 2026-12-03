@@ -348,3 +348,73 @@ fn bundled_catalog_estimates() {
     assert!(cost.amount > 0.0);
     assert!(est.context_window("claude-opus-5-5").is_some());
 }
+
+#[test]
+fn a_known_billing_wins_over_unknown() {
+    let est = estimator();
+    // Configuration says "not known"; the driver knows.
+    let row = finalize_turn(
+        &est,
+        input(
+            None,
+            Some(Billing::NotKnown),
+            json!({"billing": "subscription"}),
+        ),
+    );
+    assert_eq!(row.usage.billing, Some(Billing::Subscription));
+    // The configured value wins when it is known.
+    let row = finalize_turn(
+        &est,
+        input(
+            None,
+            Some(Billing::Metered),
+            json!({"billing": "subscription"}),
+        ),
+    );
+    assert_eq!(row.usage.billing, Some(Billing::Metered));
+    // Unknown on both sides stays unknown, not absent.
+    let row = finalize_turn(
+        &est,
+        input(None, Some(Billing::NotKnown), json!({"billing": "unknown"})),
+    );
+    assert_eq!(row.usage.billing, Some(Billing::NotKnown));
+    // Live usage follows the same rule.
+    let u = live_usage(
+        &est,
+        usage(json!({"billing": "metered"})),
+        None,
+        Some(Billing::NotKnown),
+    );
+    assert_eq!(u.billing, Some(Billing::Metered));
+}
+
+#[test]
+fn an_estimate_is_never_relabelled_reported() {
+    // A reported total with estimated per-model parts keeps the reported
+    // total; a missing total over reported and estimated parts is estimated.
+    let est = estimator();
+    let reported = json!({
+        "models": [
+            {"model": "gpt-test", "tokens": {"input": 1000000, "output": 0},
+             "cost": {"amount": 1.0, "currency": "USD", "source": "reported"}},
+            {"model": "gpt-test", "tokens": {"input": 1000000, "output": 0}}
+        ]
+    });
+    let row = finalize_turn(&est, input(None, None, reported));
+    let total = row.usage.cost.unwrap();
+    assert_eq!(total.source, CostSource::Estimated);
+    assert!(close(total.amount, 2.0));
+    // A NaN or infinite reported amount is not kept.
+    let mut i = input(
+        Some("gpt-test"),
+        None,
+        json!({"tokens": {"input": 1, "output": 1}}),
+    );
+    i.reported.as_mut().unwrap().cost = Some(Cost {
+        amount: f64::NAN,
+        currency: "USD".into(),
+        source: CostSource::Reported,
+    });
+    let row = finalize_turn(&est, i);
+    assert_eq!(row.usage.cost.unwrap().source, CostSource::Estimated);
+}

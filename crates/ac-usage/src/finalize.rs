@@ -101,7 +101,8 @@ pub struct TurnUsageInput {
 /// - Cost keeps the reported figure when there is one; otherwise it is
 ///   estimated from the catalog and labelled `estimated`; otherwise it is
 ///   absent. See [`CostEstimator::complete`].
-/// - Billing is `billing`, else the driver's; never `mixed` for one turn.
+/// - Billing is `billing`, else the driver's, with a known value preferred
+///   over `unknown`; never `mixed` for one turn.
 /// - Durations and changes are the server's measurements only; tool calls
 ///   are the server's count, else the driver's.
 /// - The row's model is `model`, else the only per-model entry's.
@@ -124,7 +125,7 @@ pub fn finalize_turn(estimator: &CostEstimator, input: TurnUsageInput) -> UsageR
     let usage = Usage {
         tokens: reported.tokens.filter(|t| *t != TokenUsage::default()),
         cost: reported.cost,
-        billing: turn_billing(billing).or_else(|| turn_billing(reported.billing)),
+        billing: pick_billing(billing, reported.billing),
         context: reported.context.filter(valid_context),
         duration_ms: measured.timing.map(Timing::durations),
         tool_calls: measured.tool_calls.or(reported.tool_calls),
@@ -154,7 +155,7 @@ pub fn live_usage(
     model: Option<&str>,
     billing: Option<Billing>,
 ) -> Usage {
-    let billing = turn_billing(billing).or_else(|| turn_billing(reported.billing.clone()));
+    let billing = pick_billing(billing, reported.billing.clone());
     let usage = Usage {
         tokens: reported.tokens.filter(|t| *t != TokenUsage::default()),
         context: reported.context.filter(valid_context),
@@ -168,6 +169,21 @@ pub fn live_usage(
 
 fn valid_context(c: &ContextUsage) -> bool {
     c.size > 0
+}
+
+/// A turn's billing: the configured value, else the driver's. A known
+/// value (anything but `unknown`) wins over `unknown` from either side, so
+/// a configuration that says "not known" does not hide what the driver
+/// reported.
+fn pick_billing(configured: Option<Billing>, reported: Option<Billing>) -> Option<Billing> {
+    let (configured, reported) = (turn_billing(configured), turn_billing(reported));
+    let known = |b: &Billing| *b != Billing::NotKnown;
+    configured
+        .clone()
+        .filter(known)
+        .or_else(|| reported.clone().filter(known))
+        .or(configured)
+        .or(reported)
 }
 
 /// `mixed` only describes totals; for one turn it means "not known".
