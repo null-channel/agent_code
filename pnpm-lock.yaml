@@ -290,6 +290,10 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
   packages/client:
+    dependencies:
+      '@agentcode/protocol':
+        specifier: workspace:*
+        version: link:../protocol
     devDependencies:
       '@biomejs/biome':
         specifier: 'catalog:'
