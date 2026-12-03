@@ -64,12 +64,18 @@ pub(crate) fn read_blob(
         detail: check.clone(),
     })?;
     let mut child = repo.top_cmd().args(["cat-file", "blob", &oid]).stream()?;
-    let read = match child.reader() {
-        Some(r) => read_capped(r, range, cap),
-        None => Ok((Vec::new(), false)),
-    };
+    let read = read_capped(&mut child, range, cap);
+    // Fails when git exited unsuccessfully after the output ended, so a
+    // failure part way through never passes for complete content.
     child.finish()?;
     let (bytes, truncated) =
         read.map_err(|e| WorkspaceError::io(format!("reading `{raw}` at a checkpoint"), e))?;
+    if range.is_none() && !truncated && bytes.len() as u64 != size {
+        return Err(GitError::Parse {
+            command: format!("cat-file blob {oid}"),
+            detail: format!("read {} bytes of a {size}-byte blob", bytes.len()),
+        }
+        .into());
+    }
     Ok(render(rel.as_string(), bytes, size, truncated))
 }

@@ -34,7 +34,13 @@ pub(crate) enum Discovery {
     Unavailable(String),
 }
 
+/// Looks for the repository behind `root`. Git older than
+/// [`crate::MIN_GIT_VERSION`] makes checkpoints unavailable with a reason
+/// that names the minimum version.
 pub(crate) fn discover(git: &GitConfig, root: &Path) -> Discovery {
+    if let Err(reason) = crate::git::check_version(git) {
+        return Discovery::Unavailable(reason);
+    }
     let out = Git::new(git, root)
         .args([
             "rev-parse",
@@ -116,7 +122,12 @@ pub(crate) fn turn_ref(session: &SessionId, turn: &TurnId, side: &str) -> Result
     ))
 }
 
+/// `refs/agentcode/checkpoints/<session>/safety/`
+pub(crate) fn safety_ref_dir(session: &SessionId) -> Result<String> {
+    Ok(format!("{}safety/", session_ref_dir(session)?))
+}
+
 /// The ref for the safety snapshot a revert takes first.
 pub(crate) fn safety_ref(session: &SessionId, stamp: u128) -> Result<String> {
-    Ok(format!("{}safety/{stamp:032}", session_ref_dir(session)?))
+    Ok(format!("{}{stamp:032}", safety_ref_dir(session)?))
 }

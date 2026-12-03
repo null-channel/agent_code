@@ -1,14 +1,18 @@
 //! Running the `git` program as a child process.
 //!
-//! Every invocation clears the environment variables that would redirect git
-//! to another repository or index, forces the C locale so messages are
-//! stable, never prompts, and takes no optional locks (so read-only commands
-//! never rewrite the user's index).
+//! Every invocation drops every inherited `GIT_*` variable (those that would
+//! redirect git to another repository or index and those that pass
+//! configuration), reads neither the global nor the system configuration
+//! file, forces the C locale so messages are stable, never prompts, and
+//! takes no optional locks (so read-only commands never rewrite the user's
+//! index). Only the repository's own configuration applies.
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 
 use crate::error::GitError;
 
@@ -31,23 +35,34 @@ impl Default for GitConfig {
     }
 }
 
-/// Variables that would point git somewhere other than `cwd`.
-const CLEARED_ENV: &[&str] = &[
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_PREFIX",
-    "GIT_NAMESPACE",
-    "GIT_LITERAL_PATHSPECS",
-    "GIT_GLOB_PATHSPECS",
-    "GIT_NOGLOB_PATHSPECS",
-    "GIT_ICASE_PATHSPECS",
-    "GIT_EXTERNAL_DIFF",
-    "GIT_DIFF_OPTS",
-];
+/// The oldest git this crate supports: `worktree list -z` arrived in 2.36.
+pub const MIN_GIT_VERSION: (u32, u32) = (2, 36);
+
+/// The file git is told to use as its global configuration: none.
+const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
+/// True for an inherited variable that is dropped before running git.
+///
+/// Every `GIT_*` variable goes: those that point git at another repository,
+/// index or object store (`GIT_DIR`, `GIT_INDEX_FILE`, ...), those that pass
+/// configuration (`GIT_CONFIG`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`
+/// with `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`, `GIT_CONFIG_GLOBAL`,
+/// `GIT_CONFIG_SYSTEM`), and those that change how commands behave
+/// (pathspec magic, external diff, trace, ssh and askpass helpers). What git
+/// needs is set again explicitly in [`Git::command`].
+fn is_scrubbed(name: &OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|n| n.to_ascii_uppercase().starts_with("GIT_"))
+}
+
+/// The inherited variables to remove, from an environment listing.
+fn scrubbed_names(inherited: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<OsString> {
+    inherited
+        .into_iter()
+        .map(|(k, _)| k)
+        .filter(|k| is_scrubbed(k))
+        .collect()
+}
 
 /// One git invocation being built.
 pub(crate) struct Git<'a> {
@@ -112,10 +127,16 @@ impl<'a> Git<'a> {
     fn command(&self) -> Command {
         let mut cmd = Command::new(&self.config.program);
         cmd.current_dir(self.cwd);
-        for k in CLEARED_ENV {
+        for k in scrubbed_names(std::env::vars_os()) {
             cmd.env_remove(k);
         }
-        cmd.env("LC_ALL", "C")
+        // No global or system configuration file: a user's settings must not
+        // change what these commands do. `GitConfig::env` may point
+        // `GIT_CONFIG_GLOBAL` somewhere else on purpose.
+        cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", NULL_DEVICE)
+            .env("GIT_CONFIG_COUNT", "0")
+            .env("LC_ALL", "C")
             .env("LANGUAGE", "C")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -222,32 +243,179 @@ impl<'a> Git<'a> {
             command: self.describe(),
             child,
             stdout,
+            eof: false,
         })
     }
 }
 
-/// A running git whose standard output is being read.
+/// A running git whose standard output is being read. Reading it through
+/// [`std::io::Read`] notes when the output ended, so [`Streamed::finish`]
+/// can tell a complete read from one the caller stopped early.
 pub(crate) struct Streamed {
     command: String,
     child: Child,
     stdout: Option<ChildStdout>,
+    eof: bool,
+}
+
+impl Read for Streamed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let Some(out) = self.stdout.as_mut() else {
+            self.eof = true;
+            return Ok(0);
+        };
+        let n = out.read(buf)?;
+        if n == 0 && !buf.is_empty() {
+            self.eof = true;
+        }
+        Ok(n)
+    }
 }
 
 impl Streamed {
-    pub(crate) fn reader(&mut self) -> Option<&mut ChildStdout> {
-        self.stdout.as_mut()
-    }
-
-    /// Stops the child (it may not have been read to the end) and reaps it.
+    /// Reaps the child. When the caller read to the end of the output, git
+    /// must have exited successfully, or what was read may be cut short by a
+    /// failure and is refused. When the caller stopped early, the child is
+    /// killed and its status does not matter: nothing past the stop is used.
     pub(crate) fn finish(mut self) -> Result<(), GitError> {
         drop(self.stdout.take());
-        let _ = self.child.kill();
-        self.child
-            .wait()
-            .map(|_| ())
-            .map_err(|source| GitError::Pipe {
+        if !self.eof {
+            let _ = self.child.kill();
+        }
+        let status = self.child.wait().map_err(|source| GitError::Pipe {
+            command: self.command.clone(),
+            source,
+        })?;
+        if self.eof && !status.success() {
+            return Err(GitError::Failed {
                 command: self.command,
-                source,
-            })
+                status: status.to_string(),
+                stderr: "the output may be incomplete".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Parses `git version 2.45.1` (also `2.39.3 (Apple Git-146)` and
+/// `2.45.1.windows.1`) into major and minor.
+fn parse_version(text: &str) -> Option<(u32, u32)> {
+    let v = text.trim().strip_prefix("git version ")?;
+    let mut parts = v.split(|c: char| !c.is_ascii_digit());
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+/// Checks once per program that git is new enough. `Err` holds a message
+/// for the user naming the minimum version.
+pub(crate) fn check_version(config: &GitConfig) -> Result<(), String> {
+    static CHECKED: OnceLock<Mutex<HashMap<PathBuf, Result<(), String>>>> = OnceLock::new();
+    let cache = CHECKED.get_or_init(Mutex::default);
+    if let Ok(map) = cache.lock()
+        && let Some(known) = map.get(&config.program)
+    {
+        return known.clone();
+    }
+    let result = probe_version(config);
+    // A spawn failure is not cached: git may be installed later.
+    let cacheable = !matches!(&result, Err(VersionProblem::Spawn(_)));
+    let result = result.map_err(|p| p.message());
+    if cacheable && let Ok(mut map) = cache.lock() {
+        map.insert(config.program.clone(), result.clone());
+    }
+    result
+}
+
+enum VersionProblem {
+    Spawn(String),
+    Other(String),
+}
+
+impl VersionProblem {
+    fn message(self) -> String {
+        match self {
+            Self::Spawn(m) | Self::Other(m) => m,
+        }
+    }
+}
+
+fn probe_version(config: &GitConfig) -> Result<(), VersionProblem> {
+    let (min_major, min_minor) = MIN_GIT_VERSION;
+    let cwd = std::env::temp_dir();
+    let text = match Git::new(config, &cwd).arg("--version").text() {
+        Ok(t) => t,
+        Err(e @ GitError::Spawn { .. }) => {
+            return Err(VersionProblem::Spawn(format!("git could not be run ({e})")));
+        }
+        Err(e) => return Err(VersionProblem::Other(e.to_string())),
+    };
+    match parse_version(&text) {
+        Some(v) if v >= MIN_GIT_VERSION => Ok(()),
+        Some((major, minor)) => Err(VersionProblem::Other(format!(
+            "git {major}.{minor} is too old; agentcode needs git {min_major}.{min_minor} or newer"
+        ))),
+        None => Err(VersionProblem::Other(format!(
+            "could not read the git version from `{text}`; agentcode needs git \
+             {min_major}.{min_minor} or newer"
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_versions() {
+        assert_eq!(parse_version("git version 2.45.1"), Some((2, 45)));
+        assert_eq!(
+            parse_version("git version 2.39.3 (Apple Git-146)\n"),
+            Some((2, 39))
+        );
+        assert_eq!(parse_version("git version 2.36.0.windows.1"), Some((2, 36)));
+        assert_eq!(parse_version("hello"), None);
+        assert!((2, 35) < MIN_GIT_VERSION && (3, 0) > MIN_GIT_VERSION);
+    }
+
+    #[test]
+    fn inherited_git_variables_are_scrubbed() {
+        let env = [
+            ("GIT_DIR", "/elsewhere"),
+            ("GIT_CONFIG_PARAMETERS", "'core.excludesfile'='x'"),
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "core.hooksPath"),
+            ("GIT_CONFIG_VALUE_0", "/tmp/hooks"),
+            ("GIT_CONFIG_GLOBAL", "/home/u/.gitconfig"),
+            ("GIT_CONFIG_SYSTEM", "/etc/gitconfig"),
+            ("GIT_CONFIG", "/x"),
+            ("HOME", "/home/u"),
+            ("PATH", "/usr/bin"),
+        ]
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        let names = scrubbed_names(env);
+        let names: Vec<_> = names.iter().map(|n| n.to_string_lossy()).collect();
+        assert_eq!(names.len(), 8, "{names:?}");
+        assert!(!names.iter().any(|n| n == "HOME" || n == "PATH"));
+    }
+
+    #[test]
+    fn global_and_system_files_are_off_and_overridable() {
+        let mut config = GitConfig::default();
+        let cwd = std::env::temp_dir();
+        let get = |cmd: &Command, key: &str| {
+            cmd.get_envs()
+                .filter(|(k, _)| *k == OsStr::new(key))
+                .last()
+                .and_then(|(_, v)| v.map(OsStr::to_owned))
+        };
+        let cmd = Git::new(&config, &cwd).command();
+        assert_eq!(get(&cmd, "GIT_CONFIG_NOSYSTEM"), Some("1".into()));
+        assert_eq!(get(&cmd, "GIT_CONFIG_GLOBAL"), Some(NULL_DEVICE.into()));
+        config
+            .env
+            .push(("GIT_CONFIG_GLOBAL".into(), "/chosen".into()));
+        let cmd = Git::new(&config, &cwd).command();
+        assert_eq!(get(&cmd, "GIT_CONFIG_GLOBAL"), Some("/chosen".into()));
     }
 }

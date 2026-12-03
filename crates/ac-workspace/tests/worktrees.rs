@@ -5,7 +5,7 @@ mod common;
 
 use ac_protocol::ErrorCode;
 use ac_workspace::{Point, Side, WorkspaceError, WorktreeRequest};
-use common::{TestRepo, session, turn};
+use common::{TestRepo, session, symlink, turn};
 use pretty_assertions::assert_eq;
 
 fn req(name: &str) -> WorktreeRequest {
@@ -61,20 +61,26 @@ async fn worktree_lifecycle() {
     assert!(!r.exists("new.txt"));
 
     // Dirty: refused without force.
-    let err = ws.remove_worktree(&wt_path, false).await.unwrap_err();
+    let err = ws
+        .remove_worktree(&data, &wt_path, false)
+        .await
+        .unwrap_err();
     assert!(matches!(err, WorkspaceError::WorktreeDirty(_)), "{err:?}");
     assert_eq!(err.to_error_object().code, ErrorCode::CONFLICT);
     std::fs::remove_file(wt_path.join("new.txt")).unwrap();
 
     // Clean, no commits of its own: worktree and branch both go.
-    let removed = ws.remove_worktree(&wt_path, false).await.unwrap();
+    let removed = ws.remove_worktree(&data, &wt_path, false).await.unwrap();
     assert_eq!(removed.branch.as_deref(), Some("agentcode/ses_one"));
     assert!(removed.branch_deleted);
     assert!(!wt_path.exists());
     assert!(!r.git(&["branch", "--list"]).contains("agentcode"));
     assert_eq!(ws.list_worktrees().await.unwrap().len(), 1);
 
-    let err = ws.remove_worktree(&wt_path, false).await.unwrap_err();
+    let err = ws
+        .remove_worktree(&data, &wt_path, false)
+        .await
+        .unwrap_err();
     assert!(
         matches!(err, WorkspaceError::WorktreeNotFound(_)),
         "{err:?}"
@@ -103,7 +109,7 @@ async fn a_branch_with_its_own_commits_is_kept() {
     r.git_in(&p, &["commit", "-q", "-m", "work"]);
     std::fs::write(p.join("scratch.txt"), "untracked\n").unwrap();
     // Force removes a dirty worktree.
-    let removed = ws.remove_worktree(&p, true).await.unwrap();
+    let removed = ws.remove_worktree(&data, &p, true).await.unwrap();
     assert!(!removed.branch_deleted);
     assert!(r.git(&["branch", "--list", "feat/x"]).contains("feat/x"));
 }
@@ -139,6 +145,103 @@ async fn bad_requests_are_refused() {
     let e = ws.create_worktree(&data, same_dir).await.unwrap_err();
     assert!(matches!(e, WorkspaceError::AlreadyExists(_)), "{e:?}");
 
-    let e = ws.remove_worktree(&r.root, true).await.unwrap_err();
+    let e = ws.remove_worktree(&data, &r.root, true).await.unwrap_err();
     assert_eq!(field(e), "path");
+}
+
+/// A worktree the user made outside the data directory is refused, however
+/// the path is spelled, and so is its branch.
+#[tokio::test]
+async fn worktrees_outside_the_data_directory_are_refused() {
+    let r = TestRepo::new();
+    let ws = r.ws().await;
+    let data = r.home.join("data");
+    ws.create_worktree(&data, req("ours")).await.unwrap();
+    let mine = r.home.join("mine");
+    r.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "users-branch",
+        mine.to_str().unwrap(),
+    ]);
+    let sneaky = data.join("..").join("mine");
+    symlink(mine.to_str().unwrap(), &data.join("link"));
+    for p in [mine.clone(), sneaky, data.join("link"), data.clone()] {
+        let e = ws.remove_worktree(&data, &p, true).await.unwrap_err();
+        assert!(
+            matches!(e, WorkspaceError::WorktreeOutsideDataDir { .. }),
+            "{p:?}: {e:?}"
+        );
+        let o = e.to_error_object();
+        assert_eq!(o.code, ErrorCode::INVALID_PARAMS);
+        assert_eq!(o.data.unwrap().field.as_deref(), Some("path"));
+    }
+    assert!(mine.join("README.md").exists());
+    assert!(
+        r.git(&["branch", "--list", "users-branch"])
+            .contains("users-branch")
+    );
+}
+
+/// A worktree under the data directory that this service did not create
+/// can be removed, but its branch is left alone.
+#[tokio::test]
+async fn a_branch_this_service_did_not_create_is_kept() {
+    let r = TestRepo::new();
+    let ws = r.ws().await;
+    let data = r.home.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let theirs = data.canonicalize().unwrap().join("theirs");
+    r.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "agentcode/theirs",
+        theirs.to_str().unwrap(),
+    ]);
+    let removed = ws.remove_worktree(&data, &theirs, false).await.unwrap();
+    assert_eq!(removed.branch.as_deref(), Some("agentcode/theirs"));
+    assert!(!removed.branch_deleted);
+    assert_eq!(removed.branch_error, None);
+    assert!(!theirs.exists());
+    assert!(
+        r.git(&["branch", "--list", "agentcode/theirs"])
+            .contains("agentcode/theirs")
+    );
+
+    // A custom branch name this service created is recognised.
+    let mut custom = req("custom");
+    custom.branch = Some("feature/custom".into());
+    let wt = ws.create_worktree(&data, custom).await.unwrap();
+    let removed = ws.remove_worktree(&data, &wt.path, false).await.unwrap();
+    assert!(removed.branch_deleted);
+    assert_eq!(r.git(&["branch", "--list", "feature/custom"]), "");
+}
+
+/// When the worktree is gone but its branch cannot be deleted, removal
+/// succeeds and reports the branch problem on its own.
+#[tokio::test]
+async fn a_branch_that_cannot_be_deleted_is_reported_separately() {
+    let r = TestRepo::new();
+    if r.git(&["rev-parse", "--show-ref-format"]).trim() != "files" {
+        return;
+    }
+    let ws = r.ws().await;
+    let data = r.home.join("data");
+    let wt = ws.create_worktree(&data, req("locked")).await.unwrap();
+    let lock = r.root.join(".git/refs/heads/agentcode/locked.lock");
+    std::fs::write(&lock, "").unwrap();
+    let removed = ws.remove_worktree(&data, &wt.path, false).await.unwrap();
+    assert!(!std::path::Path::new(&wt.path).exists());
+    assert!(!removed.branch_deleted);
+    let problem = removed.branch_error.expect("a branch error");
+    assert!(problem.contains("branch"), "{problem}");
+    std::fs::remove_file(&lock).unwrap();
+    assert!(
+        r.git(&["branch", "--list", "agentcode/locked"])
+            .contains("agentcode/locked")
+    );
 }

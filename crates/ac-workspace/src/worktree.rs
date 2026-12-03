@@ -1,7 +1,13 @@
 //! Session worktrees: `git worktree` under the server's data directory, on
 //! a new branch from a base ref.
+//!
+//! Removal only touches what this service made: the worktree must lie under
+//! the data directory the caller gives, and its branch is deleted only when
+//! the worktree's administrative directory records that this service created
+//! it (the [`CREATED_BRANCH_MARKER`] file, written by [`create`]) and the
+//! branch has no commits of its own.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use ac_protocol::model::WorktreeWorkspace;
 
@@ -10,6 +16,11 @@ use crate::error::{Result, WorkspaceError};
 
 /// Prefix of the branch name when the caller gives none.
 pub const DEFAULT_BRANCH_PREFIX: &str = "agentcode/";
+
+/// The file in a worktree's administrative directory
+/// (`<common dir>/worktrees/<id>/`) that names the branch this service
+/// created for it. Git removes the directory with the worktree.
+pub const CREATED_BRANCH_MARKER: &str = "agentcode-created-branch";
 
 /// A request to create a session worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,15 +53,19 @@ pub struct WorktreeInfo {
     pub prunable: bool,
 }
 
-/// What removing a worktree did.
+/// What removing a worktree did. The worktree itself is gone whenever this
+/// is returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeRemoval {
     /// The branch the worktree had checked out, if any.
     pub branch: Option<String>,
-    /// True when the branch was deleted because it had no commits of its
-    /// own (every commit on it is reachable from another branch, tag or
-    /// remote-tracking ref).
+    /// True when the branch was deleted: this service created it and it had
+    /// no commits of its own (every commit on it is reachable from another
+    /// branch, tag or remote-tracking ref).
     pub branch_deleted: bool,
+    /// Why the branch could not be deleted, when deleting it was attempted
+    /// and failed. The worktree removal itself succeeded.
+    pub branch_error: Option<String>,
 }
 
 fn check_name(name: &str) -> Result<()> {
@@ -147,11 +162,79 @@ pub(crate) fn create(
         .arg(&path)
         .arg(&base_commit)
         .output()?;
+    if let Err(e) = mark_created_branch(repo, &path, &branch) {
+        // Without the record the branch would never be cleaned up; undo.
+        let _ = repo
+            .top_cmd()
+            .args(["worktree", "remove", "--force", "--force"])
+            .arg(&path)
+            .output();
+        let _ = repo
+            .top_cmd()
+            .args(["branch", "-D", "--end-of-options", &branch])
+            .output();
+        return Err(e);
+    }
     Ok(WorktreeWorkspace {
         path: path.to_string_lossy().into_owned(),
         branch,
         base_ref: base_name,
     })
+}
+
+/// Records in the new worktree's administrative directory that this service
+/// created `branch`.
+fn mark_created_branch(repo: &Repo<'_>, path: &Path, branch: &str) -> Result<()> {
+    let admin = crate::git::Git::new(repo.git, path)
+        .args(["rev-parse", "--path-format=absolute", "--git-dir"])
+        .text()?;
+    std::fs::write(Path::new(&admin).join(CREATED_BRANCH_MARKER), branch)
+        .map_err(|e| WorkspaceError::io("recording the worktree's branch", e))
+}
+
+/// The branch this service recorded creating for the worktree at `path`.
+/// Found through each administrative directory's `gitdir` file, which names
+/// the worktree's `.git` file, so it works when the worktree's directory is
+/// already gone.
+fn created_branch(repo: &Repo<'_>, path: &Path) -> Option<String> {
+    let entries = std::fs::read_dir(repo.info.common_dir.join("worktrees")).ok()?;
+    for entry in entries.flatten() {
+        let admin = entry.path();
+        let Ok(gitdir) = std::fs::read_to_string(admin.join("gitdir")) else {
+            continue;
+        };
+        let dot_git = PathBuf::from(gitdir.trim_end());
+        let Some(dir) = dot_git.parent() else {
+            continue;
+        };
+        let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        if dir == path {
+            return std::fs::read_to_string(admin.join(CREATED_BRANCH_MARKER)).ok();
+        }
+    }
+    None
+}
+
+/// True when `path` lies strictly under `data_dir` (both as given and as
+/// resolved, so a symbolic link cannot carry it out).
+fn under_data_dir(data_dir: &Path, path: &Path) -> bool {
+    let Ok(base) = data_dir.canonicalize() else {
+        return false;
+    };
+    match path.canonicalize() {
+        Ok(real) => real != base && real.starts_with(&base),
+        // A worktree whose directory is gone can still be pruned; judge its
+        // path as written.
+        Err(_) => {
+            path.is_absolute()
+                && !path
+                    .components()
+                    .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+                && [data_dir, base.as_path()]
+                    .iter()
+                    .any(|d| path != *d && path.starts_with(d))
+        }
+    }
 }
 
 pub(crate) fn list(repo: &Repo<'_>) -> Result<Vec<WorktreeInfo>> {
@@ -225,7 +308,19 @@ fn branch_has_no_own_commits(repo: &Repo<'_>, branch: &str) -> Result<bool> {
     Ok(count.trim() == "0")
 }
 
-pub(crate) fn remove(repo: &Repo<'_>, path: &Path, force: bool) -> Result<WorktreeRemoval> {
+pub(crate) fn remove(
+    repo: &Repo<'_>,
+    data_dir: &Path,
+    path: &Path,
+    force: bool,
+) -> Result<WorktreeRemoval> {
+    let outside = || WorkspaceError::WorktreeOutsideDataDir {
+        path: path.to_path_buf(),
+        data_dir: data_dir.to_path_buf(),
+    };
+    if !under_data_dir(data_dir, path) {
+        return Err(outside());
+    }
     let wanted = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let all = list(repo)?;
     let Some(wt) = all.iter().find(|w| w.path == wanted || w.path == path) else {
@@ -237,6 +332,9 @@ pub(crate) fn remove(repo: &Repo<'_>, path: &Path, force: bool) -> Result<Worktr
             "the main worktree cannot be removed",
         ));
     }
+    if !under_data_dir(data_dir, &wt.path) {
+        return Err(outside());
+    }
     if !force && wt.path.is_dir() {
         let status = crate::git::Git::new(repo.git, &wt.path)
             .args(["status", "--porcelain", "-z", "--untracked-files=normal"])
@@ -245,23 +343,37 @@ pub(crate) fn remove(repo: &Repo<'_>, path: &Path, force: bool) -> Result<Worktr
             return Err(WorkspaceError::WorktreeDirty(wt.path.clone()));
         }
     }
+    // Read before removing: git deletes the record with the worktree.
+    let created = created_branch(repo, &wt.path);
     let mut cmd = repo.top_cmd().args(["worktree", "remove"]);
     if force {
         // Twice also removes a locked worktree.
         cmd = cmd.args(["--force", "--force"]);
     }
     cmd.arg(&wt.path).output()?;
-    let mut branch_deleted = false;
-    if let Some(branch) = &wt.branch
-        && branch_has_no_own_commits(repo, branch)?
-    {
-        repo.top_cmd()
-            .args(["branch", "-D", "--end-of-options", branch])
-            .output()?;
-        branch_deleted = true;
-    }
-    Ok(WorktreeRemoval {
+    let mut removal = WorktreeRemoval {
         branch: wt.branch.clone(),
-        branch_deleted,
-    })
+        branch_deleted: false,
+        branch_error: None,
+    };
+    let Some(branch) = wt
+        .branch
+        .as_deref()
+        .filter(|b| created.as_deref() == Some(*b))
+    else {
+        return Ok(removal);
+    };
+    let deleted = branch_has_no_own_commits(repo, branch).and_then(|unshared| {
+        if unshared {
+            repo.top_cmd()
+                .args(["branch", "-D", "--end-of-options", branch])
+                .output()?;
+        }
+        Ok(unshared)
+    });
+    match deleted {
+        Ok(d) => removal.branch_deleted = d,
+        Err(e) => removal.branch_error = Some(e.to_string()),
+    }
+    Ok(removal)
 }

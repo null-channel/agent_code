@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use ac_protocol::{ErrorData, ErrorObject};
 
+use crate::checkpoint::Checkpoint;
+
 /// The capability name used in `unsupported` errors when the project is not
 /// a git repository (protocol.md section 6).
 pub const CHECKPOINTS_CAPABILITY: &str = "workspace.checkpoints";
@@ -107,6 +109,17 @@ pub enum WorkspaceError {
         /// The path as given.
         path: String,
     },
+    /// A path lies inside a `.git` directory (or names a `.git` file), at
+    /// the root or nested, directly or through a symbolic link. Git's own
+    /// files are never exposed; this maps to the same `invalid_params` as an
+    /// escape.
+    #[error("`{path}` is inside git's own directory")]
+    PathInGitDir {
+        /// The param holding the path.
+        field: String,
+        /// The path as given.
+        path: String,
+    },
     /// A path names nothing.
     #[error("`{path}` does not exist")]
     PathNotFound {
@@ -129,15 +142,45 @@ pub enum WorkspaceError {
     /// The revert would lose work no checkpoint holds.
     #[error("revert refused: {0}")]
     RevertBlocked(RevertBlock),
+    /// A revert failed after it started changing the working tree, which
+    /// may now be partly reverted. Everything it changed is in the safety
+    /// snapshot; `Workspace::restore_safety` with `safety.git_ref` puts it
+    /// back.
+    #[error(
+        "revert failed part way: {source}; the working tree may be partly reverted, and the \
+         state before the revert is in the safety snapshot `{}` ({})",
+        safety.git_ref,
+        safety.id
+    )]
+    RevertIncomplete {
+        /// The snapshot taken just before the revert.
+        safety: Checkpoint,
+        /// What failed.
+        source: Box<WorkspaceError>,
+    },
     /// Something already exists where a worktree or branch would be created.
     #[error("{0}")]
     AlreadyExists(String),
     /// The worktree is not one of this repository's worktrees.
     #[error("`{0}` is not a worktree of this repository")]
     WorktreeNotFound(PathBuf),
+    /// The worktree is not under the data directory this service keeps its
+    /// worktrees in, so this service did not create it and will not remove
+    /// it.
+    #[error("`{path}` is not a worktree under `{data_dir}`; only those can be removed")]
+    WorktreeOutsideDataDir {
+        /// The path given.
+        path: PathBuf,
+        /// The data directory given.
+        data_dir: PathBuf,
+    },
     /// The worktree has uncommitted changes and `force` was not set.
     #[error("the worktree `{0}` has uncommitted or untracked changes")]
     WorktreeDirty(PathBuf),
+    /// A snapshot of a sparse checkout could not be taken without recording
+    /// the files outside the sparse cone as deleted, so none was taken.
+    #[error("cannot snapshot this sparse checkout safely: {0}")]
+    SparseCheckout(String),
     /// A `git` command failed.
     #[error(transparent)]
     Git(#[from] GitError),
@@ -181,7 +224,10 @@ impl WorkspaceError {
     /// - a missing checkpoint or worktree: `not_found` with `data.id`
     /// - a blocked revert, an existing worktree or branch, a dirty worktree:
     ///   `conflict` with the reason in the message and `data.detail`
-    /// - git, i/o and task failures: `internal_error`
+    /// - git, i/o and task failures and a sparse checkout that cannot be
+    ///   snapshot: `internal_error`
+    /// - a revert that failed part way: `internal_error`, with the safety
+    ///   snapshot's ref in the message and `data.detail`
     pub fn to_error_object(&self) -> ErrorObject {
         let message = self.to_string();
         match self {
@@ -197,8 +243,10 @@ impl WorkspaceError {
             }
             Self::InvalidParam { field, .. }
             | Self::PathEscapes { field, .. }
+            | Self::PathInGitDir { field, .. }
             | Self::PathNotFound { field, .. }
             | Self::WrongKind { field, .. } => ErrorObject::invalid_param(field.clone(), message),
+            Self::WorktreeOutsideDataDir { .. } => ErrorObject::invalid_param("path", message),
             Self::WorktreeNotFound(path) => {
                 let mut e = ErrorObject::not_found(path.display().to_string());
                 e.message = message;
@@ -210,7 +258,15 @@ impl WorkspaceError {
                     ..ErrorData::default()
                 })
             }
-            Self::Git(_) | Self::Io { .. } | Self::Task(_) => ErrorObject::internal(message),
+            Self::RevertIncomplete { safety, .. } => {
+                ErrorObject::internal(message).with_data(ErrorData {
+                    detail: Some(format!("safety snapshot: {}", safety.git_ref)),
+                    ..ErrorData::default()
+                })
+            }
+            Self::Git(_) | Self::Io { .. } | Self::Task(_) | Self::SparseCheckout(_) => {
+                ErrorObject::internal(message)
+            }
         }
     }
 }

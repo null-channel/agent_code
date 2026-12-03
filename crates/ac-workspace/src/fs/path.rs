@@ -3,6 +3,11 @@
 //! A path is first normalised lexically (`.` dropped, `..` popped; popping
 //! past the root is an escape). The result is then canonicalised, following
 //! symbolic links, and must still lie under the canonical root.
+//!
+//! Nothing inside a `.git` directory or file is reachable, at the root or
+//! nested (a submodule, a nested repository, a linked worktree's `.git`
+//! file), named directly or through a symbolic link: git's own files can
+//! hold credentials (remote URLs with tokens in `.git/config`).
 
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -40,7 +45,21 @@ impl RelPath {
     }
 }
 
+/// True for a path component naming git's own directory. Compared without
+/// case, since case-insensitive file systems resolve `.GIT` to `.git`.
+pub(crate) fn is_git_dir_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(".git")
+}
+
+fn in_git_dir(field: &str, raw: &str) -> WorkspaceError {
+    WorkspaceError::PathInGitDir {
+        field: field.to_owned(),
+        path: raw.to_owned(),
+    }
+}
+
 /// Normalises `raw` (relative to `root`, or absolute and inside `root`).
+/// A path inside a `.git` directory is refused.
 pub(crate) fn normalize(root: &Path, field: &str, raw: &str) -> Result<RelPath> {
     let escapes = || WorkspaceError::PathEscapes {
         field: field.to_owned(),
@@ -70,6 +89,9 @@ pub(crate) fn normalize(root: &Path, field: &str, raw: &str) -> Result<RelPath> 
             Component::RootDir | Component::Prefix(_) => return Err(escapes()),
         }
     }
+    if parts.iter().any(|p| is_git_dir_name(p)) {
+        return Err(in_git_dir(field, raw));
+    }
     Ok(RelPath { parts })
 }
 
@@ -98,8 +120,15 @@ pub(crate) fn resolve_existing(root: &Path, field: &str, raw: &str) -> Result<(R
         }
         Err(e) => return Err(WorkspaceError::io(format!("resolving `{raw}`"), e)),
     };
-    if !real.starts_with(root) {
+    let Ok(inside) = real.strip_prefix(root) else {
         return Err(escapes());
+    };
+    // A symbolic link inside the root may lead into a `.git` directory.
+    if inside
+        .components()
+        .any(|c| is_git_dir_name(&c.as_os_str().to_string_lossy()))
+    {
+        return Err(in_git_dir(field, raw));
     }
     Ok((rel, real))
 }
@@ -151,5 +180,18 @@ mod tests {
             let e = normalize(root, "path", bad).unwrap_err();
             assert!(matches!(e, WorkspaceError::PathEscapes { .. }), "{bad}");
         }
+        for bad in [
+            ".git",
+            ".git/config",
+            "sub/.git",
+            "a/.GIT/x",
+            "/r/.git",
+            "x/../.git",
+        ] {
+            let e = normalize(root, "path", bad).unwrap_err();
+            assert!(matches!(e, WorkspaceError::PathInGitDir { .. }), "{bad}");
+        }
+        assert!(normalize(root, "path", ".github/x").is_ok());
+        assert!(normalize(root, "path", ".git/..").unwrap().is_root());
     }
 }

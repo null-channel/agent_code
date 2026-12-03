@@ -233,7 +233,10 @@ impl Workspace {
     /// Restores the working tree (or only `paths`; field `paths`) to `to`.
     /// Files created since are removed and deleted files come back. Refuses
     /// with [`WorkspaceError::RevertBlocked`] when that would lose work no
-    /// checkpoint holds; otherwise first stores a safety snapshot.
+    /// checkpoint holds; otherwise first stores a safety snapshot. A failure
+    /// after the working tree started changing is
+    /// [`WorkspaceError::RevertIncomplete`], which names the safety snapshot
+    /// for [`Workspace::restore_safety`].
     pub async fn revert(
         &self,
         session: &SessionId,
@@ -251,6 +254,43 @@ impl Workspace {
         .await
     }
 
+    /// Puts the working tree back to the safety snapshot a revert took, named
+    /// by its ref (`RevertOutcome::safety`'s `git_ref`, or the one in
+    /// [`WorkspaceError::RevertIncomplete`]). Use it to recover from a revert
+    /// that failed part way, or to undo one. Only safety snapshots of
+    /// `session` are accepted (field `safety`). It is itself a revert and
+    /// takes its own safety snapshot.
+    pub async fn restore_safety(
+        &self,
+        session: &SessionId,
+        safety_ref: &str,
+    ) -> Result<RevertOutcome> {
+        let s = session.clone();
+        let safety_ref = safety_ref.to_owned();
+        self.with_repo(move |r| revert::restore_safety(r, &s, &safety_ref))
+            .await
+    }
+
+    /// True when the working tree (tracked plus untracked files that are not
+    /// ignored, as a checkpoint records it) is exactly the state at `point`.
+    ///
+    /// This is what the server calls after a driver with the
+    /// `ConversationAndFiles` rewind capability rewound the files itself
+    /// (docs/agents.md section 10): it verifies the driver's work against
+    /// the server's own checkpoint before trusting it. `Point::Now` is
+    /// always true.
+    pub async fn matches_checkpoint(&self, session: &SessionId, point: Point) -> Result<bool> {
+        let s = session.clone();
+        self.with_repo(move |r| {
+            if point == Point::Now {
+                return Ok(true);
+            }
+            let expected = r.tree_of(&s, &point)?;
+            Ok(r.snapshot_tree()? == expected)
+        })
+        .await
+    }
+
     /// `workspace/revert`'s file half: restore the state before `to_turn`.
     pub async fn revert_to_turn(
         &self,
@@ -264,7 +304,8 @@ impl Workspace {
 
     // ---- worktrees ---------------------------------------------------
 
-    /// Creates a worktree at `<data_dir>/<name>` on a new branch.
+    /// Creates a worktree at `<data_dir>/<name>` on a new branch, and records
+    /// that this service created the branch.
     pub async fn create_worktree(
         &self,
         data_dir: impl Into<PathBuf>,
@@ -280,16 +321,22 @@ impl Workspace {
         self.with_repo(worktree::list).await
     }
 
-    /// Removes a linked worktree, and its branch when that has no commits of
-    /// its own. Without `force` a worktree with changes is refused
-    /// ([`WorkspaceError::WorktreeDirty`]).
+    /// Removes a linked worktree that lies under `data_dir` (the directory
+    /// given to [`Workspace::create_worktree`]); any other path is refused
+    /// with [`WorkspaceError::WorktreeOutsideDataDir`]. Its branch is deleted
+    /// only when this service created it and it has no commits of its own.
+    /// Without `force` a worktree with changes is refused
+    /// ([`WorkspaceError::WorktreeDirty`]). When the worktree is gone but its
+    /// branch could not be deleted, this succeeds and the problem is in
+    /// [`WorktreeRemoval::branch_error`].
     pub async fn remove_worktree(
         &self,
+        data_dir: impl Into<PathBuf>,
         path: impl Into<PathBuf>,
         force: bool,
     ) -> Result<WorktreeRemoval> {
-        let path = path.into();
-        self.with_repo(move |r| worktree::remove(r, &path, force))
+        let (dir, path) = (data_dir.into(), path.into());
+        self.with_repo(move |r| worktree::remove(r, &dir, &path, force))
             .await
     }
 

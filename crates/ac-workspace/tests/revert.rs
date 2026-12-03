@@ -292,3 +292,89 @@ async fn revert_in_a_subdirectory_root_and_of_type_changes() {
         "the user's index changed"
     );
 }
+
+/// A revert that fails after it started changing files names its safety
+/// snapshot, and `restore_safety` puts the working tree back.
+#[tokio::test]
+async fn a_revert_that_fails_part_way_can_be_restored() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = TestRepo::new();
+    setup(&r);
+    let ws = r.ws().await;
+    let s = session();
+    let t = turn();
+    ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+    r.write("a/first.txt", "removed before the failure\n");
+    r.write("b/second.txt", "cannot be removed\n");
+    r.write("src/lib.rs", "edited\n");
+    let before_revert = snapshot(&r);
+    let locked = r.path("b");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(locked.join("probe"), "").is_ok() {
+        // Permissions do not bind this user (root); nothing to test.
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+
+    let err = ws.revert_to_turn(&s, &t, None).await.unwrap_err();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let WorkspaceError::RevertIncomplete { safety, source } = &err else {
+        panic!("{err:?}");
+    };
+    assert!(matches!(**source, WorkspaceError::Io { .. }), "{source:?}");
+    assert!(err.to_string().contains(&safety.git_ref), "{err}");
+    let o = err.to_error_object();
+    assert_eq!(o.code, ErrorCode::INTERNAL_ERROR);
+    assert!(o.data.unwrap().detail.unwrap().contains(&safety.git_ref));
+    // Part way: the first removal happened, the edit was not yet undone.
+    assert!(!r.exists("a/first.txt"));
+    assert_eq!(r.read("src/lib.rs"), b"edited\n");
+
+    let restored = ws.restore_safety(&s, &safety.git_ref).await.unwrap();
+    assert_eq!(restored.files, vec!["a/first.txt"]);
+    assert_eq!(snapshot(&r), before_revert);
+
+    // Now the revert goes through, and its safety snapshot undoes it.
+    let out = ws.revert_to_turn(&s, &t, None).await.unwrap();
+    assert!(!r.exists("b/second.txt"));
+    let safety = out.safety.unwrap();
+    ws.restore_safety(&s, &safety.git_ref).await.unwrap();
+    assert_eq!(snapshot(&r), before_revert);
+}
+
+#[tokio::test]
+async fn restore_safety_accepts_only_this_sessions_safety_snapshots() {
+    let r = TestRepo::new();
+    let ws = r.ws().await;
+    let (s, t) = (session(), turn());
+    let cp = ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+    r.write("x.txt", "x\n");
+    let out = ws.revert_to_turn(&s, &t, None).await.unwrap();
+    let safety = out.safety.unwrap();
+    let escape = format!("{}/../../heads/main", safety.git_ref);
+    for bad in [
+        cp.git_ref.as_str(),
+        cp.id.as_str(),
+        "refs/heads/main",
+        escape.as_str(),
+    ] {
+        let e = ws.restore_safety(&s, bad).await.unwrap_err();
+        assert_eq!(
+            e.to_error_object().data.unwrap().field.as_deref(),
+            Some("safety"),
+            "{bad}"
+        );
+    }
+    let other = session();
+    let e = ws
+        .restore_safety(&other, &safety.git_ref)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, WorkspaceError::InvalidParam { .. }), "{e:?}");
+    let missing = format!("{}0", safety.git_ref);
+    let e = ws.restore_safety(&s, &missing).await.unwrap_err();
+    assert!(
+        matches!(e, WorkspaceError::CheckpointNotFound { .. }),
+        "{e:?}"
+    );
+}
