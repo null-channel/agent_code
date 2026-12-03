@@ -66,7 +66,7 @@ impl Driver for CodexDriver {
 
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
         let settings = Settings::from_map(&params.agent_settings);
-        probe::probe(self.launcher.as_ref(), &settings).await
+        probe::probe(self.launcher.as_ref(), &settings, params.cwd.clone()).await
     }
 
     async fn open(

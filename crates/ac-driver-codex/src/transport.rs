@@ -7,12 +7,13 @@
 //! in-memory pipes.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use async_trait::async_trait;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
 use tokio::process::Command;
 
-use crate::process;
+use crate::{process, program};
 
 /// What to start.
 ///
@@ -20,7 +21,8 @@ use crate::process;
 /// values.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct LaunchSpec {
-    /// The program, found on `PATH` when not a path.
+    /// The program, found on `PATH` when not a path. With `cwd`, a
+    /// relative path is resolved against `cwd`.
     pub program: String,
     /// Its arguments (normally `["app-server"]`).
     pub args: Vec<String>,
@@ -91,18 +93,15 @@ pub struct ProcessLauncher;
 #[async_trait]
 impl Launcher for ProcessLauncher {
     async fn launch(&self, spec: &LaunchSpec) -> Result<Pipes, LaunchError> {
-        let mut cmd = Command::new(&spec.program);
-        cmd.args(&spec.args).envs(&spec.env);
-        if let Some(cwd) = &spec.cwd {
-            cmd.current_dir(cwd);
-        }
-        let spawned = process::spawn(cmd).map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => LaunchError::NotFound(spec.program.clone()),
-            _ => LaunchError::Failed {
-                program: spec.program.clone(),
-                message: e.to_string(),
-            },
-        })?;
+        let spawned = command(spec)
+            .and_then(process::spawn)
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => LaunchError::NotFound(spec.program.clone()),
+                _ => LaunchError::Failed {
+                    program: spec.program.clone(),
+                    message: e.to_string(),
+                },
+            })?;
         if let Some(stderr) = spawned.stderr {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
@@ -117,4 +116,23 @@ impl Launcher for ProcessLauncher {
             guard: Box::new(spawned.control),
         })
     }
+}
+
+/// The command for `spec`. With a working directory, the program is
+/// resolved for it explicitly: a relative path against that directory, a
+/// bare name on the absolute `PATH` entries only, never against the
+/// server's own working directory. Without one, as the OS finds it.
+fn command(spec: &LaunchSpec) -> std::io::Result<Command> {
+    let mut cmd = match &spec.cwd {
+        Some(cwd) => {
+            let path = program::path_for(spec.env.iter());
+            let resolved = program::resolve(&spec.program, Path::new(cwd), path.as_deref())?;
+            let mut cmd = Command::new(resolved);
+            cmd.current_dir(cwd);
+            cmd
+        }
+        None => Command::new(&spec.program),
+    };
+    cmd.args(&spec.args).envs(&spec.env);
+    Ok(cmd)
 }
