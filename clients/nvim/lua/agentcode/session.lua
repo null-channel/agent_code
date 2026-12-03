@@ -123,7 +123,23 @@ function Session:subscribe(opts, cb)
       cb(err)
       return
     end
+    -- After a reconnect the requests that opened meanwhile arrive in the
+    -- replay or the snapshot, not as live events; announce them the same
+    -- way. On the first load nothing is announced: the user is opening the
+    -- session and sees its requests.
+    local was_loaded = self.state.cursor ~= nil
+    local open_before = {}
+    for _, req in ipairs(self.state:open_requests()) do
+      open_before[req.id] = true
+    end
     local r = self.state:apply_subscribe(result)
+    if was_loaded then
+      for _, req in ipairs(self.state:open_requests()) do
+        if not open_before[req.id] then
+          self:emit("request_opened", req)
+        end
+      end
+    end
     self:emit("change")
     if r == "resync" then
       self:subscribe()

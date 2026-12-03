@@ -24,8 +24,12 @@ function M.buffer_path(buf, root)
   local abs = vim.fs.normalize(vim.fn.fnamemodify(name, ":p"))
   if root and root ~= "" then
     root = vim.fs.normalize(root)
-    if abs:sub(1, #root + 1) == root .. "/" then
-      return abs:sub(#root + 2)
+    -- Project roots are stored resolved; try the resolved file path too.
+    local real = (vim.uv or vim.loop).fs_realpath(abs)
+    for _, p in ipairs({ abs, real and vim.fs.normalize(real) or abs }) do
+      if p:sub(1, #root + 1) == root .. "/" then
+        return p:sub(#root + 2)
+      end
     end
   end
   return abs

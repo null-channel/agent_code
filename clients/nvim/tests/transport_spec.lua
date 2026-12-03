@@ -191,6 +191,10 @@ t.test("transport: the bridge dies, is reported once, and restarts on next use",
   t.eq(#t.notified("bridge stopped"), 1)
   local cursor = s.state.cursor
   t.eq(cursor, 12)
+  local announced = {}
+  s:on("request_opened", function(r)
+    announced[#announced + 1] = r.id
+  end)
 
   -- The next use starts a new bridge, which plays the second connection.
   config.set({
@@ -201,6 +205,7 @@ t.test("transport: the bridge dies, is reported once, and restarts on next use",
     return #s.state:open_requests() == 1
   end, "the snapshot with the open request")
   local req = s.state:open_requests()[1]
+  t.eq(announced, { req.id }, "a request that opened while away is announced")
   local answered
   s:respond(req.id, { type = "option", option_id = "allow" }, function(err)
     answered = err or true

@@ -362,3 +362,14 @@ t.test("render: each item owns a tracked line range", function()
     end
   end
 end)
+
+t.test("render: a question with an empty option list reads as free text", function()
+  local render = require("agentcode.ui.render")
+  local block = render.request({
+    id = "req_1",
+    kind = "question",
+    status = "open",
+    question = { questions = { { id = "q", text = "Why?", options = {} } } },
+  })
+  t.contains(block.lines, "(free text)")
+end)

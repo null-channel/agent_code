@@ -448,7 +448,7 @@ local function question_lines(lines, q, answers)
     lines[#lines + 1] =
       string.format("    %d. %s%s", i, o.label, o.description and (" — " .. o.description) or "")
   end
-  if q.allow_other or not q.options then
+  if q.allow_other or #(q.options or {}) == 0 then
     lines[#lines + 1] = "    (free text" .. (q.secret and ", hidden" or "") .. ")"
   end
 end

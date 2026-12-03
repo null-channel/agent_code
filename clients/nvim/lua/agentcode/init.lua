@@ -64,6 +64,11 @@ local function wire()
       view.session:load_older(nil)
     end, "load older items")
   end
+  -- Every open session gets its view (and so its request notifications and
+  -- keys), also one opened from a script through `sessions.create`.
+  table.insert(require("agentcode.sessions").listeners, function(s)
+    u.session.get(s)
+  end)
   client.on("status", function()
     for _, view in pairs(u.session.views) do
       view:schedule()
@@ -158,9 +163,30 @@ local function with_session(fn)
   end)
 end
 
-local function workspace_root(session)
-  local info = session and session.state.session
-  return info and info.workspace and info.workspace.path or vim.fn.getcwd()
+--- The root a selection's path is made relative to: the session's workspace
+--- when the file is in it, else the session's project root when the file is
+--- there (a worktree session asked about the main checkout: a path relative
+--- to the project names the same file in the worktree). Nil when the file is
+--- in neither (the path stays absolute).
+local function selection_root(session, buf)
+  local info = session and session.state.session or {}
+  local roots = {}
+  if info.workspace and info.workspace.path then
+    roots[#roots + 1] = info.workspace.path
+  end
+  for _, p in pairs(require("agentcode.projects").cache) do
+    if type(p) == "table" and p.id == info.project_id and p.root then
+      roots[#roots + 1] = p.root
+      break
+    end
+  end
+  local context = require("agentcode.context")
+  for _, root in ipairs(roots) do
+    if context.buffer_path(buf, root):sub(1, 1) ~= "/" then
+      return root
+    end
+  end
+  return nil
 end
 
 --- Sends a prompt. With `range` ({line1, line2} of the current buffer) the
@@ -175,7 +201,12 @@ function M.ask(text, range)
     local u = ui()
     if range and buf ~= u.prompt.buf then
       u.prompt.attach(
-        require("agentcode.context").selection(buf, range[1], range[2], workspace_root(session))
+        require("agentcode.context").selection(
+          buf,
+          range[1],
+          range[2],
+          selection_root(session, buf)
+        )
       )
     end
     if text and vim.trim(text) ~= "" then

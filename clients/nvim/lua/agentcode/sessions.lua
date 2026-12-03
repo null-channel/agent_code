@@ -72,6 +72,16 @@ function M.resolve_agent(agent, cb)
   M.pick_agent(cb)
 end
 
+--- True for an agent a session can be started with: one that is available,
+--- or one the server has not probed yet (`unknown`, the state right after
+--- the daemon starts). Agents known to be missing, signed out or failing are
+--- left out.
+---@param agent table an AgentInfo
+---@return boolean
+function M.selectable(agent)
+  return agent.availability == "available" or agent.availability == "unknown"
+end
+
 --- Lets the user pick an available agent with vim.ui.select.
 ---@param cb fun(agent: string)
 function M.pick_agent(cb)
@@ -82,7 +92,7 @@ function M.pick_agent(cb)
     end
     local agents = {}
     for _, a in ipairs((result and result.agents) or {}) do
-      if a.availability == "available" then
+      if M.selectable(a) then
         agents[#agents + 1] = a
       end
     end
@@ -97,7 +107,12 @@ function M.pick_agent(cb)
     vim.ui.select(agents, {
       prompt = "agentcode: agent",
       format_item = function(a)
-        return a.name .. " (" .. a.id .. ")" .. (a.description and (" — " .. a.description) or "")
+        return tostring(a.name or a.id)
+          .. " ("
+          .. a.id
+          .. ")"
+          .. (a.availability ~= "available" and " [not checked yet]" or "")
+          .. (a.description and (" — " .. a.description) or "")
       end,
     }, function(choice)
       if choice then

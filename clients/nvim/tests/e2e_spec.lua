@@ -281,7 +281,9 @@ t.test("e2e: a range sent with ask becomes a selection block", function()
   t.eq(input, {
     {
       type = "selection",
-      path = projects.normalize(file),
+      -- Relative to the project root: the fixture session's workspace is
+      -- elsewhere, and a relative path names the file in any workspace.
+      path = "notes.txt",
       range = { start_line = 2, end_line = 3 },
       text = "two\nthree",
     },
@@ -298,7 +300,7 @@ t.test("e2e: a range without text is attached to the prompt", function()
   api.nvim_set_current_win(vim.fn.bufwinid(vim.fn.bufnr(file)))
   vim.cmd("1AgentCode ask")
   t.eq(api.nvim_get_current_win(), panel.prompt_win)
-  t.contains(prompt.winbar(), "+" .. projects.normalize(file) .. ":1-1")
+  t.contains(prompt.winbar(), "+code.lua:1-1")
   api.nvim_buf_set_lines(prompt.buf, 0, -1, false, { "what is x?" })
   prompt.send()
   wait_idle(s)
@@ -377,4 +379,57 @@ t.test("e2e: controls follow capabilities, not agent names", function()
   local render = require("agentcode.ui.render")
   t.contains(render.hints(steerable.state), "prompt adds to the running turn")
   t.eq(render.hints(plain.state):find("adds to the running turn", 1, true), nil)
+end)
+
+t.test("e2e: a file outside the workspace and the project keeps its absolute path", function()
+  start("plain_reply")
+  local s = new_session()
+  local other = vim.fn.tempname() .. "-outside.txt"
+  vim.fn.writefile({ "x" }, other)
+  vim.cmd.edit(other)
+  vim.cmd("1AgentCode ask script: plain")
+  wait_idle(s)
+  t.eq(calls_to("turn/start")[1].params.input[1].path, projects.normalize(other))
+end)
+
+t.test("e2e: agents not probed yet can be picked; missing ones cannot", function()
+  t.capture_notify()
+  ac.setup({})
+  client.call = function(method, _, cb)
+    vim.schedule(function()
+      cb(nil, {
+        agents = {
+          { id = "fresh", name = "Fresh", availability = "unknown" },
+          { id = "gone", name = "Gone", availability = "not_installed" },
+          { id = "out", name = "Out", availability = "unauthenticated" },
+        },
+      })
+    end)
+    t.eq(method, "agent/list")
+  end
+  local picked
+  require("agentcode.sessions").pick_agent(function(id)
+    picked = id
+  end)
+  t.wait_for(function()
+    return picked ~= nil
+  end, "the only selectable agent")
+  t.eq(picked, "fresh")
+end)
+
+t.test("e2e: a session opened from a script gets its view and notifications", function()
+  start("permission_denied")
+  local opened
+  ac.sessions.create({}, function(err, s)
+    opened = err or s
+  end)
+  t.wait_for(function()
+    return opened ~= nil
+  end, "the session")
+  t.ok(not panel.is_open(), "scripts do not open the panel")
+  t.ok(session_ui.views[opened.id] ~= nil, "the view exists")
+  opened:send("script: permission\nClean the build directory")
+  t.wait_for(function()
+    return #t.notified("asks permission") == 1
+  end, "the notification")
 end)
