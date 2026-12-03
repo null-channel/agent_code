@@ -8,6 +8,24 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ac-driver-api = { path = "../ac-driver-api" }
+ac-protocol = { path = "../ac-protocol" }
+ac-store = { path = "../ac-store" }
+async-trait = { workspace = true }
+futures = { workspace = true }
+# The operating system's random source, for token secrets and pairing codes.
+getrandom = "0.4.3"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "fs"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "test-util"] }
 
 [lints]
 workspace = true

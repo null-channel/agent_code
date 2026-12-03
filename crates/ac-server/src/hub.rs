@@ -1,0 +1,195 @@
+//! The hub: the live session actors and the server-wide feed
+//! (architecture.md section 6).
+//!
+//! An actor is started the first time a session is used and stops itself
+//! when it has been idle for a while with no subscribers. Commands are sent
+//! to an actor only while holding the hub's lock, and an actor removes itself
+//! under the same lock only when its command queue is empty, so a command is
+//! never sent to an actor that is about to stop.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use ac_protocol::events::{Event, EventPayload};
+use ac_protocol::{ErrorObject, SessionId};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::actor::{Actor, Command};
+use crate::conn::outbound::Outbound;
+use crate::server::Shared;
+
+/// A connection's id, unique within the server process.
+pub type ConnectionId = u64;
+
+/// The sending side of a live actor.
+pub(crate) struct ActorHandle {
+    tx: mpsc::UnboundedSender<Command>,
+    generation: u64,
+}
+
+/// The live session actors.
+#[derive(Default)]
+pub(crate) struct Hub {
+    actors: Mutex<HashMap<SessionId, ActorHandle>>,
+    next_generation: AtomicU64,
+}
+
+impl Hub {
+    fn lock(&self) -> MutexGuard<'_, HashMap<SessionId, ActorHandle>> {
+        self.actors.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A fresh generation number and command channel for a new actor.
+    pub(crate) fn new_channel(
+        &self,
+    ) -> (
+        u64,
+        mpsc::UnboundedSender<Command>,
+        mpsc::UnboundedReceiver<Command>,
+    ) {
+        let generation = self.next_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let (tx, rx) = mpsc::unbounded_channel();
+        (generation, tx, rx)
+    }
+
+    /// Registers and starts an actor unless one is already live for its
+    /// session. Returns the actor back when one is.
+    pub(crate) fn install(
+        &self,
+        actor: Actor,
+        tx: mpsc::UnboundedSender<Command>,
+    ) -> Result<(), Box<Actor>> {
+        let mut map = self.lock();
+        if map.contains_key(actor.sid()) {
+            return Err(Box::new(actor));
+        }
+        map.insert(
+            actor.sid().clone(),
+            ActorHandle {
+                tx,
+                generation: actor.generation(),
+            },
+        );
+        tokio::spawn(actor.run());
+        Ok(())
+    }
+
+    /// Sends to the session's actor if one is live. Gives the command back
+    /// otherwise.
+    pub(crate) fn send_live(&self, sid: &SessionId, cmd: Command) -> Result<(), Box<Command>> {
+        let mut map = self.lock();
+        let Some(h) = map.get(sid) else {
+            return Err(Box::new(cmd));
+        };
+        match h.tx.send(cmd) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                map.remove(sid);
+                Err(Box::new(e.0))
+            }
+        }
+    }
+
+    /// True when the session has a live actor.
+    pub(crate) fn is_live(&self, sid: &SessionId) -> bool {
+        self.lock().contains_key(sid)
+    }
+
+    /// Removes an actor that wants to stop, but only if no command is
+    /// waiting for it. Returns `true` when it was removed.
+    pub(crate) fn remove_if_idle(
+        &self,
+        sid: &SessionId,
+        generation: u64,
+        rx: &mpsc::UnboundedReceiver<Command>,
+    ) -> bool {
+        let mut map = self.lock();
+        if !rx.is_empty() {
+            return false;
+        }
+        if map.get(sid).is_some_and(|h| h.generation == generation) {
+            map.remove(sid);
+        }
+        true
+    }
+
+    /// Removes an actor that is stopping regardless (deleted session,
+    /// shutdown). Commands already queued are answered by the actor.
+    pub(crate) fn remove(&self, sid: &SessionId, generation: u64) {
+        let mut map = self.lock();
+        if map.get(sid).is_some_and(|h| h.generation == generation) {
+            map.remove(sid);
+        }
+    }
+
+    /// The command senders of every live actor.
+    pub(crate) fn all(&self) -> Vec<(SessionId, mpsc::UnboundedSender<Command>)> {
+        self.lock()
+            .iter()
+            .map(|(k, h)| (k.clone(), h.tx.clone()))
+            .collect()
+    }
+}
+
+/// Sends a command to the session's actor, starting the actor first when
+/// none is live. `not_found` when the session does not exist.
+pub(crate) async fn send(
+    shared: &Arc<Shared>,
+    sid: &SessionId,
+    mut cmd: Command,
+) -> Result<(), ErrorObject> {
+    loop {
+        match shared.hub.send_live(sid, cmd) {
+            Ok(()) => return Ok(()),
+            Err(back) => cmd = *back,
+        }
+        let (actor, tx) = Actor::load(shared, sid).await?;
+        if let Err(actor) = shared.hub.install(actor, tx) {
+            // Another caller started one meanwhile; use that.
+            drop(actor);
+        }
+    }
+}
+
+/// Sends a command carrying a reply channel and waits for the reply.
+pub(crate) async fn call<T>(
+    shared: &Arc<Shared>,
+    sid: &SessionId,
+    make: impl FnOnce(oneshot::Sender<Result<T, ErrorObject>>) -> Command,
+) -> Result<T, ErrorObject> {
+    let (tx, rx) = oneshot::channel();
+    send(shared, sid, make(tx)).await?;
+    rx.await
+        .map_err(|_| ErrorObject::internal("the session stopped before answering"))?
+}
+
+/// The server-wide feed: `session.*`, `agent.changed` and `project.changed`
+/// for connections that called `server/subscribe`.
+#[derive(Default)]
+pub(crate) struct Feed {
+    subscribers: Mutex<HashMap<ConnectionId, Arc<Outbound>>>,
+}
+
+impl Feed {
+    fn lock(&self) -> MutexGuard<'_, HashMap<ConnectionId, Arc<Outbound>>> {
+        self.subscribers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn subscribe(&self, conn: ConnectionId, out: Arc<Outbound>) {
+        self.lock().insert(conn, out);
+    }
+
+    pub(crate) fn unsubscribe(&self, conn: ConnectionId) {
+        self.lock().remove(&conn);
+    }
+
+    /// Sends a server-scope event to every subscriber.
+    pub(crate) fn publish(&self, payload: EventPayload) {
+        let event = Event::server(ac_protocol::Timestamp::now(), payload);
+        let mut map = self.lock();
+        map.retain(|_, out| out.push_server_event(&event));
+    }
+}

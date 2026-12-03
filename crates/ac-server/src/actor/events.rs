@@ -1,0 +1,240 @@
+//! Driver events other than items: turn lifecycle, requests, usage, rate
+//! limits, configuration, and the driver dying.
+
+use ac_driver_api::protocol::{DriverError, DriverEvent, DriverRequest, ReadyEvent};
+use ac_protocol::events::{
+    EventPayload, RateLimitUpdatedData, RequestOpenedData, UsageUpdatedData,
+};
+use ac_protocol::model::{
+    Durations, Liveness, Request, RequestStatus, SessionPatch, StopReason, Usage,
+};
+use ac_protocol::{DriverKind, RequestId, Timestamp};
+use tokio::time::Instant;
+
+use super::{Actor, OpenRequest};
+use crate::server::memory;
+
+impl Actor {
+    pub(super) fn driver_kind(&self) -> DriverKind {
+        self.agent
+            .as_ref()
+            .map_or_else(|| DriverKind::from("unknown"), |a| a.def.driver.clone())
+    }
+
+    /// Handles one event from the driver session.
+    pub(super) async fn on_driver_event(&mut self, e: DriverEvent) {
+        let item_event = matches!(
+            e,
+            DriverEvent::ItemStarted(_)
+                | DriverEvent::ItemDelta(_)
+                | DriverEvent::ItemUpdated(_)
+                | DriverEvent::ItemCompleted(_)
+        );
+        if item_event && self.item_turn().is_none() {
+            // No turn to attach it to yet: hold it until the next one.
+            self.held.push(e);
+            return;
+        }
+        match e {
+            DriverEvent::Ready(r) => self.on_ready(r).await,
+            DriverEvent::TurnStarted(t) => {
+                if let Some(rt) = self.turn.as_mut() {
+                    rt.driver_turn = Some(t.turn_id.clone());
+                    memory::lock(&self.notes)
+                        .driver_turns
+                        .insert(rt.turn.id.clone(), t.turn_id);
+                }
+            }
+            DriverEvent::ItemStarted(i) => {
+                if let Some(t) = self.item_turn() {
+                    self.on_item_started(i.item, t).await;
+                }
+            }
+            DriverEvent::ItemDelta(d) => self.on_item_delta(d),
+            DriverEvent::ItemUpdated(u) => self.on_item_updated(u),
+            DriverEvent::ItemCompleted(i) => {
+                if let Some(t) = self.item_turn() {
+                    self.on_item_completed(i.item, t).await;
+                }
+            }
+            DriverEvent::RequestOpened(r) => self.on_request_opened(r.request).await,
+            DriverEvent::RequestWithdrawn(w) => {
+                if let Some(rid) = self.request_ids.get(&w.request_id).cloned() {
+                    let mut batch = self.batch();
+                    self.add_request_closed(&mut batch, &rid, RequestStatus::Expired, None, None);
+                    self.add_status(&mut batch);
+                    self.commit_logged(batch).await;
+                }
+            }
+            DriverEvent::Usage(u) => self.on_usage(u.usage),
+            DriverEvent::RateLimit(r) => {
+                let mut batch = self.batch();
+                batch.set_rate_limit(Some(r.info.clone()));
+                self.commit_logged(batch).await;
+                self.publish_ephemeral(EventPayload::RateLimitUpdated(RateLimitUpdatedData {
+                    info: r.info,
+                }));
+            }
+            DriverEvent::ConfigChanged(c) => {
+                let mut batch = self.batch();
+                self.add_patch(
+                    &mut batch,
+                    SessionPatch {
+                        config: Some(c.config),
+                        capabilities: c.capabilities,
+                        ..SessionPatch::default()
+                    },
+                );
+                self.commit_logged(batch).await;
+            }
+            DriverEvent::TurnCompleted(t) => {
+                if let Some(rt) = &self.turn
+                    && rt.driver_turn.as_ref().is_some_and(|d| *d != t.turn_id)
+                {
+                    tracing::warn!(session = %self.sid, "turn_completed for another turn id");
+                }
+                self.finish_turn(t.stop_reason, t.usage, t.error, false)
+                    .await;
+            }
+            DriverEvent::Fatal(f) => self.on_fatal(f.error).await,
+            DriverEvent::Unknown(u) => {
+                tracing::debug!(event = %u.tag, "unknown driver event; ignored");
+            }
+        }
+    }
+
+    async fn on_ready(&mut self, r: ReadyEvent) {
+        let mut batch = self.batch();
+        batch.set_resume_token(r.resume_token);
+        if r.config != self.session.config || r.capabilities.is_some() {
+            self.add_patch(
+                &mut batch,
+                SessionPatch {
+                    config: Some(r.config),
+                    capabilities: r.capabilities,
+                    ..SessionPatch::default()
+                },
+            );
+        }
+        self.commit_logged(batch).await;
+    }
+
+    fn on_usage(&mut self, usage: Usage) {
+        let Some(rt) = self.turn.as_mut() else {
+            return;
+        };
+        rt.usage = Some(usage.clone());
+        let now = Instant::now();
+        let total = (now - rt.started).as_millis() as u64;
+        let mut waiting = rt.waiting;
+        if let Some(since) = rt.waiting_since {
+            waiting += now - since;
+        }
+        let waiting = (waiting.as_millis() as u64).min(total);
+        let mut live = usage;
+        live.duration_ms = Some(Durations {
+            total,
+            working: total - waiting,
+            waiting,
+        });
+        live.tool_calls = Some(rt.tool_calls);
+        let turn_id = rt.turn.id.clone();
+        self.publish_ephemeral(EventPayload::UsageUpdated(UsageUpdatedData {
+            turn_id,
+            usage: live,
+        }));
+    }
+
+    async fn on_request_opened(&mut self, d: DriverRequest) {
+        if self.request_ids.contains_key(&d.id) {
+            tracing::warn!(session = %self.sid, request = %d.id, "driver reopened a request; ignored");
+            return;
+        }
+        let id = RequestId::generate();
+        self.request_ids.insert(d.id.clone(), id.clone());
+        memory::lock(&self.notes)
+            .driver_requests
+            .insert(id.clone(), d.id.clone());
+        let request = Request {
+            id: id.clone(),
+            session_id: self.sid.clone(),
+            turn_id: self.turn.as_ref().map(|t| t.turn.id.clone()),
+            item_id: d.item_id.and_then(|i| self.item_ids.get(&i).cloned()),
+            liveness: d.liveness,
+            status: RequestStatus::Open,
+            body: d.body,
+            resolution: None,
+            resolved_by: None,
+            created_at: Timestamp::now(),
+            resolved_at: None,
+        };
+        if self.requests.is_empty()
+            && let Some(rt) = self.turn.as_mut()
+        {
+            rt.waiting_since = Some(Instant::now());
+        }
+        self.requests.insert(
+            id,
+            OpenRequest {
+                request: request.clone(),
+                driver_id: Some(d.id),
+            },
+        );
+        let mut batch = self.batch();
+        batch.put_request(request.clone());
+        batch.append_event(EventPayload::RequestOpened(RequestOpenedData { request }));
+        self.add_status(&mut batch);
+        self.commit_logged(batch).await;
+    }
+
+    /// The driver session died: expire live requests, fail the turn, mark
+    /// the session, and drop the driver. The next use reopens it (resuming
+    /// with the stored token when the driver declares `resume`).
+    pub(super) async fn on_fatal(&mut self, error: DriverError) {
+        let message = error.to_string();
+        tracing::warn!(session = %self.sid, error = %message, "driver session died");
+        self.shared
+            .services
+            .observer
+            .driver_crash(&self.driver_kind());
+        if let Some(link) = self.driver.take() {
+            link.close(self.timeout()).await;
+        }
+        self.items
+            .retain(|_, i| self.turn.as_ref().is_some_and(|t| t.turn.id == i.turn_id));
+        self.item_ids.clear();
+        self.error = Some(message.clone());
+        let mut batch = self.batch();
+        let live: Vec<RequestId> = self
+            .requests
+            .iter()
+            .filter(|(_, r)| r.request.liveness != Liveness::Resumable)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for rid in live {
+            self.add_request_closed(&mut batch, &rid, RequestStatus::Expired, None, None);
+        }
+        if self.turn.is_some() {
+            self.commit_logged(batch).await;
+            self.finish_turn(StopReason::Error, None, Some(message), true)
+                .await;
+        } else {
+            self.add_status(&mut batch);
+            self.commit_logged(batch).await;
+        }
+        self.request_ids
+            .retain(|_, rid| self.requests.contains_key(rid));
+    }
+
+    /// The driver dropped its event channel without `fatal`.
+    pub(super) async fn on_driver_gone(&mut self) {
+        if self.turn.is_some() || !self.requests.is_empty() {
+            self.on_fatal(DriverError::Crashed {
+                message: "the driver session ended unexpectedly".into(),
+            })
+            .await;
+        } else if let Some(link) = self.driver.take() {
+            link.close(self.timeout()).await;
+        }
+    }
+}

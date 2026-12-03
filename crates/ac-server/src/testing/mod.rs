@@ -1,0 +1,221 @@
+//! **Test support.** Not for production use.
+//!
+//! [`TestServer`] builds a [`Server`] on the mock driver and an in-memory
+//! store (or a store you pass, to test restarts), with one project. A
+//! [`TestClient`] is an in-process client over a [`Connection`]: it sends
+//! typed requests, waits for their responses, and buffers the events that
+//! arrive meanwhile. [`FakeWorkspace`] is an in-memory workspace with
+//! checkpoints, for revert and diff tests.
+//!
+//! Every wait has a long timeout (an hour). Run tests under Tokio's paused
+//! clock (`#[tokio::test(start_paused = true)]`): mock scripts then run
+//! instantly, and a test that would hang fails with [`TestError::Timeout`]
+//! as soon as nothing else can happen.
+
+mod client;
+mod workspace;
+
+use std::sync::Arc;
+
+use ac_driver_api::{DriverRegistry, MockDriver};
+use ac_protocol::model::Project;
+use ac_protocol::{ProjectId, Timestamp};
+use ac_store::Store;
+use serde_json::{Map, Value};
+
+pub use client::{TestClient, TestError};
+pub use workspace::FakeWorkspace;
+
+use crate::config::{AgentDefinition, Limits, ServerConfig};
+use crate::conn::PeerInfo;
+use crate::error::ServerError;
+use crate::server::Server;
+use crate::services::{Clock, CostEstimator, Observer, WorkspaceService};
+
+/// The id of the default mock agent.
+pub const MOCK_AGENT: &str = "mock";
+
+/// A server on the mock driver, with one project.
+#[derive(Debug, Clone)]
+pub struct TestServer {
+    /// The server.
+    pub server: Server,
+    /// The project every test session can use.
+    pub project: Project,
+}
+
+/// Builds a [`TestServer`].
+#[derive(Default)]
+pub struct TestServerBuilder {
+    store: Option<Store>,
+    agents: Vec<AgentDefinition>,
+    limits: Option<Limits>,
+    workspace: Option<Arc<dyn WorkspaceService>>,
+    observer: Option<Arc<dyn Observer>>,
+    clock: Option<Arc<dyn Clock>>,
+    cost: Option<Arc<dyn CostEstimator>>,
+    project_root: Option<String>,
+    namespace: Option<String>,
+}
+
+impl TestServerBuilder {
+    /// Uses this store instead of a new in-memory one (reopen a file store
+    /// to test a restart).
+    pub fn store(mut self, store: Store) -> Self {
+        self.store = Some(store);
+        self
+    }
+
+    /// Adds a mock agent with these mock settings (see
+    /// `ac_driver_api::mock`). Without any, one agent [`MOCK_AGENT`] with
+    /// default settings is added.
+    pub fn mock_agent(mut self, id: &str, settings: Value) -> Self {
+        let settings = match settings {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        self.agents
+            .push(AgentDefinition::new(id, ac_driver_api::MOCK_KIND, id).with_settings(settings));
+        self
+    }
+
+    /// Adds any agent definition.
+    pub fn agent(mut self, def: AgentDefinition) -> Self {
+        self.agents.push(def);
+        self
+    }
+
+    /// Replaces the limits.
+    pub fn limits(mut self, limits: Limits) -> Self {
+        self.limits = Some(limits);
+        self
+    }
+
+    /// Sets the workspace service.
+    pub fn workspace(mut self, w: Arc<dyn WorkspaceService>) -> Self {
+        self.workspace = Some(w);
+        self
+    }
+
+    /// Sets the observer.
+    pub fn observer(mut self, o: Arc<dyn Observer>) -> Self {
+        self.observer = Some(o);
+        self
+    }
+
+    /// Sets the wall clock.
+    pub fn clock(mut self, c: Arc<dyn Clock>) -> Self {
+        self.clock = Some(c);
+        self
+    }
+
+    /// Sets the cost estimator.
+    pub fn cost_estimator(mut self, c: Arc<dyn CostEstimator>) -> Self {
+        self.cost = Some(c);
+        self
+    }
+
+    /// The project's root directory (default: the system temp directory).
+    pub fn project_root(mut self, root: impl Into<String>) -> Self {
+        self.project_root = Some(root.into());
+        self
+    }
+
+    /// Fixes the mock driver's namespace so session ids are reproducible.
+    pub fn mock_namespace(mut self, ns: impl Into<String>) -> Self {
+        self.namespace = Some(ns.into());
+        self
+    }
+
+    /// Starts the server and makes sure the project exists.
+    pub async fn start(self) -> Result<TestServer, ServerError> {
+        let store = match self.store {
+            Some(s) => s,
+            None => Store::open_in_memory().await?,
+        };
+        let mock = match &self.namespace {
+            Some(ns) => MockDriver::with_namespace(ns),
+            None => MockDriver::new(),
+        };
+        let registry = DriverRegistry::new()
+            .with(Arc::new(mock))
+            .map_err(|source| ServerError::UnknownDriver {
+                agent: MOCK_AGENT.to_owned(),
+                source,
+            })?;
+        let mut agents = self.agents;
+        if agents.is_empty() {
+            agents.push(AgentDefinition::new(
+                MOCK_AGENT,
+                ac_driver_api::MOCK_KIND,
+                "Mock",
+            ));
+        }
+        let config = ServerConfig {
+            limits: self.limits.unwrap_or_default(),
+            data_dir: "/tmp/agentcode-test".to_owned(),
+            config_dir: "/tmp/agentcode-test".to_owned(),
+            ..ServerConfig::default()
+        };
+        let mut b = Server::builder(store.clone(), registry)
+            .agents(agents)
+            .config(config);
+        if let Some(w) = self.workspace {
+            b = b.workspace(w);
+        }
+        if let Some(o) = self.observer {
+            b = b.observer(o);
+        }
+        if let Some(c) = self.clock {
+            b = b.clock(c);
+        }
+        if let Some(c) = self.cost {
+            b = b.cost_estimator(c);
+        }
+        let server = b.start().await?;
+        let root = self
+            .project_root
+            .unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into_owned());
+        let project = crate::db::Db::new(store)
+            .run(move |s| async move {
+                if let Some(p) = s.project_by_root(root.clone()).await? {
+                    return Ok(p);
+                }
+                let p = Project {
+                    id: ProjectId::generate(),
+                    name: "test".to_owned(),
+                    root,
+                    git: false,
+                    created_at: Timestamp::now(),
+                };
+                s.insert_project(p.clone()).await?;
+                Ok(p)
+            })
+            .await?;
+        Ok(TestServer { server, project })
+    }
+}
+
+impl TestServer {
+    /// A builder with defaults.
+    pub fn builder() -> TestServerBuilder {
+        TestServerBuilder::default()
+    }
+
+    /// A server with one default mock agent.
+    pub async fn start() -> Result<Self, ServerError> {
+        Self::builder().start().await
+    }
+
+    /// A client on a trusted local connection, already initialized.
+    pub async fn client(&self) -> Result<TestClient, TestError> {
+        let mut c = self.raw_client(PeerInfo::trusted_local());
+        c.initialize(None).await?;
+        Ok(c)
+    }
+
+    /// A client that has not sent `initialize`.
+    pub fn raw_client(&self, peer: PeerInfo) -> TestClient {
+        TestClient::new(self.server.connect(peer))
+    }
+}

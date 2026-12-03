@@ -1,0 +1,152 @@
+//! [`DriverLink`]: an open driver session and its event stream.
+//!
+//! The driver's bounded event channel is drained by a forwarding task into
+//! an unbounded queue the actor reads, so the driver can always send (even
+//! from inside a method the actor is awaiting), as the driver contract
+//! requires.
+
+use std::collections::VecDeque;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ac_driver_api::DriverSession;
+use ac_driver_api::protocol::{DriverError, DriverEvent, OpenParams, ReadyEvent, ResumeToken};
+use ac_protocol::model::{Capabilities, SessionConfig};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+use crate::server::Shared;
+use crate::server::agents::AgentEntry;
+use crate::services::WorkspaceCtx;
+
+/// An open driver session.
+pub(crate) struct DriverLink {
+    pub session: Box<dyn DriverSession>,
+    events: mpsc::UnboundedReceiver<DriverEvent>,
+    pending: VecDeque<DriverEvent>,
+    forwarder: AbortOnDrop,
+}
+
+/// Stops the forwarding task when the link goes away.
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl DriverLink {
+    /// The next event, or `None` when the driver dropped its sender.
+    pub(crate) async fn next_event(&mut self) -> Option<DriverEvent> {
+        if let Some(e) = self.pending.pop_front() {
+            return Some(e);
+        }
+        self.events.recv().await
+    }
+
+    /// Closes the driver session (with a timeout) and drops it.
+    pub(crate) async fn close(self, timeout: Duration) {
+        let DriverLink {
+            session,
+            forwarder,
+            events,
+            pending,
+        } = self;
+        if let Ok(Err(e)) = tokio::time::timeout(timeout, session.close()).await {
+            tracing::warn!(error = %e, "closing a driver session failed");
+        }
+        drop((forwarder, events, pending));
+    }
+}
+
+/// What [`open`] produced.
+pub(crate) struct Opened {
+    pub link: DriverLink,
+    pub ready: ReadyEvent,
+    pub capabilities: Capabilities,
+}
+
+/// Runs a driver call with the server's timeout. A timeout is reported as
+/// `crashed`: the call's future was dropped, so the session is broken.
+pub(crate) async fn timed<T>(
+    timeout: Duration,
+    fut: impl Future<Output = Result<T, DriverError>>,
+) -> Result<T, DriverError> {
+    match tokio::time::timeout(timeout, fut).await {
+        Ok(r) => r,
+        Err(_) => Err(DriverError::Crashed {
+            message: format!("the driver did not answer within {}s", timeout.as_secs()),
+        }),
+    }
+}
+
+/// Opens (or resumes) a driver session for an agent in a workspace.
+pub(crate) async fn open(
+    shared: &Arc<Shared>,
+    agent: &AgentEntry,
+    ctx: &WorkspaceCtx,
+    config: SessionConfig,
+    resume: Option<ResumeToken>,
+) -> Result<Opened, DriverError> {
+    let limits = &shared.config.limits;
+    let (tx, mut rx) = mpsc::channel(limits.driver_event_buffer.max(1));
+    let (utx, urx) = mpsc::unbounded_channel();
+    let forwarder = tokio::spawn(async move {
+        while let Some(e) = rx.recv().await {
+            if utx.send(e).is_err() {
+                break;
+            }
+        }
+    });
+    let params = OpenParams {
+        agent_id: agent.def.id.clone(),
+        agent_settings: agent.def.settings.clone(),
+        cwd: ctx.path.clone(),
+        resume,
+        config: config.clone(),
+        system_prompt: agent.def.system_prompt.clone(),
+        mcp_servers: agent.def.mcp_servers.clone(),
+    };
+    let host = shared.services.workspace.driver_host(ctx);
+    let opened = timed(
+        limits.driver_call_timeout,
+        agent.driver.open(params, host, tx),
+    )
+    .await;
+    let forwarder = AbortOnDrop(forwarder);
+    let session = opened?;
+    let mut link = DriverLink {
+        session,
+        events: urx,
+        pending: VecDeque::new(),
+        forwarder,
+    };
+    let capabilities = link.session.capabilities();
+    // `ready` was sent before `open` returned; it is the first event.
+    let first = tokio::time::timeout(limits.driver_call_timeout, link.events.recv()).await;
+    let ready = match first {
+        Ok(Some(DriverEvent::Ready(r))) => r,
+        Ok(Some(other)) => {
+            tracing::warn!("driver sent an event before `ready`");
+            link.pending.push_back(other);
+            ReadyEvent {
+                resume_token: None,
+                config,
+                capabilities: None,
+            }
+        }
+        _ => ReadyEvent {
+            resume_token: None,
+            config,
+            capabilities: None,
+        },
+    };
+    let capabilities = ready.capabilities.clone().unwrap_or(capabilities);
+    Ok(Opened {
+        link,
+        ready,
+        capabilities,
+    })
+}

@@ -1,0 +1,164 @@
+//! Method dispatch (protocol.md sections 3 and 6).
+//!
+//! Every request is checked in this order: `initialize` first (anything else
+//! before it is `unauthenticated` and closes the connection, except
+//! `auth/pair/redeem`); the params parse into a typed [`ClientCall`]
+//! (unknown methods are `method_not_found`); the connection holds the
+//! method's scope, by exact membership; a mutating call with an
+//! `idempotency_key` goes through [`idempotency`]. Then one exhaustive
+//! `match` on the call runs its handler, so a method added to the protocol
+//! does not compile until it is handled here.
+
+mod auth;
+pub(crate) mod idempotency;
+mod info;
+mod sessions;
+mod sync;
+mod workspace;
+
+use std::sync::Arc;
+
+use ac_protocol::methods::{PingResult, client_method};
+use ac_protocol::model::RequiredScope;
+use ac_protocol::{ClientCall, ErrorObject, RpcId, RpcRequest, RpcResponse};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::conn::ConnState;
+use crate::conn::outbound::Outbound;
+use crate::server::Shared;
+
+/// What a handler produced.
+pub(crate) enum Reply {
+    /// The result to send.
+    Value(Value),
+    /// The handler already queued the response (`session/subscribe`, whose
+    /// response must precede the session's live events).
+    Sent,
+}
+
+/// Serialises a typed result.
+pub(crate) fn ok<T: Serialize>(v: T) -> Result<Reply, ErrorObject> {
+    serde_json::to_value(v)
+        .map(Reply::Value)
+        .map_err(|e| ErrorObject::internal(format!("cannot encode result: {e}")))
+}
+
+/// What a handler may use.
+pub(crate) struct Ctx<'a> {
+    pub shared: &'a Arc<Shared>,
+    pub conn: &'a mut ConnState,
+    pub out: &'a Arc<Outbound>,
+    pub id: RpcId,
+}
+
+/// Handles one request and queues its response.
+pub(crate) async fn handle(
+    shared: &Arc<Shared>,
+    conn: &mut ConnState,
+    out: &Arc<Outbound>,
+    req: RpcRequest,
+) {
+    let id = req.id.clone();
+    if !conn.initialized && !client_method(&req.method).is_some_and(|m| m.before_initialize) {
+        out.push_response(RpcResponse::error(
+            Some(id),
+            ErrorObject::unauthenticated("the first message must be `initialize`"),
+        ));
+        conn.close = true;
+        return;
+    }
+    let raw = params_value(req.params.clone());
+    let call = match ClientCall::parse(&req.method, req.params) {
+        Ok(c) => c,
+        Err(e) => {
+            out.push_response(RpcResponse::error(Some(id), e));
+            return;
+        }
+    };
+    let info = call.info();
+    if !matches!(info.scope, RequiredScope::None | RequiredScope::Any)
+        && !info.scope.is_satisfied_by(&conn.scopes)
+        && let Some(scope) = info.scope.scope()
+    {
+        out.push_response(RpcResponse::error(Some(id), ErrorObject::forbidden(scope)));
+        return;
+    }
+    let mut ctx = Ctx {
+        shared,
+        conn,
+        out,
+        id: id.clone(),
+    };
+    let outcome = match (info.mutating, call.idempotency_key().map(str::to_owned)) {
+        (true, Some(key)) => idempotency::run_keyed(&mut ctx, key, raw, call).await,
+        _ => run(&mut ctx, call).await,
+    };
+    match outcome {
+        Ok(Reply::Value(v)) => {
+            out.push_response(RpcResponse::success(id, v));
+        }
+        Ok(Reply::Sent) => {}
+        Err(e) => {
+            out.push_response(RpcResponse::error(Some(id), e));
+        }
+    }
+}
+
+/// Params as the idempotency digest sees them: absent, `null` and `[]` are
+/// all `{}`.
+fn params_value(p: Option<Value>) -> Value {
+    match p {
+        None | Some(Value::Null) => Value::Object(Default::default()),
+        Some(Value::Array(a)) if a.is_empty() => Value::Object(Default::default()),
+        Some(v) => v,
+    }
+}
+
+/// Runs the handler for a parsed call.
+pub(crate) async fn run(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObject> {
+    match call {
+        ClientCall::Initialize(p) => auth::initialize(ctx, p).await,
+        ClientCall::Ping(_) => ok(PingResult {}),
+        ClientCall::ServerInfo(_) => info::server_info(ctx),
+        ClientCall::ServerSubscribe(_) => info::server_subscribe(ctx),
+        ClientCall::ServerUnsubscribe(_) => info::server_unsubscribe(ctx),
+        ClientCall::AgentList(_) => info::agent_list(ctx),
+        ClientCall::AgentProbe(p) => info::agent_probe(ctx, p).await,
+        ClientCall::ProjectList(_) => info::project_list(ctx).await,
+        ClientCall::ProjectAdd(p) => info::project_add(ctx, p).await,
+        ClientCall::ProjectRemove(p) => info::project_remove(ctx, p).await,
+        ClientCall::SessionList(p) => sessions::list(ctx, p).await,
+        ClientCall::SessionCreate(p) => sessions::create(ctx, p).await,
+        ClientCall::SessionGet(p) => sessions::get(ctx, p).await,
+        ClientCall::SessionUpdate(p) => sessions::update(ctx, p).await,
+        ClientCall::SessionDelete(p) => sessions::delete(ctx, p).await,
+        ClientCall::SessionFork(p) => sessions::fork(ctx, p).await,
+        ClientCall::SessionSetConfig(p) => sessions::set_config(ctx, p).await,
+        ClientCall::SessionSubscribe(p) => sync::subscribe(ctx, p).await,
+        ClientCall::SessionUnsubscribe(p) => sync::unsubscribe(ctx, p),
+        ClientCall::SessionItems(p) => sync::items(ctx, p).await,
+        ClientCall::SessionItem(p) => sync::item(ctx, p).await,
+        ClientCall::TurnStart(p) => sessions::turn_start(ctx, p).await,
+        ClientCall::TurnSteer(p) => sessions::turn_steer(ctx, p).await,
+        ClientCall::TurnInterrupt(p) => sessions::turn_interrupt(ctx, p).await,
+        ClientCall::RequestRespond(p) => sessions::respond(ctx, p).await,
+        ClientCall::WorkspaceDiff(p) => workspace::diff(ctx, p).await,
+        ClientCall::WorkspaceRevert(p) => workspace::revert(ctx, p).await,
+        ClientCall::FsList(p) => workspace::fs_list(ctx, p).await,
+        ClientCall::FsRead(p) => workspace::fs_read(ctx, p).await,
+        ClientCall::FsSearch(p) => workspace::fs_search(ctx, p).await,
+        ClientCall::UsageSummary(p) => info::usage_summary(ctx, p).await,
+        ClientCall::UsageTurns(p) => info::usage_turns(ctx, p).await,
+        ClientCall::TelemetryStatus(_) => ok(ctx.shared.services.telemetry.status().await?),
+        ClientCall::TelemetryPreview(_) => ok(ctx.shared.services.telemetry.preview().await?),
+        ClientCall::TelemetryLog(p) => ok(ctx.shared.services.telemetry.log(p).await?),
+        ClientCall::TelemetrySet(p) => ok(ctx.shared.services.telemetry.set(p.enabled).await?),
+        ClientCall::TelemetryResetId(_) => ok(ctx.shared.services.telemetry.reset_id().await?),
+        ClientCall::AuthTokenCreate(p) => auth::token_create(ctx, p).await,
+        ClientCall::AuthTokenList(_) => auth::token_list(ctx).await,
+        ClientCall::AuthTokenRevoke(p) => auth::token_revoke(ctx, p).await,
+        ClientCall::AuthPairStart(p) => auth::pair_start(ctx, p).await,
+        ClientCall::AuthPairRedeem(p) => auth::pair_redeem(ctx, p).await,
+    }
+}
