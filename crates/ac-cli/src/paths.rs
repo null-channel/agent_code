@@ -216,24 +216,33 @@ fn shell_word(path: &Path) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Writes a file with mode 0600 (replacing it). An existing file is made
-/// 0600 before anything is written to it: the mode given to `open` only
-/// applies to a file it creates.
+/// Writes a file with mode 0600, replacing it. The contents go to a new
+/// file with an unguessable name, created 0600 and exclusively, which is
+/// then renamed over `path`. Writing into an existing file instead would
+/// let anyone who opened it while it was readable (an older, looser token
+/// file) read the new secret through the descriptor they still hold, and
+/// would follow a symbolic link planted at `path`.
 pub fn write_private_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        create_private_dir(parent)?;
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    f.write_all(contents)?;
-    f.sync_all()
+    use std::os::unix::fs::PermissionsExt;
+    let parent = match path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(parent) => {
+            create_private_dir(parent)?;
+            parent
+        }
+        None => Path::new("."),
+    };
+    // `tempfile` creates the file O_EXCL with mode 0600 and a random name.
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".agentcode-")
+        .suffix(".tmp")
+        .tempfile_in(parent)?;
+    tmp.as_file()
+        .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    tmp.write_all(contents)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -323,5 +332,37 @@ mod tests {
         let mode = std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "act_secret\n");
+    }
+
+    #[test]
+    fn a_descriptor_opened_on_the_old_loose_file_cannot_read_the_new_secret() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("token");
+        std::fs::write(&f, "old").unwrap();
+        chmod(&f, 0o644);
+        // Another user opened it while it was readable and keeps it open.
+        let mut held = std::fs::File::open(&f).unwrap();
+        write_private_file(&f, b"act_secret\n").unwrap();
+        let mut seen = String::new();
+        held.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, "old");
+        assert_eq!(mode(&f), 0o600);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "act_secret\n");
+        // No temporary file is left beside it.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_symbolic_link_at_the_path_is_replaced_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        let f = dir.path().join("token");
+        std::os::unix::fs::symlink(&victim, &f).unwrap();
+        write_private_file(&f, b"act_secret\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        assert!(!std::fs::symlink_metadata(&f).unwrap().is_symlink());
+        assert_eq!(mode(&f), 0o600);
     }
 }

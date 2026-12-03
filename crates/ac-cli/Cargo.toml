@@ -31,6 +31,7 @@ futures = { workspace = true }
 nix = { workspace = true, features = ["signal", "process", "fs"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std", "net", "fs", "process", "signal"] }
@@ -43,7 +44,6 @@ url = { workspace = true }
 ac-llm = { path = "../ac-llm" }
 nix = { workspace = true, features = ["signal", "process", "fs", "term"] }
 serde_json = { workspace = true }
-tempfile = { workspace = true }
 
 [lints]
 workspace = true
