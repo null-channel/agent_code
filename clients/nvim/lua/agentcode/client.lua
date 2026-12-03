@@ -1,0 +1,273 @@
+-- The connection to the server through the bridge: starts the bridge on first
+-- use, sends `initialize`, queues calls until the handshake is done, routes
+-- `event` notifications to subscribed sessions and resubscribes them after
+-- the bridge reconnects (`bridge/status`) or after the bridge itself was
+-- restarted. If the bridge dies it is reported once and started again on the
+-- next call.
+
+local config = require("agentcode.config")
+local json = require("agentcode.json")
+local rpc = require("agentcode.rpc")
+
+local M = {}
+
+M.VERSION = "0.1.0"
+M.CLIENT_NAME = "agentcode.nvim"
+
+---@alias agentcode.ConnState "stopped"|"starting"|"ready"
+
+M.state = "stopped" ---@type agentcode.ConnState
+M.bridge_state = nil ---@type string|nil last bridge/status state
+M.server_info = nil ---@type table|nil the initialize result
+M.rpc = nil ---@type agentcode.Rpc|nil
+M.queue = {} ---@type {method: string, params: table|nil, cb: function, opts: table|nil}[]
+M.dropped = false
+M.started_before = false
+
+-- Subscribed sessions by id; each has :on_event(ev) and :resubscribe().
+M.sessions = {} ---@type table<string, table>
+
+-- Listeners: "event" (server-scope events), "status" (connection changes).
+M.listeners = { event = {}, status = {} }
+
+local function emit(name, ...)
+  for _, fn in ipairs(M.listeners[name]) do
+    local ok, err = pcall(fn, ...)
+    if not ok then
+      vim.notify("agentcode: " .. tostring(err), vim.log.levels.ERROR)
+    end
+  end
+end
+
+--- Adds a listener for "event" (server-scope events) or "status".
+---@param name "event"|"status"
+---@param fn function
+function M.on(name, fn)
+  table.insert(M.listeners[name], fn)
+end
+
+---@param session table
+function M.register(session)
+  M.sessions[session.id] = session
+end
+
+---@param id string
+function M.unregister(id)
+  M.sessions[id] = nil
+end
+
+local function notify(msg, level)
+  vim.notify("agentcode: " .. msg, level or vim.log.levels.INFO)
+end
+
+local function fail_queue(err)
+  local queue = M.queue
+  M.queue = {}
+  for _, q in ipairs(queue) do
+    q.cb(err, nil)
+  end
+end
+
+local function resubscribe_all()
+  for _, session in pairs(M.sessions) do
+    session:resubscribe()
+  end
+end
+
+local function on_bridge_status(params)
+  local state = params and params.state
+  M.bridge_state = state
+  if state == "connected" then
+    if M.dropped and M.state == "ready" then
+      M.dropped = false
+      resubscribe_all()
+    end
+  elseif state ~= nil and M.state == "ready" then
+    -- disconnected, connecting, or a state this version does not know.
+    M.dropped = true
+  end
+  emit("status")
+end
+
+local function on_notification(method, params)
+  if method == "event" then
+    local sid = type(params) == "table" and params.session_id or nil
+    local session = sid and M.sessions[sid]
+    if session then
+      session:on_event(params)
+    elseif type(params) == "table" and params.scope ~= "session" then
+      emit("event", params)
+    end
+  elseif method == "bridge/status" then
+    on_bridge_status(params)
+  end
+end
+
+local function on_exit(code, signal, stderr)
+  M.rpc = nil
+  local was = M.state
+  M.state = "stopped"
+  M.bridge_state = nil
+  M.dropped = false
+  local msg = string.format(
+    "the bridge stopped (exit code %s%s)",
+    tostring(code),
+    signal ~= 0 and (", signal " .. signal) or ""
+  )
+  if #stderr > 0 then
+    msg = msg .. ":\n" .. table.concat(stderr, "\n", math.max(1, #stderr - 4))
+  end
+  msg = msg .. "\nIt starts again on the next command."
+  notify(msg, vim.log.levels.WARN)
+  fail_queue({ code = rpc.ERR_CLOSED, message = "the bridge stopped" })
+  if was ~= "stopped" then
+    emit("status")
+  end
+end
+
+local function flush_queue()
+  local queue = M.queue
+  M.queue = {}
+  for _, q in ipairs(queue) do
+    if M.rpc then
+      M.rpc:request(q.method, q.params, q.cb, q.opts)
+    else
+      q.cb({ code = rpc.ERR_CLOSED, message = "the bridge is not running" }, nil)
+    end
+  end
+end
+
+--- The params of `initialize`.
+---@return table
+function M.initialize_params()
+  return {
+    protocol = 1,
+    client = { name = M.CLIENT_NAME, version = M.VERSION, kind = "editor" },
+    capabilities = json.object(),
+  }
+end
+
+--- Starts the bridge and the handshake if they are not running. Returns an
+--- error when the bridge cannot be started.
+---@return agentcode.RpcError|nil
+function M.ensure()
+  if M.state ~= "stopped" then
+    return
+  end
+  local cfg = config.get()
+  local client = rpc.new({
+    cmd = config.bridge_cmd(),
+    on_notification = on_notification,
+    on_exit = on_exit,
+    timeout_ms = cfg.request_timeout_ms,
+  })
+  local ok, err = client:start()
+  if not ok then
+    notify(
+      "could not start the bridge `"
+        .. table.concat(config.bridge_cmd(), " ")
+        .. "`: "
+        .. tostring(err),
+      vim.log.levels.ERROR
+    )
+    local e = { code = rpc.ERR_SPAWN, message = "could not start the bridge: " .. tostring(err) }
+    fail_queue(e)
+    return e
+  end
+  M.rpc = client
+  M.state = "starting"
+  M.bridge_state = nil
+  M.dropped = false
+  local restarted = M.started_before
+  M.started_before = true
+  emit("status")
+  client:request("initialize", M.initialize_params(), function(ierr, result)
+    if M.rpc ~= client then
+      return
+    end
+    if ierr then
+      notify("initialize failed: " .. tostring(ierr.message), vim.log.levels.ERROR)
+      M.stop()
+      fail_queue(ierr)
+      return
+    end
+    M.server_info = result
+    M.state = "ready"
+    emit("status")
+    -- Catch up first, so a queued prompt goes to a session that is current.
+    if restarted then
+      resubscribe_all()
+    end
+    flush_queue()
+  end)
+end
+
+--- Calls a method on the server. `cb(err, result)` runs on the main loop.
+---@param method string
+---@param params table|nil
+---@param cb fun(err: agentcode.RpcError|nil, result: any)|nil
+---@param opts {timeout_ms: integer|nil}|nil
+function M.call(method, params, cb, opts)
+  cb = cb
+    or function(err)
+      if err then
+        notify(method .. ": " .. tostring(err.message), vim.log.levels.ERROR)
+      end
+    end
+  local spawn_err = M.ensure()
+  if M.state == "ready" and M.rpc then
+    M.rpc:request(method, params, cb, opts)
+  elseif M.state == "starting" then
+    table.insert(M.queue, { method = method, params = params, cb = cb, opts = opts })
+  else
+    vim.schedule(function()
+      cb(spawn_err or { code = rpc.ERR_CLOSED, message = "the bridge is not running" }, nil)
+    end)
+  end
+end
+
+--- Stops the bridge. Sessions stay registered and resubscribe when the bridge
+--- starts again.
+function M.stop()
+  local client = M.rpc
+  M.rpc = nil
+  M.state = "stopped"
+  M.bridge_state = nil
+  M.dropped = false
+  if client then
+    client:stop()
+  end
+  fail_queue({ code = rpc.ERR_CLOSED, message = "the bridge was stopped" })
+  emit("status")
+end
+
+--- Restarts the bridge, for example with another server.
+function M.restart()
+  M.stop()
+  M.started_before = true
+  M.ensure()
+end
+
+--- True when the bridge reports a dropped connection.
+---@return boolean
+function M.is_disconnected()
+  return M.state == "ready" and M.dropped
+end
+
+--- For tests: forget everything without notifying.
+function M._reset()
+  local old = M.rpc
+  M.rpc = nil
+  if old then
+    old:stop()
+  end
+  M.state = "stopped"
+  M.bridge_state = nil
+  M.server_info = nil
+  M.queue = {}
+  M.dropped = false
+  M.started_before = false
+  M.sessions = {}
+end
+
+return M

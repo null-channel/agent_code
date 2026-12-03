@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Runs the whole agentcode.nvim test suite in headless Neovim, with no
+# plugins and no network. Exits non-zero when a test fails.
+#
+#   clients/nvim/scripts/test [filter]
+#
+# The transport and end-to-end tests use the fixture replayer from
+# crates/ac-fixtures as a stand-in for the bridge. This script builds it
+# (`cargo build -p ac-fixtures --bin ac-fixtures-replay`, incremental) unless
+# AC_FIXTURES_REPLAY names a binary to use instead.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+plugin="$(dirname "$here")"
+root="$(cd "$plugin/../.." && pwd)"
+
+if [ -z "${AC_FIXTURES_REPLAY:-}" ]; then
+  (cd "$root" && cargo build -q --locked -p ac-fixtures --bin ac-fixtures-replay)
+  target="${CARGO_TARGET_DIR:-target}"
+  case "$target" in
+    /*) ;;
+    *) target="$root/$target" ;;
+  esac
+  export AC_FIXTURES_REPLAY="$target/debug/ac-fixtures-replay"
+fi
+
+exec nvim --headless -u NONE -i NONE -l "$plugin/tests/run.lua" "$@"
