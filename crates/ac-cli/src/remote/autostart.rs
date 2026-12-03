@@ -117,13 +117,18 @@ fn spawn_server(dirs: &Dirs, log: &PathBuf) -> CliResult<tokio::process::Child> 
             .map_err(|e| CliError::new(format!("cannot create {}: {e}", dir.display())))?;
     }
     let out = {
-        use std::os::unix::fs::OpenOptionsExt;
-        OpenOptions::new()
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let f = OpenOptions::new()
             .create(true)
             .append(true)
             .mode(0o600)
             .open(log)
-            .map_err(|e| CliError::new(format!("cannot open {}: {e}", log.display())))?
+            .map_err(|e| CliError::new(format!("cannot open {}: {e}", log.display())))?;
+        // The mode above applies only to a file it creates; a log an older
+        // version left readable is made private too.
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| CliError::new(format!("cannot make {} private: {e}", log.display())))?;
+        f
     };
     let err = out.try_clone()?;
     let mut cmd = tokio::process::Command::new(exe);

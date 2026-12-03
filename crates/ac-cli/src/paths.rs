@@ -112,6 +112,110 @@ pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
         .create(dir)
 }
 
+/// Creates a directory private to the user (mode 0700), and makes an
+/// existing one private when group or others have any access to it.
+/// Returns the mode it had when it was tightened, so the caller can say so.
+pub fn ensure_private_dir(dir: &Path) -> std::io::Result<Option<u32>> {
+    use std::os::unix::fs::PermissionsExt;
+    create_private_dir(dir)?;
+    let mode = std::fs::metadata(dir)?.permissions().mode() & 0o777;
+    if mode & 0o077 == 0 {
+        return Ok(None);
+    }
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    Ok(Some(mode))
+}
+
+/// Makes a file that exists readable and writable by the user only. A file
+/// that does not exist is left alone.
+pub fn make_private(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::metadata(path) {
+        Ok(m) if m.permissions().mode() & 0o077 != 0 => {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// The files SQLite keeps next to a database.
+const DB_SIDE_FILES: [&str; 3] = ["-wal", "-shm", "-journal"];
+
+/// Makes the database and the files SQLite keeps beside it private before
+/// the store opens it: the database is created empty with mode 0600 when
+/// missing (SQLite takes an empty file as a new database), and existing
+/// ones lose any group or other access. SQLite creates its `-wal`, `-shm`
+/// and `-journal` files with the database file's mode, so they are 0600
+/// too. Run it again after opening to cover files an older version left.
+pub fn private_database(db: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(db)?;
+    make_private(db)?;
+    for suffix in DB_SIDE_FILES {
+        let mut name = db.as_os_str().to_owned();
+        name.push(suffix);
+        make_private(Path::new(&name))?;
+    }
+    Ok(())
+}
+
+/// Reads a file that holds a secret or says where secrets are (a token
+/// file, `servers.toml`), refusing one that other users can read or change,
+/// or that belongs to someone else. `what` names it in messages. The mode is
+/// checked on the open file, so it is the file that is read.
+pub fn read_private_file(path: &Path, what: &str) -> CliResult<String> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut f = std::fs::File::open(path)
+        .map_err(|e| CliError::new(format!("cannot read {what} {}: {e}", path.display())))?;
+    let meta = f
+        .metadata()
+        .map_err(|e| CliError::new(format!("cannot read {what} {}: {e}", path.display())))?;
+    let uid = ac_net::current_uid();
+    if meta.uid() != uid {
+        return Err(CliError::new(format!(
+            "{what} {} belongs to uid {}, not you; refusing to use it. Make it yours with \
+             `chown {uid} {}`, or use one of your own",
+            path.display(),
+            meta.uid(),
+            shell_word(path)
+        )));
+    }
+    let mode = meta.permissions().mode() & 0o777;
+    if mode & 0o077 != 0 {
+        return Err(CliError::new(format!(
+            "{what} {} can be read or changed by other users (mode {mode:o}); refusing to use \
+             it. Make it private with `chmod 600 {}`",
+            path.display(),
+            shell_word(path)
+        )));
+    }
+    let mut text = String::new();
+    f.read_to_string(&mut text)
+        .map_err(|e| CliError::new(format!("cannot read {what} {}: {e}", path.display())))?;
+    Ok(text)
+}
+
+/// A path quoted for a POSIX shell when it needs quoting, for commands a
+/// message tells the person to run.
+fn shell_word(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+,:@~".contains(c))
+    {
+        return s.into_owned();
+    }
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 /// Writes a file with mode 0600 (replacing it). An existing file is made
 /// 0600 before anything is written to it: the mode given to `open` only
 /// applies to a file it creates.
@@ -146,6 +250,66 @@ mod tests {
         assert_eq!(d.start_lock(), Path::new("/run/a/agentcode.sock.start"));
         assert_eq!(d.pid_file(), Path::new("/run/a/agentcode.sock.pid"));
         assert_eq!(d.servers_file(), Path::new("/c/servers.toml"));
+    }
+
+    fn mode(p: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    fn chmod(p: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn a_loose_data_directory_is_tightened_and_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let fresh = dir.path().join("a/b");
+        assert_eq!(ensure_private_dir(&fresh).unwrap(), None);
+        assert_eq!(mode(&fresh), 0o700);
+        let loose = dir.path().join("srv");
+        std::fs::create_dir(&loose).unwrap();
+        chmod(&loose, 0o755);
+        assert_eq!(ensure_private_dir(&loose).unwrap(), Some(0o755));
+        assert_eq!(mode(&loose), 0o700);
+        assert_eq!(ensure_private_dir(&loose).unwrap(), None);
+    }
+
+    #[test]
+    fn the_database_and_its_side_files_are_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("agentcode.db");
+        private_database(&db).unwrap();
+        assert_eq!(mode(&db), 0o600);
+        // Files an older version left readable.
+        chmod(&db, 0o644);
+        let wal = dir.path().join("agentcode.db-wal");
+        std::fs::write(&wal, "").unwrap();
+        chmod(&wal, 0o644);
+        private_database(&db).unwrap();
+        assert_eq!(mode(&db), 0o600);
+        assert_eq!(mode(&wal), 0o600);
+    }
+
+    #[test]
+    fn a_secret_file_others_can_read_is_refused_with_the_fix() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("my token");
+        std::fs::write(&f, "act_secret\n").unwrap();
+        chmod(&f, 0o644);
+        let err = read_private_file(&f, "token file").unwrap_err();
+        assert!(err.message.contains("mode 644"), "{err}");
+        assert!(
+            err.message
+                .contains(&format!("`chmod 600 '{}'`", f.display())),
+            "{err}"
+        );
+        assert!(!err.message.contains("act_secret"), "{err}");
+        chmod(&f, 0o640);
+        assert!(read_private_file(&f, "token file").is_err());
+        chmod(&f, 0o600);
+        assert_eq!(read_private_file(&f, "token file").unwrap(), "act_secret\n");
     }
 
     #[test]
