@@ -8,6 +8,32 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ac-driver-api = { path = "../ac-driver-api" }
+ac-llm = { path = "../ac-llm" }
+ac-protocol = { path = "../ac-protocol" }
+ac-tools = { path = "../ac-tools" }
+async-trait = { workspace = true }
+futures = { workspace = true }
+globset = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["fs", "rt"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+pretty_assertions = { workspace = true }
+# The fake MCP server in the tests, served over streamable HTTP on loopback.
+rmcp = { version = "3.12.1", default-features = false, features = [
+    "server",
+    "transport-streamable-http-server",
+] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "rt", "net", "test-util"] }
 
 [lints]
 workspace = true
