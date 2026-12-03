@@ -187,8 +187,10 @@ function M.get_buf()
     M.send()
   end, "send the prompt")
   map({ "n", "i", "v", "s" }, keys.send_any_mode, function()
-    if vim.fn.mode() ~= "n" then
+    local mode = vim.fn.mode()
+    if mode:sub(1, 1) == "i" then
       vim.cmd.stopinsert()
+    elseif mode ~= "n" then
       api.nvim_feedkeys(api.nvim_replace_termcodes("<Esc>", true, false, true), "n", false)
     end
     M.send()
