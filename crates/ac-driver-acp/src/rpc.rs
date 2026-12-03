@@ -5,7 +5,8 @@
 //! reader that parses stdout lines into [`Incoming`] messages for the
 //! session's pump (in order, responses included, so a `session/prompt`
 //! response is never handled before the updates sent ahead of it), and an
-//! optional stderr reader keeping a tail for error messages.
+//! optional stderr reader keeping a tail for error messages. A write that
+//! fails ends the connection like a closed output does.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -18,7 +19,7 @@ use ac_protocol::jsonrpc::{Message, RpcId, RpcNotification, RpcRequest, RpcRespo
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -223,11 +224,24 @@ pub(crate) fn start(io: AgentIo) -> (Connection, mpsc::Receiver<Incoming>, IoTas
         next: Arc::new(AtomicI64::new(0)),
         closed: closed.clone(),
     };
+    let writer_in = in_tx.clone();
     let writer_task = tokio::spawn(async move {
         while let Some(line) = out_rx.recv().await {
-            if writer.write_all(&line).await.is_err() || writer.flush().await.is_err() {
+            let written = match writer.write_all(&line).await {
+                Ok(()) => writer.flush().await,
+                Err(e) => Err(e),
+            };
+            if let Err(e) = written {
                 closed.store(true, Ordering::Release);
-                break;
+                // Nothing more can reach the agent: end the session as if
+                // its output had closed, so a request already queued (a
+                // `session/prompt`) does not wait forever.
+                let _ = writer_in
+                    .send(Incoming::Closed(format!(
+                        "writing to the agent failed: {e}"
+                    )))
+                    .await;
+                return;
             }
         }
         let _ = writer.shutdown().await;
@@ -295,13 +309,20 @@ async fn read_line<R: AsyncBufReadExt + Unpin>(
     }
 }
 
-async fn stderr_loop(stderr: Box<dyn AsyncRead + Send + Unpin>, tail: Arc<Mutex<String>>) {
-    let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        tracing::debug!(target: "ac_driver_acp::agent_stderr", "{line}");
+async fn stderr_loop(mut stderr: Box<dyn AsyncRead + Send + Unpin>, tail: Arc<Mutex<String>>) {
+    // Raw chunks, not lines: the agent's stderr is drained to the end
+    // whatever it holds (invalid UTF-8, a line without end), so the agent
+    // never blocks on a full pipe.
+    let mut buf = vec![0u8; 8192];
+    loop {
+        let n = match stderr.read(&mut buf).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => n,
+        };
+        let text = String::from_utf8_lossy(&buf[..n]);
+        tracing::debug!(target: "ac_driver_acp::agent_stderr", "{}", text.trim_end());
         let mut t = lock(&tail);
-        t.push_str(&line);
-        t.push('\n');
+        t.push_str(&text);
         if t.len() > STDERR_TAIL {
             let mut cut = t.len() - STDERR_TAIL;
             while !t.is_char_boundary(cut) {

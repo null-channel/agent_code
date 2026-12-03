@@ -35,6 +35,29 @@ pub async fn run(a: &Arc<Agent>, text: &str) -> Option<&'static str> {
             None
         }
         "unknown" => Some(unknown(a).await),
+        "deaf" => {
+            a.stop_reading();
+            a.update(chunk("no longer listening"));
+            Some("end_turn")
+        }
+        "permission_die" => {
+            a.update(
+                json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run ls",
+                "kind": "execute", "status": "pending"}),
+            );
+            let agent = a.clone();
+            tokio::spawn(async move {
+                agent
+                    .call(
+                        "session/request_permission",
+                        json!({"sessionId": "s1", "toolCall": {"toolCallId": "t1"},
+                        "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}]}),
+                    )
+                    .await
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            None
+        }
         "rich" => Some(rich(a).await),
         "usage" => {
             a.update(

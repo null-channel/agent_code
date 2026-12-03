@@ -9,9 +9,10 @@ kind `acp`. The agentcode server is the ACP client.
 - Crate: [`agent-client-protocol`](https://crates.io/crates/agent-client-protocol)
   **5.6.1** (Apache-2.0), which pins `agent-client-protocol-schema` **1.22.0**.
 - Protocol: **ACP version 1**. The driver sends `protocolVersion: 1` and
-  refuses an agent that answers with any other version. No `unstable_*`
-  feature of the crate is enabled, so nothing from the protocol v2 preview is
-  used.
+  refuses an agent that answers with any other version. This crate enables no
+  `unstable_*` feature, so nothing from the protocol v2 preview is used.
+  (`agent-client-protocol` 5.6.1 itself always turns on the schema crate's
+  `unstable_proxy_chains`; the driver uses none of its types.)
 
 The driver uses the crate's v1 message types (`agent_client_protocol::v1::schema`)
 for everything it sends and reads. It does not use the crate's connection
@@ -120,7 +121,9 @@ Derived from `initialize` and the session's config, never assumed:
 
 Unknown update variants, update fields that do not parse and unknown tool
 content blocks are skipped, never fatal. A dead agent process is exactly one
-`fatal` event (with its exit status and the tail of its stderr).
+`fatal` event (with its exit status and the tail of its stderr); so is an
+agent that closes its input, since nothing more can reach it. When the server
+drops the session's event channel the driver stops the agent at once.
 
 ### Config keys
 

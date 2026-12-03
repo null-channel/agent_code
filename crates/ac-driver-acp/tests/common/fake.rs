@@ -76,6 +76,8 @@ pub struct Record {
     pub problems: Vec<String>,
     /// How many agents were started.
     pub started: usize,
+    /// How many times the driver stopped an agent.
+    pub killed: usize,
 }
 
 /// Starts a fresh fake agent for each connection.
@@ -110,10 +112,12 @@ impl FakeConnector {
 struct FakeHandle {
     stop: watch::Sender<bool>,
     dead: Arc<AtomicBool>,
+    record: Arc<Mutex<Record>>,
 }
 
 impl AgentHandle for FakeHandle {
     fn kill(&self) {
+        self.record.lock().unwrap().killed += 1;
         let _ = self.stop.send(true);
     }
     fn exit_status(&self) -> Option<String> {
@@ -141,6 +145,7 @@ impl AgentConnector for FakeConnector {
             cancelled: AtomicBool::new(false),
             authed: AtomicBool::new(false),
             options: Mutex::new(self.config.session["configOptions"].clone()),
+            deaf: Notify::new(),
         });
         // Writer: a `None` line means "die now".
         let writer_dead = dead.clone();
@@ -165,15 +170,24 @@ impl AgentConnector for FakeConnector {
         let mut reader_stop = stop_rx;
         tokio::spawn(async move {
             let mut lines = BufReader::new(agent_in).lines();
-            loop {
+            let deaf = loop {
                 tokio::select! {
                     line = lines.next_line() => match line {
                         Ok(Some(l)) => agent.clone().incoming(&l),
-                        _ => break,
+                        _ => break false,
                     },
-                    _ = reader_stop.changed() => break,
+                    _ = reader_stop.changed() => break false,
+                    // Stop reading: the agent's stdin closes while its
+                    // stdout stays open.
+                    _ = agent.deaf.notified() => break true,
                 }
+            };
+            if deaf {
+                drop(lines);
+                // Keep the agent (and so its output) alive until killed.
+                let _ = reader_stop.changed().await;
             }
+            drop(agent);
         });
         let io = AgentIo {
             writer: Box::new(drv_out),
@@ -185,6 +199,7 @@ impl AgentConnector for FakeConnector {
             Box::new(FakeHandle {
                 stop: stop_tx,
                 dead,
+                record: self.record.clone(),
             }),
         ))
     }
@@ -200,6 +215,7 @@ pub struct Agent {
     cancelled: AtomicBool,
     authed: AtomicBool,
     options: Mutex<Value>,
+    deaf: Notify,
 }
 
 impl Agent {
@@ -209,6 +225,11 @@ impl Agent {
 
     pub fn send_raw(&self, v: Value) {
         self.send(v);
+    }
+
+    /// Closes the agent's input; its output stays open.
+    pub fn stop_reading(&self) {
+        self.deaf.notify_one();
     }
 
     fn die(&self) {

@@ -202,7 +202,17 @@ fn file_uri(path: &str, cwd: &str) -> String {
     } else {
         std::path::Path::new(cwd).join(p)
     };
-    format!("file://{}", abs.to_string_lossy())
+    let mut uri = String::from("file://");
+    // Percent-encode everything but unreserved characters and `/`, so a
+    // space, `#`, `?` or `%` in a path stays part of the path.
+    for b in abs.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
+            uri.push(char::from(b));
+        } else {
+            uri.push_str(&format!("%{b:02X}"));
+        }
+    }
+    uri
 }
 
 /// The user's input as an ACP prompt: text stays text, a whole-file
@@ -339,6 +349,15 @@ mod tests {
         assert_eq!(v[1]["type"], "resource_link");
         assert_eq!(v[1]["uri"], "file:///w/src/lib.rs");
         assert_eq!(v[1]["name"], "lib.rs");
+    }
+
+    #[test]
+    fn file_links_are_percent_encoded() {
+        assert_eq!(
+            file_uri("my dir/a#b?c%d é.rs", "/w"),
+            "file:///w/my%20dir/a%23b%3Fc%25d%20%C3%A9.rs"
+        );
+        assert_eq!(file_uri("/abs/x-y_z.~rs", "/w"), "file:///abs/x-y_z.~rs");
     }
 
     #[test]

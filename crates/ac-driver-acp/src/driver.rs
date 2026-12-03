@@ -341,6 +341,7 @@ impl Driver for AcpDriver {
             cwd: params.cwd.clone(),
         };
         let (io, agent) = self.connector.connect(&launch)?;
+        let watch_events = events.clone();
         let (conn, rx, io_tasks) = rpc::start(io);
         let inner = Arc::new(Inner::new(
             conn,
@@ -353,6 +354,17 @@ impl Driver for AcpDriver {
             params.resume.is_none(),
         ));
         inner.add_task(tokio::spawn(pump::run(inner.clone(), rx)));
+        // The server dropped the event channel: the session is abandoned,
+        // even when the agent is idle and sends nothing that would show it.
+        let weak = Arc::downgrade(&inner);
+        inner.add_task(tokio::spawn(async move {
+            watch_events.closed().await;
+            drop(watch_events);
+            if let Some(inner) = weak.upgrade() {
+                tracing::debug!("event channel closed; stopping the agent");
+                inner.shutdown();
+            }
+        }));
         let session = AcpSession { inner };
         let inner = &session.inner;
         // Dropping `session` on error stops the agent and every task.
