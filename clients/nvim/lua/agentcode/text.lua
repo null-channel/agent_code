@@ -53,7 +53,10 @@ end
 -- invisible format characters that hide text or split and join words
 -- (U+200B to U+200D, U+2060 to U+2065 with the invisible operators, the
 -- deprecated format characters U+206A to U+206F, U+FEFF, and the tag
--- characters U+E0000 to U+E007F).
+-- characters U+E0000 to U+E007F); also the combining grapheme joiner
+-- (U+034F), the blank Hangul and Khmer fillers (U+115F, U+1160, U+17B4,
+-- U+17B5, U+3164, U+FFA0) and the interlinear annotation characters
+-- (U+FFF9 to U+FFFB).
 local function multibyte(s)
   -- C1: 0xC2 0x80..0x9F; the soft hyphen: 0xC2 0xAD.
   s = s:gsub("\194([\128-\159\173])", function(b)
@@ -61,8 +64,27 @@ local function multibyte(s)
   end)
   -- U+061C: 0xD8 0x9C.
   s = s:gsub("\216\156", codepoint(0x061C))
+  -- U+034F (combining grapheme joiner): 0xCD 0x8F.
+  s = s:gsub("\205\143", codepoint(0x034F))
   -- U+180E: 0xE1 0xA0 0x8E.
   s = s:gsub("\225\160\142", codepoint(0x180E))
+  -- Blank fillers that render as nothing or as a blank: the Hangul
+  -- fillers U+115F, U+1160 (0xE1 0x85 0x9F/0xA0), U+3164 (0xE3 0x85
+  -- 0xA4), U+FFA0 (0xEF 0xBE 0xA0) and the Khmer inherent vowels U+17B4,
+  -- U+17B5 (0xE1 0x9E 0xB4/0xB5).
+  s = s:gsub("\225\133([\159\160])", function(b)
+    return codepoint(0x1100 + 0x40 + (b:byte() - 0x80))
+  end)
+  s = s:gsub("\225\158([\180\181])", function(b)
+    return codepoint(0x1780 + (b:byte() - 0x80))
+  end)
+  s = s:gsub("\227\133\164", codepoint(0x3164))
+  s = s:gsub("\239\190\160", codepoint(0xFFA0))
+  -- The interlinear annotation characters U+FFF9 to U+FFFB, which can
+  -- hide the text between them: 0xEF 0xBF 0xB9..0xBB.
+  s = s:gsub("\239\191([\185-\187])", function(b)
+    return codepoint(0xFFC0 + (b:byte() - 0x80))
+  end)
   -- U+2000..U+207F: 0xE2 0x80..0x81 xx.
   s = s:gsub("\226([\128\129])([\128-\191])", function(b2, b3)
     local cp = 0x2000 + (b2:byte() - 0x80) * 64 + (b3:byte() - 0x80)
@@ -85,7 +107,7 @@ local function multibyte(s)
 end
 
 -- Bytes that start something controls() changes.
-local SUSPECT = "[%z\1-\8\10-\31\127\194\216\225\226\239\243]"
+local SUSPECT = "[%z\1-\8\10-\31\127\194\205\216\225\226\227\239\243]"
 
 --- Control and invisible characters as symbols; `flat` also shows a CRLF
 --- or LF as ⏎ and a tab as ␉. Markers already in `s` are left as they are.
@@ -111,7 +133,8 @@ local function markers(s)
   if not s:find("[<\226]") then
     return s
   end
-  s = s:gsub("<(U%+%x+>)", codepoint(0x3C) .. "%1")
+  -- Either case: "<u+202e>" must not pass for an escape either.
+  s = s:gsub("<([Uu]%+%x+>)", codepoint(0x3C) .. "%1")
   s = s:gsub("\226\143\142", codepoint(0x23CE))
   s = s:gsub("\226\144([\128-\161])", function(b)
     return codepoint(0x2400 + b:byte() - 0x80)

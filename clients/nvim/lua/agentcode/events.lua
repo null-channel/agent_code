@@ -22,8 +22,11 @@ function M.fire(name, data)
     data = data,
   })
   if not ok then
-    vim.notify(
-      "agentcode: a User AgentCode" .. name .. " autocommand failed: " .. tostring(err),
+    -- Through the plugin's notify: the error is the user's own (often a
+    -- traceback over several lines), shown on one line without the
+    -- press-enter prompt, all of it in :messages.
+    require("agentcode.text").notify(
+      "a User AgentCode" .. name .. " autocommand failed: " .. tostring(err),
       vim.log.levels.ERROR
     )
   end

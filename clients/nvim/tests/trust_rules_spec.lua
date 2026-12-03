@@ -94,7 +94,11 @@ t.test("trust preview: permission rules, allow first, hostile text inert", funct
   end
   local allow_at =
     index_of(lines, "## !! Allow rules (2): these let an agent act without asking you")
-  local other_at = index_of(lines, "## Ask and deny rules (3): these ask you first or refuse")
+  local other_at = index_of(lines, "## Ask and deny rules (2): these ask you first or refuse")
+  local unknown_at = index_of(
+    lines,
+    "## !! Rules with an effect this editor does not know (1): they may let an agent act without asking"
+  )
   t.ok(allow_at ~= nil, "the allow heading says what allow rules do")
   t.ok(other_at ~= nil and other_at > allow_at, "ask and deny rules follow")
   t.ok(allow_at < index_of(lines, "## Files"), "rules come before the files")
@@ -109,8 +113,12 @@ t.test("trust preview: permission rules, allow first, hostile text inert", funct
   local fly = index_of(lines, "   allow  fly␛]0;PWNED␇⏎")
   t.ok(fly ~= nil and fly > allow_at and fly < other_at, "an unknown action shown exactly")
   t.contains(lines[fly], "`https://docs.rs/*`")
-  -- Ask, deny and an unknown effect (never taken for an allow) follow.
-  for _, l in ipairs({ "   deny  edit  `secrets/**`", "   ask  read  `**`", "   maybe  fetch  `*`" }) do
+  -- An unknown effect is never taken for an allow, nor for ask or deny:
+  -- it comes after the allow rules, marked, before ask and deny.
+  t.ok(unknown_at ~= nil and unknown_at > fly and unknown_at < other_at, "unknown effects apart")
+  local maybe = index_of(lines, "   maybe  fetch  `*`")
+  t.ok(maybe ~= nil and maybe > unknown_at and maybe < other_at, "the unknown effect")
+  for _, l in ipairs({ "   deny  edit  `secrets/**`", "   ask  read  `**`" }) do
     local at = index_of(lines, l)
     t.ok(at ~= nil and at > other_at, l)
   end
@@ -120,6 +128,7 @@ t.test("trust preview: permission rules, allow first, hostile text inert", funct
     marked[n] = true
   end
   t.ok(marked[allow_at] and marked[push] and marked[fly], "allow rules are marked")
+  t.ok(marked[unknown_at] and marked[maybe], "rules with an unknown effect are marked")
   t.ok(not marked[other_at], "ask and deny are not")
   t.contains(table.concat(lines, "\n"), "Permission rules: 5, of which 2 allow an agent")
   t.contains(table.concat(lines, "\n"), "   set in: .agentcode/config.toml, file␛]0;PWNED␇⏎")

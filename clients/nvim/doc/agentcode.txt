@@ -583,7 +583,9 @@ labels, question text, model names. The plugin shows it and never runs it:
   Neovim shows inertly (^[ for ESC), with 'modeline' off.
 - Invisible characters show too: zero-width spaces and joiners, the soft
   hyphen, invisible operators, deprecated format characters, the Mongolian
-  vowel separator and tag characters (<U+200D>, <U+00AD>, <U+E0041>).
+  vowel separator, tag characters, the combining grapheme joiner, blank
+  Hangul and Khmer fillers and interlinear annotation characters
+  (<U+200D>, <U+00AD>, <U+E0041>, <U+3164>).
 - Text that already holds one of these symbols cannot pass for an escaped
   character: a literal ⏎, ␛ or ␉ shows as its code point (<U+23CE>), and a
   literal `<U+202E>` shows as `<U+003C>U+202E>`. Every symbol and every
@@ -629,7 +631,9 @@ highlighted, under a heading that says they let an agent act without asking
 you: once the project is trusted, agents in it whose driver applies
 permission rules do these without asking. Each rule is one line: its effect,
 its action, then the resource it matches in backquotes, exactly as written
-(made visible like all text from the files). Ask and deny rules follow.
+(made visible like all text from the files). A rule whose effect
+this plugin does not know (from a newer server) is shown next, highlighted,
+never counted as ask or deny. Ask and deny rules follow.
 
 The window has line numbers, and a row that only continues a wrapped line
 starts with `↪`, so a long or padded value cannot pass for a line of its
