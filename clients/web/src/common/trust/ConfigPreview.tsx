@@ -2,7 +2,8 @@
 // (some are settings that change what runs without being shown as a command line), then
 // the files, each agent with its driver and the command line it would run, and each MCP
 // server with its command or URL, with what each replaces. The permission rules come right
-// after the problems, allow rules first (Rules.tsx).
+// after the problems, allow rules first (Rules.tsx); each agent's own rules and a warning
+// for a default permission mode that does not ask are under the agent (AgentRules.tsx).
 //
 // Everything here comes from files in the repository, so every value is drawn exactly:
 // in character order, hidden characters, line breaks and tabs marked (`Revealed exact
@@ -18,9 +19,10 @@ import type {
 import type { ReactNode } from "react";
 import { Icon } from "../icons/icons";
 import { Revealed } from "../text/Revealed";
+import { AgentModeWarning, AgentRules } from "./AgentRules";
 import { Exact } from "./Exact";
 import { PermissionRules } from "./Rules";
-import { replacesLabel } from "./trust";
+import { modeAsking, replacesLabel } from "./trust";
 
 export { Exact };
 
@@ -135,7 +137,13 @@ function Problems({
   );
 }
 
-function AgentEntry({ agent }: { readonly agent: ProjectConfigAgent }) {
+function AgentEntry({
+  agent,
+  loaded,
+}: {
+  readonly agent: ProjectConfigAgent;
+  readonly loaded: boolean;
+}) {
   return (
     <li
       className="flex flex-col gap-1.5 rounded-md border border-line p-2"
@@ -152,7 +160,13 @@ function AgentEntry({ agent }: { readonly agent: ProjectConfigAgent }) {
         ) : (
           <span className="rounded bg-raised px-1.5 text-xs text-muted">New agent</span>
         )}
+        {modeAsking(agent.permission_mode) === "none" ? (
+          <span className="rounded bg-warn/15 px-1.5 text-xs font-medium text-warn">
+            Will not ask
+          </span>
+        ) : null}
       </div>
+      <AgentModeWarning agent={agent} />
       <dl className="flex flex-col gap-1">
         {agent.name !== undefined ? (
           <Row label="Name">
@@ -194,11 +208,6 @@ function AgentEntry({ agent }: { readonly agent: ProjectConfigAgent }) {
             <Exact text={agent.permission_mode} />
           </Row>
         ) : null}
-        {agent.permission_rules ? (
-          <Row label="Permission rules">
-            <span className="text-xs">yes: it allows, asks for or denies actions by rule</span>
-          </Row>
-        ) : null}
         {(agent.mcp ?? []).length > 0 ? (
           <Row label="MCP servers">
             <Names names={agent.mcp ?? []} label="Agent MCP servers" />
@@ -215,6 +224,7 @@ function AgentEntry({ agent }: { readonly agent: ProjectConfigAgent }) {
           <Exact text={agent.file} />
         </Row>
       </dl>
+      <AgentRules agent={agent} loaded={loaded} />
     </li>
   );
 }
@@ -330,7 +340,7 @@ export function ConfigPreview({
       <Section title="Agents" count={agents.length} empty="No agents.">
         <ul className="flex flex-col gap-2">
           {agents.map((a) => (
-            <AgentEntry key={`${a.file}\u0000${a.id}`} agent={a} />
+            <AgentEntry key={`${a.file}\u0000${a.id}`} agent={a} loaded={loaded} />
           ))}
         </ul>
       </Section>

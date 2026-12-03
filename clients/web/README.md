@@ -195,7 +195,13 @@ Import from `src/common/index.ts`:
   stopped being trusted while the page was open; `TrustBanner`, `TrustMarker`,
   `OriginBadge`, `TrustRefusal` (in place of an `invalid_state` error while the project
   needs trust, `isTrustRefusal`), `RevokeTrustButton`, `ConfigPreview` (a
-  `project/config` answer, every value drawn exactly) and `useProjectAgents(projectId)`
+  `project/config` answer, every value drawn exactly; the project's permission rules and,
+  under each agent, the agent's own rules, allow rules first, then ask and deny, then
+  effects this app does not know in a marked group of their own, with a warning for an
+  agent that defaults to full access or auto and, from an older server that sends only
+  the `permission_rules` flag, a notice naming the agent's file; `PreviewSummary` counts
+  the project's and the agents' allow rules together and the agents that will not ask)
+  and `useProjectAgents(projectId)`
   (`agent/list` as the project sees it). The dialog never opens by itself; its confirm
   fetches the preview again and refuses if it changed, then calls `project/trust` with an
   idempotency key.

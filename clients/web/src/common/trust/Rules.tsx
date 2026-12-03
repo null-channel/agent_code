@@ -1,14 +1,27 @@
-// A project's permission rules (`[permissions] rules` in its configuration file), as the
-// trust dialog and the project page show them: allow rules first, under a heading that says
-// plainly an agent acts on them without asking, then ask and deny rules. Each rule's action
-// and resource are drawn exactly (hidden characters marked, in character order). Also the
-// one-line count at the top of the trust dialog.
+// Permission rules as the trust dialog and the project page show them: a project's own
+// (`[permissions] rules` in its configuration file) and, under each agent, the agent's own
+// (AgentRules.tsx). Allow rules come first, under a heading that says plainly an agent acts
+// on them without asking, then ask and deny rules, then rules with an effect this app does
+// not know, which are never shown as harmless. Each rule carries its number in its list
+// (the last rule that matches decides, so a later allow undoes an earlier deny), and its
+// action and resource are drawn exactly (hidden characters marked, in character order).
+// Nothing is folded away: the dialog or the page scrolls. Also the line of counts at the
+// top of the trust dialog.
 
-import type { ProjectConfigResult, ProjectConfigRule } from "@agentcode/protocol";
+import type { ProjectConfigResult } from "@agentcode/protocol";
+import type { ReactNode } from "react";
 import { cx } from "../components/cx";
 import { Icon } from "../icons/icons";
 import { Exact } from "./Exact";
-import { plural, previewCounts, rulesByEffect } from "./trust";
+import {
+  hasUnlistedRules,
+  type NumberedRule,
+  plural,
+  previewCounts,
+  type RuleGroups,
+  rulesByEffect,
+  wordFor,
+} from "./trust";
 
 const ACTION_WORDS: Readonly<Record<string, string>> = {
   read: "reading files",
@@ -25,22 +38,33 @@ const EFFECT_WORDS: Readonly<Record<string, string>> = {
   deny: "deny",
 };
 
-function RuleEntry({ rule }: { readonly rule: ProjectConfigRule }) {
-  const words = ACTION_WORDS[rule.action];
-  const effect = EFFECT_WORDS[rule.effect];
+function RuleEntry({ numbered }: { readonly numbered: NumberedRule }) {
+  const { n, rule } = numbered;
+  const words = wordFor(ACTION_WORDS, rule.action);
+  const effect = wordFor(EFFECT_WORDS, rule.effect);
   return (
     <li
       className="flex flex-col gap-0.5 rounded-md border border-line bg-surface p-2"
       data-rule-effect={rule.effect}
+      data-rule-number={n}
     >
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className="font-mono text-xs text-muted" title={`Rule ${n} in its list`}>
+          #{n}
+        </span>
         <span
           className={cx(
             "rounded px-1.5 text-xs font-medium",
-            rule.effect === "allow" ? "bg-warn/15 text-warn" : "bg-raised text-muted",
+            effect === undefined || rule.effect === "allow"
+              ? "bg-warn/15 text-warn"
+              : "bg-raised text-muted",
           )}
         >
-          {effect ?? <Exact text={rule.effect} />}
+          {effect ?? (
+            <>
+              unknown effect: <Exact text={rule.effect} />
+            </>
+          )}
         </span>
         <Exact text={rule.action} className="font-semibold" />
         {words !== undefined ? <span className="text-xs text-muted">({words})</span> : null}
@@ -59,7 +83,155 @@ function RuleEntry({ rule }: { readonly rule: ProjectConfigRule }) {
   );
 }
 
-/** The permission rules of a preview. Renders a quiet line when there are none. */
+function RuleList({ rules }: { readonly rules: readonly NumberedRule[] }) {
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {rules.map((r) => (
+        <RuleEntry key={r.n} numbered={r} />
+      ))}
+    </ul>
+  );
+}
+
+function Heading({ level, children }: { readonly level: 3 | 4; readonly children: ReactNode }) {
+  const H = level === 3 ? "h3" : "h4";
+  return <H className="flex items-start gap-1.5 text-sm font-semibold">{children}</H>;
+}
+
+/**
+ * One list of rules, grouped: allow rules in a marked box, then ask and deny rules, then
+ * rules with an effect this app does not know in a marked box of their own.
+ */
+export function RuleGroupsView({
+  groups,
+  level,
+  allowHeading,
+  allowText,
+  labels,
+  testIds,
+}: {
+  readonly groups: RuleGroups;
+  readonly level: 3 | 4;
+  /** After "N allow rules: ". */
+  readonly allowHeading: string;
+  readonly allowText: string;
+  /** Accessible names of the three groups. */
+  readonly labels: { allow: string; askDeny: string; unknown: string };
+  readonly testIds: { allow: string; askDeny: string; unknown: string };
+}) {
+  const { allow, askDeny, unknown } = groups;
+  return (
+    <>
+      {allow.length > 0 ? (
+        <section
+          aria-label={labels.allow}
+          className="flex flex-col gap-2 rounded-md border-2 border-warn bg-warn/10 p-3"
+          data-testid={testIds.allow}
+        >
+          <Heading level={level}>
+            <Icon name="alert" size={16} className="mt-0.5 shrink-0 text-warn" />
+            <span className="text-warn">
+              {plural(allow.length, "allow rule")}: {allowHeading}
+            </span>
+          </Heading>
+          <p className="text-xs">{allowText}</p>
+          <RuleList rules={allow} />
+        </section>
+      ) : null}
+      {askDeny.length > 0 ? (
+        <section
+          aria-label={labels.askDeny}
+          className="flex flex-col gap-2"
+          data-testid={testIds.askDeny}
+        >
+          <Heading level={level}>
+            <span>
+              Ask and deny rules <span className="font-normal text-muted">({askDeny.length})</span>
+            </span>
+          </Heading>
+          <p className="text-xs text-muted">
+            An action these match is asked about or refused, as each rule says, unless a later rule
+            in the same list matches it too.
+          </p>
+          <RuleList rules={askDeny} />
+        </section>
+      ) : null}
+      {unknown.length > 0 ? (
+        <section
+          aria-label={labels.unknown}
+          className="flex flex-col gap-2 rounded-md border-2 border-warn bg-warn/10 p-3"
+          data-testid={testIds.unknown}
+        >
+          <Heading level={level}>
+            <Icon name="alert" size={16} className="mt-0.5 shrink-0 text-warn" />
+            <span className="text-warn">
+              {plural(unknown.length, "rule")} with an effect this app does not know
+            </span>
+          </Heading>
+          <p className="text-xs">
+            This app cannot say what these decide. Do not take them as harmless: they may let an
+            agent act without asking you.
+          </p>
+          <RuleList rules={unknown} />
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/** Where the agents' own rules are, and the agents whose rules an older server cannot list. */
+function AgentRulesNotice({ preview }: { readonly preview: ProjectConfigResult }) {
+  const c = previewCounts(preview);
+  const listed = (preview.agents ?? []).filter((a) => (a.rules ?? []).length > 0).length;
+  const unlisted = (preview.agents ?? []).filter(hasUnlistedRules);
+  return (
+    <>
+      {listed > 0 ? (
+        <p
+          className={cx(
+            "flex items-start gap-1.5 rounded-md border p-2 text-xs",
+            c.agentAllowRules > 0 ? "border-warn bg-warn/10" : "border-line",
+          )}
+          data-testid="trust-agent-rules"
+        >
+          <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-warn" />
+          <span>
+            {listed === 1 ? "1 agent carries" : `${listed} agents carry`} permission rules of{" "}
+            {listed === 1 ? "its" : "their"} own, with {plural(c.agentAllowRules, "allow rule")}{" "}
+            that {c.agentAllowRules === 1 ? "lets" : "let"} an agent act without asking you. They
+            are listed under each agent below.
+          </span>
+        </p>
+      ) : null}
+      {unlisted.length > 0 ? (
+        <div
+          className="flex flex-col gap-1 rounded-md border border-warn bg-warn/10 p-2 text-xs"
+          data-testid="trust-agent-rules-unlisted"
+        >
+          <p className="flex items-start gap-1.5">
+            <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-warn" />
+            <span>
+              {unlisted.length === 1 ? "1 agent carries" : `${unlisted.length} agents carry`}{" "}
+              permission rules of {unlisted.length === 1 ? "its" : "their"} own that this server
+              does not list. They may allow actions without asking you too. Read them in{" "}
+              {unlisted.length === 1 ? "its file" : "their files"}:
+            </span>
+          </p>
+          <ul className="flex flex-col gap-0.5 pl-5">
+            {unlisted.map((a, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: files may repeat.
+              <li key={i}>
+                <Exact text={a.file} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** The project's own permission rules, and where its agents' rules are. */
 export function PermissionRules({
   preview,
   loaded = false,
@@ -68,84 +240,53 @@ export function PermissionRules({
   /** Shown as rules a trusted project applies now, not as what trusting would apply. */
   readonly loaded?: boolean;
 }) {
-  const { allow, other } = rulesByEffect(preview);
-  const withRules = previewCounts(preview).agentsWithRules;
-  const agentRules =
-    withRules > 0 ? (
-      <p
-        className="flex items-start gap-1.5 rounded-md border border-warn bg-warn/10 p-2 text-xs"
-        data-testid="trust-agent-rules"
-      >
-        <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-warn" />
-        <span>
-          {withRules === 1 ? "1 agent carries" : `${withRules} agents carry`} permission rules of
-          its own, in its definition (marked under Agents below). They are not listed here and may
-          allow actions without asking you too.
-        </span>
-      </p>
-    ) : null;
-  if (allow.length === 0 && other.length === 0) {
+  const groups = rulesByEffect(preview);
+  const none = groups.allow.length + groups.askDeny.length + groups.unknown.length === 0;
+  const anyAgentRules = (preview.agents ?? []).some(
+    (a) => a.permission_rules === true || (a.rules ?? []).length > 0,
+  );
+  if (none) {
     return (
       <section aria-label="Permission rules" className="flex flex-col gap-1">
         <h3 className="text-sm font-semibold">
           Permission rules <span className="font-normal text-muted">(0)</span>
         </h3>
         <p className="text-xs text-muted">
-          {withRules > 0
+          {anyAgentRules
             ? "The configuration file sets no permission rules."
             : "No permission rules."}
         </p>
-        {agentRules}
+        <AgentRulesNotice preview={preview} />
       </section>
     );
   }
   return (
     <>
-      {agentRules}
-      {allow.length > 0 ? (
-        <section
-          aria-label="Allow rules"
-          className="flex flex-col gap-2 rounded-md border-2 border-warn bg-warn/10 p-3"
-          data-testid="trust-allow-rules"
-        >
-          <h3 className="flex items-start gap-1.5 text-sm font-semibold text-warn">
-            <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
-            <span>
-              {plural(allow.length, "allow rule")}:{" "}
-              {loaded
-                ? "agents do these without asking you"
-                : "these let an agent act without asking you"}
-            </span>
-          </h3>
-          <p className="text-xs">
-            {loaded ? "In" : "Once the project is trusted, in"} every session in this project on an
-            agent whose driver enforces permission rules, an action these match goes ahead without a
-            question to you.
-          </p>
-          <ul className="flex flex-col gap-1.5">
-            {allow.map((r, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: rules may repeat; their place is their identity.
-              <RuleEntry key={i} rule={r} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {other.length > 0 ? (
-        <section aria-label="Ask and deny rules" className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold">
-            Ask and deny rules <span className="font-normal text-muted">({other.length})</span>
-          </h3>
-          <p className="text-xs text-muted">
-            An action these match is asked about or refused, as each rule says.
-          </p>
-          <ul className="flex flex-col gap-1.5">
-            {other.map((r, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: as above.
-              <RuleEntry key={i} rule={r} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <AgentRulesNotice preview={preview} />
+      <p className="text-xs text-muted">
+        The project's own permission rules, numbered in file order: the last rule that matches
+        decides.
+      </p>
+      <RuleGroupsView
+        groups={groups}
+        level={3}
+        allowHeading={
+          loaded
+            ? "agents do these without asking you"
+            : "these let an agent act without asking you"
+        }
+        allowText={`${loaded ? "In" : "Once the project is trusted, in"} every session in this project on an agent whose driver enforces permission rules, an action these match goes ahead without a question to you.`}
+        labels={{
+          allow: "Allow rules",
+          askDeny: "Ask and deny rules",
+          unknown: "Rules with an unknown effect",
+        }}
+        testIds={{
+          allow: "trust-allow-rules",
+          askDeny: "trust-other-rules",
+          unknown: "trust-unknown-rules",
+        }}
+      />
     </>
   );
 }
@@ -157,12 +298,39 @@ export function PreviewSummary({ preview }: { readonly preview: ProjectConfigRes
     { key: "agents", text: plural(c.agents, "agent"), warn: false },
     { key: "commands", text: plural(c.commands, "command"), warn: c.commands > 0 },
     { key: "mcp", text: plural(c.mcpServers, "MCP server"), warn: false },
-    { key: "allow", text: plural(c.allowRules, "allow rule"), warn: c.allowRules > 0 },
-    ...(c.agentsWithRules > 0
+    {
+      key: "allow",
+      text: `${plural(c.allowRules, "allow rule")} that ${c.allowRules === 1 ? "acts" : "act"} without asking (${c.projectAllowRules} in the project's own rules, ${c.agentAllowRules} in its agents' own rules)`,
+      warn: c.allowRules > 0,
+    },
+    {
+      key: "not-asking",
+      text: `${plural(c.agentsNotAsking, "agent")} ${c.agentsNotAsking === 1 ? "defaults" : "default"} to full access or auto and will not ask`,
+      warn: c.agentsNotAsking > 0,
+    },
+    ...(c.agentsUnknownMode > 0
+      ? [
+          {
+            key: "unknown-mode",
+            text: `${plural(c.agentsUnknownMode, "agent")} with a permission mode this app does not know`,
+            warn: true,
+          },
+        ]
+      : []),
+    ...(c.unknownEffectRules > 0
+      ? [
+          {
+            key: "unknown-effect",
+            text: `${plural(c.unknownEffectRules, "rule")} with an effect this app does not know`,
+            warn: true,
+          },
+        ]
+      : []),
+    ...(c.agentsWithUnlistedRules > 0
       ? [
           {
             key: "agent-rules",
-            text: `${plural(c.agentsWithRules, "agent")} with rules of ${c.agentsWithRules === 1 ? "its" : "their"} own`,
+            text: `${plural(c.agentsWithUnlistedRules, "agent")} with rules of ${c.agentsWithUnlistedRules === 1 ? "its" : "their"} own that cannot be listed`,
             warn: true,
           },
         ]
