@@ -59,11 +59,18 @@ pub fn parse_endpoint(s: &str) -> Result<Option<Url>> {
     if s.is_empty() {
         return Ok(None);
     }
+    let parsed = Url::parse(s);
+    // The error names the endpoint without credentials, query or fragment,
+    // which may hold secrets; an unparsable value is not echoed at all.
+    let shown = match &parsed {
+        Ok(u) => redacted(u),
+        Err(_) => "(unparsable)".to_owned(),
+    };
     let invalid = |reason: &str| Error::InvalidEndpoint {
-        endpoint: s.to_owned(),
+        endpoint: shown.clone(),
         reason: reason.to_owned(),
     };
-    let url = Url::parse(s).map_err(|e| invalid(&e.to_string()))?;
+    let url = parsed.map_err(|e| invalid(&e.to_string()))?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(invalid("credentials in the URL are not allowed"));
     }
@@ -78,6 +85,16 @@ pub fn parse_endpoint(s: &str) -> Result<Option<Url>> {
         "http" if loopback => Ok(Some(url)),
         "http" => Err(invalid("plain http is allowed only to a loopback address")),
         _ => Err(invalid("scheme must be https")),
+    }
+}
+
+/// `scheme://host[:port]/path` of `url`, without user, password, query or
+/// fragment.
+fn redacted(url: &Url) -> String {
+    let host = url.host_str().unwrap_or("");
+    match url.port() {
+        Some(p) => format!("{}://{host}:{p}{}", url.scheme(), url.path()),
+        None => format!("{}://{host}{}", url.scheme(), url.path()),
     }
 }
 
@@ -188,5 +205,22 @@ mod tests {
         assert!(parse_endpoint("ftp://t.example/").is_err());
         let c = TelemetryConfig::with_endpoint_setting(Some("")).unwrap();
         assert_eq!(c.endpoint, None);
+    }
+
+    #[test]
+    fn endpoint_errors_never_echo_secrets() {
+        for bad in [
+            "https://user:hunter2@t.example/r?token=hunter2",
+            "http://t.example/r?token=hunter2#hunter2",
+            "ftp://t.example/?k=hunter2",
+            "not a url hunter2",
+        ] {
+            let e = parse_endpoint(bad).unwrap_err().to_string();
+            assert!(!e.contains("hunter2"), "{e}");
+        }
+        let e = parse_endpoint("http://t.example:8080/r?k=v")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("http://t.example:8080/r"), "{e}");
     }
 }

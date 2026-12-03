@@ -474,3 +474,30 @@ impl Arch {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each counter's stored name is its path in the report JSON, so
+    /// `from_counters` puts every count where its name says.
+    #[test]
+    fn every_counter_lands_at_its_name() {
+        let counters: BTreeMap<String, u64> = Counter::all()
+            .zip(1u64..)
+            .map(|(c, n)| (c.name(), n))
+            .collect();
+        let day = Date::from_calendar_date(2026, time::Month::November, 29).unwrap();
+        let v = Report::from_counters(InstallId::random(), day, &counters)
+            .to_value()
+            .unwrap();
+        for (c, n) in Counter::all().zip(1u64..) {
+            assert_eq!(v[c.group()][c.key()], n, "{}", c.name());
+        }
+        let stray = BTreeMap::from([("sessions_started.my-agent".to_owned(), 7)]);
+        let v = Report::from_counters(InstallId::random(), day, &stray)
+            .to_value()
+            .unwrap();
+        assert!(!v.to_string().contains("my-agent"));
+    }
+}

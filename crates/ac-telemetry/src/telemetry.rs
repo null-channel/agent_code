@@ -1,6 +1,7 @@
 //! The telemetry handle: counting, the daily send, and the functions behind
 //! `telemetry/status`, `set`, `preview`, `log` and `reset_id`.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -80,6 +81,9 @@ struct Inner {
     enabled: AtomicBool,
     /// Serialises sends and switches; holds the time of the last failure.
     send: Mutex<Option<OffsetDateTime>>,
+    /// Serialises creating and replacing the install id, so concurrent
+    /// first uses cannot store two different ids.
+    id: Mutex<()>,
 }
 
 impl fmt::Debug for Telemetry {
@@ -98,6 +102,11 @@ fn day_of(t: OffsetDateTime) -> Date {
 
 fn yesterday_of(today: Date) -> Date {
     today.previous_day().unwrap_or(today)
+}
+
+/// Whether a day's stored counters hold any count a report would carry.
+fn has_counts(counters: &BTreeMap<String, u64>) -> bool {
+    Counter::all().any(|c| counters.get(&c.name()).is_some_and(|n| *n > 0))
 }
 
 impl Telemetry {
@@ -133,6 +142,7 @@ impl Telemetry {
                 transport,
                 enabled: AtomicBool::new(effective),
                 send: Mutex::new(None),
+                id: Mutex::new(()),
             }),
         };
         if effective {
@@ -204,6 +214,7 @@ impl Telemetry {
 
     /// The install id, created on first use.
     pub async fn install_id(&self) -> Result<InstallId> {
+        let _id = self.inner.id.lock().await;
         let stored = self.inner.store.setting(TELEMETRY_INSTALL_ID).await?;
         if let Some(id) = stored.as_deref().and_then(InstallId::parse) {
             return Ok(id);
@@ -230,14 +241,16 @@ impl Telemetry {
     }
 
     /// The day the next report will cover: the previous day if it has not
-    /// been reported yet, otherwise today.
+    /// been reported yet and has counts (as [`tick`](Self::tick) decides),
+    /// otherwise today.
     async fn next_report_day(&self) -> Result<Date> {
         let today = self.today();
         let yesterday = yesterday_of(today);
-        Ok(match self.last_reported_day().await? {
-            Some(last) if last >= yesterday => today,
-            _ => yesterday,
-        })
+        let due = match self.last_reported_day().await? {
+            Some(last) if last >= yesterday => false,
+            _ => has_counts(&self.inner.store.counters(yesterday).await?),
+        };
+        Ok(if due { yesterday } else { today })
     }
 
     async fn report_for(&self, day: Date) -> Result<Report> {
@@ -308,8 +321,9 @@ impl Telemetry {
         }
         if enabled && !was_on {
             self.install_id().await?;
-            // The first report covers the first full day after this one
-            // started, never a day before it.
+            // The first report covers the day it was switched on (counted
+            // from the switch, since counters were just cleared), never a
+            // day before it.
             let yesterday = yesterday_of(self.today());
             let last = self.last_reported_day().await?;
             if last.is_none_or(|l| l < yesterday) {
@@ -324,10 +338,12 @@ impl Telemetry {
 
     /// `telemetry/reset_id`: replaces the install id with a new random one.
     pub async fn reset_id(&self) -> Result<TelemetryStatusResult> {
+        let id = self.inner.id.lock().await;
         self.inner
             .store
             .set_setting(TELEMETRY_INSTALL_ID, InstallId::random().to_string())
             .await?;
+        drop(id);
         self.status().await
     }
 
@@ -378,9 +394,7 @@ impl Telemetry {
             return Ok(SendOutcome::Backoff);
         }
 
-        let counters = store.counters(yesterday).await?;
-        let counted = Counter::all().any(|c| counters.get(&c.name()).is_some_and(|n| *n > 0));
-        if !counted {
+        if !has_counts(&store.counters(yesterday).await?) {
             self.mark_reported(yesterday).await?;
             return Ok(SendOutcome::NothingToReport { day: yesterday });
         }
@@ -388,13 +402,18 @@ impl Telemetry {
         let report = self.report_for(yesterday).await?;
         let value = report.to_value()?;
         let body = serde_json::to_vec(&value)?;
+        // Mark the day reported before sending, so that neither a store
+        // error after a successful send nor the task being cancelled
+        // mid-send can make the same day go out twice. A failed send undoes
+        // the mark.
+        let previous = self.inner.store.setting(LAST_REPORTED_DAY).await?;
+        self.mark_reported(yesterday).await?;
         match self.inner.transport.send(&endpoint, body).await {
             Ok(()) => {
                 *failure = None;
                 store
                     .append_telemetry_report(Timestamp::from(now), value)
                     .await?;
-                self.mark_reported(yesterday).await?;
                 store.delete_counters_before(today).await?;
                 Ok(SendOutcome::Sent {
                     day: yesterday,
@@ -403,6 +422,12 @@ impl Telemetry {
             }
             Err(error) => {
                 *failure = Some(now);
+                match previous {
+                    Some(p) => store.set_setting(LAST_REPORTED_DAY, p).await?,
+                    None => {
+                        store.clear_setting(LAST_REPORTED_DAY).await?;
+                    }
+                }
                 Ok(SendOutcome::Failed {
                     day: yesterday,
                     error,

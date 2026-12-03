@@ -41,11 +41,30 @@ async fn paused_telemetry(
 
 /// Lets virtual time pass in small steps, so the background loop's store
 /// calls never see the clock jump by more than a minute at once.
+///
+/// The store works on its own thread, and while the loop waits for it the
+/// paused runtime is idle and moves the clock on to this task's next
+/// minute. So the loop's hourly ticks drift late by an amount that depends
+/// on real thread timing. Assertions on the background loop therefore wait
+/// for events ([`pass_until`]) instead of expecting them by a fixed time;
+/// drift only ever delays ticks, so upper bounds on sends stay exact.
 async fn pass(d: Duration) {
     let steps = d.as_secs() / 60;
     for _ in 0..steps {
         tokio::time::sleep(MINUTE).await;
     }
+}
+
+/// Passes virtual time minute by minute until `done` holds, failing after
+/// `limit`.
+async fn pass_until(limit: Duration, what: &str, done: impl Fn() -> bool) {
+    for _ in 0..limit.as_secs() / 60 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(MINUTE).await;
+    }
+    assert!(done(), "not within {limit:?}: {what}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -82,13 +101,16 @@ async fn background_loop_sends_once_per_day() {
         .await;
     let task = tokio::spawn(t.clone().run());
 
-    pass(3 * HOUR).await; // past midnight
+    // After midnight (and before the end of the 30th, so the next count
+    // lands on the 30th) the 29th goes out.
+    pass_until(20 * HOUR, "first report", || !transport.sent().is_empty()).await;
     assert_eq!(transport.sent().len(), 1);
     assert_eq!(transport.sent()[0]["day"], "2026-11-29");
 
     // Counts on the 30th go out once on the 1st; nothing for the empty 1st.
     t.increment(Counter::turn_completed(&DriverKind::from("claude")))
         .await;
+    pass_until(72 * HOUR, "second report", || transport.sent().len() >= 2).await;
     pass(48 * HOUR).await;
     task.abort();
 
@@ -107,12 +129,11 @@ async fn background_loop_never_retries_in_a_tight_loop() {
         .await;
     let task = tokio::spawn(t.clone().run());
     pass(10 * HOUR).await;
-    task.abort();
-    // Hourly checks, each at most one attempt.
+    // Hourly checks, each at most one attempt (drift only lowers this).
     let attempts = transport.attempts();
-    assert!(
-        (5..=11).contains(&attempts),
-        "{attempts} attempts in 10 hours"
-    );
+    assert!(attempts <= 11, "{attempts} attempts in 10 hours");
+    // It does keep trying, later.
+    pass_until(72 * HOUR, "retries", || transport.attempts() >= 3).await;
+    task.abort();
     assert!(transport.sent().is_empty());
 }
