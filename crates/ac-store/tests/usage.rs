@@ -346,9 +346,93 @@ async fn usage_row_reloads_exactly(store: Store) {
     assert_eq!(rows, vec![row]);
 }
 
+/// Rows with unknown or absent billing do not make a total mixed: the
+/// session row and every summary take the one known value.
+async fn unknown_billing_does_not_mix_totals(store: Store) {
+    let (_, s) = setup(&store).await;
+    let t0 = turn(&s.id, 0);
+    let t1 = turn(&s.id, 1);
+    let t2 = turn(&s.id, 2);
+    let rows = [
+        usage_row(
+            &s,
+            Some(&t0.id),
+            DAY1,
+            usage(json!({"tokens": {"input": 1}, "billing": "unknown"})),
+        ),
+        usage_row(
+            &s,
+            Some(&t1.id),
+            DAY1 + 1,
+            usage(json!({"tokens": {"input": 2}, "billing": "subscription"})),
+        ),
+        usage_row(
+            &s,
+            Some(&t2.id),
+            DAY1 + 2,
+            usage(json!({"tokens": {"input": 3}})),
+        ),
+    ];
+    let mut b = SessionBatch::new(s.id.clone());
+    b.put_turn(t0).put_turn(t1).put_turn(t2.clone());
+    for r in rows {
+        b.insert_usage(r);
+    }
+    let s = store.commit(b).await.unwrap().session;
+    assert_eq!(s.usage.billing, Some(Billing::Subscription));
+    for by in [
+        UsageGroupBy::Session,
+        UsageGroupBy::Day,
+        UsageGroupBy::Model,
+    ] {
+        let (groups, total) = summary(&store, by.clone(), None).await;
+        assert_eq!(groups.len(), 1, "{by}");
+        assert_eq!(groups[0].usage.billing, Some(Billing::Subscription), "{by}");
+        assert_eq!(total.usage.billing, Some(Billing::Subscription), "{by}");
+    }
+
+    // A second known value makes it mixed.
+    let mut b = SessionBatch::new(s.id.clone());
+    b.insert_usage(usage_row(
+        &s,
+        Some(&t2.id),
+        DAY1 + 2,
+        usage(json!({"tokens": {"input": 3}, "billing": "metered"})),
+    ));
+    let s = store.commit(b).await.unwrap().session;
+    assert_eq!(s.usage.billing, Some(Billing::Mixed));
+    let (_, total) = summary(&store, UsageGroupBy::Session, None).await;
+    assert_eq!(total.usage.billing, Some(Billing::Mixed));
+}
+
+/// Only unknown billing totals to unknown; none at all stays absent.
+async fn billing_without_known_values(store: Store) {
+    let (_, s) = setup(&store).await;
+    let t0 = turn(&s.id, 0);
+    let mut b = SessionBatch::new(s.id.clone());
+    b.put_turn(t0.clone())
+        .insert_usage(usage_row(&s, Some(&t0.id), DAY1, usage(json!({}))));
+    let s = store.commit(b).await.unwrap().session;
+    assert_eq!(s.usage.billing, None);
+    let t1 = turn(&s.id, 1);
+    let mut b = SessionBatch::new(s.id.clone());
+    b.put_turn(t1.clone()).insert_usage(usage_row(
+        &s,
+        Some(&t1.id),
+        DAY1 + 1,
+        usage(json!({"billing": "unknown"})),
+    ));
+    let s = store.commit(b).await.unwrap().session;
+    assert_eq!(s.usage.billing, Some(Billing::NotKnown));
+    let (_, total) = summary(&store, UsageGroupBy::Session, None).await;
+    assert_eq!(total.usage.billing, Some(Billing::NotKnown));
+}
+
 both!(
     rollups_by_session_project_and_agent,
     rollups_by_model_and_day,
     turn_rows_are_paged_newest_first,
     usage_row_reloads_exactly,
+    unknown_billing_does_not_mix_totals,
+    billing_without_known_values,
 );

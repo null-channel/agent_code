@@ -188,11 +188,19 @@ CREATE TABLE telemetry_report (
 );
 "#;
 
-const MIGRATION_LIST: &[M<'static>] = &[M::up(V1).foreign_key_check()];
+/// Driver-local ids of turns and requests, so the server can fork at a turn,
+/// rewind and answer a resumable request after a restart. Absent (`NULL`)
+/// when the driver gave none.
+const V2: &str = r#"
+ALTER TABLE turn ADD COLUMN driver_turn_id TEXT;
+ALTER TABLE request ADD COLUMN driver_request_id TEXT;
+"#;
+
+const MIGRATION_LIST: &[M<'static>] = &[M::up(V1).foreign_key_check(), M::up(V2)];
 
 /// The schema version this build writes. Databases with a higher
 /// `user_version` are refused with [`Error::SchemaTooNew`].
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// Every table the store creates, for documentation and tests.
 pub const TABLES: &[&str] = &[
@@ -233,5 +241,39 @@ mod tests {
     fn migrations_are_valid_and_version_matches() {
         assert!(Migrations::from_slice(MIGRATION_LIST).validate().is_ok());
         assert_eq!(MIGRATION_LIST.len() as i64, SCHEMA_VERSION);
+    }
+
+    /// A version 1 database with turns and requests upgrades in place; the
+    /// existing rows have no driver ids.
+    #[test]
+    fn v1_database_upgrades_to_driver_id_columns() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        Migrations::from_slice(MIGRATION_LIST)
+            .to_version(&mut conn, 1)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO project VALUES ('prj_1', '/p', 'p', 1, 0);
+             INSERT INTO session (id, project_id, agent_id, status, workspace, config,
+                 capabilities, usage, created_ms, updated_ms)
+                 VALUES ('ses_1', 'prj_1', 'a', 'idle', '{}', '{}', '{}', '{}', 0, 0);
+             INSERT INTO turn VALUES ('trn_1', 'ses_1', 0, 'completed', 0, NULL, 2, '{}');
+             INSERT INTO request (id, session_id, turn_id, kind, status, created_ms, bytes, data)
+                 VALUES ('req_1', 'ses_1', 'trn_1', 'permission', 'open', 0, 2, '{}');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        let ids: (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT t.driver_turn_id, r.driver_request_id FROM turn t, request r",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(ids, (None, None));
     }
 }

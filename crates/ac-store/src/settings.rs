@@ -70,6 +70,21 @@ pub(crate) fn get_setting<T: DeserializeOwned>(
     v.map(|v| from_json("setting", key.name, &v)).transpose()
 }
 
+fn put_setting<T: Serialize>(c: &Connection, key: &SettingKey<T>, value: &T) -> Result<()> {
+    c.prepare_cached(
+        "INSERT INTO setting (key, value) VALUES (?1, ?2) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )?
+    .execute(params![key.name, to_json("setting", value)?])?;
+    Ok(())
+}
+
+fn insert_report(c: &Connection, sent_at: Timestamp, report: &Value) -> Result<()> {
+    c.prepare_cached("INSERT INTO telemetry_report (sent_ms, report) VALUES (?1, ?2)")?
+        .execute(params![ms(sent_at), to_json("telemetry report", report)?])?;
+    Ok(())
+}
+
 /// A calendar day as `YYYY-MM-DD`.
 fn day_str(d: Date) -> String {
     format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day())
@@ -90,15 +105,7 @@ impl Store {
     where
         T: Serialize + Send + 'static,
     {
-        self.write(move |c| {
-            c.execute(
-                "INSERT INTO setting (key, value) VALUES (?1, ?2) \
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![key.name, to_json("setting", &value)?],
-            )?;
-            Ok(())
-        })
-        .await
+        self.write(move |c| put_setting(c, &key, &value)).await
     }
 
     /// Removes a setting. Returns `false` when it was not set.
@@ -161,12 +168,24 @@ impl Store {
 
     /// Appends a sent report to the telemetry log. The report is opaque JSON.
     pub async fn append_telemetry_report(&self, sent_at: Timestamp, report: Value) -> Result<()> {
+        self.write(move |c| insert_report(c, sent_at, &report))
+            .await
+    }
+
+    /// Appends a sent report to the telemetry log and sets `day_key` (the
+    /// last reported day) to `day`, in one transaction: either both are
+    /// stored or neither is, so a report is never logged without its day
+    /// being marked, or the reverse.
+    pub async fn record_telemetry_report(
+        &self,
+        sent_at: Timestamp,
+        report: Value,
+        day_key: SettingKey<String>,
+        day: String,
+    ) -> Result<()> {
         self.write(move |c| {
-            c.execute(
-                "INSERT INTO telemetry_report (sent_ms, report) VALUES (?1, ?2)",
-                params![ms(sent_at), to_json("telemetry report", &report)?],
-            )?;
-            Ok(())
+            insert_report(c, sent_at, &report)?;
+            put_setting(c, &day_key, &day)
         })
         .await
     }
