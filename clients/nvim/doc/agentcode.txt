@@ -1,0 +1,508 @@
+*agentcode.txt*  Coding agents in Neovim, through the agentcode server
+
+                                                        *agentcode* *agentcode.nvim*
+
+agentcode.nvim is the Neovim client of agentcode: a server that runs coding
+agents (Codex, Claude, any ACP agent, a native loop) where your code lives.
+The server owns sessions, permissions, checkpoints and usage; the plugin
+shows a session in a buffer, sends prompts, answers the agent's requests and
+reviews what it changed. Several editors can attach to one session.
+
+Neovim 0.11 or newer. No required plugins. Telescope, fzf-lua or snacks.nvim
+are used for pickers when installed.
+
+==============================================================================
+CONTENTS                                                  *agentcode-contents*
+
+  1. Setup ............................................ |agentcode-setup|
+  2. Configuration .................................... |agentcode-config|
+  3. The panel ........................................ |agentcode-panel|
+  4. Commands ......................................... |agentcode-commands|
+  5. Keys ............................................. |agentcode-keys|
+  6. Prompting and context ............................ |agentcode-context|
+  7. Requests ......................................... |agentcode-requests|
+  8. Review: changed files, diff, revert .............. |agentcode-review|
+  9. Model, effort and mode ........................... |agentcode-switch|
+ 10. Sessions ......................................... |agentcode-sessions|
+ 11. Usage ............................................ |agentcode-usage|
+ 12. Statusline ....................................... |agentcode-statusline|
+ 13. Events ........................................... |agentcode-events|
+ 14. Lua interface .................................... |agentcode-lua|
+ 15. Health and telemetry ............................. |agentcode-health|
+
+==============================================================================
+1. SETUP                                                     *agentcode-setup*
+
+Build the binary first, in the agentcode repository: >sh
+    just build
+<This makes `target/release/agentcode` (put it on your PATH) and the Claude
+driver. The plugin runs `agentcode connect --stdio`, the bridge, which talks
+to the local server and starts one when none is running.
+
+With lazy.nvim, pointing at this directory of the repository: >lua
+    {
+      dir = "~/code/agentcode/clients/nvim",
+      cmd = "AgentCode",
+      opts = { default_agent = "codex" },
+    }
+<Or without a plugin manager: >lua
+    vim.opt.runtimepath:append("~/code/agentcode/clients/nvim")
+    require("agentcode").setup({})
+<
+                                                           *agentcode.setup()*
+setup({opts})
+    Configures the plugin; see |agentcode-config|. It can be called again to
+    change settings. Nothing starts until the first command, except the
+    reopen offer (|agentcode-startup|), which never starts a server.
+
+A first session: >vim
+    :cd ~/code/myproject
+    :AgentCode new          " a session in this project; the panel opens
+    " type a prompt in the lower window, then <CR> in Normal mode
+    " answer a permission with a / s / A / d in the session buffer
+    :copen                  " the files the turn changed
+    :AgentCode diff         " compare the current file with before the turn
+<
+==============================================================================
+2. CONFIGURATION                                            *agentcode-config*
+
+The defaults, each one changeable in |agentcode.setup()|: >lua
+    require("agentcode").setup({
+      -- The bridge. --server <name> is added when `server` is set.
+      bridge = { cmd = { "agentcode", "connect", "--stdio" } },
+      server = nil,          -- a name from ~/.config/agentcode/servers.toml
+      default_agent = nil,   -- asked for (or the only available one) when nil
+      panel = {
+        position = "right",  -- "right", "left", "top" or "bottom"
+        width = 0.4,         -- share of the columns, or columns when > 1
+        height = 0.4,        -- for top and bottom
+        prompt_height = 8,
+      },
+      request_timeout_ms = 30000,
+      flush_ms = 33,         -- how often streamed text is drawn
+      history_size = 100,    -- prompts kept for <C-p>
+      icons = { edit = "✎", execute = "$", ... },     -- per tool kind
+      status_icons = { completed = "✓", ... },        -- per item status
+      keys = { ... },        -- see |agentcode-keys|; false turns one off
+      statusline = { percent = "％" },                 -- |agentcode-statusline|
+      picker = "auto",       -- "builtin", "telescope", "fzf-lua", "snacks"
+      review = {
+        quickfix = true,     -- changed files to the quickfix list
+        open_quickfix = false,
+        reload = true,       -- reload buffers the agent changed
+      },
+      startup = { reopen = "ask" },  -- or false; |agentcode-startup|
+      complete = { files = true, commands = true, limit = 50, debounce_ms = 60 },
+      usage = { since = "30d" },     -- "7d", "30d", "all"
+    })
+<
+                                                            *agentcode-picker*
+`picker = "auto"` uses Telescope, fzf-lua or snacks.nvim when one of them is
+installed (checked each time a picker opens) and |vim.ui.select()| otherwise.
+Name one to use it only. Every list the plugin shows goes through it: sessions,
+agents, turns, model and mode choices, attachments.
+
+==============================================================================
+3. THE PANEL                                                 *agentcode-panel*
+
+`:AgentCode` toggles the panel: the session buffer above, the prompt buffer
+below.
+
+The session buffer (`agentcode://session/<id>`) is a scratch buffer with
+'filetype' markdown, so markdown plugins render it. It shows the session's
+title and summary, then each turn: your messages, the agent's messages,
+reasoning (folded), tool calls (one line each, details in a fold), plans as
+checklists, and requests with their keys. A turn waiting on a request says
+"waiting for you". Streaming is drawn about 30 times a second. A window at the
+end of the buffer follows new output; one scrolled up stays put. Its window
+options (folding, wrapping, no numbers) are set local to the buffer, so other
+buffers shown in that window keep theirs.
+
+The prompt buffer (`agentcode://prompt`) is an ordinary buffer: write freely.
+Its window bar shows where the prompt goes and what is attached to it.
+
+==============================================================================
+4. COMMANDS                                               *agentcode-commands*
+
+All commands are subcommands of `:AgentCode`, completed with <Tab>.
+
+:AgentCode                                                        *:AgentCode*
+    Toggle the panel.
+
+:AgentCode new [{agent}]                                      *:AgentCode-new*
+    Start a session for the project of the current directory (the project
+    is added on the server when unknown) and show it.
+
+:[range]AgentCode ask [--diagnostics] [--quickfix] [{text}]   *:AgentCode-ask*
+    Send {text} to the current session (starting one when there is none).
+    With [range] the lines go along as a selection block. --diagnostics
+    attaches the current buffer's diagnostics, --quickfix the quickfix list
+    as file references. Without {text} the prompt opens with the
+    attachments shown, for the rest of the prompt.
+
+:AgentCode stop                                              *:AgentCode-stop*
+    Interrupt the running turn.
+
+:AgentCode respond                                        *:AgentCode-respond*
+    Answer the open request of the current session (else any session's),
+    from any window. See |agentcode-requests|.
+
+:AgentCode sessions [all]                                *:AgentCode-sessions*
+    Pick a session and show it. `all` includes archived sessions. The list
+    shows each session's status, kept live by the server's feed.
+
+:AgentCode sessions manage                         *:AgentCode-sessions-manage*
+    Pick a session, then what to do with it: open, rename, archive or
+    unarchive, fork from a turn, delete.
+
+:AgentCode rename [{title}]                                *:AgentCode-rename*
+    Rename the current session; asks for the title when none is given.
+
+:AgentCode archive                                        *:AgentCode-archive*
+    Archive the current session (hidden from the default list).
+
+:AgentCode delete                                          *:AgentCode-delete*
+    Delete the current session, after asking. Its worktree goes with it.
+
+:AgentCode fork [{turn}]                                     *:AgentCode-fork*
+    Start a new session holding the current one's conversation up to and
+    including {turn} (a number as shown, "Turn 2"), and show it. Asks for the
+    turn when none is given. Only for agents that can fork.
+
+:AgentCode agent                                            *:AgentCode-agent*
+    Pick the agent for new sessions.
+
+:AgentCode model [{model}]                                  *:AgentCode-model*
+:AgentCode effort [{effort}]                               *:AgentCode-effort*
+:AgentCode mode [{mode}]                                     *:AgentCode-mode*
+    Set the current session's model, reasoning effort or permission mode.
+    See |agentcode-switch|.
+
+:AgentCode config {key} [{value}]                          *:AgentCode-config*
+    Set any option the session's agent offers, by key.
+
+:AgentCode diff [{turn} | --session | --disk]                *:AgentCode-diff*
+    Compare the current file with a checkpoint. See |agentcode-diff|.
+
+:AgentCode revert [{turn}]                                 *:AgentCode-revert*
+    Restore files to before {turn}, after showing what will change. See
+    |agentcode-revert|.
+
+:AgentCode usage [7d | 30d | all]                           *:AgentCode-usage*
+    Open the usage window. See |agentcode-usage|.
+
+:AgentCode attachments                                *:AgentCode-attachments*
+    Remove things attached to the next prompt.
+
+:AgentCode telemetry [status | preview | log | on | off] *:AgentCode-telemetry*
+    The server's telemetry. See |agentcode-telemetry|.
+
+:AgentCode connect [{server}]                             *:AgentCode-connect*
+    Restart the bridge for another server, by its name in servers.toml
+    (`local` or nothing for the local server). Open sessions resubscribe.
+
+:AgentCode toggle                                          *:AgentCode-toggle*
+    Toggle the panel.
+
+==============================================================================
+5. KEYS                                                       *agentcode-keys*
+
+Every key is set in `keys` in |agentcode.setup()|; `false` turns one off.
+All are buffer-local.
+
+Session buffer ~
+    a        allow once            (`allow_once`)    *agentcode-key-a*
+    s        allow for the session (`allow_session`)
+    A        always allow          (`allow_always`)
+    d        deny                  (`deny`)
+    D        always deny           (`deny_always`)
+    r        answer interactively  (`respond`)
+    x        dismiss (decline)     (`decline`)
+    gO       load older items      (`older`)
+    <C-c>    stop the running turn (`stop`)
+
+The permission keys are bound only while an open request offers that kind
+of answer; the request under the cursor is answered, else the oldest open
+one.
+
+Prompt buffer ~
+    <CR>     send (Normal mode)              (`send`)
+    <C-s>    send (any mode)                 (`send_any_mode`)
+    <C-p>    previous prompt                 (`history_prev`)
+    <C-n>    next prompt                     (`history_next`)
+    ga       remove attachments              (`attachments`)
+    <C-c>    stop the running turn           (`stop`)
+
+Usage window ~
+    <CR>     the turns behind the total under the cursor (`usage_open`)
+    -        back                                       (`usage_back`)
+    R        reload                                     (`usage_refresh`)
+    q        close                                      (`close`)
+
+==============================================================================
+6. PROMPTING AND CONTEXT                                   *agentcode-context*
+
+Type in the prompt buffer and send with <CR> (Normal mode) or <C-s>. When a
+turn is running, a prompt goes into it if the agent can take input mid-turn;
+otherwise stop the turn first.
+
+                                                           *agentcode-mention*
+`@` followed by part of a name completes project files, found by the server
+(`fs/search`) in the session's workspace. A completed `@path` is sent as a
+file reference: the agent reads the file itself, its text is not pasted. It
+goes only while `@path` is still in the prompt.
+
+`/` at the start of the prompt completes the slash commands the agent
+advertises, such as `/compact`.
+
+                                                       *agentcode-attachments*
+Attachments (a selection from `:'<,'>AgentCode ask`, diagnostics, the
+quickfix list, file mentions) are listed in the prompt's window bar before
+sending; `ga` or `:AgentCode attachments` removes them. If sending fails,
+they come back, and so does the text when the prompt is still empty.
+
+==============================================================================
+7. REQUESTS                                               *agentcode-requests*
+
+When the agent asks for permission or asks a question, the request shows in
+the session buffer with its options and keys, the session's status becomes
+"waiting", and, when the session is not on screen, a notification says so.
+Answer with the keys (|agentcode-keys|) or from anywhere with
+|:AgentCode-respond|, which uses the picker for choices and |vim.ui.input()|
+for text. Several editors can be attached: the first answer wins and the
+others see it.
+
+==============================================================================
+8. REVIEW                                                   *agentcode-review*
+
+After a turn that changed files (the server compares its checkpoints before
+and after the turn; the project must be a git repository):
+
+- The changed files go to the quickfix list, each with its first changed
+  line and its added and removed counts. Use |:copen|.
+- Buffers of those files are reloaded. A buffer with unsaved changes is not:
+  it is marked (`b:agentcode_changed_on_disk`, a line above the text) and
+  `:AgentCode diff --disk` compares it with the file. The mark goes when the
+  buffer is written or reloaded.
+- |AgentCodeFilesChanged| fires.
+
+                                                              *agentcode-diff*
+`:AgentCode diff` opens a tab page with the file in diff mode: on the left,
+read-only, the file before the latest turn that changed it; on the right,
+the working file. In the working file |:diffget| takes a hunk back (or
+|:diffput| from the left); write the file to keep it. Close the tab page with
+|:tabclose|.
+
+    :AgentCode diff 2          Turn 2's change: before it and after it.
+    :AgentCode diff --session  Everything since the session began.
+    :AgentCode diff --disk     The file on disk against the unsaved buffer.
+
+When the current buffer is not a file of the session's workspace, it asks
+which of the last turn's files to compare.
+
+                                                            *agentcode-revert*
+`:AgentCode revert [{turn}]` restores the workspace to its state before
+{turn}, undoing it and every later turn. It first lists the files that will
+change and asks; when the agent can rewind its conversation it also offers
+to undo the turns in the conversation, otherwise only files are restored.
+Afterwards it says whether the conversation was rewound; undone turns show
+as "undone" in the session buffer. Buffers are reloaded as above.
+
+==============================================================================
+9. MODEL, EFFORT AND MODE                                   *agentcode-switch*
+
+`:AgentCode model`, `:AgentCode effort` and `:AgentCode mode` offer exactly
+the values the session's agent lists for this session, with the current one
+marked; a value given on the command line is checked against them. The
+change goes to the server, and the message says when it takes effect: now,
+from the next turn, or after the agent restarts. Switching to the
+`full_access` mode asks first.
+
+Permission modes: `ask` (ask before edits and commands), `accept_edits`
+(edits allowed, commands ask), `plan` (read-only), `auto` (the agent's own
+sandbox decides), `full_access` (no prompts). An agent offers some of them.
+
+==============================================================================
+10. SESSIONS                                              *agentcode-sessions*
+
+A session belongs to a project (a directory known to the server) and an
+agent. |:AgentCode-sessions| lists them with their status: running (●),
+waiting (◐), idle (○), error (✗). The list comes from the server and is kept
+current by its server-wide feed, so another editor's sessions show their
+status too. |:AgentCode-sessions-manage| renames, archives, forks and deletes.
+
+                                                           *agentcode-startup*
+When Neovim starts and a server is already running, the plugin offers to
+reopen the current project's most recent session. It asks through a
+`--no-start` bridge, so starting Neovim never starts a server, and asks
+nothing when the project has no session. `startup = { reopen = false }`
+turns this off.
+
+==============================================================================
+11. USAGE                                                    *agentcode-usage*
+
+`:AgentCode usage` opens a window with the six numbers for the current
+session, then totals by day, agent, model and project for the period (30
+days by default):
+
+    Tokens in / out        what the model read and wrote; cache separately
+    Cost                   with its label: reported, estimated (shown as
+                           "about"), or included in subscription
+    Time                   total, working and waiting for you
+    Turns and tool calls
+    Changes                files, lines added and removed
+    Context                how full the model's context is
+
+A number the agent does not report is a dash (—), never zero. <CR> on a total
+lists the turns behind it; `-` goes back.
+
+==============================================================================
+12. STATUSLINE                                          *agentcode-statusline*
+
+                                                     *agentcode.statusline()*
+statusline([{opts}])
+    "agent · state · context · cost" for the current session, for example
+    `codex · working · 12％ · $0.31`, or "" without a session. The state is
+    "waiting (1 request)" while a request is open, "reconnecting" while the
+    bridge reconnects.
+>vim
+    set statusline=%f\ %=%{v:lua.require'agentcode'.statusline()}
+<
+    The default text contains no `%`, so it reads the same in `%{...}`,
+    `%{%...%}`, `%!...` and statusline plugins: the context share uses
+    `statusline.percent`, a full-width percent sign. {opts}:
+      format = "escaped"  `%%` for a real percent sign in a format string
+      format = "plain"    a plain `%`, for Lua code that shows the text
+
+==============================================================================
+13. EVENTS                                                  *agentcode-events*
+
+`User` autocommands, for every session this editor holds, on live events:
+
+                                                       *AgentCodeTurnStarted*
+AgentCodeTurnStarted      data: { session_id, turn }
+                                                     *AgentCodeTurnCompleted*
+AgentCodeTurnCompleted    data: { session_id, turn }. `turn.status` is
+                          completed, interrupted or failed; `turn.usage` has
+                          its numbers.
+                                                     *AgentCodeRequestOpened*
+AgentCodeRequestOpened    data: { session_id, request }. Also for a request
+                          that opened while the connection was down, once the
+                          session catches up.
+                                                      *AgentCodeFilesChanged*
+AgentCodeFilesChanged     data: { session_id, turn_id, files, paths }. After a
+                          turn that changed files and after a revert. `files`
+                          are the server's file diffs (path, change, added,
+                          removed, unified), `paths` absolute paths.
+>lua
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "AgentCodeTurnCompleted",
+      callback = function(ev)
+        vim.notify("turn " .. ev.data.turn.status)
+      end,
+    })
+<
+==============================================================================
+14. LUA INTERFACE                                              *agentcode-lua*
+
+>lua
+    local ac = require("agentcode")
+    ac.setup({ default_agent = "codex" })
+    local s = ac.sessions.create({ agent = "reviewer" })
+    s:send("review the staged diff")
+    s:on("turn.completed", function(turn) print(turn.status) end)
+<
+require("agentcode") ~
+
+setup({opts})                 |agentcode.setup()|
+statusline([{opts}])          |agentcode.statusline()|
+current()                     The current session object, or nil.
+toggle(), open(), close()     The panel.
+new([{agent}], [{cb}])        New session in the current project, shown.
+open_session({id}, [{cb}])    Open a session by id and show it.
+ask([{text}], [{range}], [{opts}])
+                              As |:AgentCode-ask|; {range} is {line1, line2},
+                              {opts} { diagnostics = true, quickfix = true }.
+stop(), respond()             Interrupt; answer the open request.
+set_config({key}, [{value}], [{cb}])
+                              Model ("model"), effort ("effort"), mode
+                              ("permission_mode") or a driver-defined key.
+diff([{opts}], [{cb}])        {opts}: { turn = "2" } | { since_start = true }
+                              | { disk = true }, and `path`.
+revert([{turn}], [{cb}])      {cb}(err, { files, conversation_rewound,
+                              rewound_turn_ids }).
+fork([{turn}], [{cb}])        Fork the current session.
+rename([{title}])
+usage([{since}])              The usage window.
+pick_session(), manage_sessions(), pick_agent()
+connect([{server}])
+
+                                                    *agentcode.sessions.create()*
+sessions.create([{opts}], [{cb}])
+    Creates a session for the current project (not shown) and returns a
+    handle at once. Calls on the handle wait for the session: `send`, `on`,
+    `interrupt`, `respond`, `set_config`, `load_older`. Once it exists the
+    handle reads through to the session (`s.id`, `s.state`) and `s.session`
+    is the session object. `s:wait([{timeout_ms}])` blocks until then.
+    {opts}: { agent = "...", title = "..." }. {cb}(err, session).
+
+sessions.open({id}, [{cb}])   Subscribe to a session without showing it.
+sessions.list([{opts}], {cb}) {cb}(err, summaries), newest first; {opts}
+                              { archived = true, project_id = "..." }.
+
+Session objects ~
+                                                         *agentcode-session*
+session:send({input}, [{cb}])
+    A string, or a list of content blocks: `{ type = "text", text = ... }`,
+    `{ type = "file", path = ..., range = { start_line, end_line } }`,
+    `{ type = "selection", path, range, text }`,
+    `{ type = "diagnostics", path, entries }`. Starts a turn, or adds to the
+    running one when the agent can take input mid-turn.
+session:interrupt([{cb}])
+session:respond({request_id}, {resolution}, [{cb}])
+    {resolution}: `{ type = "option", option_id = ... }`,
+    `{ type = "answers", answers = { [question_id] = { option_ids, text } } }`
+    or `{ type = "declined" }`.
+session:set_config({key}, {value}, [{cb}])
+    {cb}(err, { config, effect }); effect is `immediate`, `next_turn` or
+    `restart_required`.
+session:on({name}, {fn})
+    Adds a listener and returns a function that removes it. {name} is an
+    event type with {fn}(payload): "turn.started", "turn.completed" (the
+    turn), "item.started", "item.completed" (the item), "request.opened",
+    "request.resolved" (the request), "session.updated" (the patch); or
+    "change" (anything changed), "request_opened" (a request to answer,
+    also after a reconnect), "gone" (the server no longer knows it).
+session.state
+    The reducer: `state.session` (title, status, config, capabilities,
+    usage), `state.turns`, `state:turn_items(turn_id)`,
+    `state:open_requests()`, `state:running_turn()`.
+session:capabilities()
+    What the agent can do: `steer`, `fork`, `rewind`, `permission_modes`,
+    `config` (options with choices), `commands` (slash commands), ...
+
+Extending ~
+                                                  *agentcode.commands.register()*
+require("agentcode.commands").register({name}, {spec})
+    Adds `:AgentCode {name}`. {spec}: { run = function(args, opts) end,
+    complete = function(arglead) return {...} end, desc = "..." }.
+
+require("agentcode.ui.complete").items({kind}, {prefix}, {cb})
+    The completion items for "file" (`@` mentions) or "command" (`/`), for
+    a completion plugin's source.
+
+==============================================================================
+15. HEALTH AND TELEMETRY                                    *agentcode-health*
+
+`:checkhealth agentcode` reports the Neovim version, the binary and its
+version, whether a server answers (it asks through a `--no-start` bridge, so
+it never starts one), and each agent's state as the server reports it.
+
+                                                         *agentcode-telemetry*
+Telemetry is the server's, off unless you turn it on; the plugin itself
+sends nothing anywhere. `:AgentCode telemetry` shows its status and why,
+exactly what the next report would contain, and the reports sent so far.
+`:AgentCode telemetry on` and `off` ask before changing anything. `status`,
+`preview` and `log` show one part.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

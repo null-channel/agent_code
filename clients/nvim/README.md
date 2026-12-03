@@ -1,45 +1,95 @@
 # agentcode.nvim
 
-Neovim client for the agentcode server. Lua, Neovim 0.11 or newer, developed
-against 0.12. No required dependencies. Governed by `docs/clients.md`
-section 2.
+The Neovim client for the agentcode server: coding agents (Codex, Claude, any
+ACP agent, the native loop) in a Neovim buffer, with approvals by key, review
+in the quickfix list and diff mode, and usage numbers. Lua, Neovim 0.11 or
+newer, developed against 0.12. No required dependencies; Telescope, fzf-lua or
+snacks.nvim are used for pickers when installed. The full manual is
+[`doc/agentcode.txt`](doc/agentcode.txt) (`:h agentcode`). Governed by
+`docs/clients.md` section 2.
 
-- Owners: work package **C14** (rpc, state, session and prompt buffers) in
-  phase 1, then **A4** (review, pickers, usage, health, user events, vimdoc)
-  in phase 2. See `docs/build-plan.md` and `AGENTS.md`.
+## Install
 
-## Use
+Build first, in the repository root:
+
+```sh
+just build      # target/release/agentcode and the Claude driver
+```
+
+Put `target/release/agentcode` on your `PATH` (or name it in `bridge.cmd`
+below). The plugin runs `agentcode connect --stdio`, which talks to the local
+server and starts it when none runs.
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim), pointing at this
+directory:
 
 ```lua
-require("agentcode").setup({
-  bridge = { cmd = { "agentcode", "connect", "--stdio" } }, -- the default
-  server = nil,          -- a servers.toml entry, passed as --server
-  default_agent = nil,   -- asked for (or the only available one) when nil
-  panel = { position = "right", width = 0.4, prompt_height = 8 },
-})
+{
+  dir = "~/code/agentcode/clients/nvim",
+  cmd = "AgentCode",
+  opts = {
+    default_agent = "codex",
+    -- bridge = { cmd = { "/path/to/agentcode", "connect", "--stdio" } },
+    -- panel = { position = "right", width = 0.4 },
+  },
+}
+```
+
+Leave out `cmd = "AgentCode"` to load it at startup, which also lets it offer
+to reopen the project's last session when a server is already running.
+
+The statusline component:
+
+```lua
 vim.o.statusline = "%f %= %{v:lua.require'agentcode'.statusline()}"
 ```
+
+## A first session
+
+```vim
+:cd ~/code/myproject
+:checkhealth agentcode       " the binary, the server, the agents
+:AgentCode new               " a session here; the panel opens
+```
+
+1. Type a prompt in the lower window, then `<CR>` in Normal mode or `<C-s>`
+   anywhere. Typing `@` and part of a file name opens a menu of project files
+   (`<C-n>` and `<C-y>` pick one); the file goes along as a reference.
+2. The answer streams into the session buffer above. When the agent asks for
+   permission, press `a` (allow once), `s` (for the session), `A` (always) or
+   `d` (deny) in that buffer, or run `:AgentCode respond` from anywhere.
+3. When the turn changed files they are in the quickfix list (`:copen`) with
+   their counts, and open buffers are reloaded. `:AgentCode diff` in a file
+   shows it beside its version from before the turn; `:diffget` takes a hunk
+   back. `:AgentCode revert` undoes whole turns after showing what changes.
+4. `:AgentCode model`, `:AgentCode mode` and `:AgentCode effort` switch what
+   the agent offers; `:AgentCode usage` shows tokens, cost, time, turns,
+   changes and context; `:AgentCode sessions` picks another session.
+
+## Commands
 
 | Command | Does |
 |---------|------|
 | `:AgentCode` | Toggle the panel (session buffer above, prompt below) |
-| `:AgentCode new [agent]` | New session for the current working directory's project (added on the server when unknown) |
-| `:AgentCode ask [text]` | Send a prompt; with a range the lines go along as a `selection` block. Without text the prompt opens with the selection attached |
+| `:AgentCode new [agent]` | New session in the current directory's project |
+| `:[range]AgentCode ask [--diagnostics] [--quickfix] [text]` | Send a prompt, with the selection, diagnostics or quickfix list attached |
 | `:AgentCode stop` | Interrupt the running turn |
-| `:AgentCode respond` | Answer the open request from any window (`vim.ui.select`, `vim.ui.input`) |
-| `:AgentCode sessions` | Pick a session |
+| `:AgentCode respond` | Answer the open request from any window |
+| `:AgentCode sessions [all\|manage]` | Pick a session (live status); `manage` renames, archives, forks, deletes |
+| `:AgentCode rename [title]`, `archive`, `delete`, `fork [turn]` | The current session |
 | `:AgentCode agent` | Pick the agent for new sessions |
-| `:AgentCode connect [server]` | Restart the bridge with `--server <server>` (`local` or nothing for the local socket) |
+| `:AgentCode model`, `effort`, `mode` `[value]` | Switch among what the session offers; says when it takes effect |
+| `:AgentCode config <key> [value]` | Any option the agent offers |
+| `:AgentCode diff [turn\|--session\|--disk]` | The file in diff mode against a checkpoint |
+| `:AgentCode revert [turn]` | Restore files to before a turn (shows what changes, asks) |
+| `:AgentCode usage [7d\|30d\|all]` | Usage window; `<CR>` lists a total's turns |
+| `:AgentCode attachments` | Remove what is attached to the next prompt |
+| `:AgentCode telemetry [status\|preview\|log\|on\|off]` | The server's telemetry, shown in full |
+| `:AgentCode connect [server]` | Switch server (`servers.toml` name) |
 
-Keys (all in `setup({ keys = ... })`, `false` disables one):
-
-- Session buffer: `a` allow once, `s` allow for session, `A` always allow,
-  `d` deny, `D` deny always (each bound only while an open request offers
-  it), `r` answer interactively, `x` dismiss (declined), `gO` load older
-  items, `<C-c>` stop. The request under the cursor is answered, else the
-  oldest open one.
-- Prompt buffer: `<CR>` (normal mode) and `<C-s>` (any mode) send,
-  `<C-p>`/`<C-n>` step through the history, `<C-c>` stop.
+Keys, events (`User AgentCodeTurnStarted`, `AgentCodeTurnCompleted`,
+`AgentCodeRequestOpened`, `AgentCodeFilesChanged`) and the Lua interface are
+in `:h agentcode-keys`, `:h agentcode-events` and `:h agentcode-lua`.
 
 ## Layout
 
@@ -49,39 +99,61 @@ lua/agentcode/
   config.lua        defaults
   json.lua          wire JSON: nulls decode to nil, never vim.NIL
   rpc.lua           the bridge process: line framing, requests, timeouts, process group
-  client.lua        the connection: initialize, queueing, bridge/status, resubscribe, restart
+  client.lua        the connection: initialize, queueing, bridge/status, resubscribe, retry
+  probe.lua         a short-lived --no-start bridge (startup offer, :checkhealth)
   state/            the reducer (no UI): init.lua, apply.lua
-  session.lua       one session: subscribe, send, interrupt, respond, page back
-  sessions.lua      the sessions held and the current one; create, pick, agents
+  session.lua       one session: subscribe, send, interrupt, respond, set_config, page back
+  sessions.lua      the sessions held and the current one; create, list, pick, agents
+  handle.lua        the handle sessions.create returns before the session exists
+  manage.lua        rename, archive, delete, fork, the manage picker
+  feed.lua          the server-wide feed: live session summaries
   projects.lua      the project for a directory, added when unknown
+  events.lua        User autocommands
+  switch.lua        model, effort, permission mode
+  patch.lua         unified diffs: hunks, undoing a diff
+  reload.lua        reloading changed buffers, marking unsaved ones
+  startup.lua       the reopen offer
+  telemetry.lua     :AgentCode telemetry
+  health.lua        :checkhealth agentcode
   format.lua        usage numbers (crates/ac-usage/format-vectors.json)
-  context.lua       content blocks from the editor (text, selection)
-  statusline.lua    "agent · state · context · cost"
+  context.lua       content blocks: text, selection, file, diagnostics, quickfix
+  statusline.lua    "agent · state · context · cost", safe in any statusline
   commands.lua      :AgentCode subcommands (register more with commands.register)
+  pickers/          vim.ui.select, or Telescope, fzf-lua, snacks.nvim when installed
   ui/render.lua     state to lines (pure)
   ui/session.lua    the session buffer: blocks with extmarks, coalesced redraws, folds
   ui/requests.lua   request keys, interactive answers, notifications
-  ui/prompt.lua     the prompt buffer
+  ui/prompt.lua     the prompt buffer, attachments, history
+  ui/complete.lua   @ file and / command completion
+  ui/review.lua     changed files after a turn, quickfix, revert
+  ui/diff.lua       the diff view
+  ui/usage.lua      the usage window
   ui/panel.lua      window layout
+  ui/window.lua     window options local to a buffer
 plugin/agentcode.lua   the :AgentCode command
+doc/agentcode.txt      the manual
 ```
-
-Where the next package plugs in: new subcommands with
-`require("agentcode.commands").register(name, spec)`; more content blocks in
-`context.lua`; session events through `session:on(event_type, fn)` (for
-`User` autocommands); `vim.ui.select` calls in `sessions.lua` and
-`ui/requests.lua` for picker integrations.
 
 ## Tests
 
 ```sh
-clients/nvim/scripts/test            # the whole suite
-clients/nvim/scripts/test reducer    # only tests whose name or file contains "reducer"
+clients/nvim/scripts/test               # both suites
+clients/nvim/scripts/test revert        # only tests whose name or file contains "revert"
+AC_SUITE=unit clients/nvim/scripts/test # the unit and replayer suite only
+AC_SUITE=real clients/nvim/scripts/test # the end-to-end suite only
 ```
 
-The script builds the fixture replayer (`cargo build -p ac-fixtures --bin
-ac-fixtures-replay`) and runs `tests/run.lua` in headless Neovim with
-`-u NONE`. Set `AC_FIXTURES_REPLAY` to use a replayer binary you built
-yourself. Expected session-buffer text lives in `tests/expected/`; rewrite it
-with `AGENTCODE_UPDATE_EXPECTED=1 clients/nvim/scripts/test render` and
-review the diff.
+The script builds what it needs (`cargo build -p ac-fixtures -p ac-cli`) and
+runs headless Neovim with `-u NONE`.
+
+- The unit suite (`tests/*_spec.lua`) uses the fixture replayer as the bridge,
+  plus a small scripted bridge (`tests/fake_bridge.lua`) for reconnects at an
+  exact moment. Expected session-buffer text lives in `tests/expected/`;
+  rewrite it with `AGENTCODE_UPDATE_EXPECTED=1 clients/nvim/scripts/test render`
+  and review the diff.
+- The end-to-end suite (`tests/real/*_spec.lua`) drives the real `agentcode`
+  binary with the scripted mock agent (`AGENTCODE_MOCK_DRIVER=1`). Each test
+  gets fresh config, data and runtime directories, a temporary git repository
+  as the project and a `PATH` holding only the binary and git; afterwards it
+  stops the server the bridge started. A failing test prints the server's log.
+  Set `AGENTCODE_BIN` to test another binary.

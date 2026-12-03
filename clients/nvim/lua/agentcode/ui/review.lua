@@ -299,12 +299,54 @@ function M.on_turn_completed(session, turn)
   end)
 end
 
+local WRITES = { edit = true, delete = true, move = true }
+
+--- While a turn runs: when a tool call that writes files completes, reload
+--- the unmodified buffers of the files it names. Buffers with unsaved
+--- changes wait for the end of the turn, whose checkpoint diff says for
+--- certain whether their file changed.
+---@param session agentcode.Session
+---@param item table
+function M.on_item_completed(session, item)
+  if item.kind ~= "tool_call" or not WRITES[(item.tool or {}).kind] then
+    return
+  end
+  if not config.get().review.reload then
+    return
+  end
+  local seen = {}
+  local function add(path)
+    if type(path) == "string" and path ~= "" then
+      seen[M.abs(session, path)] = true
+    end
+  end
+  for _, c in ipairs(item.content or {}) do
+    if type(c) == "table" and c.type == "diff" then
+      add(c.path)
+    end
+  end
+  for _, loc in ipairs(item.locations or {}) do
+    add(loc.path)
+  end
+  for path in pairs(seen) do
+    local buf = reload.find_buffer(path)
+    if buf and not vim.bo[buf].modified then
+      reload.reload_buffer(buf)
+    end
+  end
+end
+
 --- Attaches review to a session.
 ---@param session agentcode.Session
 function M.attach(session)
   session:on("turn.completed", function(turn)
     if type(turn) == "table" then
       M.on_turn_completed(session, turn)
+    end
+  end)
+  session:on("item.completed", function(item)
+    if type(item) == "table" then
+      M.on_item_completed(session, item)
     end
   end)
 end
