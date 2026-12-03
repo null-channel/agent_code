@@ -19,8 +19,17 @@ import type {
   StopReason,
   Usage,
 } from "@agentcode/protocol";
+import { MAX_MESSAGE_BYTES } from "@agentcode/protocol";
 import { DriverError, SequenceError } from "./errors.js";
+import { jsonBytes } from "./fit.js";
 import { applyDelta, applyDriverPatch, deltaFits, isFinalStatus, withStatus } from "./items.js";
+
+/**
+ * The largest request or item an event may carry: the message limit less room for the
+ * `driver/event` envelope. A larger event would be dropped on the wire, so `requestOpened`
+ * refuses it (fit the text first; see `shortenText` and `fitJson`).
+ */
+export const MAX_EVENT_PAYLOAD_BYTES = MAX_MESSAGE_BYTES - 64 * 1024;
 
 /** Receives each event, in order. */
 export type EventSink = (event: DriverEvent) => void;
@@ -221,6 +230,10 @@ export class SessionEmitter {
     }
     if (request.kind === "question" && this.capabilities?.questions === false) {
       throw new SequenceError("question request without the `questions` capability");
+    }
+    if (jsonBytes(request) > MAX_EVENT_PAYLOAD_BYTES) {
+      // Sent, it would be dropped and the agent would wait for an answer that never comes.
+      throw new SequenceError(`request ${request.id} is larger than the message size limit`);
     }
     this.seenRequests.add(request.id);
     this.requests.set(request.id, request);

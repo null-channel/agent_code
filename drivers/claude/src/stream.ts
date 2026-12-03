@@ -22,8 +22,14 @@ import type {
   SDKPartialAssistantMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { fitToolBody } from "./limits.js";
 import { PlanTracker } from "./plan.js";
-import { toolCallBody, toolResultBody } from "./tools.js";
+import { toolCallBody as fullCallBody, toolResultBody as fullResultBody } from "./tools.js";
+
+// Every tool call body the mapper sends is fitted to one message.
+const toolCallBody: typeof fullCallBody = (name, input) => fitToolBody(fullCallBody(name, input));
+const toolResultBody: typeof fullResultBody = (name, input, outcome) =>
+  fitToolBody(fullResultBody(name, input, outcome));
 
 type Input = Record<string, unknown>;
 type StreamEvent = SDKPartialAssistantMessage["event"];
@@ -61,6 +67,26 @@ export class StreamMapper {
   denied(toolUseId: string): void {
     const tool = this.tools.get(toolUseId);
     if (tool !== undefined) tool.denied = true;
+  }
+
+  /**
+   * Makes sure the tool call item for a call Claude asks permission for is in progress and shows
+   * `input`, the input that will run, before the request is opened. Starts the item when the
+   * stream has not shown it yet. Returns false when the item already ended (nothing to link).
+   */
+  showCall(toolUseId: string, name: string, input: Input): boolean {
+    if (!this.events.alive) return false;
+    if (!this.events.seen(toolUseId)) {
+      this.startTool(toolUseId, name, input, undefined);
+      return this.events.openItem(toolUseId) !== undefined;
+    }
+    if (this.events.openItem(toolUseId) === undefined) return false;
+    const tool = this.tools.get(toolUseId);
+    if (tool === undefined) return true;
+    if (tool.input === undefined || JSON.stringify(tool.input) !== JSON.stringify(input)) {
+      this.setToolInput(toolUseId, input);
+    }
+    return true;
   }
 
   /** Completes the turn's plan item, if one is open. Call before the turn ends. */

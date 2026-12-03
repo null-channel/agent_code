@@ -2,6 +2,10 @@
 // pushes a user message into the input stream; steering pushes another while the turn runs;
 // interrupt, model, effort and permission-mode changes go through the `Query` control methods.
 // A turn ends at the `result` message that leaves none of its prompts pending.
+//
+// Claude stamps the first reply to each prompt with the prompt's uuid. Output that answers a
+// prompt of a turn that already ended (interrupted, or closed) is dropped rather than shown in
+// whatever turn runs next, and requests it makes are refused.
 
 import { randomUUID } from "node:crypto";
 import {
@@ -40,7 +44,7 @@ import {
   PERMISSION_MODES,
   toSdkMode,
 } from "./config.js";
-import { forkPoint, rewindPoint } from "./history.js";
+import { forkPoint, rewindPoint, steerId } from "./history.js";
 import { toUserMessage } from "./input.js";
 import { AsyncQueue } from "./queue.js";
 import { RequestBroker } from "./requests.js";
@@ -69,7 +73,9 @@ export interface SessionDeps {
 
 interface Turn {
   id: string;
+  /** Prompts sent for this turn (its own and steered ones) that no result has named yet. */
   pending: Set<string>;
+  steers: number;
   interrupted: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
 }
@@ -83,6 +89,10 @@ export class ClaudeSession implements DriverSessionHandler {
   private abort = new AbortController();
   private generation = 0;
   private turn: Turn | undefined;
+  /** Prompts of ended turns that Claude has not finished answering. */
+  private readonly orphans = new Set<string>();
+  /** The prompt Claude's output answers, from its stamps. */
+  private answering: string | undefined;
   private dead = false;
   private closing = false;
   private models: SdkModelInfo[] = [];
@@ -102,7 +112,12 @@ export class ClaudeSession implements DriverSessionHandler {
   ) {
     this.newId = deps.newId ?? randomUUID;
     this.mapper = new StreamMapper(events);
-    this.broker = new RequestBroker(events, (id) => this.mapper.denied(id));
+    this.broker = new RequestBroker(events, {
+      denied: (id) => this.mapper.denied(id),
+      showCall: (id, name, input) => this.mapper.showCall(id, name, input),
+      refusal: () =>
+        this.answeringOrphan() ? "The turn this belongs to has already ended." : undefined,
+    });
     this.usage = new UsageTracker(true);
     this.caps = this.capabilities();
   }
@@ -171,6 +186,9 @@ export class ClaudeSession implements DriverSessionHandler {
   private async start(start: Start): Promise<void> {
     this.input = new AsyncQueue<SDKUserMessage>();
     this.abort = new AbortController();
+    // A new Claude process answers none of the old one's prompts.
+    this.orphans.clear();
+    this.answering = undefined;
     const generation = ++this.generation;
     const q = this.deps.sdk.query({ prompt: this.input, options: this.options(start) });
     this.q = q;
@@ -209,17 +227,32 @@ export class ClaudeSession implements DriverSessionHandler {
     this.stopQuery();
   }
 
+  /** True while Claude's output answers a prompt of a turn that already ended. */
+  private answeringOrphan(): boolean {
+    return this.answering !== undefined && this.orphans.has(this.answering);
+  }
+
+  private stamp(m: { parent_tool_use_id: string | null; user_message_uuid?: string }): void {
+    if (m.parent_tool_use_id === null && typeof m.user_message_uuid === "string") {
+      this.answering = m.user_message_uuid;
+    }
+  }
+
   private onMessage(m: SDKMessage): void {
     switch (m.type) {
       case "stream_event":
-        this.mapper.streamEvent(m);
+        this.stamp(m);
+        if (!this.answeringOrphan()) this.mapper.streamEvent(m);
         return;
       case "assistant":
+        this.stamp(m);
         this.usage.assistant(m);
-        this.mapper.assistant(m);
+        if (!this.answeringOrphan()) this.mapper.assistant(m);
         return;
       case "user":
-        if (!("isReplay" in m && m.isReplay === true)) this.mapper.user(m);
+        if (!("isReplay" in m && m.isReplay === true) && !this.answeringOrphan()) {
+          this.mapper.user(m);
+        }
         return;
       case "result":
         this.onResult(m);
@@ -250,12 +283,18 @@ export class ClaudeSession implements DriverSessionHandler {
 
   private onResult(r: SDKResultMessage): void {
     this.usage.result(r);
+    const named = r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : undefined);
+    for (const id of named ?? []) this.orphans.delete(id);
+    this.answering = undefined;
     const turn = this.turn;
     if (turn === undefined) return;
-    for (const id of r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : [])) {
-      turn.pending.delete(id);
-    }
-    if (!turn.interrupted && turn.pending.size > 0 && (r.queued_turn_count ?? 0) > 0) {
+    for (const id of named ?? []) turn.pending.delete(id);
+    // A prompt of this turn that no result has named yet is still to be answered, whether or
+    // not Claude had read it when this result was made: its output belongs to this turn. (A
+    // result that names no prompt comes from an older Claude: trust its queue count.)
+    const waiting =
+      turn.pending.size > 0 && (named !== undefined || (r.queued_turn_count ?? 0) > 0);
+    if (!turn.interrupted && waiting) {
       this.events.usage(this.usage.current());
       return;
     }
@@ -268,6 +307,7 @@ export class ClaudeSession implements DriverSessionHandler {
     if (turn === undefined) return;
     if (turn.timer !== undefined) clearTimeout(turn.timer);
     this.turn = undefined;
+    for (const id of turn.pending) this.orphans.add(id);
     // Requests Claude still waits on (opened after an interrupt) are withdrawn and answered, so
     // its `canUseTool` callback does not hang past the turn.
     this.broker.withdrawAll();
@@ -289,7 +329,7 @@ export class ClaudeSession implements DriverSessionHandler {
     if (this.turn !== undefined) throw invalidState("a turn is running");
     const id = this.newId();
     const message = toUserMessage(input, id);
-    this.turn = { id, pending: new Set([id]), interrupted: false, timer: undefined };
+    this.turn = { id, pending: new Set([id]), steers: 0, interrupted: false, timer: undefined };
     this.usage.startTurn();
     this.events.startTurn(id);
     this.input.push(message);
@@ -299,8 +339,10 @@ export class ClaudeSession implements DriverSessionHandler {
     this.alive();
     const turn = this.turn;
     if (turn === undefined) throw invalidState("no turn is running");
-    const id = this.newId();
+    // Derived from the turn's id, so a fork at this turn keeps it (see ./history.ts).
+    const id = steerId(turn.id, turn.steers + 1);
     const message = toUserMessage(input, id);
+    turn.steers++;
     turn.pending.add(id);
     this.input.push(message);
   }

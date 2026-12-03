@@ -222,13 +222,21 @@ export function blockStop(index: number, parent: string | null = null): SDKMessa
 export function assistant(
   id: string,
   content: Record<string, unknown>[],
-  options: { parent?: string | null; model?: string; input?: number; error?: string } = {},
+  options: {
+    parent?: string | null;
+    model?: string;
+    input?: number;
+    error?: string;
+    /** The prompt this message is the first reply to (`user_message_uuid`). */
+    prompt?: string;
+  } = {},
 ): SDKMessage {
   return {
     ...base,
     type: "assistant",
     parent_tool_use_id: options.parent ?? null,
     ...(options.error === undefined ? {} : { error: options.error }),
+    ...(options.prompt === undefined ? {} : { user_message_uuid: options.prompt }),
     message: {
       id,
       type: "message",
