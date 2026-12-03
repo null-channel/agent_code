@@ -201,7 +201,7 @@ describe("permission rules", () => {
     const summary = dialog.getByTestId("trust-summary");
     expect(summary.querySelector('[data-count="allow"]')?.textContent).toMatch(/^0 allow rules /);
     expect(summary.querySelector('[data-count="agent-rules"]')?.textContent).toBe(
-      "1 agent with rules of its own that cannot be listed",
+      "1 agent with rules of its own that are not all listed",
     );
     const rules = dialog.getByRole("region", { name: "Permission rules" });
     expect(rules.textContent).not.toContain("No permission rules");

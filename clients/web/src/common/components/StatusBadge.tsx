@@ -2,6 +2,7 @@
 // one that asks for attention.
 
 import type { SessionStatus } from "@agentcode/protocol";
+import { own } from "../lookup";
 import { cx } from "./cx";
 
 const COLOURS: Readonly<Record<string, string>> = {
@@ -22,7 +23,7 @@ const LABELS: Readonly<Record<string, string>> = {
 
 /** A label for a session status; an unknown status is shown as it is. */
 export function statusLabel(status: SessionStatus): string {
-  return LABELS[status] ?? status;
+  return own(LABELS, status) ?? status;
 }
 
 export function StatusDot({
@@ -37,7 +38,7 @@ export function StatusDot({
       aria-hidden="true"
       className={cx(
         "inline-block h-2 w-2 shrink-0 rounded-full",
-        COLOURS[status] ?? "bg-muted",
+        own(COLOURS, status) ?? "bg-muted",
         className,
       )}
     />

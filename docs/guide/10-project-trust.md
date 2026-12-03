@@ -176,9 +176,15 @@ How to read it:
   the driver starts its usual program (`codex`, Claude Code, the native
   loop). `replaces` says when the agent takes the place of one of yours
   (`your own agent (your configuration)`) or a built-in one, in this
-  project. The model, permission mode and whether an agent file carries
-  permission rules of its own (`has permission rules (allow, ask or deny
-  actions)`) are shown when set.
+  project. The model and permission mode are shown when set. An agent whose
+  default mode is `full_access` or `auto` gets a `WARNING:` line, because it
+  acts without asking you. An agent's own permission rules (the
+  `permissions` of its file) are listed under it, those that allow first,
+  in the same way as the project's: see
+  [below](#reading-the-permission-rules) and the
+  [complete example](#a-complete-example). If the server could not read one
+  of them, the agent says `NOT ALL OF ITS RULES ARE LISTED` and names its
+  file; read that file before trusting.
 - **MCP servers** lists each server with the command it runs (`runs:`) and
   its working directory (`in:`), or the URL it connects to
   (`connects to:`), and whether it replaces one of your own.
@@ -227,6 +233,10 @@ Rules are grouped by what they decide:
 - **deny** rules refuse. A project's `deny` is final: no agent file, saved
   answer or mode overrides it.
 
+An agent's own rules are shown under the agent, grouped and numbered the
+same way, under `ALLOW WITHOUT ASKING (n): this agent may do these without
+asking you`. They apply to sessions on that agent only.
+
 Within the project's rules the last one that matches decides, so a later
 `allow` undoes an earlier `deny`; the numbers let you see the order. What
 `execute`, `read`, `edit`, `fetch`, `mcp` and `task` patterns match is
@@ -241,13 +251,21 @@ given them.
 agentcode projects trust [PATH] [--yes]
 ```
 
-`trust` shows the same preview, then asks, with No as the default:
+`trust` shows the same preview, then one line that counts what matters
+most, then asks, with No as the default:
 
 ```
+Summary: 2 agents; 4 allow rules act without asking (2 in the project's own rules, 2 in its agents' own rules); 0 agents default to full access or auto and do not ask you.
+
 Trusting this project lets the files above define agents, the commands the server runs for them, their permission rules and MCP servers, for this project. Trust stays until you run `agentcode projects untrust`.
 
 Trust this project? [y/N]
 ```
+
+The summary counts the allow rules of the project and of its agents
+together, and the agents that default to `full_access` or `auto`. It also
+says so when an agent has a permission mode this version does not know, or
+rules that are not all listed.
 
 `y` or `yes` trusts it:
 
@@ -518,16 +536,23 @@ The plugin has three commands for the project of the current directory
 
 The window lists the files, each agent with its driver, the command line it
 would run, the names of the environment variables it sets and what it
-replaces, and each MCP server with its command or URL. Problems come first
-and are highlighted. Text from the files is shown inertly, nothing is
-shortened (long lines wrap, and a wrapped row starts with `↪`), and values
-of environment variables and headers are never shown.
+replaces, each MCP server with its command or URL, and the project's
+permission rules. Problems come first and are highlighted, then the rules,
+those that allow first under a highlighted heading. Under each agent come
+that agent's own rules, grouped the same way, and a highlighted warning when
+it defaults to full access or auto. The counts (allow rules of the project
+and of its agents, agents that do not ask) stand at the top of the window,
+again at its end, and at the start of the question. Text from the files is
+shown inertly, nothing is shortened (long lines wrap, and a wrapped row
+starts with `↪`), and values of environment variables and headers are never
+shown.
 
 When the preview is longer than the window, `:AgentCode trust` asks only
 once you have scrolled it to the end: the first time it focuses the window
 and says so; read it (`G` goes to the end) and run `:AgentCode trust` again.
-After a yes it reads the preview again; if anything in it changed after it
-was shown, nothing is trusted and the window shows the new state. A trusted
+After a yes it asks the server to trust exactly what the window showed, by
+the preview's digest: if any file changed after it was shown, the server
+refuses, nothing is trusted and the window shows the new state. A trusted
 project's agents then appear in the agent pickers (`:AgentCode new` without
 an agent, `:AgentCode agent`), marked `[project]`.
 
@@ -540,13 +565,6 @@ so once. `:checkhealth agentcode` also reports whether the current project
 is trusted. Over a remote connection whose token lacks the `admin` scope,
 trusting is refused and the plugin tells you to run
 `agentcode projects trust` on the server's machine instead.
-
-The Neovim window does not list the project's `[permissions]` rules, and
-its check after a yes compares the files, agents, MCP servers and problems
-it showed, not the rules or the exact bytes. Before trusting a project whose
-`.agentcode/config.toml` has a `[permissions]` table, read its rules with
-`agentcode projects config` (or open the file), or trust it from the command
-line, which binds the trust to exactly the preview it printed.
 
 ## From the web UI
 
@@ -570,19 +588,18 @@ In the web UI ([chapter 7](07-remote.md#browsers) and the web UI's
   banner says so.
 
 The **Trust this project** dialog shows the preview (the project's agents,
-the commands they run, MCP servers and problems, every value drawn exactly
-as it is) and never opens by itself. **Trust and load this configuration**
-reads the preview again first; if it changed, nothing is trusted, the dialog
-says `The project's configuration changed after this dialog loaded it, so
+the commands they run, MCP servers, permission rules and problems, every
+value drawn exactly as it is) and never opens by itself. Allow rules come
+first in a marked box. Each agent lists its own rules the same way, with a
+**Will not ask** warning when it defaults to full access or auto, and the
+line at the top of the dialog counts them. **Trust and load this
+configuration** trusts exactly what the dialog showed, by the preview's
+digest; if a file changed after it was shown, nothing is trusted, the dialog
+says `The project's configuration changed since it was shown here, so
 nothing was trusted.` and shows the new state to review. **Revoke trust**
 asks before withdrawing trust. A connection whose token lacks the `admin`
 scope cannot do either; the dialog shows the `agentcode projects` command to
 run on the server's machine.
-
-Like the Neovim window, the web dialog does not list the project's
-`[permissions]` rules, and its check before trusting compares the files,
-agents, MCP servers and problems it showed, not the rules. Read the rules
-with `agentcode projects config` before trusting a project that has them.
 
 ## A complete example
 
@@ -638,7 +655,12 @@ The preview shows them as:
     runs: the driver's own program
     model: anthropic/claude-opus-5-5
     permission mode: plan
-    has permission rules (allow, ask or deny actions)
+    its own permission rules (numbered in its order, the last rule that matches decides):
+      ALLOW WITHOUT ASKING (2): this agent may do these without asking you
+        #1 execute git diff*  (.agentcode/agents/reviewer.md)
+        #2 execute git status*  (.agentcode/agents/reviewer.md)
+      deny:
+        #3 edit **  (.agentcode/agents/reviewer.md)
 
 ...
 
@@ -683,12 +705,17 @@ agentcode run --agent echo "hello from the repository"
 Echo: hello from the repository
 ```
 
-Checking the agent is different: `agentcode agents --project . --probe` and
-`agentcode doctor` start an ACP agent's command in the directory the server
-itself was started in, not the project. Unless that happens to be the
-project, the relative path is not found there, and `doctor` shows the agent
-as `failing` with the program's complaint (`can't open file
-'.../tools/echo_acp.py'`) although sessions work.
+Checking the agent uses the same directory: `agentcode agents --project .
+--probe` and `agentcode doctor` (run inside the project) start a project
+agent's command in the project's root, and show `echo` as `available`.
+
+The same relative command in an agent of your own configuration has no
+project to be resolved in. The server does not start it to check it, since
+it could be a different program in every directory, and says so:
+
+```
+mine    Mine    acp     your config  not checked: its command `tools/echo_acp.py` is relative: it is resolved in each session's own directory, so it is not started to check it here; give an absolute path to make it checkable
+```
 
 ## When to trust a project
 

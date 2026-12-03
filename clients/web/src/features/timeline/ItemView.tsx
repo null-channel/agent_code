@@ -14,6 +14,7 @@ import type {
 import { isKnownItem } from "@agentcode/protocol";
 import { memo } from "react";
 import { cx, Icon, Markdown } from "../../common";
+import { own } from "../../common/lookup";
 import { Chevron, CopyButton } from "./parts";
 import { RequestRecord } from "./RequestRecord";
 import type { ItemNode } from "./rows";
@@ -196,7 +197,7 @@ function Plan({ item }: { readonly item: PlanItem }) {
 }
 
 function PlanMark({ status }: { readonly status: string }) {
-  const label = PLAN_MARK[status] ?? status;
+  const label = own(PLAN_MARK, status) ?? status;
   const box =
     status === "completed"
       ? "border-ok bg-ok text-white"
@@ -229,7 +230,10 @@ function Notice({ item }: { readonly item: NoticeItem }) {
   const loud = item.level === "warning" || item.level === "error";
   return (
     <p
-      className={cx("flex items-start gap-1.5 text-xs", NOTICE_CLASS[item.level] ?? "text-muted")}
+      className={cx(
+        "flex items-start gap-1.5 text-xs",
+        own(NOTICE_CLASS, item.level) ?? "text-muted",
+      )}
       data-notice-code={item.code}
       data-notice-level={item.level}
     >

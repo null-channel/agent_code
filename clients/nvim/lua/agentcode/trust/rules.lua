@@ -97,14 +97,19 @@ function M.mode_warning(mode)
   return nil
 end
 
---- True when the server names, among the problems, rules of agent `a`
---- that it cannot read and so leaves out of `a.rules` (a problem about
---- the agent's file and its `permissions` key, or `agents.<id>.permissions`
---- in the configuration file). Its other rules are still listed.
+--- True when the server left rules of agent `a` out of `a.rules` because
+--- it cannot read them. The server says so itself (`rules_incomplete`); a
+--- server from before that flag only names them among the problems (a
+--- problem about the agent's file and its `permissions` key, or
+--- `agents.<id>.permissions` in the configuration file). Its other rules
+--- are still listed.
 ---@param cfg table|nil a ProjectConfigResult
 ---@param a table a ProjectConfigAgent
 ---@return boolean
 function M.partial(cfg, a)
+  if a.rules_incomplete == true then
+    return true
+  end
   local problems = type(cfg) == "table" and cfg.problems or nil
   if type(problems) ~= "table" or a.file == nil then
     return false

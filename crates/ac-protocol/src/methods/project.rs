@@ -233,6 +233,17 @@ pub struct ProjectConfigAgent {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub rules: Vec<ProjectConfigRule>,
+    /// True when `rules` is known not to be all of its own rules: an entry
+    /// could not be read, or its `permissions` is not a list. What was left
+    /// out is named in `problems`. A client must then not say that every
+    /// rule is listed, and should send the person to the agent's file.
+    /// Absent (false) from older servers, which do not say.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub rules_incomplete: bool,
     /// Names of the MCP servers it would be given, from the project's or the
     /// user's configuration. Empty when none.
     #[serde(

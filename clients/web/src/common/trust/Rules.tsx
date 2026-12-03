@@ -179,7 +179,7 @@ export function RuleGroupsView({
   );
 }
 
-/** Where the agents' own rules are, and the agents whose rules an older server cannot list. */
+/** Where the agents' own rules are, and the agents whose rules are not all listed. */
 function AgentRulesNotice({ preview }: { readonly preview: ProjectConfigResult }) {
   const c = previewCounts(preview);
   const listed = (preview.agents ?? []).filter((a) => (a.rules ?? []).length > 0).length;
@@ -212,8 +212,8 @@ function AgentRulesNotice({ preview }: { readonly preview: ProjectConfigResult }
             <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-warn" />
             <span>
               {unlisted.length === 1 ? "1 agent carries" : `${unlisted.length} agents carry`}{" "}
-              permission rules of {unlisted.length === 1 ? "its" : "their"} own that this server
-              does not list. They may allow actions without asking you too. Read them in{" "}
+              permission rules of {unlisted.length === 1 ? "its" : "their"} own that are not all
+              listed here. They may allow actions without asking you too. Read them in{" "}
               {unlisted.length === 1 ? "its file" : "their files"}:
             </span>
           </p>
@@ -330,7 +330,7 @@ export function PreviewSummary({ preview }: { readonly preview: ProjectConfigRes
       ? [
           {
             key: "agent-rules",
-            text: `${plural(c.agentsWithUnlistedRules, "agent")} with rules of ${c.agentsWithUnlistedRules === 1 ? "its" : "their"} own that cannot be listed`,
+            text: `${plural(c.agentsWithUnlistedRules, "agent")} with rules of ${c.agentsWithUnlistedRules === 1 ? "its" : "their"} own that are not all listed`,
             warn: true,
           },
         ]

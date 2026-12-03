@@ -13,6 +13,7 @@ import {
   loadHighlighter,
   renderHast,
 } from "../../../common";
+import { own } from "../../../common/lookup";
 import { languageOf } from "./language";
 import { type DiffLine, parseUnified } from "./parse";
 
@@ -31,7 +32,7 @@ const CHANGE_LABELS: Readonly<Record<string, string>> = {
 
 /** A label for a file change; an unknown one is shown neutrally as it is. */
 export function changeLabel(change: string): string {
-  return CHANGE_LABELS[change] ?? (change === "" ? "Changed" : change);
+  return own(CHANGE_LABELS, change) ?? (change === "" ? "Changed" : change);
 }
 
 const CHANGE_COLOURS: Readonly<Record<string, string>> = {
@@ -47,7 +48,7 @@ export function ChangeBadge({ change }: { readonly change: string }) {
       data-change={change}
       className={cx(
         "inline-block min-w-16 rounded border border-line px-1.5 text-center text-xs",
-        CHANGE_COLOURS[change] ?? "text-muted",
+        own(CHANGE_COLOURS, change) ?? "text-muted",
       )}
     >
       {changeLabel(change)}
@@ -153,14 +154,14 @@ const DiffChunk = memo(function DiffChunk({
     const l = lines[i];
     if (l === undefined) break;
     rows.push(
-      <tr key={i} data-line={l.kind} className={ROW[l.kind]}>
+      <tr key={i} data-line={l.kind} className={own(ROW, l.kind)}>
         <td style={width} className="border-r border-line px-1 text-right text-muted select-none">
           {l.old ?? ""}
         </td>
         <td style={width} className="border-r border-line px-1 text-right text-muted select-none">
           {l.new ?? ""}
         </td>
-        <td className="w-4 px-1 text-muted select-none">{SIGN[l.kind] ?? ""}</td>
+        <td className="w-4 px-1 text-muted select-none">{own(SIGN, l.kind) ?? ""}</td>
         <td className="pr-3 whitespace-pre">{highlighted?.get(i) ?? l.text}</td>
       </tr>,
     );

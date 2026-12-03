@@ -14,26 +14,31 @@ documents, which describe intent.
 | Agents | `ac-driver-codex`, `drivers/claude` with `ac-driver-ext`, `ac-driver-acp`, `ac-agent` with `ac-llm` and `ac-tools` | Built. See "Not verified" below. |
 | Neovim plugin | `clients/nvim` | Built. The first-class client. |
 | Web UI | `clients/web`, `packages/client` | Built. |
-| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 14-step automated walk (connect, project, trust, session, streamed reply, approval, revert, settings). Per-user install and uninstall scripts; see its README. Never opened on a real desktop session. |
+| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 19-step automated walk (connect, project, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Never opened on a real desktop session. |
 | User guide | `docs/guide/` | Written against the code and the real binary. |
 
-About 130,000 lines of Rust, 39,000 of TypeScript and 18,000 of Lua, tests
+About 136,000 lines of Rust, 43,000 of TypeScript and 19,000 of Lua, tests
 included.
 
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,214 Rust tests, 632 TypeScript tests, and the Neovim plugin's 185
-  unit tests and 32 end-to-end tests. The desktop app's own Rust tests and its
+  denied, 1,216 Rust tests, 666 TypeScript tests, and the Neovim plugin's 194
+  unit tests and 34 end-to-end tests. The desktop app's own Rust tests and its
   walk-through on a virtual display run separately.
-- One test failed once under load during the build (a test client's timeout
-  ran on a paused clock and could pass while a storage thread was still
-  working). The cause was fixed in the test clients and the test then passed
-  120 runs under load.
+- Two tests failed once each during the build and were fixed at the cause,
+  not retried: a server test whose client timed out on a paused clock while
+  a storage thread was still working (then 120 passes under load), and a web
+  test that read a banner before the page had filled it in.
 - The desktop app was launched on a virtual display by its builder and again
   by an independent reviewer, and has an automated walk-through that drives
   the real app: connect, add a project, trust it, run a session, approve a
-  command, revert, settings.
+  command, revert, settings, open a link.
+- The trust preview is the same in all three places it can be answered (the
+  command line, Neovim, the web UI and so the desktop app): the project's
+  rules and each agent's own, those that allow without asking first, a
+  warning for an agent that does not ask, and a plain statement when the
+  server could not read a rule and so does not list it.
 - The Neovim end-to-end tests drive the real binary from headless Neovim:
   real plugin, real bridge, real server, with a scripted mock agent.
 - The web UI was walked through in headless Chrome against a real server at

@@ -148,6 +148,7 @@ fn agent_rules(a: &ProjectAgent) -> (Vec<ProjectConfigRule>, Option<ProjectConfi
 
 fn agent(shared: &Arc<Shared>, a: &ProjectAgent) -> ProjectConfigAgent {
     let def = &a.def;
+    let (rules, unread) = agent_rules(a);
     ProjectConfigAgent {
         id: def.id.clone(),
         file: a.file.clone(),
@@ -159,7 +160,8 @@ fn agent(shared: &Arc<Shared>, a: &ProjectAgent) -> ProjectConfigAgent {
         model: def.default_config.model.clone(),
         permission_mode: def.default_config.permission_mode.clone(),
         permission_rules: a.permission_rules,
-        rules: agent_rules(a).0,
+        rules,
+        rules_incomplete: unread.is_some(),
         mcp: def
             .mcp_servers
             .iter()

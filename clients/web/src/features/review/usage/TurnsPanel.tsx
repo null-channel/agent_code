@@ -11,6 +11,7 @@ import {
   IconButton,
   USAGE_LABELS,
 } from "../../../common";
+import { own } from "../../../common/lookup";
 import type { Call } from "../../../extensions/types";
 import { ErrorLine, USAGE_ORDER, UsageCell } from "../shared/ui";
 import { download, toJson, turnRowsToCsv } from "./export";
@@ -28,7 +29,7 @@ const PURPOSES: Readonly<Record<string, string>> = {
 
 /** A label for why a row's model calls were made; an unknown purpose is shown as it is. */
 export function purposeLabel(purpose: string): string {
-  return PURPOSES[purpose] ?? purpose;
+  return own(PURPOSES, purpose) ?? purpose;
 }
 
 interface Page {

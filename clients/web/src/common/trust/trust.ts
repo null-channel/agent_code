@@ -138,11 +138,15 @@ export function rulesByEffect(preview: ProjectConfigResult): RuleGroups {
 }
 
 /**
- * Whether an agent carries rules the preview cannot list: an older server says only that it
+ * Whether an agent carries rules the preview does not list in full: the server left out
+ * rules it could not read (`rules_incomplete`), or an older server says only that the agent
  * has some (`permission_rules`) and gives no `rules`.
  */
 export function hasUnlistedRules(agent: ProjectConfigAgent): boolean {
-  return agent.permission_rules === true && (agent.rules ?? []).length === 0;
+  return (
+    agent.rules_incomplete === true ||
+    (agent.permission_rules === true && (agent.rules ?? []).length === 0)
+  );
 }
 
 /**
@@ -176,8 +180,9 @@ export interface PreviewCounts {
   /** Agents whose default permission mode this client does not know. */
   readonly agentsUnknownMode: number;
   /**
-   * Agents that carry permission rules an older server does not list (it gives only the
-   * `permission_rules` flag), so they may allow actions too.
+   * Agents that carry permission rules the preview does not list in full (the server could
+   * not read some, or an older server gives only the `permission_rules` flag), so they may
+   * allow actions too.
    */
   readonly agentsWithUnlistedRules: number;
   readonly problems: number;

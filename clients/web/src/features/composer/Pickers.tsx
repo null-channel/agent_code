@@ -12,6 +12,7 @@ import type {
 } from "@agentcode/protocol";
 import { useEffect, useId, useState } from "react";
 import { Button, cx, Dialog } from "../../common";
+import { own } from "../../common/lookup";
 import type { Call } from "../../extensions/types";
 import { describeError } from "./errors";
 
@@ -25,7 +26,7 @@ const MODE_LABELS: Readonly<Record<string, string>> = {
 
 /** The display name of a permission mode; an unknown mode is shown as it is. */
 export function modeLabel(mode: string): string {
-  return MODE_LABELS[mode] ?? mode;
+  return own(MODE_LABELS, mode) ?? mode;
 }
 
 /** When a change takes effect, in words. An unknown effect counts as needing a restart. */

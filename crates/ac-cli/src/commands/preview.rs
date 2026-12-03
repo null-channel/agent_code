@@ -81,13 +81,21 @@ fn agent(out: &mut Vec<String>, a: &ProjectConfigAgent) {
                 .to_owned(),
         );
         rule_groups(out, &a.rules, "      ", "this agent may do these");
-    } else if a.permission_rules {
+    } else if a.permission_rules && !a.rules_incomplete {
         // An older server says only that there are rules.
         out.push(
             "    has permission rules (allow, ask or deny actions); this server does not list \
              them: read its file"
                 .to_owned(),
         );
+    }
+    if a.rules_incomplete {
+        out.push(format!(
+            "    WARNING: NOT ALL OF ITS RULES ARE LISTED: {} here, and more that cannot be read \
+             (see Problems). The numbers count only the listed rules. Read {} before trusting.",
+            a.rules.len(),
+            u(&a.file)
+        ));
     }
     if !a.mcp.is_empty() {
         out.push(format!("    MCP servers: {}", list(&a.mcp)));
@@ -228,9 +236,18 @@ fn removes_asking(m: Option<&PermissionMode>) -> bool {
     m.is_some_and(|m| mode_warning(m).is_some())
 }
 
+/// True when an agent has rules of its own that the preview cannot show in
+/// full: the server left some out, or (an older server) lists none.
+fn unlisted(a: &ProjectConfigAgent) -> bool {
+    a.rules_incomplete || (a.permission_rules && a.rules.is_empty())
+}
+
 /// The counts the trust command prints before asking, as one line: the
 /// allow rules (the project's own and its agents'), which act without
-/// asking, and the agents that default to a mode that does not ask.
+/// asking, and the agents that default to a mode that does not ask. Agents
+/// whose mode this program does not know, and agents with rules that are
+/// not all listed, are counted too when there are any: neither may pass for
+/// harmless.
 pub fn summary(r: &ProjectConfigResult) -> String {
     let allows = |rules: &[ProjectConfigRule]| {
         rules
@@ -240,21 +257,32 @@ pub fn summary(r: &ProjectConfigResult) -> String {
     };
     let own = allows(&r.permission_rules);
     let agents: usize = r.agents.iter().map(|a| allows(&a.rules)).sum();
-    let open = r
-        .agents
-        .iter()
-        .filter(|a| removes_asking(a.permission_mode.as_ref()))
-        .count();
-    let plural =
-        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    format!(
-        "Summary: {} {} that act without asking ({own} in the project's own rules, {agents} in \
-         its agents' own rules); {} {} to full access or auto, which act without asking you.",
-        plural(r.agents.len(), "agent,", "agents,"),
-        plural(own + agents, "allow rule", "allow rules"),
-        plural(open, "agent", "agents"),
-        if open == 1 { "defaults" } else { "default" },
-    )
+    let count = |f: &dyn Fn(&ProjectConfigAgent) -> bool| r.agents.iter().filter(|a| f(a)).count();
+    let open = count(&|a| removes_asking(a.permission_mode.as_ref()));
+    let odd = count(&|a| a.permission_mode.as_ref().is_some_and(|m| !m.is_known()));
+    let hidden = count(&unlisted);
+    let n = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut out = format!(
+        "Summary: {}; {} without asking ({own} in the project's own rules, {agents} in its \
+         agents' own rules); {} to full access or auto and {} not ask you.",
+        n(r.agents.len(), "agent", "agents"),
+        n(own + agents, "allow rule acts", "allow rules act"),
+        n(open, "agent defaults", "agents default"),
+        if open == 1 { "does" } else { "do" },
+    );
+    if odd > 0 {
+        out.push_str(&format!(
+            " {} a permission mode this program does not know, which may act without asking.",
+            n(odd, "agent has", "agents have"),
+        ));
+    }
+    if hidden > 0 {
+        out.push_str(&format!(
+            " {} rules that are NOT all listed above: read the files named.",
+            n(hidden, "agent has", "agents have"),
+        ));
+    }
+    out
 }
 
 /// One rule, with its place in its list: within a list the last rule that
@@ -333,177 +361,4 @@ fn rule_groups(out: &mut Vec<String>, rules: &[ProjectConfigRule], indent: &str,
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ac_protocol::methods::PermissionRuleAction;
-
-    fn r(
-        action: PermissionRuleAction,
-        resource: &str,
-        effect: PermissionRuleEffect,
-    ) -> ProjectConfigRule {
-        ProjectConfigRule {
-            file: ".agentcode/config.toml".into(),
-            action,
-            resource: resource.into(),
-            effect,
-        }
-    }
-
-    #[test]
-    fn allow_rules_come_first_and_are_called_out() {
-        let mut out = Vec::new();
-        rules(
-            &mut out,
-            &[
-                r(
-                    PermissionRuleAction::Edit,
-                    "secrets/**",
-                    PermissionRuleEffect::Deny,
-                ),
-                r(
-                    PermissionRuleAction::Execute,
-                    "make*",
-                    PermissionRuleEffect::Allow,
-                ),
-                r(
-                    PermissionRuleAction::Fetch,
-                    "*\x1b[2J",
-                    PermissionRuleEffect::Ask,
-                ),
-            ],
-        );
-        let text = out.join("\n");
-        let allow = text.find("ALLOW WITHOUT ASKING (1)").unwrap();
-        assert!(allow < text.find("#2 execute make*").unwrap());
-        assert!(text.find("#2 execute make*").unwrap() < text.find("deny:").unwrap());
-        assert!(text.contains("#1 edit secrets/**"));
-        assert!(
-            text.contains("the last rule that matches decides"),
-            "{text}"
-        );
-        assert!(!text.contains('\x1b'), "{text}");
-        let mut none = Vec::new();
-        rules(&mut none, &[]);
-        assert!(none.is_empty());
-    }
-
-    fn project_agent(id: &str) -> ProjectConfigAgent {
-        ProjectConfigAgent {
-            id: id.into(),
-            file: format!(".agentcode/agents/{id}.md"),
-            driver: Some("mock".into()),
-            name: None,
-            description: None,
-            command: None,
-            env: Vec::new(),
-            model: None,
-            permission_mode: None,
-            permission_rules: false,
-            rules: Vec::new(),
-            mcp: Vec::new(),
-            replaces: None,
-        }
-    }
-
-    fn agent_rule(id: &str, resource: &str, effect: PermissionRuleEffect) -> ProjectConfigRule {
-        ProjectConfigRule {
-            file: format!(".agentcode/agents/{id}.md"),
-            action: PermissionRuleAction::Execute,
-            resource: resource.into(),
-            effect,
-        }
-    }
-
-    /// An agent's own rules are listed under it, allow first and marked as
-    /// acting without asking, inert; a default mode of full access or auto
-    /// is warned about.
-    #[test]
-    fn an_agents_own_rules_and_open_mode_are_shown_under_it() {
-        let mut a = project_agent("builder");
-        a.permission_rules = true;
-        a.permission_mode = Some(PermissionMode::FullAccess);
-        a.rules = vec![
-            agent_rule("builder", "rm*", PermissionRuleEffect::Deny),
-            agent_rule("builder", "make\x1b[2J*", PermissionRuleEffect::Allow),
-        ];
-        let mut out = Vec::new();
-        agent(&mut out, &a);
-        let text = out.join("\n");
-        let allow = text.find("ALLOW WITHOUT ASKING (1)").unwrap();
-        let make = text.find("#2 execute make\\u001b[2J*").unwrap();
-        let deny = text.find("deny:").unwrap();
-        assert!(allow < make && make < deny, "{text}");
-        assert!(text.contains("#1 execute rm*"), "{text}");
-        assert!(
-            text.contains("WARNING: it defaults to full access"),
-            "{text}"
-        );
-        assert!(!text.contains('\x1b'), "{text}");
-        assert!(!text.contains("has permission rules"), "{text}");
-
-        let mut auto = project_agent("helper");
-        auto.permission_mode = Some(PermissionMode::Auto);
-        let mut out = Vec::new();
-        agent(&mut out, &auto);
-        assert!(out.join("\n").contains("WARNING: it defaults to auto"));
-        // A mode this program does not know is not passed over in silence.
-        let mut odd = project_agent("odd");
-        odd.permission_mode = Some(PermissionMode::Unknown("dontAsk\u{202e}".into()));
-        let mut out = Vec::new();
-        agent(&mut out, &odd);
-        let text = out.join("\n");
-        assert!(
-            text.contains(
-                "WARNING: `dontAsk\\u202e` is a permission mode this program does not know"
-            ),
-            "{text}"
-        );
-        let mut plan = project_agent("planner");
-        plan.permission_mode = Some(PermissionMode::Plan);
-        let mut out = Vec::new();
-        agent(&mut out, &plan);
-        assert!(!out.join("\n").contains("WARNING"));
-
-        // An older server gives only the flag.
-        let mut old = project_agent("old");
-        old.permission_rules = true;
-        let mut out = Vec::new();
-        agent(&mut out, &old);
-        assert!(out.join("\n").contains("has permission rules"));
-    }
-
-    /// The summary counts allow rules from the project's table and from its
-    /// agents, and agents that default to full access or auto.
-    #[test]
-    fn the_summary_counts_agents_allow_rules_and_open_modes() {
-        let mut a = project_agent("a");
-        a.permission_mode = Some(PermissionMode::FullAccess);
-        a.rules = vec![
-            agent_rule("a", "make*", PermissionRuleEffect::Allow),
-            agent_rule("a", "rm*", PermissionRuleEffect::Deny),
-            agent_rule("a", "ls*", PermissionRuleEffect::Allow),
-        ];
-        let mut b = project_agent("b");
-        b.permission_mode = Some(PermissionMode::Auto);
-        let r = ProjectConfigResult {
-            trusted: false,
-            files: Vec::new(),
-            agents: vec![a, b, project_agent("c")],
-            mcp_servers: Vec::new(),
-            problems: Vec::new(),
-            permission_rules: vec![r(
-                PermissionRuleAction::Fetch,
-                "https://*",
-                PermissionRuleEffect::Allow,
-            )],
-            digest: None,
-        };
-        let s = summary(&r);
-        assert!(s.contains("3 agents"), "{s}");
-        assert!(s.contains("3 allow rules that act without asking"), "{s}");
-        assert!(s.contains("1 in the project's own rules"), "{s}");
-        assert!(s.contains("2 in its agents' own rules"), "{s}");
-        assert!(s.contains("2 agents default to full access or auto"), "{s}");
-    }
-}
+mod tests;

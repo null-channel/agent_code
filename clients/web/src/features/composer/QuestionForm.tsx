@@ -5,6 +5,7 @@
 import type { Answer, Question } from "@agentcode/protocol";
 import { type FormEvent, useId, useState } from "react";
 import { Button, inputClass, Revealed } from "../../common";
+import { own } from "../../common/lookup";
 
 /** The answers for `questions` from the choices and texts held; unanswered ones are left out. */
 export function buildAnswers(
@@ -12,17 +13,19 @@ export function buildAnswers(
   chosen: Readonly<Record<string, readonly string[]>>,
   texts: Readonly<Record<string, string>>,
 ): Record<string, Answer> {
-  const answers: Record<string, Answer> = {};
+  // Entries, not assignment: assigning to a key spelled `__proto__` would set the object's
+  // prototype and the answer to a question with that id would be lost.
+  const answers: [string, Answer][] = [];
   for (const q of questions) {
     const known = new Set((q.options ?? []).map((o) => o.id));
-    const option_ids = (chosen[q.id] ?? []).filter((id) => known.has(id));
+    const option_ids = (own(chosen, q.id) ?? []).filter((id) => known.has(id));
     const freeText = (q.options ?? []).length === 0 || q.allow_other;
-    const raw = freeText ? (texts[q.id] ?? "") : "";
+    const raw = freeText ? (own(texts, q.id) ?? "") : "";
     const text = q.secret ? raw : raw.trim();
     if (option_ids.length === 0 && text === "") continue;
-    answers[q.id] = text === "" ? { option_ids } : { option_ids, text };
+    answers.push([q.id, text === "" ? { option_ids } : { option_ids, text }]);
   }
-  return answers;
+  return Object.fromEntries(answers);
 }
 
 export function QuestionForm({
@@ -43,7 +46,7 @@ export function QuestionForm({
   };
   const choose = (q: Question, id: string, on: boolean) => {
     setChosen((prev) => {
-      const held = prev[q.id] ?? [];
+      const held = own(prev, q.id) ?? [];
       const next = q.multi ? (on ? [...held, id] : held.filter((x) => x !== id)) : on ? [id] : [];
       return { ...prev, [q.id]: next };
     });
@@ -63,8 +66,8 @@ export function QuestionForm({
         <QuestionField
           key={q.id}
           question={q}
-          chosen={chosen[q.id] ?? []}
-          text={texts[q.id] ?? ""}
+          chosen={own(chosen, q.id) ?? []}
+          text={own(texts, q.id) ?? ""}
           disabled={disabled}
           onChoose={(id, on) => choose(q, id, on)}
           onType={(value) => type(q, value)}

@@ -3,6 +3,7 @@
 // shown as they are.
 
 import type { Capabilities } from "@agentcode/protocol";
+import { own } from "../../../common/lookup";
 
 const FLAGS: readonly (readonly [keyof Capabilities, string])[] = [
   ["resume", "Reopens after a restart"],
@@ -57,7 +58,7 @@ const LEVEL_NAMES: Readonly<Record<string, string>> = {
 export function levelLines(caps: Capabilities): [string, string][] {
   return Object.keys(LEVELS).map((k) => {
     const value = String((caps as unknown as Record<string, unknown>)[k] ?? "none");
-    return [LEVEL_NAMES[k] ?? k, LEVELS[k]?.[value] ?? value];
+    return [LEVEL_NAMES[k] ?? k, own(LEVELS[k] ?? {}, value) ?? value];
   });
 }
 
@@ -78,7 +79,7 @@ const MODES: Readonly<Record<string, string>> = {
 export function modesLine(caps: Capabilities): string {
   const modes = caps.permission_modes ?? [];
   if (modes.length === 0) return "None of its own: it asks before acting";
-  return modes.map((m) => MODES[m] ?? m).join(", ");
+  return modes.map((m) => own(MODES, m) ?? m).join(", ");
 }
 
 const AVAILABILITY: Readonly<Record<string, string>> = {
@@ -91,7 +92,7 @@ const AVAILABILITY: Readonly<Record<string, string>> = {
 
 /** A label for an agent's availability; an unknown value is shown as it is. */
 export function availabilityLabel(a: string): string {
-  return AVAILABILITY[a] ?? a;
+  return own(AVAILABILITY, a) ?? a;
 }
 
 /** A colour token for an availability: ok, warn or danger; neutral for unknown values. */

@@ -3,6 +3,7 @@
 
 import type { ToolKind } from "@agentcode/protocol";
 import type { SVGProps } from "react";
+import { own } from "../lookup";
 
 const PATHS = {
   menu: "M4 6h16M4 12h16M4 18h16",
@@ -96,7 +97,7 @@ const TOOL_ICONS: Readonly<Record<string, IconName>> = {
 
 /** The icon for a tool kind; an unknown kind gets the generic tool icon. */
 export function toolKindIcon(kind: ToolKind): IconName {
-  return TOOL_ICONS[kind] ?? "tool";
+  return own(TOOL_ICONS, kind) ?? "tool";
 }
 
 /** A human label for a tool kind; an unknown kind is shown as it is. */
@@ -114,7 +115,7 @@ export function toolKindLabel(kind: ToolKind): string {
     mcp: "MCP tool",
     other: "Tool",
   };
-  return labels[kind] ?? kind;
+  return own(labels, kind) ?? kind;
 }
 
 /** The icon of a tool call's kind. */

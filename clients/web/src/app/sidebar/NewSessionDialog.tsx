@@ -17,6 +17,7 @@ import { cx } from "../../common/components/cx";
 import { Dialog } from "../../common/components/Dialog";
 import { SelectField, TextField } from "../../common/components/Field";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { own } from "../../common/lookup";
 import { Revealed } from "../../common/text/Revealed";
 import { useProjectAgents } from "../../common/trust/agents";
 import { OriginBadge, TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
@@ -40,7 +41,7 @@ const AVAILABILITY: Readonly<Record<string, string>> = {
 /** A note shown after the agent's name, or null when it is available. */
 function availabilityNote(agent: AgentInfo): string | null {
   if (agent.availability === "available") return null;
-  return AVAILABILITY[agent.availability] ?? agent.availability;
+  return own(AVAILABILITY, agent.availability) ?? agent.availability;
 }
 
 /** Whether the agent can be chosen: everything except a known failure to start it. */

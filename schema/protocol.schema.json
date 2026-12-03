@@ -5047,6 +5047,10 @@
             "$ref": "#/$defs/ProjectConfigRule"
           },
           "type": "array"
+        },
+        "rules_incomplete": {
+          "description": "True when `rules` is known not to be all of its own rules: an entry\ncould not be read, or its `permissions` is not a list. What was left\nout is named in `problems`. A client must then not say that every\nrule is listed, and should send the person to the agent's file.\nAbsent (false) from older servers, which do not say.",
+          "type": "boolean"
         }
       },
       "required": [

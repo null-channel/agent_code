@@ -215,11 +215,60 @@ describe("an agent's own permission rules", () => {
     expect(within(entry).queryByTestId("agent-rules")).toBeNull();
     const summary = dialog.getByTestId("trust-summary");
     expect(summary.querySelector('[data-count="agent-rules"]')?.textContent).toBe(
-      "1 agent with rules of its own that cannot be listed",
+      "1 agent with rules of its own that are not all listed",
     );
     expect(dialog.getByTestId("trust-agent-rules-unlisted").textContent).toContain(
       "Read them in its file",
     );
+  });
+
+  it("says so, and counts the agent, when the server left out rules it could not read", async () => {
+    const user = userEvent.setup();
+    startTrustApp({
+      previews: [
+        preview({
+          agents: [
+            agentDef({
+              rules: [rule("edit", "secrets/**", "deny")],
+              rules_incomplete: true,
+            }),
+            agentDef({
+              id: "empty",
+              file: ".agentcode/agents/empty.md",
+              permission_rules: true,
+              rules_incomplete: true,
+            }),
+          ],
+        }),
+      ],
+    });
+    const dialog = await openDialog(user);
+
+    // Some listed: the list is there, and it does not claim to be the whole of it.
+    const entry = entryOf(dialog, "builder");
+    const list = within(entry).getByTestId("agent-rules");
+    expect(list.textContent).not.toContain("all listed below");
+    expect(list.textContent).toContain("(1 listed, not all)");
+    const warning = within(entry).getByTestId("agent-rules-incomplete");
+    expect(warning.textContent).toContain("Not all of its rules are listed");
+    expect(warning.textContent).toContain("more that the server could not read");
+    expect(warning.textContent).toContain(FILE);
+
+    // None listed: not the older-server wording.
+    const none = within(entryOf(dialog, "empty")).getByTestId("agent-rules-unlisted");
+    expect(none.textContent).toContain("The server could not read them");
+    expect(none.textContent).not.toContain("This server says only");
+
+    const summary = dialog.getByTestId("trust-summary");
+    expect(summary.querySelector('[data-count="agent-rules"]')?.textContent).toBe(
+      "2 agents with rules of their own that are not all listed",
+    );
+    const notice = dialog.getByTestId("trust-agent-rules-unlisted");
+    expect(notice.textContent).toContain("2 agents carry permission rules of their own");
+    expect(notice.textContent).toContain(".agentcode/agents/empty.md");
+    expect(
+      previewCounts(preview({ agents: [agentDef({ rules_incomplete: true })] })),
+    ).toMatchObject({ agentsWithUnlistedRules: 1 });
   });
 
   it("keeps a project's own rule with an unknown effect out of the ask and deny rules", async () => {

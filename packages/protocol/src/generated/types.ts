@@ -2074,6 +2074,14 @@ export interface ProjectConfigAgent {
    * (which give only `permission_rules`).
    */
   rules?: ProjectConfigRule[];
+  /**
+   * True when `rules` is known not to be all of its own rules: an entry
+   * could not be read, or its `permissions` is not a list. What was left
+   * out is named in `problems`. A client must then not say that every
+   * rule is listed, and should send the person to the agent's file.
+   * Absent (false) from older servers, which do not say.
+   */
+  rules_incomplete?: boolean;
 }
 
 /**

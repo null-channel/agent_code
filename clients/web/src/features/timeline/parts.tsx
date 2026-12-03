@@ -4,6 +4,7 @@
 import type { ItemStatus } from "@agentcode/protocol";
 import { useEffect, useState } from "react";
 import { cx, Icon, IconButton } from "../../common";
+import { own } from "../../common/lookup";
 
 /** Copies `text`; says for a moment that it did, or that it could not. */
 export function CopyButton({
@@ -68,13 +69,13 @@ const ITEM_STATUS_CLASS: Readonly<Record<string, string>> = {
 
 /** A label for an item status; an unknown status is shown as it is. */
 export function itemStatusLabel(status: ItemStatus): string {
-  return ITEM_STATUS[status] ?? status;
+  return own(ITEM_STATUS, status) ?? status;
 }
 
 export function ItemStatusText({ status }: { readonly status: ItemStatus }) {
   return (
     <span
-      className={cx("shrink-0 text-xs", ITEM_STATUS_CLASS[status] ?? "text-muted")}
+      className={cx("shrink-0 text-xs", own(ITEM_STATUS_CLASS, status) ?? "text-muted")}
       data-status={status}
     >
       {itemStatusLabel(status)}

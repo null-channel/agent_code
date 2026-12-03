@@ -6,6 +6,7 @@
 import type { AnyItem, PermissionOption, PermissionPrompt } from "@agentcode/protocol";
 import { useId, useRef, useState } from "react";
 import { Button, type ButtonProps, inputClass, Revealed, useOverflows } from "../../common";
+import { own } from "../../common/lookup";
 import { ToolCallDetail } from "./ToolCallDetail";
 
 type Style = { variant: NonNullable<ButtonProps["variant"]>; className?: string; hint?: string };
@@ -26,7 +27,7 @@ const NEUTRAL: Style = { variant: "secondary" };
 
 /** How an option's button looks; an option kind this version does not know is neutral. */
 export function optionStyle(kind: string): Style {
-  return KIND_STYLES[kind] ?? NEUTRAL;
+  return own(KIND_STYLES, kind) ?? NEUTRAL;
 }
 
 /** What each option kind does, in a few plain words. */
@@ -52,7 +53,7 @@ const SESSION_WORDS = /\bsession\b/i;
  * wording) get the plain words too, which costs nothing.
  */
 export function optionDoes(option: PermissionOption): string | null {
-  const does = KIND_DOES[option.kind];
+  const does = own(KIND_DOES, option.kind);
   if (does === undefined) return `kind: ${option.kind}`;
   const label = option.label;
   const allows = option.kind.startsWith("allow");

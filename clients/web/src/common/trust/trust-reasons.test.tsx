@@ -32,7 +32,7 @@ describe("why trust was lost", () => {
     await screen.findByRole("heading", { level: 1, name: "Fix the tests" });
     server.changeProject({ trusted: false }, "suspended");
     const banner = await screen.findByTestId("trust-banner");
-    expect(banner.dataset.trustLost).toBe("suspended");
+    await waitFor(() => expect(banner.dataset.trustLost).toBe("suspended"));
     expect(banner.textContent).toContain("withdrew trust");
     expect(banner.textContent).toContain("a turn changed the project's own configuration");
     await user.click(within(banner).getByRole("button", { name: "See what it contains now…" }));
@@ -45,7 +45,7 @@ describe("why trust was lost", () => {
     await screen.findByText(/Trusted: the server loads/);
     server.changeProject({ trusted: false }, "suspended_unchecked");
     const notice = await screen.findByTestId("project-trust-lost");
-    expect(notice.dataset.trustLost).toBe("suspended_unchecked");
+    await waitFor(() => expect(notice.dataset.trustLost).toBe("suspended_unchecked"));
     expect(notice.textContent).toContain("a turn was cut off");
     expect(notice.textContent).toContain("could check");
   });
@@ -56,14 +56,14 @@ describe("why trust was lost", () => {
     await screen.findByText(/Trusted: the server loads/);
     server.changeProject({ trusted: false }, "untrusted");
     let notice = await screen.findByTestId("project-trust-lost");
-    expect(notice.dataset.trustLost).toBe("revoked");
+    await waitFor(() => expect(notice.dataset.trustLost).toBe("revoked"));
     expect(notice.textContent).toContain("revoked elsewhere");
 
     server.changeProject({ trusted: true }, "trusted");
     await screen.findByText(/Trusted: the server loads/);
     server.changeProject({ trusted: false }, "suspended");
     notice = await screen.findByTestId("project-trust-lost");
-    expect(notice.dataset.trustLost).toBe("suspended");
+    await waitFor(() => expect(notice.dataset.trustLost).toBe("suspended"));
     await user.click(screen.getByRole("button", { name: "See what it contains now…" }));
     expect(await screen.findByRole("dialog", { name: "Trust this project" })).toBeTruthy();
   });
@@ -73,7 +73,7 @@ describe("why trust was lost", () => {
     await screen.findByRole("heading", { level: 1, name: "Fix the tests" });
     server.changeProject({ trusted: false }, "moon_phase");
     const banner = await screen.findByTestId("trust-banner");
-    expect(banner.dataset.trustLost).toBe("elsewhere");
+    await waitFor(() => expect(banner.dataset.trustLost).toBe("elsewhere"));
     expect(banner.textContent).toContain("stopped being trusted while this page was open");
   });
 });

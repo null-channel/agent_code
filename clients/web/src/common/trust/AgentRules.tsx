@@ -3,7 +3,8 @@
 // access, auto) or is one this app does not know, then its own permission rules grouped as
 // the project's are (allow first, marked as acting without asking; then ask and deny; then
 // effects this app does not know). An older server says only that the agent carries rules
-// (`permission_rules`) without listing them: then it says so and names the agent's file.
+// (`permission_rules`) without listing them, and a newer one leaves out rules it cannot read
+// (`rules_incomplete`): then it says so and names the agent's file.
 
 import type { ProjectConfigAgent } from "@agentcode/protocol";
 import { Icon } from "../icons/icons";
@@ -55,7 +56,8 @@ export function AgentRules({
   readonly loaded: boolean;
 }) {
   const rules = agent.rules ?? [];
-  if (hasUnlistedRules(agent)) {
+  const incomplete = agent.rules_incomplete === true;
+  if (rules.length === 0 && hasUnlistedRules(agent)) {
     return (
       <div
         className="flex flex-col gap-1 rounded-md border-2 border-warn bg-warn/10 p-2 text-xs"
@@ -66,8 +68,10 @@ export function AgentRules({
           <span>It carries permission rules of its own that cannot be listed here</span>
         </p>
         <p>
-          This server says only that the agent has rules, not which. They may let it act without
-          asking you. Read them in its file:
+          {incomplete
+            ? "The server could not read them (see the problems), so none is listed."
+            : "This server says only that the agent has rules, not which."}{" "}
+          They may let it act without asking you. Read them in its file:
         </p>
         <Exact text={agent.file} />
       </div>
@@ -81,12 +85,33 @@ export function AgentRules({
       data-testid="agent-rules"
     >
       <h4 className="text-sm font-semibold">
-        Its own permission rules <span className="font-normal text-muted">({rules.length})</span>
+        Its own permission rules{" "}
+        <span className="font-normal text-muted">
+          ({incomplete ? `${rules.length} listed, not all` : rules.length})
+        </span>
       </h4>
-      <p className="text-xs text-muted">
-        {plural(rules.length, "rule")}, all listed below, numbered in the order the agent gives
-        them: the last rule that matches decides.
-      </p>
+      {incomplete ? (
+        <div
+          className="flex flex-col gap-1 rounded-md border-2 border-warn bg-warn/10 p-2 text-xs"
+          data-testid="agent-rules-incomplete"
+        >
+          <p className="flex items-start gap-1.5 text-sm font-semibold text-warn">
+            <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+            <span>Not all of its rules are listed</span>
+          </p>
+          <p>
+            {plural(rules.length, "rule")} listed below, and more that the server could not read
+            (see the problems). Those may let it act without asking you too. The numbers count only
+            the listed rules. Read them in its file:
+          </p>
+          <Exact text={agent.file} />
+        </div>
+      ) : (
+        <p className="text-xs text-muted">
+          {plural(rules.length, "rule")}, all listed below, numbered in the order the agent gives
+          them: the last rule that matches decides.
+        </p>
+      )}
       <RuleGroupsView
         groups={groupRules(rules)}
         level={4}

@@ -231,13 +231,13 @@ the plugin says so once, and the panel header shows
 | Command | Does |
 |---------|------|
 | `:AgentCode project` | Shows whether the project is trusted and everything trusting it would load. Asks nothing. |
-| `:AgentCode trust` | Shows the same and asks, No by default. After a yes it checks that what it showed has not changed before trusting. |
+| `:AgentCode trust` | Shows the same and asks, No by default. It trusts exactly what it showed: if a file changed since, nothing is trusted. |
 | `:AgentCode untrust` | Asks, then stops trusting the project. |
 
 A trusted project's agents appear in the agent pickers marked `[project]`.
-The window does not list the project's `[permissions]` rules; read those
-with `agentcode projects config` before trusting a project that has them.
-`:help agentcode-trust` describes the window in full.
+The window lists the project's permission rules and each agent's own, those
+that allow without asking first, and warns about an agent that defaults to
+full access or auto. `:help agentcode-trust` describes the window in full.
 
 ## Trying it with the scripted agent
 

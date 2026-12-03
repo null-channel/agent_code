@@ -100,6 +100,8 @@ async fn the_preview_lists_each_agents_own_rules() {
         .expect("the unreadable rule is named");
     assert_eq!(bad.key.as_deref(), Some("permissions"));
     assert!(bad.message.contains("rule 3"), "{}", bad.message);
+    // The agent itself says its list is not the whole of it.
+    assert!(builder.rules_incomplete);
 
     let fetcher = r
         .agents
@@ -109,6 +111,7 @@ async fn the_preview_lists_each_agents_own_rules() {
     assert_eq!(fetcher.rules.len(), 1);
     assert_eq!(fetcher.rules[0].effect, PermissionRuleEffect::Allow);
     assert_eq!(fetcher.rules[0].file, ".agentcode/config.toml");
+    assert!(!fetcher.rules_incomplete);
     // The project's own table holds none of them.
     assert!(r.permission_rules.is_empty());
 }

@@ -344,11 +344,11 @@ fn trust_shows_each_agents_own_rules_and_counts_them() {
         "{shown}"
     );
     assert!(
-        shown.contains("2 allow rules that act without asking (1 in the project's own rules, 1 in its agents' own rules)"),
+        shown.contains("2 allow rules act without asking (1 in the project's own rules, 1 in its agents' own rules)"),
         "{shown}"
     );
     assert!(
-        shown.contains("1 agent defaults to full access or auto"),
+        shown.contains("1 agent defaults to full access or auto and does not ask you"),
         "{shown}"
     );
     assert!(!trusted(&env));

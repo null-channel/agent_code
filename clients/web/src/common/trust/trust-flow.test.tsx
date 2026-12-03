@@ -255,7 +255,7 @@ describe("trust lost while the page is open", () => {
     // Revoked elsewhere: said in place, and the sidebar marker comes back.
     server.changeProject({ trusted: false });
     const banner = await screen.findByTestId("trust-banner");
-    expect(banner.dataset.trustLost).toBe("elsewhere");
+    await waitFor(() => expect(banner.dataset.trustLost).toBe("elsewhere"));
     expect(banner.textContent).toContain("stopped being trusted while this page was open");
     expect((await sidebar().findByTestId("trust-marker")).textContent).toContain(
       "No longer trusted",

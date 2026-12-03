@@ -5,6 +5,7 @@
 import type { Turn } from "@agentcode/protocol";
 import { memo } from "react";
 import { Button, cx, DASH, formatCost, formatDuration, Icon } from "../../common";
+import { own } from "../../common/lookup";
 import { ItemView } from "./ItemView";
 import { Chevron } from "./parts";
 import { RequestRecord } from "./RequestRecord";
@@ -119,8 +120,11 @@ function TurnHeader({
       data-turn-undone={undone ? "" : undefined}
     >
       <span className="font-medium">Turn {turn.index + 1}</span>
-      <span className={TURN_STATUS_CLASS[turn.status] ?? "text-muted"} data-status={turn.status}>
-        {TURN_STATUS[turn.status] ?? turn.status}
+      <span
+        className={own(TURN_STATUS_CLASS, turn.status) ?? "text-muted"}
+        data-status={turn.status}
+      >
+        {own(TURN_STATUS, turn.status) ?? turn.status}
       </span>
       {typeof duration === "number" && turn.status !== "running" ? (
         <span data-turn-duration="">{formatDuration(duration)}</span>

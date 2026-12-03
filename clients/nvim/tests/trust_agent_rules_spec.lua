@@ -311,6 +311,40 @@ t.test("trust preview: rules the server cannot read are never called all listed"
   t.contains(q, "agentcode: 2 agent(s) with rules not listed. Trust project proj?")
 end)
 
+t.test("trust preview: the server's own flag for rules it left out is enough", function()
+  -- No problem names the agent's rules: only the agent's flag says so.
+  local cfg = {
+    agents = {
+      {
+        id = "flagged",
+        file = ".agentcode/agents/flagged.md",
+        permission_rules = true,
+        rules_incomplete = true,
+        rules = { rule("read", "**", "deny", ".agentcode/agents/flagged.md") },
+      },
+      {
+        id = "whole",
+        file = ".agentcode/agents/whole.md",
+        permission_rules = true,
+        rules = { rule("read", "**", "deny", ".agentcode/agents/whole.md") },
+      },
+    },
+  }
+  local lines = preview.render({}, cfg).lines
+  local flagged = index_of(lines, "- agent `flagged`")
+  local whole = index_of(lines, "- agent `whole`")
+  local at = index_of(
+    lines,
+    "    !! its own permission rules: 1 listed, and more that cannot be read are NOT listed",
+    flagged
+  )
+  t.ok(at ~= nil and at < whole, "said under the flagged agent")
+  t.ok(not index_of(lines, "none is left out"), "never says none is left out")
+  t.eq(rules.counts(cfg).unlisted, 1, "counted")
+  t.ok(rules.partial(nil, cfg.agents[1]), "without the problems too")
+  t.ok(not rules.partial(nil, cfg.agents[2]))
+end)
+
 t.test("trust preview: an agent with a mode this editor does not know is counted", function()
   local cfg = {
     agents = {

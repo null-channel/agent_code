@@ -172,7 +172,11 @@ or
 `not checked`, followed by the agent's own message when it is not available.
 The server checks its own agents when it starts (a project's agents only
 when asked); `--probe` checks them again now, which is
-what you want after installing an agent or signing in. A note says when an
+what you want after installing an agent or signing in. An agent of your own
+whose command is a relative path is never started for a check: the path
+would be resolved in each session's own directory, so the check could run a
+different program. It stays `not checked`, with a note saying so; give it
+an absolute path to make it checkable. A note says when an
 agent file has permission rules that its driver does not enforce
 ([chapter 5](05-agents.md)).
 
@@ -205,10 +209,11 @@ current directory):
 
 - `config` prints what trusting the project would load: its files, each
   agent with the command line it would run, each MCP server, what each
-  replaces, the project's permission rules (those that allow without asking
-  first), and a list of problems. It changes nothing. It needs a project
+  replaces, the project's permission rules and each agent's own (those that
+  allow without asking first), and a list of problems. It changes nothing. It needs a project
   that already holds `PATH`.
-- `trust` prints the same, asks `Trust this project? [y/N]`, and trusts the
+- `trust` prints the same and a one-line summary of the allow rules and of
+  the agents that do not ask, asks `Trust this project? [y/N]`, and trusts the
   project on `y`. A directory no project holds is added first. `--yes` (`-y`)
   trusts without asking; without a terminal on standard input and without
   `--yes` it refuses with exit status 3. It trusts exactly what it printed:

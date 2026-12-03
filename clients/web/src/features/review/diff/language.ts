@@ -1,6 +1,8 @@
 // The highlight.js language for a file path, from its extension or name. The path is only
 // used as a lookup key; an unknown one means no highlighting.
 
+import { own } from "../../../common/lookup";
+
 const BY_EXTENSION: Readonly<Record<string, string>> = {
   rs: "rust",
   ts: "typescript",
@@ -57,9 +59,9 @@ const BY_NAME: Readonly<Record<string, string>> = {
 /** The language for `path`, or undefined. */
 export function languageOf(path: string): string | undefined {
   const name = (path.split("/").pop() ?? "").toLowerCase();
-  const byName = BY_NAME[name];
+  const byName = own(BY_NAME, name);
   if (byName !== undefined) return byName;
   const dot = name.lastIndexOf(".");
   if (dot <= 0) return undefined;
-  return BY_EXTENSION[name.slice(dot + 1)];
+  return own(BY_EXTENSION, name.slice(dot + 1));
 }
