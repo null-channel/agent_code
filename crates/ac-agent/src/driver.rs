@@ -387,7 +387,13 @@ impl Driver for NativeDriver {
             .map(|m| m.id.clone())
             .collect();
         let caps = capabilities(config::options(&ids, &model), !p.subagents.is_empty());
-        let agents_md = read_agents_md(&p.root).await;
+        // The project's own instructions only once a person trusts it
+        // (`OpenParams::project_trusted`).
+        let agents_md = if params.project_trusted {
+            read_agents_md(&p.root).await
+        } else {
+            None
+        };
         let system = system_prompt(
             params.system_prompt.as_deref(),
             agents_md.as_deref(),

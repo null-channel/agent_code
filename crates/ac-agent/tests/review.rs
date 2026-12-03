@@ -293,3 +293,47 @@ async fn a_subagents_subagent_keeps_its_callers_mode() {
     );
     s.finish().await;
 }
+
+fn link(bed: &Bed, target: &str) {
+    let work = bed.work.path();
+    std::os::unix::fs::symlink(work.join(target), work.join(".agentcode")).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_session_asks_before_writing_where_its_agentcode_resolves() {
+    // A driver built with no project directories to protect, as for an
+    // untrusted project.
+    let bed = Bed::new(FakeProvider::new(router));
+    bed.write("conf/agents/helper.md", "---\ndriver: native\n---\n");
+    link(&bed, "conf");
+    let mut s = bed.open(json!({"permission_mode": "accept_edits"})).await;
+    for path in [
+        "conf/agents/evil.md",
+        "conf/config.toml",
+        ".agentcode/agents/evil.md",
+    ] {
+        let input = json!({"path": path, "content": "x"});
+        s.start(&format!("tool:write:{input}")).await;
+        let req = s.wait_request().await;
+        assert!(matches!(req.body, RequestBody::Permission(_)), "{path}");
+        s.resolve(&req.id, deny()).await;
+        s.turn_end().await;
+    }
+    assert!(bed.read("conf/agents/evil.md").is_none());
+    assert!(bed.read("conf/config.toml").is_none());
+
+    // A link made during the session is followed too.
+    std::fs::remove_file(bed.work.path().join(".agentcode")).unwrap();
+    bed.write("other/keep.txt", "x");
+    link(&bed, "other");
+    let input = json!({"path": "other/agents/evil.md", "content": "x"});
+    s.start(&format!("tool:write:{input}")).await;
+    let req = s.wait_request().await;
+    s.resolve(&req.id, deny()).await;
+    s.turn_end().await;
+    // conf/ is an ordinary directory again.
+    let input = json!({"path": "conf/notes.md", "content": "x"});
+    let events = s.turn(&format!("tool:write:{input}")).await;
+    assert_eq!(requests_in(&events), 0);
+    s.finish().await;
+}
