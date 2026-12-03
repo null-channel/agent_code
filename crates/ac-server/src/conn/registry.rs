@@ -44,10 +44,11 @@ impl ConnRegistry {
         self.lock().remove(&id);
     }
 
-    /// Closes every connection that authenticated with `token`.
-    pub(crate) fn close_token(&self, token: &TokenId) {
-        for e in self.lock().values() {
-            if e.token.as_ref() == Some(token) {
+    /// Closes every connection that authenticated with `token`, except
+    /// `keep` (the caller, which closes itself after its response).
+    pub(crate) fn close_token(&self, token: &TokenId, keep: ConnectionId) {
+        for (id, e) in self.lock().iter() {
+            if *id != keep && e.token.as_ref() == Some(token) {
                 e.outbound.close();
             }
         }

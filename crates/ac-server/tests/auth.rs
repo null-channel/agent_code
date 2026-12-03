@@ -153,6 +153,26 @@ async fn network_peers_need_a_valid_token() {
     let mut again = ts.raw_client(PeerInfo::network(None));
     let err = again.initialize(Some(&secret)).await.unwrap_err();
     assert_eq!(code(&err), ErrorCode::UNAUTHENTICATED);
+
+    // A connection that revokes its own token gets the answer, then closes.
+    let own = admin
+        .call::<AuthTokenCreate>(AuthTokenCreateParams {
+            name: "self".into(),
+            scopes: vec![Scope::Admin],
+            expires_at: None,
+            idempotency_key: None,
+        })
+        .await
+        .unwrap();
+    let mut me = ts.raw_client(PeerInfo::network(None));
+    me.initialize(Some(&own.secret)).await.unwrap();
+    me.call::<AuthTokenRevoke>(AuthTokenRevokeParams {
+        token_id: own.token.id.clone(),
+        idempotency_key: None,
+    })
+    .await
+    .expect("the revoking connection gets its response");
+    me.closed().await.unwrap();
 }
 
 /// A clock tests can move.

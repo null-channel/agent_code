@@ -130,7 +130,11 @@ pub(super) async fn token_revoke(
     if !existed {
         return Err(ErrorObject::not_found(p.token_id.as_str()));
     }
-    ctx.shared.conns.close_token(&p.token_id);
+    ctx.shared.conns.close_token(&p.token_id, ctx.conn.id);
+    // A connection that revoked its own token gets the answer, then closes.
+    if ctx.conn.token.as_ref() == Some(&p.token_id) {
+        ctx.conn.close = true;
+    }
     ok(AuthTokenRevokeResult {})
 }
 
