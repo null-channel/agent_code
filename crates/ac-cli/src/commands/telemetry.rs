@@ -9,7 +9,7 @@ use ac_protocol::methods::{
 use super::Ctx;
 use crate::cli::TelemetryCommand;
 use crate::error::CliResult;
-use crate::output::{Table, print_json, println_out};
+use crate::output::{Table, print_json, println_out, stdout_is_terminal};
 
 /// `agentcode telemetry ...`.
 pub async fn telemetry(ctx: &Ctx, cmd: TelemetryCommand) -> CliResult {
@@ -98,6 +98,6 @@ fn show_status(ctx: &Ctx, s: &TelemetryStatusResult) -> CliResult {
             .map_or_else(|| "never".to_owned(), |t| t.to_string()),
     ]);
     // The header row is empty; skip it.
-    let text = t.render();
+    let text = t.render(stdout_is_terminal());
     println_out(text.trim_start_matches('\n').trim_start())
 }

@@ -1,5 +1,7 @@
 //! What `run` prints: the agent's text as it streams, or every event as a
-//! JSON line.
+//! JSON line. On a terminal both go through [`crate::output::inert`], so an
+//! agent's text cannot drive the terminal; to a pipe or a file the text is
+//! written exactly as the agent sent it.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -9,10 +11,13 @@ use ac_protocol::events::{Event, EventPayload};
 use ac_protocol::model::{DeltaChannel, Item, ItemBody};
 
 use crate::error::CliResult;
+use crate::output::{Lines, for_terminal};
 
 /// Prints events.
 pub struct Printer {
     json: bool,
+    /// Whether stdout is a terminal.
+    terminal: bool,
     /// Top-level agent messages and how much of each was printed.
     printed: HashMap<ItemId, String>,
     /// Whether the last character written was a newline (or nothing was).
@@ -20,10 +25,11 @@ pub struct Printer {
 }
 
 impl Printer {
-    /// A printer of text, or of JSON lines.
-    pub fn new(json: bool) -> Self {
+    /// A printer of text, or of JSON lines, to a terminal or not.
+    pub fn new(json: bool, terminal: bool) -> Self {
         Self {
             json,
+            terminal,
             printed: HashMap::new(),
             at_line_start: true,
         }
@@ -33,8 +39,9 @@ impl Printer {
         if s.is_empty() {
             return Ok(());
         }
+        let shown = for_terminal(s, self.terminal, Lines::Keep);
         let mut out = std::io::stdout().lock();
-        match out.write_all(s.as_bytes()).and_then(|()| out.flush()) {
+        match out.write_all(shown.as_bytes()).and_then(|()| out.flush()) {
             Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
             other => other?,
         }

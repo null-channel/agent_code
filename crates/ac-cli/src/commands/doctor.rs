@@ -18,7 +18,7 @@ use super::Ctx;
 use super::list::agent_list;
 use crate::claude;
 use crate::error::{CliError, CliResult};
-use crate::output::{Table, print_json, println_out};
+use crate::output::{Table, print_json, println_out, stdout_is_terminal};
 use crate::remote;
 
 /// The oldest Node the Claude driver runs on.
@@ -292,7 +292,7 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
             };
             t.row([c.check.clone(), s.to_owned(), c.detail.clone()]);
         }
-        println_out(&t.render())?;
+        println_out(&t.render(stdout_is_terminal()))?;
     }
     if failed {
         return Err(CliError::new(""));

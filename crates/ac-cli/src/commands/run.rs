@@ -28,11 +28,14 @@ use tokio::signal::unix::SignalKind;
 use super::Ctx;
 use crate::cli::RunArgs;
 use crate::error::{CliError, CliResult, EXIT_INTERRUPTED, EXIT_NEEDS_INPUT};
+use crate::output::{eprintln_err, stdout_is_terminal};
 
 mod answer;
+mod describe;
 mod printer;
 
 use answer::{Decision, decide};
+use describe::ToolCalls;
 use printer::Printer;
 
 /// `agentcode run`.
@@ -80,12 +83,13 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
     let mut sigint = tokio::signal::unix::signal(SignalKind::interrupt())?;
     let mut interrupting = false;
 
-    let mut printer = Printer::new(ctx.json());
+    let mut printer = Printer::new(ctx.json(), stdout_is_terminal());
     let mut runner = Runner {
         client: &client,
         session_id: session.id,
         args: &args,
         stopped: None,
+        calls: ToolCalls::default(),
     };
     loop {
         let update = tokio::select! {
@@ -98,10 +102,10 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
                     ));
                 }
                 interrupting = true;
-                eprintln!("agentcode: interrupting the turn (Ctrl-C again to stop waiting)");
+                eprintln_err("agentcode: interrupting the turn (Ctrl-C again to stop waiting)");
                 // The turn may have just ended; its completion still comes.
                 if let Err(e) = runner.interrupt().await {
-                    eprintln!("agentcode: {}", e.message);
+                    eprintln_err(&format!("agentcode: {}", e.message));
                 }
                 continue;
             }
@@ -109,6 +113,9 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
         let Some(update) = update else { break };
         match update {
             SessionUpdate::Synced(SessionSubscribeResult::Snapshot(s)) => {
+                for item in s.items.iter().chain(&s.in_flight) {
+                    runner.calls.item(item);
+                }
                 for r in s
                     .requests
                     .iter()
@@ -146,6 +153,8 @@ struct Runner<'a> {
     args: &'a RunArgs,
     /// Why we stopped the turn ourselves, when we did.
     stopped: Option<String>,
+    /// The session's tool calls, to show what a request would do.
+    calls: ToolCalls,
 }
 
 impl Runner<'_> {
@@ -163,6 +172,7 @@ impl Runner<'_> {
     /// Handles one event; the finished turn when it was the last one.
     async fn on_event(&mut self, ev: &Event, printer: &mut Printer) -> CliResult<Option<Turn>> {
         printer.event(ev)?;
+        self.calls.event(ev);
         match &ev.payload {
             EventPayload::RequestOpened(d) => self.on_request(&d.request).await?,
             EventPayload::TurnCompleted(d) => return Ok(Some(d.turn.clone())),
@@ -175,7 +185,8 @@ impl Runner<'_> {
         if self.stopped.is_some() {
             return Ok(());
         }
-        match decide(r, self.args.permission, self.args.question) {
+        let call = self.calls.get(r.item_id.as_ref());
+        match decide(r, self.args.permission, self.args.question, call) {
             Decision::Answer(resolution) => {
                 self.client
                     .call::<ac_protocol::methods::RequestRespond>(
