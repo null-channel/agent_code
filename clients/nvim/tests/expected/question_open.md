@@ -2,7 +2,7 @@
 mock · waiting (1 request) · — · —
 <C-c> stop · prompt adds to the running turn
 
-## Turn 1 · working
+## Turn 1 · waiting for you
 
 ### You
 script: question

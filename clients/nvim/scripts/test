@@ -1,27 +1,73 @@
 #!/usr/bin/env bash
-# Runs the whole agentcode.nvim test suite in headless Neovim, with no
-# plugins and no network. Exits non-zero when a test fails.
+# Runs the agentcode.nvim test suites in headless Neovim, with no plugins
+# and no network. Exits non-zero when a test fails.
 #
-#   clients/nvim/scripts/test [filter]
+#   clients/nvim/scripts/test [filter]           both suites
+#   AC_SUITE=unit clients/nvim/scripts/test      only the unit and replayer suite
+#   AC_SUITE=real clients/nvim/scripts/test      only the end-to-end suite
 #
-# The transport and end-to-end tests use the fixture replayer from
-# crates/ac-fixtures as a stand-in for the bridge. This script builds it
-# (`cargo build -p ac-fixtures --bin ac-fixtures-replay`, incremental) unless
-# AC_FIXTURES_REPLAY names a binary to use instead.
+# `filter` keeps only tests whose name or file contains it, in either suite.
+#
+# The unit suite (tests/*_spec.lua) uses the fixture replayer from
+# crates/ac-fixtures as a stand-in for the bridge. The end-to-end suite
+# (tests/real/*_spec.lua) drives the real `agentcode` binary with the
+# scripted mock agent, in temporary directories. This script builds both
+# (`cargo build -p ac-fixtures -p ac-cli`, incremental) unless
+# AC_FIXTURES_REPLAY and AGENTCODE_BIN name binaries to use instead.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 plugin="$(dirname "$here")"
 root="$(cd "$plugin/../.." && pwd)"
+suite="${AC_SUITE:-all}"
 
-if [ -z "${AC_FIXTURES_REPLAY:-}" ]; then
-  (cd "$root" && cargo build -q --locked -p ac-fixtures --bin ac-fixtures-replay)
-  target="${CARGO_TARGET_DIR:-target}"
-  case "$target" in
-    /*) ;;
-    *) target="$root/$target" ;;
-  esac
+target="${CARGO_TARGET_DIR:-target}"
+case "$target" in
+  /*) ;;
+  *) target="$root/$target" ;;
+esac
+
+packages=()
+if [ -z "${AC_FIXTURES_REPLAY:-}" ] && [ "$suite" != real ]; then
+  packages+=(-p ac-fixtures)
   export AC_FIXTURES_REPLAY="$target/debug/ac-fixtures-replay"
 fi
+if [ -z "${AGENTCODE_BIN:-}" ] && [ "$suite" != unit ]; then
+  packages+=(-p ac-cli)
+  export AGENTCODE_BIN="$target/debug/agentcode"
+fi
+if [ ${#packages[@]} -gt 0 ]; then
+  (cd "$root" && cargo build -q --locked "${packages[@]}")
+fi
 
-exec nvim --headless -u NONE -i NONE -l "$plugin/tests/run.lua" "$@"
+status=0
+
+if [ "$suite" != real ]; then
+  echo "== unit and replayer suite"
+  nvim --headless -u NONE -i NONE -l "$plugin/tests/run.lua" "$@" || status=1
+fi
+
+if [ "$suite" != unit ]; then
+  echo "== end-to-end suite (real binary)"
+  # Every test environment lives under one directory, so servers a killed
+  # or crashed run left behind are stopped here.
+  e2e_root="$(mktemp -d "${TMPDIR:-/tmp}/ac-e2e.XXXXXX")"
+  cleanup() {
+    for pidfile in "$e2e_root"/*/run/agentcode/agentcode.sock.pid; do
+      [ -f "$pidfile" ] || continue
+      pid="$(tr -dc 0-9 < "$pidfile")"
+      [ -n "$pid" ] && kill "$pid" 2> /dev/null || true
+    done
+    rm -rf "$e2e_root"
+  }
+  trap cleanup EXIT
+  # A hung test must not hang CI: the whole suite gets a time limit.
+  watchdog=()
+  if command -v timeout > /dev/null; then
+    watchdog=(timeout "${AC_E2E_TIMEOUT:-900}")
+  fi
+  AC_E2E_ROOT="$e2e_root" "${watchdog[@]}" nvim --headless -u NONE -i NONE \
+    -l "$plugin/tests/run.lua" --real "$@" || status=1
+fi
+
+exit $status

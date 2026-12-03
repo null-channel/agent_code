@@ -56,6 +56,18 @@ local function size(ratio, total)
   return math.floor(ratio)
 end
 
+--- The prompt window's options, local to the prompt buffer in it.
+---@param win integer
+function M.setup_prompt_window(win)
+  vim.wo[win].winfixheight = true
+  require("agentcode.ui.window").set_local(win, {
+    number = false,
+    relativenumber = false,
+    signcolumn = "no",
+    winbar = "%{%v:lua.require'agentcode.ui.prompt'.winbar()%}",
+  })
+end
+
 local function open_windows(buf)
   local p = config.get().panel
   local pos = p.position or "right"
@@ -78,12 +90,7 @@ local function open_windows(buf)
   M.prompt_win = api.nvim_get_current_win()
   api.nvim_win_set_buf(M.prompt_win, prompt.get_buf())
   api.nvim_win_set_height(M.prompt_win, p.prompt_height or 8)
-  local wo = vim.wo[M.prompt_win]
-  wo.winfixheight = true
-  wo.number = false
-  wo.relativenumber = false
-  wo.signcolumn = "no"
-  wo.winbar = "%{%v:lua.require'agentcode.ui.prompt'.winbar()%}"
+  M.setup_prompt_window(M.prompt_win)
 end
 
 local function to_end(win)
@@ -112,6 +119,7 @@ function M.open(session)
     M.prompt_win = api.nvim_get_current_win()
     api.nvim_win_set_buf(M.prompt_win, prompt.get_buf())
     api.nvim_win_set_height(M.prompt_win, config.get().panel.prompt_height or 8)
+    M.setup_prompt_window(M.prompt_win)
   end
   if session then
     session_ui.setup_window(M.session_win)

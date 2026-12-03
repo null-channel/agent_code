@@ -104,7 +104,7 @@ function M.pick_agent(cb)
       cb(agents[1].id)
       return
     end
-    vim.ui.select(agents, {
+    require("agentcode.pickers").select(agents, {
       prompt = "agentcode: agent",
       format_item = function(a)
         return tostring(a.name or a.id)
@@ -159,34 +159,116 @@ function M.create(opts, cb)
   end)
 end
 
+--- Calls `cb(err, summaries)` with the server's sessions, newest activity
+--- first, kept live by the server-wide feed. `opts.archived` includes
+--- archived ones; `opts.project_id` keeps one project's.
+---@param opts {archived: boolean|nil, project_id: string|nil, limit: integer|nil}|nil
+---@param cb fun(err: table|nil, sessions: table[]|nil)
+function M.list(opts, cb)
+  opts = opts or {}
+  local feed = require("agentcode.feed")
+  feed.start(function()
+    client.call("session/list", {
+      limit = opts.limit or 200,
+      include_archived = opts.archived or nil,
+      project_id = opts.project_id,
+    }, function(err, result)
+      if err then
+        cb(err, nil)
+        return
+      end
+      for _, s in ipairs((result and result.items) or {}) do
+        feed.put(s)
+      end
+      cb(
+        nil,
+        feed.list(function(s)
+          return (opts.archived or s.archived ~= true)
+            and (not opts.project_id or s.project_id == opts.project_id)
+        end)
+      )
+    end)
+  end)
+end
+
+local STATUS_MARK = {
+  running = "●",
+  waiting = "◐",
+  error = "✗",
+  idle = "○",
+  closed = "·",
+}
+
+--- One line for a session in a picker.
+---@param s table a SessionSummary
+---@return string
+function M.describe(s)
+  local held = M.by_id[s.id]
+  local status = s.status
+  if held and held.state.session and held.state.session.status then
+    -- A subscribed session's own feed is the freshest.
+    status = held.state.session.status
+  end
+  return string.format(
+    "%s %-7s %s · %s%s%s",
+    STATUS_MARK[status] or "?",
+    tostring(status or "?"),
+    s.title or s.id,
+    s.agent_id or "?",
+    s.archived and " · archived" or "",
+    s.id == M.current_id and " · current" or ""
+  )
+end
+
 --- Lists sessions (newest activity first) and lets the user pick one.
+--- `opts.archived` includes archived sessions; `opts.prompt` titles the picker.
 ---@param cb fun(session: agentcode.Session)|nil
-function M.pick(cb)
-  client.call("session/list", { limit = 100 }, function(err, result)
+---@param opts {archived: boolean|nil, prompt: string|nil, summary: fun(s: table)|nil}|nil
+function M.pick(cb, opts)
+  opts = opts or {}
+  M.list({ archived = opts.archived }, function(err, items)
     if err then
       notify("could not list sessions: " .. tostring(err.message), vim.log.levels.ERROR)
       return
     end
-    local items = (result and result.items) or {}
-    if #items == 0 then
+    if not items or #items == 0 then
       notify("no sessions yet; start one with :AgentCode new")
       return
     end
-    vim.ui.select(items, {
-      prompt = "agentcode: session",
-      format_item = function(s)
-        return string.format("%s · %s · %s", s.title or s.id, s.agent_id or "?", s.status or "?")
-      end,
+    require("agentcode.pickers").select(items, {
+      prompt = opts.prompt or "agentcode: session",
+      format_item = M.describe,
+      kind = "agentcode.session",
     }, function(choice)
-      if choice then
-        M.open(choice.id, function(oerr, s)
-          if not oerr and s and cb then
-            cb(s)
-          end
-        end)
+      if not choice then
+        return
       end
+      if opts.summary then
+        opts.summary(choice)
+        return
+      end
+      M.open(choice.id, function(oerr, s)
+        if not oerr and s and cb then
+          cb(s)
+        end
+      end)
     end)
   end)
+end
+
+--- Forgets a session held here (after it was deleted).
+---@param id string
+function M.forget(id)
+  local s = M.by_id[id]
+  if s then
+    s:unsubscribe()
+  end
+  M.by_id[id] = nil
+  client.unregister(id)
+  if M.current_id == id then
+    M.current_id = nil
+  end
+  pcall(vim.cmd.redrawstatus)
 end
 
 --- For tests.
@@ -194,6 +276,7 @@ function M._reset()
   M.by_id = {}
   M.current_id = nil
   projects.cache = {}
+  require("agentcode.feed")._reset()
 end
 
 return M

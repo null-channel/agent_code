@@ -13,6 +13,12 @@ local M = {}
 ---@field icons table<string, string> one icon per tool kind, plus `default`
 ---@field status_icons table<string, string> per item status
 ---@field keys table<string, string|false> buffer-local keys; false to disable one
+---@field statusline {percent: string}
+---@field picker string
+---@field review {quickfix: boolean, open_quickfix: boolean, reload: boolean}
+---@field startup {reopen: string|false}
+---@field complete {files: boolean, commands: boolean, limit: integer, debounce_ms: integer}
+---@field usage {since: string}
 M.defaults = {
   bridge = { cmd = { "agentcode", "connect", "--stdio" } },
   server = nil,
@@ -58,9 +64,36 @@ M.defaults = {
     send_any_mode = "<C-s>",
     history_prev = "<C-p>",
     history_next = "<C-n>",
+    attachments = "ga",
     -- both buffers
     stop = "<C-c>",
+    -- usage window
+    usage_open = "<CR>",
+    usage_back = "-",
+    usage_refresh = "R",
+    close = "q",
   },
+  -- The statusline component's percent sign (see :h agentcode-statusline).
+  statusline = { percent = "％" },
+  -- "auto" (Telescope, fzf-lua or snacks.nvim when installed, else
+  -- vim.ui.select), or one of "builtin", "telescope", "fzf-lua", "snacks".
+  picker = "auto",
+  review = {
+    quickfix = true, -- changed files go to the quickfix list after a turn
+    open_quickfix = false, -- and the quickfix window opens
+    reload = true, -- reload buffers the agent changed (never unsaved ones)
+  },
+  -- Offer to reopen the project's most recent session when Neovim starts:
+  -- "ask", or false. Only asks when a server is already running.
+  startup = { reopen = "ask" },
+  complete = {
+    files = true, -- `@` completes project files in the prompt
+    commands = true, -- `/` at the start of the prompt completes slash commands
+    limit = 50,
+    debounce_ms = 60,
+  },
+  -- How far back :AgentCode usage looks by default: "7d", "30d", "all".
+  usage = { since = "30d" },
 }
 
 ---@type agentcode.Config

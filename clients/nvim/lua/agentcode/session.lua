@@ -58,6 +58,8 @@ function M.new(id)
     listeners = {},
     subscribing = false,
     resubscribe_after = false,
+    sub_gen = 0,
+    sub_waiters = {},
     answering = {},
   }, Session)
   client.register(self)
@@ -93,34 +95,65 @@ end
 
 --- Subscribes (or resubscribes with the last seq seen). `opts.full` asks for
 --- a snapshot. `cb(err)` runs once the result is applied.
----@param opts {full: boolean|nil}|nil
+---
+--- While a subscribe is in flight another one is folded into it (it runs
+--- once the first is applied, if the state still needs it), unless
+--- `opts.restart` is set: then the one in flight is abandoned and a new one
+--- goes out at once. A reconnect restarts, because a call in flight across a
+--- reconnect may never be answered by the new connection.
+---@param opts {full: boolean|nil, restart: boolean|nil}|nil
 ---@param cb fun(err: table|nil)|nil
 function Session:subscribe(opts, cb)
   opts = opts or {}
-  cb = cb or function() end
-  if self.subscribing then
+  if cb then
+    table.insert(self.sub_waiters, cb)
+  end
+  if self.subscribing and not opts.restart then
     self.resubscribe_after = true
-    cb(nil)
     return
   end
+  self.sub_gen = self.sub_gen + 1
+  local gen = self.sub_gen
   self.subscribing = true
+  self.resubscribe_after = false
   local params = { session_id = self.id }
   if not opts.full and self.state.cursor ~= nil then
     params.after_seq = self.state.cursor
   end
+  local function finish(err)
+    local waiters = self.sub_waiters
+    self.sub_waiters = {}
+    for _, w in ipairs(waiters) do
+      w(err)
+    end
+  end
   client.call("session/subscribe", params, function(err, result)
+    if gen ~= self.sub_gen then
+      -- Superseded by a newer subscribe; its result is the one that counts.
+      return
+    end
     self.subscribing = false
     if err then
       if err.code == NOT_FOUND then
         notify("the server does not know session " .. self.id, vim.log.levels.WARN)
         self:emit("gone")
+      elseif client.is_connection_error(err) then
+        -- The connection dropped under the call; the reconnect resubscribes.
+        if self.resubscribe_after then
+          self.resubscribe_after = false
+          client.when_connected(function(ok)
+            if ok and not self.subscribing then
+              self:subscribe()
+            end
+          end)
+        end
       else
         notify(
           "could not subscribe to " .. self.id .. ": " .. tostring(err.message),
           vim.log.levels.WARN
         )
       end
-      cb(err)
+      finish(err)
       return
     end
     -- After a reconnect the requests that opened meanwhile arrive in the
@@ -141,6 +174,7 @@ function Session:subscribe(opts, cb)
       end
     end
     self:emit("change")
+    self:emit("subscribed")
     if r == "resync" then
       self:subscribe()
     elseif r == "resync_full" or r == "not_synced" then
@@ -151,13 +185,21 @@ function Session:subscribe(opts, cb)
         self:subscribe()
       end
     end
-    cb(nil)
+    finish(nil)
   end, { timeout_ms = 120000 })
+  -- After the call: it may have started the bridge, a new connection.
+  self.sub_conn = client.conn_id
 end
 
---- Resubscribes with the last seq seen, after a reconnect or a lost sync.
+--- Resubscribes with the last seq seen, after a reconnect or a lost sync,
+--- abandoning a subscribe in flight on an earlier connection (one sent on
+--- the current connection is answered there).
 function Session:resubscribe()
-  self:subscribe()
+  if self.subscribing and self.sub_conn == client.conn_id then
+    self.resubscribe_after = true
+    return
+  end
+  self:subscribe({ restart = true })
 end
 
 local function payload(ev)
@@ -174,7 +216,7 @@ function Session:on_event(ev)
   local r = self.state:apply_event(ev)
   if r == "resync" then
     self:emit("change")
-    self:resubscribe()
+    self:subscribe()
     return
   end
   if r == "changed" then
@@ -263,6 +305,33 @@ function Session:respond(request_id, resolution, cb)
       end
     end
     self:emit("change")
+    if cb then
+      cb(err, result)
+    end
+  end)
+end
+
+--- Changes a setting (`model`, `effort`, `permission_mode` or a
+--- driver-defined key). `cb(err, result)` gets `{config, effect}`, where
+--- effect is `immediate`, `next_turn` or `restart_required`.
+---@param key string
+---@param value any
+---@param cb fun(err: table|nil, result: table|nil)|nil
+function Session:set_config(key, value, cb)
+  client.call("session/set_config", {
+    session_id = self.id,
+    key = key,
+    value = value,
+    idempotency_key = M.idempotency_key(),
+  }, function(err, result)
+    if not err and type(result) == "table" and type(result.config) == "table" then
+      local info = self.state.session
+      if info then
+        info.config = result.config
+        self.state.changes.session = true
+        self:emit("change")
+      end
+    end
     if cb then
       cb(err, result)
     end

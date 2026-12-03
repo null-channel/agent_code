@@ -81,15 +81,105 @@ function M.history_next()
   end
 end
 
---- Adds a content block to send with the next prompt.
+local function redraw()
+  pcall(vim.cmd.redrawstatus)
+  if M.buf and api.nvim_buf_is_valid(M.buf) then
+    for _, win in ipairs(vim.fn.win_findbuf(M.buf)) do
+      pcall(api.nvim__redraw, { win = win, winbar = true })
+    end
+  end
+end
+
+--- Adds a content block to send with the next prompt. The same block twice
+--- is kept once.
 ---@param block table
 function M.attach(block)
+  for _, b in ipairs(M.attachments) do
+    if vim.deep_equal(b, block) then
+      return
+    end
+  end
   table.insert(M.attachments, block)
-  pcall(vim.cmd.redrawstatus)
+  redraw()
+end
+
+--- Adds a file reference for an `@path` mention in the prompt text. It is
+--- sent only while the mention is still in the text.
+---@param path string
+function M.add_mention(path)
+  for _, b in ipairs(M.attachments) do
+    if b.type == "file" and b.path == path and b._mention then
+      return
+    end
+  end
+  table.insert(M.attachments, { type = "file", path = path, _mention = "@" .. path })
+  redraw()
+end
+
+--- Removes attachment `i`.
+---@param i integer
+function M.remove_attachment(i)
+  if M.attachments[i] then
+    table.remove(M.attachments, i)
+    redraw()
+  end
+end
+
+--- Picks an attachment to remove (or all of them).
+function M.manage_attachments()
+  if #M.attachments == 0 then
+    notify("nothing is attached")
+    return
+  end
+  local items = {}
+  for i, b in ipairs(M.attachments) do
+    items[#items + 1] = { index = i, label = "Remove " .. context.describe(b) }
+  end
+  items[#items + 1] = { all = true, label = "Remove all" }
+  require("agentcode.pickers").select(items, {
+    prompt = "agentcode: attachments",
+    format_item = function(item)
+      return item.label
+    end,
+  }, function(choice)
+    if not choice then
+      return
+    elseif choice.all then
+      M.attachments = {}
+      redraw()
+    else
+      M.remove_attachment(choice.index)
+    end
+  end)
+end
+
+--- The blocks to send for `text`: the attachments (a mention only while the
+--- text still holds it), then the text.
+---@param text string
+---@return table[] blocks, table[] kept the attachments used
+function M.blocks(text, attachments)
+  local blocks, kept = {}, {}
+  for _, b in ipairs(attachments) do
+    if not b._mention or text:find(b._mention, 1, true) then
+      local copy = {}
+      for k, v in pairs(b) do
+        if type(k) ~= "string" or k:sub(1, 1) ~= "_" then
+          copy[k] = v
+        end
+      end
+      blocks[#blocks + 1] = copy
+      kept[#kept + 1] = b
+    end
+  end
+  if vim.trim(text) ~= "" then
+    blocks[#blocks + 1] = context.text(text)
+  end
+  return blocks, kept
 end
 
 --- Sends text with the attachments to the current session. The prompt buffer
---- clears at once; if sending fails the text is in the history (<C-p>).
+--- clears at once; if sending fails the attachments come back, and so does
+--- the text when the prompt is still empty (it is in the history too).
 ---@param text string|nil the text; the buffer's text when nil
 ---@param cb fun(err: table|nil)|nil
 function M.send(text, cb)
@@ -104,31 +194,41 @@ function M.send(text, cb)
     notify("no session; start one with :AgentCode new", vim.log.levels.WARN)
     return
   end
-  local blocks = {}
-  for _, b in ipairs(M.attachments) do
-    blocks[#blocks + 1] = b
-  end
-  if trimmed ~= "" then
-    blocks[#blocks + 1] = context.text(text)
-  end
+  local attachments = M.attachments
+  local blocks = M.blocks(text, attachments)
   M.attachments = {}
   M.remember(text)
   M.hist_pos, M.draft = nil, nil
   if from_buffer then
     set_text({ "" })
   end
+  redraw()
   session:send(blocks, function(err)
     if err then
+      -- Put back what was attached (ahead of anything attached since), and
+      -- the text if nothing new was typed.
+      local restored = vim.list_extend(vim.deepcopy(attachments), M.attachments)
+      M.attachments = restored
+      local restored_text = false
+      if from_buffer and vim.trim(M.text()) == "" then
+        set_text(vim.split(text, "\n", { plain = true }))
+        restored_text = true
+      end
       notify(
         "not sent: "
           .. tostring(err.message)
-          .. " ("
-          .. config.get().keys.history_prev
-          .. " in the prompt brings it back)",
+          .. (
+            restored_text and " (the prompt and its attachments are back)"
+            or (
+              " (attachments are back; "
+              .. tostring(config.get().keys.history_prev)
+              .. " in the prompt brings the text back)"
+            )
+          ),
         vim.log.levels.WARN
       )
     end
-    pcall(vim.cmd.redrawstatus)
+    redraw()
     if cb then
       cb(err)
     end
@@ -155,7 +255,11 @@ function M.winbar()
   for _, b in ipairs(M.attachments) do
     parts[#parts + 1] = "+" .. context.describe(b)
   end
-  return (table.concat(parts, " · "):gsub("%%", "%%%%"))
+  local key = config.get().keys.attachments
+  if #M.attachments > 0 and key then
+    parts[#parts + 1] = "(" .. key .. " removes)"
+  end
+  return (table.concat(parts, " · "):gsub("[%c]", " "):gsub("%%", "%%%%"))
 end
 
 local function stop()
@@ -198,7 +302,9 @@ function M.get_buf()
   map("n", keys.history_prev, M.history_prev, "previous prompt")
   map("n", keys.history_next, M.history_next, "next prompt")
   map("n", keys.stop, stop, "stop the running turn")
+  map("n", keys.attachments, M.manage_attachments, "remove attachments")
   M.buf = buf
+  require("agentcode.ui.complete").attach(buf)
   return buf
 end
 
