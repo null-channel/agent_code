@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Button, IconButton } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
+import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { inputClass } from "../../common/components/Field";
 import { Link } from "../../common/components/Link";
 import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
@@ -72,6 +73,7 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
           view={view}
           query={query}
           activeSessionId={activeSessionId}
+          connected={connected}
           {...(onNavigate !== undefined ? { onNavigate } : {})}
         />
         <div className="mt-3 px-3">
@@ -127,7 +129,9 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
       <NewSessionDialog open={dialog === "session"} onClose={() => setDialog(null)} />
       <AddProjectDialog open={dialog === "project"} onClose={() => setDialog(null)} />
       {action?.dialog !== undefined ? (
-        <action.dialog close={() => setAction(null)} connection={info} serverView={view} />
+        <ErrorBoundary label={`"${action.label}"`}>
+          <action.dialog close={() => setAction(null)} connection={info} serverView={view} />
+        </ErrorBoundary>
       ) : null}
     </div>
   );

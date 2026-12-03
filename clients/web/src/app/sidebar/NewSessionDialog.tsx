@@ -1,5 +1,8 @@
 // Starting a session: a project, an agent and, where the server and project support it, a
-// git worktree. Agents that cannot be used now are listed but disabled, with the reason.
+// git worktree. Agents known not to work (not installed, not signed in) are listed but
+// disabled, with the reason. An agent not checked yet, or whose check failed, can still be
+// chosen: the server does not refuse it, and with `--no-probe` (or while the first checks
+// run) every agent is unchecked.
 
 import type { AgentInfo, ProjectId, SessionCreateParams } from "@agentcode/protocol";
 import { type FormEvent, useState } from "react";
@@ -23,9 +26,15 @@ const AVAILABILITY: Readonly<Record<string, string>> = {
   unknown: "not checked yet",
 };
 
-function unavailableReason(agent: AgentInfo): string | null {
+/** A note shown after the agent's name, or null when it is available. */
+function availabilityNote(agent: AgentInfo): string | null {
   if (agent.availability === "available") return null;
   return AVAILABILITY[agent.availability] ?? agent.availability;
+}
+
+/** Whether the agent can be chosen: everything except a known failure to start it. */
+function selectable(agent: AgentInfo): boolean {
+  return agent.availability !== "not_installed" && agent.availability !== "unauthenticated";
 }
 
 export function NewSessionDialog({ open, onClose, projectId }: NewSessionDialogProps) {
@@ -36,9 +45,17 @@ export function NewSessionDialog({ open, onClose, projectId }: NewSessionDialogP
 function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId: string | null }) {
   const view = useServerView();
   const info = useConnectionInfo();
-  const firstAvailable = view.agents.find((a) => unavailableReason(a) === null);
-  const [project, setProject] = useState<string>(projectId ?? view.projects[0]?.id ?? "");
-  const [agent, setAgent] = useState<string>(firstAvailable?.id ?? "");
+  // The choices start empty and fall back to a default until the person picks one, so a
+  // list that arrives after the dialog opened (or changes meanwhile) is still used.
+  const [projectChoice, setProject] = useState<string>(projectId ?? "");
+  const [agentChoice, setAgent] = useState<string>("");
+  const project = view.projects.some((p) => p.id === projectChoice)
+    ? projectChoice
+    : (view.projects[0]?.id ?? "");
+  const usable = view.agents.filter(selectable);
+  const agent = usable.some((a) => a.id === agentChoice)
+    ? agentChoice
+    : ((usable.find((a) => a.availability === "available") ?? usable[0])?.id ?? "");
   const [title, setTitle] = useState("");
   const [worktree, setWorktree] = useState(false);
   const [branch, setBranch] = useState("");
@@ -120,9 +137,9 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
         <SelectField label="Agent" value={agent} onChange={(e) => setAgent(e.target.value)}>
           {view.agents.length === 0 ? <option value="">No agents configured</option> : null}
           {view.agents.map((a) => {
-            const reason = unavailableReason(a);
+            const reason = availabilityNote(a);
             return (
-              <option key={a.id} value={a.id} disabled={reason !== null}>
+              <option key={a.id} value={a.id} disabled={!selectable(a)}>
                 {a.name}
                 {reason !== null ? ` (${reason})` : ""}
               </option>

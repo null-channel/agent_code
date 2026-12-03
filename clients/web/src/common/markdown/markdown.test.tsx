@@ -4,7 +4,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { CodeBlock } from "../code/CodeBlock";
+import { CodeBlock, HIGHLIGHT_LIMIT } from "../code/CodeBlock";
 import { Markdown } from "./Markdown";
 import { safeUrl } from "./safe-url";
 
@@ -130,6 +130,18 @@ describe("Markdown", () => {
 });
 
 describe("CodeBlock", () => {
+  it("leaves very large code unhighlighted, so it cannot freeze the page", async () => {
+    const big = "let x = 1;\n".repeat(HIGHLIGHT_LIMIT / 10);
+    const { container } = render(<CodeBlock code={big} language="js" />);
+    render(<CodeBlock code="let y = 2;" language="js" />);
+    // The small block gets highlighted; by then the large one would have been too.
+    await waitFor(() =>
+      expect(document.querySelector("pre code span.hljs-keyword")).not.toBeNull(),
+    );
+    expect(container.querySelector("pre span")).toBeNull();
+    expect(container.querySelector("pre code")?.textContent).toBe(big);
+  });
+
   it("shows plain text for an unknown language and escapes everything", async () => {
     render(<CodeBlock code={'<script>alert("x")</script>'} language="no-such-language" />);
     const code = screen.getByText('<script>alert("x")</script>');

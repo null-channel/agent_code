@@ -5,6 +5,7 @@
 import type { SessionView } from "@agentcode/client";
 import type { SessionId } from "@agentcode/protocol";
 import { useEffect, useMemo } from "react";
+import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { StatusBadge } from "../../common/components/StatusBadge";
 import { TabPanel, Tabs } from "../../common/components/Tabs";
 import { useApp, useConnectionInfo, useServerView, useSessionView } from "../../common/hooks/app";
@@ -95,7 +96,9 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
           </h1>
           <StatusBadge status={session.status} />
           {registry.headerActions.map((a) => (
-            <a.component key={a.id} {...props} />
+            <ErrorBoundary key={a.id} label={`The "${a.id}" action`} fallback={null}>
+              <a.component {...props} />
+            </ErrorBoundary>
           ))}
         </div>
         <p className="text-xs text-muted">
@@ -127,16 +130,24 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
       {selected === CONVERSATION ? (
         <TabPanel idBase={idBase} id={CONVERSATION} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto" data-slot="timeline">
-            {Timeline !== undefined ? <Timeline {...props} /> : null}
+            {Timeline !== undefined ? (
+              <ErrorBoundary label="The timeline">
+                <Timeline {...props} />
+              </ErrorBoundary>
+            ) : null}
           </div>
           {Requests !== undefined ? (
             <div data-slot="requests">
-              <Requests {...props} />
+              <ErrorBoundary label="The request cards">
+                <Requests {...props} />
+              </ErrorBoundary>
             </div>
           ) : null}
           {Composer !== undefined ? (
             <div data-slot="composer" className="border-t border-line bg-surface">
-              <Composer {...props} />
+              <ErrorBoundary label="The composer">
+                <Composer {...props} />
+              </ErrorBoundary>
             </div>
           ) : null}
         </TabPanel>
@@ -145,7 +156,9 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
           {tabs
             .filter((t) => t.id === selected)
             .map((t) => (
-              <t.component key={t.id} {...props} />
+              <ErrorBoundary key={t.id} label={`The "${t.label}" tab`}>
+                <t.component {...props} />
+              </ErrorBoundary>
             ))}
         </TabPanel>
       )}

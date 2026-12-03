@@ -184,6 +184,58 @@ describe("connecting", () => {
   });
 });
 
+describe("the server dialog", () => {
+  it("saves nothing when cancelled while the server is being checked", async () => {
+    const server = authServer();
+    // Hold `initialize` until the test releases it.
+    let release: (() => void) | undefined;
+    const answer = server.handshake;
+    server.handshake = (req) => {
+      if (req.method !== "initialize") return answer(req);
+      release = () => server.send({ jsonrpc: "2.0", id: req.id, result: answer(req) });
+      return undefined;
+    };
+    const user = userEvent.setup();
+    renderApp({ connectorFor: server.connectorFor });
+
+    const dialog = await openAddDialog(user);
+    await user.type(within(dialog).getByLabelText("Server address"), "ws://devbox.test:7433");
+    await user.type(within(dialog).getByLabelText("Token"), "act_good");
+    await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(release).toBeDefined());
+    const checking = server.current;
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The check's connection is closed at once.
+    await waitFor(() => expect(checking?.state).not.toBe("open"));
+    release?.();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(screen.getByText("Add a server to start.")).toBeTruthy();
+  });
+
+  it("keeps the saved token when it is left empty while editing a server", async () => {
+    const server = authServer();
+    const user = userEvent.setup();
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer("act_good")] });
+    await waitFor(() => expect(indicator().dataset.state).toBe("connected"));
+
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Change token" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect to devbox" });
+    await user.clear(within(dialog).getByLabelText("Name"));
+    await user.type(within(dialog).getByLabelText("Name"), "renamed");
+    await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(stored().servers[0]).toEqual(
+      expect.objectContaining({ name: "renamed", token: "act_good" }),
+    );
+    await waitFor(() => expect(indicator().dataset.state).toBe("connected"));
+    expect(server.requests("initialize").every((r) => r.params.token === "act_good")).toBe(true);
+  });
+});
+
 describe("reconnecting", () => {
   it("shows the reason and the retry while the connection is down, and recovers", async () => {
     const server = authServer();

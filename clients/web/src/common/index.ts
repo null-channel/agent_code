@@ -2,10 +2,11 @@
 // (`import { Button, Markdown, useCapability } from "../../common"`), not from each other.
 
 export { navigate, pathOf } from "../app/router";
-export { CodeBlock, type CodeBlockProps } from "./code/CodeBlock";
+export { CodeBlock, type CodeBlockProps, HIGHLIGHT_LIMIT } from "./code/CodeBlock";
 export { Button, type ButtonProps, buttonClass, IconButton } from "./components/Button";
 export { cx } from "./components/cx";
 export { Dialog, type DialogProps } from "./components/Dialog";
+export { ErrorBoundary, type ErrorBoundaryProps } from "./components/ErrorBoundary";
 export {
   inputClass,
   SelectField,

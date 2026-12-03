@@ -160,3 +160,48 @@ describe("a feature's contributions in the frame", () => {
     expect(await screen.findByText("Not found")).toBeTruthy();
   });
 });
+
+function Broken(): never {
+  throw new Error("feature bug");
+}
+
+describe("a feature that throws", () => {
+  function server(): FakeServer {
+    const s = new FakeServer();
+    s.handler = (req) => {
+      if (req.method === "project/list") return { projects: [] };
+      if (req.method === "agent/list") return { agents: [] };
+      if (req.method === "session/list") return { items: [] };
+      return {};
+    };
+    return s;
+  }
+
+  it("fails in its own place and leaves the frame working", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    const registry = buildRegistry({
+      "../features/bad/index.ts": mod(
+        defineFeature({
+          id: "bad",
+          routes: [{ path: "/bad", title: "Bad", component: Broken }],
+          global: [Broken],
+          sidebar: [{ id: "bad-link", label: "Bad link", to: "/bad" }],
+        }),
+      ),
+    });
+    renderApp({ connectorFor: server().connectorFor, saved: [savedServer()], registry });
+
+    const sidebar = within(screen.getByTestId("sidebar"));
+    await user.click(sidebar.getByRole("link", { name: "Bad link" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("This page failed.");
+    expect(alert.textContent).toContain("feature bug");
+    // The rest of the frame still works: navigating away recovers the main area.
+    await user.click(sidebar.getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Servers" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+});

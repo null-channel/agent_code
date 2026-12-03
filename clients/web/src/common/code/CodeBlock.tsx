@@ -15,11 +15,17 @@ export interface CodeBlockProps {
   readonly noCopy?: boolean;
 }
 
+/**
+ * Longer code stays plain text: highlighting runs on the main thread and renders a span per
+ * token, so a very large block (agent output is untrusted and unbounded) would freeze the page.
+ */
+export const HIGHLIGHT_LIMIT = 100_000;
+
 export function CodeBlock({ code, language, className, noCopy }: CodeBlockProps) {
   const [tree, setTree] = useState<{ code: string; root: Root } | null>(null);
 
   useEffect(() => {
-    if (language === undefined || language === "") return;
+    if (language === undefined || language === "" || code.length > HIGHLIGHT_LIMIT) return;
     let live = true;
     loadHighlighter().then(
       (highlight) => {

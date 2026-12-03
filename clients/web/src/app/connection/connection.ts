@@ -123,7 +123,8 @@ export interface CheckedServer {
 /**
  * Connects once to `url` with a token or a pairing code and closes again. Resolves with the
  * token to keep (a pairing code is redeemed for one) and the server's name; rejects with the
- * reason the server refused or could not be reached.
+ * reason the server refused or could not be reached. Aborting `signal` closes the
+ * connection and rejects.
  */
 export function checkServer(
   url: string,
@@ -131,7 +132,9 @@ export function checkServer(
   connectorFor: ConnectorFor,
   clientInfo: ClientInfo = DEFAULT_CLIENT_INFO,
   timeoutMs = 15_000,
+  signal?: AbortSignal,
 ): Promise<CheckedServer> {
+  if (signal?.aborted === true) return Promise.reject(new Error("cancelled"));
   const client = new AgentClient({
     connect: connectorFor(url),
     client: clientInfo,
@@ -149,6 +152,7 @@ export function checkServer(
       done = true;
       clearTimeout(timer);
       off();
+      signal?.removeEventListener("abort", onAbort);
       f();
       client.close();
     };
@@ -165,6 +169,9 @@ export function checkServer(
         finish(() => reject(new Error(s.reason)));
       }
     };
+    // Cancelling (the dialog closed) closes the connection at once.
+    const onAbort = () => finish(() => reject(new Error("cancelled")));
+    signal?.addEventListener("abort", onAbort);
     const off = client.status.subscribe(check);
     client.start();
     check();

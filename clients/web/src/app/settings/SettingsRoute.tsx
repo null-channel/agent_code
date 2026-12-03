@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { cx } from "../../common/components/cx";
+import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { Link } from "../../common/components/Link";
 import { useApp, useConnectionInfo } from "../../common/hooks/app";
 import type { SettingsPage } from "../../extensions/types";
@@ -46,7 +47,9 @@ export function SettingsRoute({ page }: { readonly page: string | undefined }) {
         {current !== undefined ? (
           <>
             <h2 className="mb-4 text-lg font-semibold">{current.title}</h2>
-            <current.component connection={connection} />
+            <ErrorBoundary key={current.id} label={`The "${current.title}" page`}>
+              <current.component connection={connection} />
+            </ErrorBoundary>
           </>
         ) : null}
       </section>

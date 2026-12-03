@@ -5,6 +5,7 @@ import type { SessionId } from "@agentcode/protocol";
 import { type ReactNode, useEffect, useState } from "react";
 import { IconButton } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
+import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { ConnectionBanner, ConnectionIndicator } from "../connection/ConnectionStatus";
 import { matchPath, usePath } from "../router";
@@ -111,11 +112,17 @@ export function Frame() {
         </div>
         <ConnectionBanner />
         <WaitingBar openSessionId={sessionId} />
-        <div className="min-h-0 flex-1 overflow-y-auto">{node}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ErrorBoundary label="This page" resetKeys={[path]}>
+            {node}
+          </ErrorBoundary>
+        </div>
       </main>
       {registry.global.map((Global, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed at build time.
-        <Global key={i} connection={connection} serverView={serverView} openSessionId={sessionId} />
+        <ErrorBoundary key={i} label="A global component" fallback={null}>
+          <Global connection={connection} serverView={serverView} openSessionId={sessionId} />
+        </ErrorBoundary>
       ))}
     </div>
   );

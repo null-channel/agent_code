@@ -61,9 +61,17 @@ export interface ProjectTreeProps {
   readonly activeSessionId: string | null;
   /** Called after a session link is followed (closes the drawer on phones). */
   readonly onNavigate?: () => void;
+  /** False until the connection has connected once: nothing is loading meanwhile. */
+  readonly connected?: boolean;
 }
 
-export function ProjectTree({ view, query, activeSessionId, onNavigate }: ProjectTreeProps) {
+export function ProjectTree({
+  view,
+  query,
+  activeSessionId,
+  onNavigate,
+  connected = true,
+}: ProjectTreeProps) {
   const groups = groupSessions(view, query);
   const agents = new Map(view.agents.map((a) => [a.id, a.name]));
   if (groups.length === 0) {
@@ -73,7 +81,9 @@ export function ProjectTree({ view, query, activeSessionId, onNavigate }: Projec
           ? "Nothing matches."
           : view.sync === "synced"
             ? "No projects yet."
-            : "Loading…"}
+            : connected
+              ? "Loading…"
+              : "Not connected."}
       </p>
     );
   }

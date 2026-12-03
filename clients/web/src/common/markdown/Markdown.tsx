@@ -3,6 +3,7 @@
 
 import { lazy, Suspense } from "react";
 import { cx } from "../components/cx";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 
 const MarkdownImpl = lazy(() => import("./MarkdownImpl"));
 
@@ -12,11 +13,15 @@ export interface MarkdownProps {
 }
 
 export function Markdown({ text, className }: MarkdownProps) {
+  const plain = <p className="whitespace-pre-wrap">{text}</p>;
   return (
     <div className={cx("ac-markdown min-w-0 break-words", className)}>
-      <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
-        <MarkdownImpl text={text} />
-      </Suspense>
+      {/* When the renderer's chunk cannot be loaded (or it throws), the plain text stays. */}
+      <ErrorBoundary label="Markdown" fallback={plain} resetKeys={[text]}>
+        <Suspense fallback={plain}>
+          <MarkdownImpl text={text} />
+        </Suspense>
+      </ErrorBoundary>
     </div>
   );
 }

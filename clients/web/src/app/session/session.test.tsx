@@ -6,7 +6,10 @@ import { formatUsage } from "@agentcode/client";
 import { ERROR_CODES } from "@agentcode/protocol";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { buildRegistry } from "../../extensions/registry";
+import { defineFeature } from "../../extensions/types";
+import * as composer from "../../features/composer";
 import { FakeServer, rpcError } from "../../test/fake-server";
 import { loadTranscript, loadViews } from "../../test/fixtures";
 import { renderApp, savedServer } from "../../test/render";
@@ -171,4 +174,31 @@ describe("a session", () => {
     expect(await screen.findByText("This session cannot be opened")).toBeTruthy();
     expect(screen.getByText("no session ses_missing")).toBeTruthy();
   });
+
+  it("keeps the session usable when the timeline throws", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const server = new ScenarioServer(loadTranscript("plain_reply"));
+    window.location.hash = `#/s/${server.session.id}`;
+    const registry = buildRegistry({
+      "../features/composer/index.ts": composer,
+      "../features/timeline/index.ts": {
+        feature: defineFeature({ id: "timeline", session: { timeline: BrokenTimeline } }),
+      },
+    });
+    const user = userEvent.setup();
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer()], registry });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Fixture" })).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The timeline failed.");
+    // The composer beside it still starts the recorded turn.
+    await sendPrompt(user, recordedPrompt("plain_reply"));
+    await waitFor(() => expect(server.done).toBe(true));
+    expect(server.errors).toEqual([]);
+    error.mockRestore();
+  });
 });
+
+function BrokenTimeline(): never {
+  throw new Error("timeline bug");
+}

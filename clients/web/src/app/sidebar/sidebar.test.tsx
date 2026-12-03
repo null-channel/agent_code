@@ -10,10 +10,11 @@ import type {
   SessionId,
   SessionSummary,
 } from "@agentcode/protocol";
+import { ERROR_CODES } from "@agentcode/protocol";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { FakeServer, INIT_RESULT } from "../../test/fake-server";
+import { FakeServer, INIT_RESULT, rpcError } from "../../test/fake-server";
 import { renderApp, savedServer } from "../../test/render";
 
 const CAPS: Capabilities = {
@@ -227,6 +228,54 @@ describe("sidebar", () => {
         workspace: { mode: "worktree", branch: "feature/x" },
       }),
     );
+  });
+
+  it("starts a session with an agent not checked yet (the server was run with --no-probe)", async () => {
+    const server = feedServer([]);
+    const unchecked = AGENTS.map((a) =>
+      a.id === "helper" ? { ...a, availability: "unknown" as const } : a,
+    );
+    server.handler = ((base) => (req, s) => {
+      if (req.method === "agent/list") return { agents: unchecked };
+      if (req.method === "session/create") {
+        return {
+          session: {
+            ...summary("ses_8", "New"),
+            capabilities: CAPS,
+            config: {},
+            usage: {},
+            last_seq: 0,
+          },
+        };
+      }
+      return base(req, s);
+    })(server.handler);
+    const user = userEvent.setup();
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer("act_good")] });
+
+    await sidebar().findByRole("region", { name: "webapp" });
+    await user.click(sidebar().getByRole("button", { name: "New session" }));
+    const dialog = await screen.findByRole("dialog", { name: "New session" });
+    const helper = within(dialog).getByRole("option", { name: /Helper \(not checked yet\)/ });
+    expect((helper as HTMLOptionElement).disabled).toBe(false);
+    expect((within(dialog).getByLabelText("Agent") as HTMLSelectElement).value).toBe("helper");
+    await user.click(within(dialog).getByRole("button", { name: "Start session" }));
+
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_8"));
+    expect(server.requests("session/create")[0]?.params).toEqual(
+      expect.objectContaining({ project_id: "prj_0001", agent_id: "helper" }),
+    );
+  });
+
+  it("says it is not connected, not loading, when the server refused the token", async () => {
+    const server = feedServer([]);
+    server.handshake = () => {
+      throw rpcError(ERROR_CODES.unauthenticated, "unknown token");
+    };
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer("act_bad")] });
+    await screen.findByText(/Disconnected from devbox/);
+    expect(sidebar().getByText("Not connected.")).toBeTruthy();
+    expect(sidebar().queryByText("Loading…")).toBeNull();
   });
 
   it("hides the worktree choice when the server has none", async () => {

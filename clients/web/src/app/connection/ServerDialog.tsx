@@ -2,7 +2,7 @@
 // one-time pairing code (redeemed for a token). The server is checked before it is saved,
 // so a refused token or code is reported here.
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { Dialog } from "../../common/components/Dialog";
 import { TextField } from "../../common/components/Field";
@@ -36,6 +36,11 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
   const [error, setError] = useState<string | null>(null);
   const [urlError, setUrlError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Aborted when the dialog closes, so a check still running neither saves nor reconnects.
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  // Editing a server with a saved token: an empty token field keeps that token.
+  const keptToken = mode === "token" && token.trim() === "" ? server?.token : undefined;
 
   const save = (wsUrl: string, newToken: string | undefined, serverName: string | undefined) => {
     const finalName = name.trim() || serverName || new URL(wsUrl).host;
@@ -70,10 +75,13 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
       return;
     }
     setBusy(true);
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
     try {
       const auth =
         mode === "token"
-          ? { token: token.trim() }
+          ? { token: keptToken ?? token.trim() }
           : mode === "pairing"
             ? { pairingCode: code.trim() }
             : {};
@@ -82,19 +90,27 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
         auth,
         connection.connectorFor,
         connection.clientInfo,
+        undefined,
+        controller.signal,
       );
+      if (controller.signal.aborted) return;
       save(wsUrl, checked.token, checked.serverName);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(`The server refused or could not be reached: ${errorText(err)}`);
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   };
 
   const saveUnchecked = () => {
     const wsUrl = parse();
     if (wsUrl === null) return;
-    save(wsUrl, mode === "token" && token.trim() !== "" ? token.trim() : undefined, undefined);
+    save(
+      wsUrl,
+      mode === "token" ? (keptToken ?? (token.trim() || undefined)) : undefined,
+      undefined,
+    );
   };
 
   const formId = "server-dialog-form";
@@ -171,7 +187,11 @@ function ServerForm({ onClose, server }: { onClose: () => void; server: SavedSer
             onChange={(e) => setToken(e.target.value)}
             autoComplete="off"
             spellCheck={false}
-            hint="Create one with `agentcode token create` on the server."
+            hint={
+              server?.token !== undefined
+                ? "Leave empty to keep the saved token."
+                : "Create one with `agentcode token create` on the server."
+            }
           />
         ) : null}
         {mode === "pairing" ? (

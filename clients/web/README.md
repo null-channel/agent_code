@@ -101,6 +101,10 @@ Every session component receives `SessionFeatureProps`:
 | `scopes`             | `Scope[]`             | Without `operate`, hide controls that act.                                                                                                                                                                                             |
 | `serverCapabilities` | `ServerCapabilities`  | `workspace.checkpoints`, `workspace.worktrees`.                                                                                                                                                                                        |
 
+Every contributed component (slots, tabs, header actions, routes, settings pages, sidebar
+dialogs, global components) is mounted inside an error boundary: one that throws while
+rendering shows a short notice in its own place, and the rest of the app keeps working.
+
 The components mount only after the session's snapshot has arrived. The frame subscribes
 and unsubscribes; a feature never calls `session/subscribe` itself.
 
@@ -165,14 +169,16 @@ Import from `src/common/index.ts`:
 
 - Components: `Button`, `IconButton`, `Dialog`, `Menu`, `Tabs`/`TabPanel`, `Tooltip`,
   `VirtualList` (variable row heights, follows the end, `onReachStart` for paging),
-  `TextField`, `SelectField`, `StatusBadge`/`StatusDot`, `Link`, `cx`.
+  `TextField`, `SelectField`, `StatusBadge`/`StatusDot`, `Link`, `ErrorBoundary`, `cx`.
 - Icons: `Icon` by name, `ToolKindIcon`, `toolKindIcon`, `toolKindLabel` (by `tool.kind`,
   with a fallback for kinds this version does not know).
 - `Markdown`: for untrusted text (agent output). Raw HTML is dropped, only absolute
   `http`, `https` and `mailto` links survive (`safeUrl`), links open in a new tab with
-  `noopener noreferrer`, and images are never loaded: they become links. Loaded lazily.
+  `noopener noreferrer`, and images are never loaded: they become links. Loaded lazily: the
+  plain text shows until then, and stays if the chunk cannot be loaded.
 - `CodeBlock`: plain text at once, highlighted (lowlight, rendered as React elements, no
-  HTML strings) when the highlighter chunk has loaded.
+  HTML strings) when the highlighter chunk has loaded. Code longer than `HIGHLIGHT_LIMIT`
+  (100 000 characters) stays plain, so a huge block cannot freeze the page.
 - Formatting: the six usage numbers and their labels from `@agentcode/client`
   (`formatUsage`, `usageRows`, `USAGE_LABELS`, `formatCost`, ...) and time
   (`formatRelativeTime`, `formatDate`, `formatDateTime`, `formatClock`).
