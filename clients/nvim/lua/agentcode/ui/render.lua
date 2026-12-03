@@ -121,6 +121,12 @@ end
 function M.header(st, conn)
   local s = st.session or {}
   local lines = { "# " .. (s.title or "Untitled session"), M.summary(st, conn) }
+  -- The quiet trust marker: the project has its own configuration that is
+  -- not loaded.
+  local marker = s.project_id and require("agentcode.trust").marker(s.project_id)
+  if marker then
+    lines[#lines + 1] = marker
+  end
   if s.status == "error" and s.error then
     append(lines, M.split("error: " .. s.error))
   end

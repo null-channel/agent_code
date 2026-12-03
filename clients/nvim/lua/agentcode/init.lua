@@ -39,6 +39,8 @@ local function wire()
     return
   end
   wired = true
+  -- Listens for project.changed on the server feed.
+  require("agentcode.trust")
   local u = ui()
   u.session.hooks.on_flush = u.requests.update_keys
   u.session.hooks.on_request_opened = u.requests.on_request_opened
@@ -339,10 +341,37 @@ end
 --- Picks the agent for new sessions.
 function M.pick_agent()
   wire()
-  require("agentcode.sessions").pick_agent(function(id)
-    config.values.default_agent = id
-    notify("new sessions use " .. id)
+  -- The agents as the current project sees them, when the server knows
+  -- the project (it is not added for this).
+  require("agentcode.projects").lookup(nil, function(_, project)
+    require("agentcode.sessions").pick_agent(function(id)
+      config.values.default_agent = id
+      notify("new sessions use " .. id)
+    end, project and project.id or nil)
   end)
+end
+
+--- `:AgentCode trust`: shows what trusting the current project would load,
+--- asks (No by default), and trusts it only if nothing changed meanwhile.
+---@param cb fun(err: table|nil)|nil
+function M.trust(cb)
+  wire()
+  require("agentcode.trust.commands").trust(cb)
+end
+
+--- `:AgentCode untrust`: asks, then withdraws trust in the current project.
+---@param cb fun(err: table|nil)|nil
+function M.untrust(cb)
+  wire()
+  require("agentcode.trust.commands").untrust(cb)
+end
+
+--- `:AgentCode project`: the current project's trust and what trusting it
+--- would load; asks nothing.
+---@param cb fun(err: table|nil)|nil
+function M.project(cb)
+  wire()
+  require("agentcode.trust.commands").project(cb)
 end
 
 --- Sets the current session's model, effort, permission mode or a
@@ -431,6 +460,7 @@ function M.connect(server)
   end
   config.values.server = server
   require("agentcode.projects").cache = {}
+  require("agentcode.trust").by_id = {}
   client.restart()
 end
 
@@ -446,6 +476,7 @@ function M._reset()
   u.session.by_buf = {}
   u.prompt._reset()
   require("agentcode.ui.review").last = {}
+  require("agentcode.trust")._reset()
   require("agentcode.sessions")._reset()
   client._reset()
 end

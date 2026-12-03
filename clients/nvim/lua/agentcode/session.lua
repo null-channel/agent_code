@@ -306,11 +306,24 @@ function Session:send(input, cb)
       return
     end
   end
+  local done = cb
   client.call(method, {
     session_id = self.id,
     input = input,
     idempotency_key = M.idempotency_key(),
-  }, cb)
+  }, function(err, result)
+    if not err then
+      return done(nil, result)
+    end
+    -- A turn refused because the session's agent comes from a project no
+    -- longer trusted: say so, and what to do, instead of the raw error.
+    require("agentcode.trust").explain_turn(err, self, function(message)
+      if message then
+        err = vim.tbl_extend("force", err, { message = message })
+      end
+      done(err, nil)
+    end)
+  end)
 end
 
 --- Asks the agent to stop the running turn.

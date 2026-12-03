@@ -282,6 +282,27 @@ M.register("agent", {
   end,
 })
 
+M.register("trust", {
+  desc = "Show what trusting this project loads, then ask (No by default)",
+  run = function()
+    ac().trust()
+  end,
+})
+
+M.register("untrust", {
+  desc = "Stop trusting this project's own configuration (asks first)",
+  run = function()
+    ac().untrust()
+  end,
+})
+
+M.register("project", {
+  desc = "This project's trust and what trusting it would load",
+  run = function()
+    ac().project()
+  end,
+})
+
 M.register("connect", {
   desc = "Restart the bridge, for another server: connect [server]",
   run = function(args)

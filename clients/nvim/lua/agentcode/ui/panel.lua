@@ -22,23 +22,40 @@ function M.is_open()
   return valid(M.session_win) or valid(M.prompt_win)
 end
 
-local function placeholder_buf()
-  if M.placeholder and api.nvim_buf_is_valid(M.placeholder) then
-    return M.placeholder
+--- Writes the placeholder's text: the header, with the trust marker of the
+--- working directory's project when it has one.
+function M.refresh_placeholder()
+  local buf = M.placeholder
+  if not (buf and api.nvim_buf_is_valid(buf)) then
+    return
   end
-  local buf = api.nvim_create_buf(false, true)
-  vim.bo[buf].bufhidden = "hide"
-  api.nvim_buf_set_lines(buf, 0, -1, false, {
-    "# agentcode",
+  local lines = { "# agentcode" }
+  local marker = require("agentcode.trust").marker(nil)
+  if marker then
+    lines[#lines + 1] = marker
+  end
+  vim.list_extend(lines, {
     "",
     "No session yet.",
     "",
     "  :AgentCode new [agent]   start one in this project",
     "  :AgentCode sessions      pick one",
   })
+  vim.bo[buf].modifiable = true
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
+end
+
+local function placeholder_buf()
+  if M.placeholder and api.nvim_buf_is_valid(M.placeholder) then
+    M.refresh_placeholder()
+    return M.placeholder
+  end
+  local buf = api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].filetype = "markdown"
   M.placeholder = buf
+  M.refresh_placeholder()
   return buf
 end
 
@@ -127,6 +144,8 @@ function M.open(session)
   end
   to_end(M.session_win)
   api.nvim_set_current_win(M.prompt_win)
+  -- A project with its own configuration that is not trusted: said once.
+  require("agentcode.trust").on_panel_open()
 end
 
 --- Hides the panel; the buffers stay.
