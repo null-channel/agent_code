@@ -82,6 +82,17 @@
           "description": "The display name, for example `Claude`.",
           "type": "string"
         },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the agent's definition comes from. Absent when the server does\nnot say (treat it as unknown, not as built in)."
+        },
         "permission_rules_enforced": {
           "description": "For an agent file with `permissions` rules: whether this driver\nenforces them (`true` only on drivers that evaluate rules, such as the\nnative loop). Absent when the agent defines no rules.",
           "type": [
@@ -124,7 +135,20 @@
       "type": "object"
     },
     "AgentListParams": {
-      "description": "Params of `agent/list`: none.",
+      "description": "Params of `agent/list`.",
+      "properties": {
+        "project_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Also list the agents this project's own files (`.agentcode/`) define,\nwhen the project is trusted. Those carry `origin: project` and take\nthe place of an agent with the same id in this result only; the\nserver-wide list is unchanged. An untrusted project adds nothing.\nAn unknown project is `not_found`. Absent: the built-in and\nuser-configured agents only."
+        }
+      },
       "type": "object"
     },
     "AgentListResult": {
@@ -157,12 +181,40 @@
       ],
       "type": "object"
     },
+    "AgentOrigin": {
+      "anyOf": [
+        {
+          "enum": [
+            "built_in",
+            "user",
+            "project"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Where an agent's definition comes from, so a client can show it.\n\nOpen enum: readers must accept values not listed here.\n\n- `built_in`: One of the server's built-in agents, with no configuration.\n- `user`: The user's own configuration: `config.toml` or an agent file in the user's configuration directory.\n- `project`: A trusted project's own configuration: its `.agentcode/config.toml` or `.agentcode/agents/*.md`. Only listed when `agent/list` or `agent/probe` is given that project.",
+      "x-open-enum": true
+    },
     "AgentProbeParams": {
       "description": "Params of `agent/probe`.",
       "properties": {
         "agent_id": {
           "$ref": "#/$defs/AgentId",
           "description": "The agent to re-check."
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Look the agent up as `agent/list` with this `project_id` would: an\nagent defined by this trusted project's own files is found, and takes\nthe place of an agent with the same id. An unknown project is\n`not_found`. Absent: the built-in and user-configured agents only."
         }
       },
       "required": [
@@ -4303,6 +4355,23 @@
       ],
       "type": "object"
     },
+    "McpTransport": {
+      "anyOf": [
+        {
+          "enum": [
+            "stdio",
+            "http",
+            "sse"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "How an MCP server is reached.\n\nOpen enum: readers must accept values not listed here.\n\n- `stdio`: A child process speaking MCP on stdio.\n- `http`: Streamable HTTP.\n- `sse`: The older HTTP with server-sent events transport.",
+      "x-open-enum": true
+    },
     "ModelInfo": {
       "description": "A model an agent offers.",
       "properties": {
@@ -4714,6 +4783,10 @@
           "$ref": "#/$defs/ProjectId",
           "description": "The project's id."
         },
+        "local_config": {
+          "description": "True when the root has a `.agentcode/` directory holding a\nconfiguration file or agent files, so there is something that\ntrusting the project would load (`project/config` shows what).\nComputed by the server when it answers, never stored. Absent means\nnone was found or the server did not look.",
+          "type": "boolean"
+        },
         "name": {
           "description": "Display name; defaults to the root's last path component.",
           "type": "string"
@@ -4721,6 +4794,10 @@
         "root": {
           "description": "Absolute path of the root directory.",
           "type": "string"
+        },
+        "trusted": {
+          "description": "True when a person has marked this project trusted (`project/trust`),\nso the server loads its own configuration and agent files (the\nroot's `.agentcode/` directory). Absent means not trusted: those files\nare ignored. A project always starts untrusted, including one removed\nand added again.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -4791,6 +4868,302 @@
       ],
       "type": "object"
     },
+    "ProjectConfigAgent": {
+      "description": "An agent a project's files define, as a person reviews it before\ntrusting the project.",
+      "properties": {
+        "command": {
+          "description": "The command line the server would run for this agent, program first,\none argument per entry, when the definition names one (for example an\nACP agent's `command`). Absent when it names none and the driver runs\nits own program.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Its one-sentence description. Absent when none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "driver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DriverKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The driver kind the definition names. Absent when it names none: the\nagent then takes the driver of the agent with the same id that it\nreplaces (see `replaces`). For display; never branch on it."
+        },
+        "env": {
+          "description": "Names of the environment variables the definition would set for its\ncommand. Values are never included. Empty when none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "file": {
+          "description": "The file that defines it, relative to the project root, as in\n[`ProjectConfigFile::path`]. For an agent defined by both the\nconfiguration file and an agent file, the agent file.",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/AgentId",
+          "description": "The agent's id (an agent file's name without `.md`, or the key of an\n`[agents.<id>]` table)."
+        },
+        "mcp": {
+          "description": "Names of the MCP servers it would be given, from the project's or the\nuser's configuration. Empty when none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "model": {
+          "description": "The default model it sets. Absent when none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The display name it gives. Absent when none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permission_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The default permission mode it sets. Absent when none."
+        },
+        "permission_rules": {
+          "description": "True when it carries `permissions` rules (which allow, ask for or\ndeny actions).",
+          "type": "boolean"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When an agent with this id already exists outside the project, where\nthat agent comes from: trusting the project replaces it with this\ndefinition whenever this project is given. Absent for a new id."
+        }
+      },
+      "required": [
+        "id",
+        "file",
+        "permission_rules"
+      ],
+      "type": "object"
+    },
+    "ProjectConfigFile": {
+      "description": "One file under a project's `.agentcode/` directory that trusting would\nload.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ProjectConfigFileKind",
+          "description": "What sort of file it is."
+        },
+        "path": {
+          "description": "Path relative to the project root, with `/` separators, for example\n`.agentcode/config.toml` or `.agentcode/agents/reviewer.md`.",
+          "type": "string"
+        },
+        "problem": {
+          "description": "Why the file cannot be read or parsed. Absent when it parsed; a file\nwith a problem defines nothing and trusting would not load it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ProjectConfigFileKind": {
+      "anyOf": [
+        {
+          "enum": [
+            "config",
+            "agent"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "What sort of file a project's `.agentcode/` file is.\n\nOpen enum: readers must accept values not listed here.\n\n- `config`: The configuration file, `.agentcode/config.toml`.\n- `agent`: An agent file, `.agentcode/agents/<id>.md`.",
+      "x-open-enum": true
+    },
+    "ProjectConfigMcpServer": {
+      "description": "An MCP server a project's configuration file defines (`[mcp.<name>]`).",
+      "properties": {
+        "command": {
+          "description": "For `stdio`: the command line the server would run, program first,\none argument per entry. Absent for other transports.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "cwd": {
+          "description": "For `stdio`: the working directory it would run in. Absent for the\nsession's own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "For `stdio`: names of the environment variables it would be given.\nValues are never included. Empty when none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "file": {
+          "description": "The file that defines it, relative to the project root.",
+          "type": "string"
+        },
+        "headers": {
+          "description": "For `http` and `sse`: names of the headers it would send. Values are\nnever included. Empty when none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The server's name.",
+          "type": "string"
+        },
+        "replaces": {
+          "description": "True when the user's configuration already defines an MCP server with\nthis name, which trusting the project would change.",
+          "type": "boolean"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransport",
+          "description": "How it is reached."
+        },
+        "url": {
+          "description": "For `http` and `sse`: the URL the server would connect to. Absent for\n`stdio`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "file",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "ProjectConfigParams": {
+      "description": "Params of `project/config`.",
+      "properties": {
+        "project_id": {
+          "$ref": "#/$defs/ProjectId",
+          "description": "The project. An unknown project is `not_found`."
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "ProjectConfigProblem": {
+      "description": "A problem with a project's configuration as a whole.",
+      "properties": {
+        "file": {
+          "description": "The file it concerns, relative to the project root. Absent when it\nconcerns no single file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "The configuration key it concerns, dotted, for example `server` or\n`agents.reviewer.command`. Absent when it concerns no single key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "What is wrong, as a sentence for a person.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "ProjectConfigResult": {
+      "description": "Result of `project/config`: what the project's own files define, that is,\nwhat trusting it loads. The server reads and parses the files to answer\nand does nothing else: it runs no command, starts no agent or MCP server\nand changes no state. The answer describes the files as they are now,\nwhether or not the project is trusted.\n\nValues of environment variables and HTTP headers are never included,\nonly their names.",
+      "properties": {
+        "agents": {
+          "default": [],
+          "description": "The agents those files define, by id.",
+          "items": {
+            "$ref": "#/$defs/ProjectConfigAgent"
+          },
+          "type": "array"
+        },
+        "files": {
+          "default": [],
+          "description": "The configuration and agent files found under the root's\n`.agentcode/` directory, by path. Empty when there are none.",
+          "items": {
+            "$ref": "#/$defs/ProjectConfigFile"
+          },
+          "type": "array"
+        },
+        "mcp_servers": {
+          "default": [],
+          "description": "The MCP servers those files define, by name.",
+          "items": {
+            "$ref": "#/$defs/ProjectConfigMcpServer"
+          },
+          "type": "array"
+        },
+        "problems": {
+          "default": [],
+          "description": "Problems that concern the configuration as a whole rather than one\nfile that cannot be read, for example a table or key a project's file\nis not allowed to set (it would be ignored). Empty when there are\nnone.",
+          "items": {
+            "$ref": "#/$defs/ProjectConfigProblem"
+          },
+          "type": "array"
+        },
+        "trusted": {
+          "description": "Whether the project is trusted now (its `trusted` flag).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "trusted",
+        "files",
+        "agents",
+        "mcp_servers",
+        "problems"
+      ],
+      "type": "object"
+    },
     "ProjectId": {
       "description": "Identifies a project (a root directory on the server). Prefix `prj_`.",
       "pattern": "^prj_\\S+$",
@@ -4839,6 +5212,44 @@
     },
     "ProjectRemoveResult": {
       "description": "Result of `project/remove`: empty.",
+      "type": "object"
+    },
+    "ProjectTrustParams": {
+      "description": "Params of `project/trust`. Needs the `admin` scope: trusting lets files in\nthe repository define commands the server will run.",
+      "properties": {
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project_id": {
+          "$ref": "#/$defs/ProjectId",
+          "description": "The project. An unknown project is `not_found`."
+        },
+        "trusted": {
+          "description": "True to trust the project: its `.agentcode/` files are loaded from\nnow on. False to withdraw trust: they are ignored again. Setting the\nvalue the project already has succeeds and changes nothing.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project_id",
+        "trusted"
+      ],
+      "type": "object"
+    },
+    "ProjectTrustResult": {
+      "description": "Result of `project/trust`.",
+      "properties": {
+        "project": {
+          "$ref": "#/$defs/Project",
+          "description": "The project with its new `trusted` flag. When the flag changed, a\n`project.changed` event follows on the server feed."
+        }
+      },
+      "required": [
+        "project"
+      ],
       "type": "object"
     },
     "Question": {

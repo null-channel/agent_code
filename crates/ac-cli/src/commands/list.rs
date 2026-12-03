@@ -84,12 +84,16 @@ fn availability(a: &AgentInfo) -> String {
 
 /// The agent list, probing each agent first when asked.
 pub async fn agent_list(client: &ac_client::Client, probe: bool) -> CliResult<Vec<AgentInfo>> {
-    let mut agents = client.call::<AgentList>(AgentListParams {}).await?.agents;
+    let mut agents = client
+        .call::<AgentList>(AgentListParams::default())
+        .await?
+        .agents;
     if probe {
         for a in &mut agents {
             let r = client
                 .call::<AgentProbe>(AgentProbeParams {
                     agent_id: a.id.clone(),
+                    project_id: None,
                 })
                 .await?;
             *a = r.agent;
@@ -134,7 +138,10 @@ async fn after_first_probes(
     let deadline = tokio::time::Instant::now() + FIRST_PROBES_WAIT;
     while unprobed(&agents) && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(FIRST_PROBES_POLL).await;
-        agents = client.call::<AgentList>(AgentListParams {}).await?.agents;
+        agents = client
+            .call::<AgentList>(AgentListParams::default())
+            .await?
+            .agents;
     }
     Ok(agents)
 }

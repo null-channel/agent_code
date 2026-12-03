@@ -14,6 +14,8 @@ export interface ClientMethods {
   "project/list": { params: T.ProjectListParams; result: T.ProjectListResult };
   "project/add": { params: T.ProjectAddParams; result: T.ProjectAddResult };
   "project/remove": { params: T.ProjectRemoveParams; result: T.ProjectRemoveResult };
+  "project/trust": { params: T.ProjectTrustParams; result: T.ProjectTrustResult };
+  "project/config": { params: T.ProjectConfigParams; result: T.ProjectConfigResult };
   "session/list": { params: T.SessionListParams; result: T.SessionListResult };
   "session/create": { params: T.SessionCreateParams; result: T.SessionCreateResult };
   "session/get": { params: T.SessionGetParams; result: T.SessionGetResult };
@@ -174,6 +176,24 @@ export const CLIENT_METHODS = [
     "params": "ProjectRemoveParams",
     "result": "ProjectRemoveResult",
     "scope": "operate"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Mark a project trusted, so its `.agentcode/` files are loaded, or\nuntrusted again.",
+    "mutating": true,
+    "name": "project/trust",
+    "params": "ProjectTrustParams",
+    "result": "ProjectTrustResult",
+    "scope": "admin"
+  },
+  {
+    "before_initialize": false,
+    "doc": "What trusting a project would load, read without loading anything.",
+    "mutating": false,
+    "name": "project/config",
+    "params": "ProjectConfigParams",
+    "result": "ProjectConfigResult",
+    "scope": "read"
   },
   {
     "before_initialize": false,

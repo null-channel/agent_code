@@ -1,4 +1,5 @@
-//! `agent/*` and `project/*`.
+//! `agent/*` and the `project/*` methods that list, add and remove projects
+//! (trust and configuration are in [`super::project`]).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -6,9 +7,18 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{AgentId, ProjectId};
 use crate::model::{AgentInfo, Project};
 
-/// Params of `agent/list`: none.
+/// Params of `agent/list`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct AgentListParams {}
+pub struct AgentListParams {
+    /// Also list the agents this project's own files (`.agentcode/`) define,
+    /// when the project is trusted. Those carry `origin: project` and take
+    /// the place of an agent with the same id in this result only; the
+    /// server-wide list is unchanged. An untrusted project adds nothing.
+    /// An unknown project is `not_found`. Absent: the built-in and
+    /// user-configured agents only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
+}
 
 /// Result of `agent/list`. Not paged: the list is short.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -22,6 +32,12 @@ pub struct AgentListResult {
 pub struct AgentProbeParams {
     /// The agent to re-check.
     pub agent_id: AgentId,
+    /// Look the agent up as `agent/list` with this `project_id` would: an
+    /// agent defined by this trusted project's own files is found, and takes
+    /// the place of an agent with the same id. An unknown project is
+    /// `not_found`. Absent: the built-in and user-configured agents only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
 }
 
 /// Result of `agent/probe`.

@@ -254,7 +254,10 @@ async fn project_for(client: &Client, dir: &Path) -> CliResult<Project> {
 /// The agent asked for, or the first available one (checking agents
 /// that have not been checked yet, in order).
 async fn pick_agent(client: &Client, wanted: Option<&str>) -> CliResult<AgentInfo> {
-    let agents = client.call::<AgentList>(AgentListParams {}).await?.agents;
+    let agents = client
+        .call::<AgentList>(AgentListParams::default())
+        .await?
+        .agents;
     if let Some(id) = wanted {
         let id = AgentId::from(id);
         return agents.into_iter().find(|a| a.id == id).ok_or_else(|| {
@@ -274,6 +277,7 @@ async fn pick_agent(client: &Client, wanted: Option<&str>) -> CliResult<AgentInf
         let probed = client
             .call::<AgentProbe>(AgentProbeParams {
                 agent_id: a.id.clone(),
+                project_id: None,
             })
             .await?
             .agent;

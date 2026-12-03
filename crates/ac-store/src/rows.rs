@@ -18,6 +18,9 @@ pub(crate) fn project_from_row(r: &Row<'_>) -> Result<Project> {
         name: r.get("name")?,
         git: r.get("git")?,
         created_at: ts("project", &key, r.get("created_ms")?)?,
+        trusted: r.get("trusted")?,
+        // Not stored: the server computes it when it answers.
+        local_config: false,
     })
 }
 

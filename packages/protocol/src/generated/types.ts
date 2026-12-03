@@ -46,6 +46,11 @@ export interface AgentInfo {
   /** The display name, for example `Claude`. */
   name: string;
   /**
+   * Where the agent's definition comes from. Absent when the server does
+   * not say (treat it as unknown, not as built in).
+   */
+  origin?: AgentOrigin;
+  /**
    * For an agent file with `permissions` rules: whether this driver
    * enforces them (`true` only on drivers that evaluate rules, such as the
    * native loop). Absent when the agent defines no rules.
@@ -57,8 +62,18 @@ export interface AgentInfo {
   probed_at?: Timestamp;
 }
 
-/** Params of `agent/list`: none. */
-export type AgentListParams = Record<string, never>;
+/** Params of `agent/list`. */
+export interface AgentListParams {
+  /**
+   * Also list the agents this project's own files (`.agentcode/`) define,
+   * when the project is trusted. Those carry `origin: project` and take
+   * the place of an agent with the same id in this result only; the
+   * server-wide list is unchanged. An untrusted project adds nothing.
+   * An unknown project is `not_found`. Absent: the built-in and
+   * user-configured agents only.
+   */
+  project_id?: ProjectId;
+}
 
 /** Result of `agent/list`. Not paged: the list is short. */
 export interface AgentListResult {
@@ -75,10 +90,28 @@ export interface AgentMessageItem {
   text: string;
 }
 
+/**
+ * Where an agent's definition comes from, so a client can show it.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `built_in`: One of the server's built-in agents, with no configuration.
+ * - `user`: The user's own configuration: `config.toml` or an agent file in the user's configuration directory.
+ * - `project`: A trusted project's own configuration: its `.agentcode/config.toml` or `.agentcode/agents/*.md`. Only listed when `agent/list` or `agent/probe` is given that project.
+ */
+export type AgentOrigin = "built_in" | "user" | "project" | (string & {});
+
 /** Params of `agent/probe`. */
 export interface AgentProbeParams {
   /** The agent to re-check. */
   agent_id: AgentId;
+  /**
+   * Look the agent up as `agent/list` with this `project_id` would: an
+   * agent defined by this trusted project's own files is found, and takes
+   * the place of an agent with the same id. An unknown project is
+   * `not_found`. Absent: the built-in and user-configured agents only.
+   */
+  project_id?: ProjectId;
 }
 
 /** Result of `agent/probe`. */
@@ -1625,6 +1658,17 @@ export interface McpStdioServer {
   name: string;
 }
 
+/**
+ * How an MCP server is reached.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `stdio`: A child process speaking MCP on stdio.
+ * - `http`: Streamable HTTP.
+ * - `sse`: The older HTTP with server-sent events transport.
+ */
+export type McpTransport = "stdio" | "http" | "sse" | (string & {});
+
 /** A model an agent offers. */
 export interface ModelInfo {
   /** Context window in tokens. Absent when unknown. */
@@ -1841,10 +1885,26 @@ export interface Project {
   git: boolean;
   /** The project's id. */
   id: ProjectId;
+  /**
+   * True when the root has a `.agentcode/` directory holding a
+   * configuration file or agent files, so there is something that
+   * trusting the project would load (`project/config` shows what).
+   * Computed by the server when it answers, never stored. Absent means
+   * none was found or the server did not look.
+   */
+  local_config?: boolean;
   /** Display name; defaults to the root's last path component. */
   name: string;
   /** Absolute path of the root directory. */
   root: string;
+  /**
+   * True when a person has marked this project trusted (`project/trust`),
+   * so the server loads its own configuration and agent files (the
+   * root's `.agentcode/` directory). Absent means not trusted: those files
+   * are ignored. A project always starts untrusted, including one removed
+   * and added again.
+   */
+  trusted?: boolean;
 }
 
 /** Params of `project/add`. */
@@ -1874,6 +1934,188 @@ export interface ProjectChangedData {
   removed: boolean;
 }
 
+/**
+ * An agent a project's files define, as a person reviews it before
+ * trusting the project.
+ */
+export interface ProjectConfigAgent {
+  /**
+   * The command line the server would run for this agent, program first,
+   * one argument per entry, when the definition names one (for example an
+   * ACP agent's `command`). Absent when it names none and the driver runs
+   * its own program.
+   */
+  command?: string[];
+  /** Its one-sentence description. Absent when none. */
+  description?: string;
+  /**
+   * The driver kind the definition names. Absent when it names none: the
+   * agent then takes the driver of the agent with the same id that it
+   * replaces (see `replaces`). For display; never branch on it.
+   */
+  driver?: DriverKind;
+  /**
+   * Names of the environment variables the definition would set for its
+   * command. Values are never included. Empty when none.
+   */
+  env?: string[];
+  /**
+   * The file that defines it, relative to the project root, as in
+   * [`ProjectConfigFile::path`]. For an agent defined by both the
+   * configuration file and an agent file, the agent file.
+   */
+  file: string;
+  /**
+   * The agent's id (an agent file's name without `.md`, or the key of an
+   * `[agents.<id>]` table).
+   */
+  id: AgentId;
+  /**
+   * Names of the MCP servers it would be given, from the project's or the
+   * user's configuration. Empty when none.
+   */
+  mcp?: string[];
+  /** The default model it sets. Absent when none. */
+  model?: string;
+  /** The display name it gives. Absent when none. */
+  name?: string;
+  /** The default permission mode it sets. Absent when none. */
+  permission_mode?: PermissionMode;
+  /**
+   * True when it carries `permissions` rules (which allow, ask for or
+   * deny actions).
+   */
+  permission_rules: boolean;
+  /**
+   * When an agent with this id already exists outside the project, where
+   * that agent comes from: trusting the project replaces it with this
+   * definition whenever this project is given. Absent for a new id.
+   */
+  replaces?: AgentOrigin;
+}
+
+/**
+ * One file under a project's `.agentcode/` directory that trusting would
+ * load.
+ */
+export interface ProjectConfigFile {
+  /** What sort of file it is. */
+  kind: ProjectConfigFileKind;
+  /**
+   * Path relative to the project root, with `/` separators, for example
+   * `.agentcode/config.toml` or `.agentcode/agents/reviewer.md`.
+   */
+  path: string;
+  /**
+   * Why the file cannot be read or parsed. Absent when it parsed; a file
+   * with a problem defines nothing and trusting would not load it.
+   */
+  problem?: string;
+}
+
+/**
+ * What sort of file a project's `.agentcode/` file is.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `config`: The configuration file, `.agentcode/config.toml`.
+ * - `agent`: An agent file, `.agentcode/agents/<id>.md`.
+ */
+export type ProjectConfigFileKind = "config" | "agent" | (string & {});
+
+/** An MCP server a project's configuration file defines (`[mcp.<name>]`). */
+export interface ProjectConfigMcpServer {
+  /**
+   * For `stdio`: the command line the server would run, program first,
+   * one argument per entry. Absent for other transports.
+   */
+  command?: string[];
+  /**
+   * For `stdio`: the working directory it would run in. Absent for the
+   * session's own.
+   */
+  cwd?: string;
+  /**
+   * For `stdio`: names of the environment variables it would be given.
+   * Values are never included. Empty when none.
+   */
+  env?: string[];
+  /** The file that defines it, relative to the project root. */
+  file: string;
+  /**
+   * For `http` and `sse`: names of the headers it would send. Values are
+   * never included. Empty when none.
+   */
+  headers?: string[];
+  /** The server's name. */
+  name: string;
+  /**
+   * True when the user's configuration already defines an MCP server with
+   * this name, which trusting the project would change.
+   */
+  replaces?: boolean;
+  /** How it is reached. */
+  transport: McpTransport;
+  /**
+   * For `http` and `sse`: the URL the server would connect to. Absent for
+   * `stdio`.
+   */
+  url?: string;
+}
+
+/** Params of `project/config`. */
+export interface ProjectConfigParams {
+  /** The project. An unknown project is `not_found`. */
+  project_id: ProjectId;
+}
+
+/** A problem with a project's configuration as a whole. */
+export interface ProjectConfigProblem {
+  /**
+   * The file it concerns, relative to the project root. Absent when it
+   * concerns no single file.
+   */
+  file?: string;
+  /**
+   * The configuration key it concerns, dotted, for example `server` or
+   * `agents.reviewer.command`. Absent when it concerns no single key.
+   */
+  key?: string;
+  /** What is wrong, as a sentence for a person. */
+  message: string;
+}
+
+/**
+ * Result of `project/config`: what the project's own files define, that is,
+ * what trusting it loads. The server reads and parses the files to answer
+ * and does nothing else: it runs no command, starts no agent or MCP server
+ * and changes no state. The answer describes the files as they are now,
+ * whether or not the project is trusted.
+ *
+ * Values of environment variables and HTTP headers are never included,
+ * only their names.
+ */
+export interface ProjectConfigResult {
+  /** The agents those files define, by id. */
+  agents: ProjectConfigAgent[];
+  /**
+   * The configuration and agent files found under the root's
+   * `.agentcode/` directory, by path. Empty when there are none.
+   */
+  files: ProjectConfigFile[];
+  /** The MCP servers those files define, by name. */
+  mcp_servers: ProjectConfigMcpServer[];
+  /**
+   * Problems that concern the configuration as a whole rather than one
+   * file that cannot be read, for example a table or key a project's file
+   * is not allowed to set (it would be ignored). Empty when there are
+   * none.
+   */
+  problems: ProjectConfigProblem[];
+  /** Whether the project is trusted now (its `trusted` flag). */
+  trusted: boolean;
+}
+
 /** Identifies a project (a root directory on the server). Prefix `prj_`. */
 export type ProjectId = `prj_${string}`;
 
@@ -1899,6 +2141,32 @@ export interface ProjectRemoveParams {
 
 /** Result of `project/remove`: empty. */
 export type ProjectRemoveResult = Record<string, never>;
+
+/**
+ * Params of `project/trust`. Needs the `admin` scope: trusting lets files in
+ * the repository define commands the server will run.
+ */
+export interface ProjectTrustParams {
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /** The project. An unknown project is `not_found`. */
+  project_id: ProjectId;
+  /**
+   * True to trust the project: its `.agentcode/` files are loaded from
+   * now on. False to withdraw trust: they are ignored again. Setting the
+   * value the project already has succeeds and changes nothing.
+   */
+  trusted: boolean;
+}
+
+/** Result of `project/trust`. */
+export interface ProjectTrustResult {
+  /**
+   * The project with its new `trusted` flag. When the flag changed, a
+   * `project.changed` event follows on the server feed.
+   */
+  project: Project;
+}
 
 /** One question. */
 export interface Question {

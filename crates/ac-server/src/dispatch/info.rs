@@ -109,6 +109,10 @@ pub(super) async fn project_add(
         name,
         git: facts.git,
         created_at: ctx.shared.now(),
+        // A new project is untrusted (the store enforces it). The server
+        // package computes `local_config` from the root's `.agentcode/` next.
+        trusted: false,
+        local_config: false,
     };
     let stored = project.clone();
     ctx.shared

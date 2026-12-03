@@ -299,12 +299,16 @@ async fn config_update_delete_and_the_server_feed() {
 async fn agents_are_listed_and_probed() {
     let ts = TestServer::start().await.unwrap();
     let mut c = ts.client().await.unwrap();
-    let list = c.call::<AgentList>(AgentListParams {}).await.unwrap();
+    let list = c
+        .call::<AgentList>(AgentListParams::default())
+        .await
+        .unwrap();
     assert_eq!(list.agents.len(), 1);
     assert_eq!(list.agents[0].availability, Availability::NotProbed);
     let probed = c
         .call::<AgentProbe>(AgentProbeParams {
             agent_id: AgentId::from("mock"),
+            project_id: None,
         })
         .await
         .unwrap();
@@ -313,6 +317,7 @@ async fn agents_are_listed_and_probed() {
     let err = c
         .call::<AgentProbe>(AgentProbeParams {
             agent_id: AgentId::from("ghost"),
+            project_id: None,
         })
         .await
         .unwrap_err();
