@@ -156,6 +156,20 @@ pub struct OpenParams {
     /// `mcp_passthrough`; empty otherwise.
     #[serde(default, deserialize_with = "crate::util::null_default")]
     pub mcp_servers: Vec<McpServer>,
+    /// Whether a person trusts the session's project, as the server's
+    /// project trust stood when it opened this driver session (it fills
+    /// this on every open, so the next open after trust changes sees the
+    /// new value). Absent reads as `false`.
+    ///
+    /// A driver, or the harness it runs, that would load configuration,
+    /// hooks, plugins, MCP servers or instructions from the project's own
+    /// files (for example a `.claude/` or `.codex/` directory, or an
+    /// instructions file, in `cwd` or the project root) must not do so when
+    /// this is absent or `false`: those files come with the repository and
+    /// can make the harness run its commands. Configuration that belongs to
+    /// the person (in their home directory) is unaffected.
+    #[serde(default, deserialize_with = "crate::util::null_default")]
+    pub project_trusted: bool,
 }
 
 open_union! {

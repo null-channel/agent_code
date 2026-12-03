@@ -36,6 +36,11 @@ pub struct AgentProbeParams {
     /// agent defined by this trusted project's own files is found, and takes
     /// the place of an agent with the same id. An unknown project is
     /// `not_found`. Absent: the built-in and user-configured agents only.
+    ///
+    /// Probing an agent whose `origin` is `project` starts a program the
+    /// project's files name, so it needs the `operate` scope as well as
+    /// `read`; a connection without it gets `forbidden`. Probing any other
+    /// agent needs `read` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<ProjectId>,
 }

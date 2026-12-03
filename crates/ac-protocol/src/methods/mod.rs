@@ -265,7 +265,10 @@ client_methods! {
     /// Agents with driver, availability, models, config options, capabilities.
     AgentList = "agent/list" as AGENT_LIST,
         scope Read, mutating false, pre_init false, AgentListParams => AgentListResult;
-    /// Re-check one agent: installed, version, authenticated.
+    /// Re-check one agent: installed, version, authenticated. Probing an
+    /// agent a project's own files define (`origin` `project`, found with
+    /// `project_id`) starts that project's program, so it also needs the
+    /// `operate` scope; without it the call is `forbidden`.
     AgentProbe = "agent/probe" as AGENT_PROBE,
         scope Read, mutating false, pre_init false, AgentProbeParams => AgentProbeResult;
     /// List project roots.

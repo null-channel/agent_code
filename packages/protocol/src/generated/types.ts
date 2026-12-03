@@ -110,6 +110,11 @@ export interface AgentProbeParams {
    * agent defined by this trusted project's own files is found, and takes
    * the place of an agent with the same id. An unknown project is
    * `not_found`. Absent: the built-in and user-configured agents only.
+   *
+   * Probing an agent whose `origin` is `project` starts a program the
+   * project's files name, so it needs the `operate` scope as well as
+   * `read`; a connection without it gets `forbidden`. Probing any other
+   * agent needs `read` only.
    */
   project_id?: ProjectId;
 }
@@ -794,6 +799,21 @@ export interface DriverOpenParams {
    * `mcp_passthrough`; empty otherwise.
    */
   mcp_servers?: McpServer[];
+  /**
+   * Whether a person trusts the session's project, as the server's
+   * project trust stood when it opened this driver session (it fills
+   * this on every open, so the next open after trust changes sees the
+   * new value). Absent reads as `false`.
+   *
+   * A driver, or the harness it runs, that would load configuration,
+   * hooks, plugins, MCP servers or instructions from the project's own
+   * files (for example a `.claude/` or `.codex/` directory, or an
+   * instructions file, in `cwd` or the project root) must not do so when
+   * this is absent or `false`: those files come with the repository and
+   * can make the harness run its commands. Configuration that belongs to
+   * the person (in their home directory) is unaffected.
+   */
+  project_trusted?: boolean;
   /**
    * Reopen this session instead of starting a new one. Absent for a new
    * session.
