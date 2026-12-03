@@ -643,13 +643,17 @@ deny rules. An agent whose default permission mode is full access or auto
 gets a highlighted warning that it acts without asking you (a mode this
 plugin does not know gets one too). A server older than these lists sends
 only whether an agent has rules: the window then says its rules cannot be
-listed here and names its file to read. An agent with many rules lists every
-one and says where its list ends; nothing is folded, and the window scrolls.
+listed here and names its file to read. When the server cannot read some of
+an agent's rules (named among the problems), the agent says, highlighted,
+that those are not listed, and never that all are. An agent with many rules
+lists every one and says where its list ends; nothing is folded, and the
+window scrolls.
 
 The counts come at the top of the window and again at its end, right above
 the question: allow rules (the project's own and its agents'), agents that
-default to full access or auto, rules with an unknown effect, and agents
-whose rules cannot be listed.
+default to full access or auto, rules with an unknown effect, agents with a
+permission mode this plugin does not know, and agents whose rules cannot be
+listed.
 
 The window has line numbers, and a row that only continues a wrapped line
 starts with `↪`, so a long or padded value cannot pass for a line of its

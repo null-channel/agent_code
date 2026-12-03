@@ -243,7 +243,7 @@ function M.render(project, cfg)
       add("    permission mode: " .. u(a.permission_mode))
     end
     -- Its own rules and the warning for a mode that does not ask.
-    rules.render_agent(a, add, problem)
+    rules.render_agent(a, add, problem, cfg)
     if a.mcp and #a.mcp > 0 then
       add("    MCP servers: " .. list(a.mcp))
     end

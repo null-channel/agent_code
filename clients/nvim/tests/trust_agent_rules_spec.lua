@@ -251,6 +251,93 @@ t.test("trust preview: an older server's flag says the rules cannot be listed", 
   t.contains(q, "agentcode: 1 agent(s) with rules not listed. Trust project proj?")
 end)
 
+t.test("trust preview: rules the server cannot read are never called all listed", function()
+  local cfg = {
+    problems = {
+      {
+        message = "agent `part`: permission rule 2 of `permissions` cannot be read",
+        file = ".agentcode/agents/part.md",
+        key = "permissions",
+      },
+      {
+        message = "agent `cfgpart`: permission rule 1 cannot be read",
+        file = ".agentcode/config.toml",
+        key = "agents.cfgpart.permissions",
+      },
+    },
+    agents = {
+      {
+        id = "part",
+        file = ".agentcode/agents/part.md",
+        permission_rules = true,
+        rules = { rule("read", "**", "deny", ".agentcode/agents/part.md") },
+      },
+      {
+        id = "cfgpart",
+        file = ".agentcode/config.toml",
+        permission_rules = true,
+        rules = {},
+      },
+      {
+        id = "whole",
+        file = ".agentcode/agents/whole.md",
+        permission_rules = true,
+        rules = { rule("read", "**", "deny", ".agentcode/agents/whole.md") },
+      },
+    },
+  }
+  local shown = preview.render({}, cfg)
+  local lines = shown.lines
+  local marked = marked_set(shown)
+  local part = index_of(lines, "- agent `part`")
+  local cfgpart = index_of(lines, "- agent `cfgpart`")
+  local whole = index_of(lines, "- agent `whole`")
+  local at = index_of(
+    lines,
+    "    !! its own permission rules: 1 listed, and more that cannot be read are NOT listed",
+    part
+  )
+  t.ok(at ~= nil and at < cfgpart and marked[at] and marked[at + 1], "said under it, marked")
+  t.contains(lines[at + 1], "Read its file: .agentcode/agents/part.md")
+  local all_listed = index_of(lines, "all listed", part)
+  t.ok(all_listed ~= nil and all_listed > whole, "only the whole list says all listed")
+  local tail = index_of(lines, "rules that cannot be read are left out", part)
+  t.ok(tail ~= nil and tail < cfgpart and marked[tail], "its end says so too")
+  t.ok(not index_of(lines, "none is left out"), "never says none is left out")
+  local none = index_of(lines, "    !! has permission rules", cfgpart)
+  t.ok(none ~= nil and none < whole, "none readable: cannot be listed")
+  t.eq(rules.counts(cfg).unlisted, 2, "both counted")
+  local q = require("agentcode.trust.commands").question({ name = "proj" }, cfg)
+  t.contains(q, "agentcode: 2 agent(s) with rules not listed. Trust project proj?")
+end)
+
+t.test("trust preview: an agent with a mode this editor does not know is counted", function()
+  local cfg = {
+    agents = {
+      { id = "a", file = "a.md", permission_mode = "Full_Access" },
+      { id = "b", file = "b.md", permission_mode = "full_access" },
+      { id = "c", file = "c.md", permission_mode = "plan" },
+    },
+  }
+  local shown = preview.render({}, cfg)
+  local lines = shown.lines
+  local marked = marked_set(shown)
+  local c = rules.counts(cfg)
+  t.eq({ c.open, c.odd_mode }, { 1, 1 })
+  local w =
+    "Agents with a permission mode this editor does not know, which may act without asking: 1."
+  local top = index_of(lines, w)
+  local summary = index_of(lines, "## Summary")
+  t.ok(top ~= nil and top < summary and marked[top], "at the top, marked")
+  local bottom = index_of(lines, w, summary)
+  t.ok(bottom ~= nil and marked[bottom], "above the question, marked")
+  local q = require("agentcode.trust.commands").question({ name = "proj" }, cfg)
+  t.contains(
+    q,
+    "agentcode: 1 agent(s) default to full access or auto and do not ask; 1 agent(s) with an unknown permission mode. Trust project proj?"
+  )
+end)
+
 -- ---------------------------------------------------------------------------
 -- Many rules, through the window and the question
 

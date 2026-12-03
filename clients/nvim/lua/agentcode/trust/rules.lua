@@ -97,14 +97,37 @@ function M.mode_warning(mode)
   return nil
 end
 
---- True when an agent carries rules the preview cannot list: an older
---- server sends only the flag, and a rule that cannot be read is left out
---- (and named among the problems).
+--- True when the server names, among the problems, rules of agent `a`
+--- that it cannot read and so leaves out of `a.rules` (a problem about
+--- the agent's file and its `permissions` key, or `agents.<id>.permissions`
+--- in the configuration file). Its other rules are still listed.
+---@param cfg table|nil a ProjectConfigResult
 ---@param a table a ProjectConfigAgent
 ---@return boolean
-function M.unlisted(a)
+function M.partial(cfg, a)
+  local problems = type(cfg) == "table" and cfg.problems or nil
+  if type(problems) ~= "table" or a.file == nil then
+    return false
+  end
+  for _, p in ipairs(problems) do
+    if type(p) == "table" and p.file == a.file and type(p.key) == "string" then
+      if p.key == "permissions" or p.key:sub(-#".permissions") == ".permissions" then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+--- True when an agent carries rules the preview cannot list: an older
+--- server sends only the flag, and a rule that cannot be read is left out
+--- (and named among the problems, see M.partial when `cfg` is given).
+---@param a table a ProjectConfigAgent
+---@param cfg table|nil a ProjectConfigResult
+---@return boolean
+function M.unlisted(a, cfg)
   local rules = type(a.rules) == "table" and a.rules or {}
-  return a.permission_rules == true and #rules == 0
+  return (a.permission_rules == true and #rules == 0) or M.partial(cfg, a)
 end
 
 ---@class agentcode.TrustCounts
@@ -114,6 +137,7 @@ end
 ---@field open integer agents whose default mode is full access or auto
 ---@field unknown integer rules (the project's and its agents') with an unknown effect
 ---@field unlisted integer agents with rules this preview cannot list
+---@field odd_mode integer agents whose default mode this plugin does not know
 
 --- What the summary counts.
 ---@param cfg table a ProjectConfigResult
@@ -121,7 +145,7 @@ end
 function M.counts(cfg)
   cfg = cfg or {}
   local own, _, own_unknown = M.split_list(cfg.permission_rules)
-  local c = { own = #own, agents = 0, open = 0, unknown = #own_unknown, unlisted = 0 }
+  local c = { own = #own, agents = 0, open = 0, unknown = #own_unknown, unlisted = 0, odd_mode = 0 }
   for _, a in ipairs(cfg.agents or {}) do
     if type(a) == "table" then
       local allow, _, unknown = M.split_list(a.rules)
@@ -129,8 +153,10 @@ function M.counts(cfg)
       c.unknown = c.unknown + #unknown
       if M.MODE_WARNING[a.permission_mode] then
         c.open = c.open + 1
+      elseif M.mode_warning(a.permission_mode) then
+        c.odd_mode = c.odd_mode + 1
       end
-      if M.unlisted(a) then
+      if M.unlisted(a, cfg) then
         c.unlisted = c.unlisted + 1
       end
     end
@@ -180,6 +206,15 @@ function M.summary(cfg)
       true,
     }
   end
+  if c.odd_mode > 0 then
+    out[#out + 1] = {
+      string.format(
+        "Agents with a permission mode this editor does not know, which may act without asking: %d.",
+        c.odd_mode
+      ),
+      true,
+    }
+  end
   if c.unlisted > 0 then
     out[#out + 1] = {
       string.format(
@@ -214,6 +249,9 @@ function M.question_counts(cfg)
   end
   if c.unknown > 0 then
     parts[#parts + 1] = string.format("%d rule(s) with an unknown effect", c.unknown)
+  end
+  if c.odd_mode > 0 then
+    parts[#parts + 1] = string.format("%d agent(s) with an unknown permission mode", c.odd_mode)
   end
   if c.unlisted > 0 then
     parts[#parts + 1] = string.format("%d agent(s) with rules not listed", c.unlisted)
@@ -309,19 +347,22 @@ M.LONG = 10
 --- asking), then those with an unknown effect (marked), then ask and deny.
 --- Each rule carries its number in the agent's order, since the last rule
 --- that matches decides. From an older server, which sends only the flag,
---- says that its rules cannot be listed and names its file.
+--- says that its rules cannot be listed and names its file; when the
+--- server left out rules it cannot read (M.partial), says so too.
 ---@param a table a ProjectConfigAgent
 ---@param add fun(line: string)
 ---@param mark fun(line: string)
-function M.render_agent(a, add, mark)
+---@param cfg table|nil the ProjectConfigResult `a` comes from (its problems)
+function M.render_agent(a, add, mark, cfg)
   local u = preview.value
   local warning = M.mode_warning(a.permission_mode)
   if warning then
     mark("    !! WARNING: " .. warning)
   end
   local list = type(a.rules) == "table" and a.rules or {}
+  local partial = M.partial(cfg, a)
   if #list == 0 then
-    if M.unlisted(a) then
+    if M.unlisted(a, cfg) then
       mark("    !! has permission rules (they allow, ask for or deny actions) that cannot be")
       mark(
         "    !! listed here: this server does not send them, or they cannot be read. Read its file: "
@@ -333,12 +374,25 @@ function M.render_agent(a, add, mark)
     return
   end
   local allow, other, unknown = M.split_list(list)
-  add(
-    string.format(
-      "    its own permission rules (%d, all listed; numbered in its order, the last rule that matches decides):",
-      #list
+  if partial then
+    mark(
+      string.format(
+        "    !! its own permission rules: %d listed, and more that cannot be read are NOT listed",
+        #list
+      )
     )
-  )
+    mark(
+      "    !! (see Problems; numbers count only the listed rules). Read its file: "
+        .. u(a.file or "?")
+    )
+  else
+    add(
+      string.format(
+        "    its own permission rules (%d, all listed; numbered in its order, the last rule that matches decides):",
+        #list
+      )
+    )
+  end
   local function rule(e)
     return M.line(e.rule, string.format("       #%d ", e.n))
   end
@@ -370,7 +424,15 @@ function M.render_agent(a, add, mark)
       add(rule(e))
     end
   end
-  if #list > M.LONG then
+  if partial then
+    mark(
+      string.format(
+        "    !! (end of the %d listed rules of agent `%s`: rules that cannot be read are left out; read its file)",
+        #list,
+        u(a.id or "?")
+      )
+    )
+  elseif #list > M.LONG then
     add(
       string.format(
         "    (end of the %d rules of agent `%s`: none is left out; the window scrolls)",
