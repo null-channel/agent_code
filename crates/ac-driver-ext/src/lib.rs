@@ -16,7 +16,10 @@
 //! - The program is resolved for the session's directory, or the directory
 //!   a probe is given ([`LaunchSpec::for_dir`]): a relative path is joined
 //!   to it and the process starts there; a bare name is looked up on the
-//!   absolute `PATH` entries. Never against the server's own directory.
+//!   absolute `PATH` entries. Never against the server's own directory,
+//!   except a relative path in a probe given no directory (as before). A
+//!   probe resolves a bare name as a session does, so it reuses the
+//!   session's process.
 //! - A probe reports a program that could not be found or started as not
 //!   installed, and one that started and then failed as failing (installed,
 //!   with the reason).

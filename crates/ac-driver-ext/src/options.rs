@@ -167,8 +167,15 @@ impl LaunchSpec {
     ///   process starts in the server's directory as before, so one process
     ///   still serves every directory.
     ///
-    /// Errors: `not_installed` when a bare name is on no `PATH` entry.
+    /// Errors: `not_installed` when a bare name is on no `PATH` entry;
+    /// `invalid_params` when `cwd` is not absolute.
     pub fn for_dir(mut self, cwd: &str) -> Result<Self, DriverError> {
+        if !Path::new(cwd).is_absolute() {
+            // Relative to the server's own directory: never used.
+            return Err(DriverError::InvalidParams {
+                message: format!("the working directory `{cwd}` is not an absolute path"),
+            });
+        }
         let program = Path::new(&self.program);
         if program.is_absolute() {
             return Ok(self);
@@ -183,6 +190,20 @@ impl LaunchSpec {
         }
         self.program = resolved.to_string_lossy().into_owned();
         Ok(self)
+    }
+
+    /// The spec when no directory is given (a probe without one): a bare
+    /// name is resolved on `PATH` exactly as [`Self::for_dir`] resolves it,
+    /// so the spec names the same process a session's does and a probe
+    /// reuses it; any other program is kept as is (as before).
+    ///
+    /// Errors: `not_installed` when a bare name is on no `PATH` entry.
+    pub fn on_path(self) -> Result<Self, DriverError> {
+        if !crate::program::is_bare(&self.program) {
+            return Ok(self);
+        }
+        // The directory is not used for a bare name.
+        self.for_dir("/")
     }
 
     /// A short label for logs: the program's file name.
@@ -285,6 +306,11 @@ mod tests {
         assert!(found.program.ends_with("/sh"), "{found:?}");
         assert!(Path::new(&found.program).is_absolute());
         assert_eq!(found.cwd, None);
+        // A relative directory is refused, whatever the program.
+        for c in [json!(["/usr/bin/x"]), json!(["./x"]), json!(["sh"])] {
+            let r = spec(c).unwrap().for_dir("p");
+            assert!(matches!(r, Err(DriverError::InvalidParams { .. })), "{r:?}");
+        }
     }
 
     #[test]

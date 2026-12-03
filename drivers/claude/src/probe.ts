@@ -7,6 +7,7 @@
 // reports, only "signed in" and "how it pays" are kept.
 
 import { tmpdir } from "node:os";
+import { isAbsolute } from "node:path";
 import type { DriverProbeParams, ProbeReport } from "@agentcode/protocol";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { claudeCapabilities, configOptions, toModelInfo } from "./config.js";
@@ -36,6 +37,11 @@ export function notInstalledMessage(explicit: string | undefined): string {
     : `Claude is not installed at ${explicit} (the agent's \`path\` setting). Install it as described at ${INSTALL_URL}.`;
 }
 
+/** The sentence for a working directory that is not an absolute path. */
+export function relativeDirMessage(cwd: string): string {
+  return `The working directory \`${cwd}\` is not an absolute path.`;
+}
+
 /** Probes Claude. Never throws: problems are in the report. */
 export async function probeClaude(
   params: DriverProbeParams,
@@ -55,6 +61,10 @@ export async function probeClaude(
   // The directory the server names (a project's root), so a relative `path` means what it will
   // in a session there; else the temporary directory, as before.
   const cwd = params.cwd;
+  if (cwd !== undefined && !isAbsolute(cwd)) {
+    // Relative to the bridge's own directory: never used.
+    return { installed: false, models: [], config: [], message: relativeDirMessage(cwd) };
+  }
   const executable = await deps.install.locate(settings.path, cwd);
   if (executable === undefined) {
     return {

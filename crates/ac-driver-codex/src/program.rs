@@ -14,8 +14,19 @@ use std::path::{Component, Path, PathBuf};
 ///   will get), in its absolute entries only: an empty or relative entry
 ///   names a directory relative to wherever the lookup happens.
 ///
-/// Errors: `NotFound` when a bare name is on no absolute `PATH` entry.
+/// Errors: `NotFound` when a bare name is on no absolute `PATH` entry;
+/// `InvalidInput` when `cwd` is not absolute, since a relative one names a
+/// directory relative to the server's own working directory.
 pub(crate) fn resolve(program: &str, cwd: &Path, path: Option<&OsStr>) -> io::Result<PathBuf> {
+    if !cwd.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "the working directory `{}` is not an absolute path",
+                cwd.display()
+            ),
+        ));
+    }
     let p = Path::new(program);
     if p.is_absolute() {
         return Ok(p.to_path_buf());
@@ -85,6 +96,15 @@ mod tests {
             resolve("bin/agent", cwd, None).unwrap(),
             PathBuf::from("/project/bin/agent")
         );
+    }
+
+    #[test]
+    fn a_relative_directory_is_refused() {
+        // It would name a directory in the server's own working directory.
+        for program in ["./bin/agent", "bin/agent", "agent", "/usr/bin/agent"] {
+            let e = resolve(program, Path::new("project"), None).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{program}");
+        }
     }
 
     #[test]

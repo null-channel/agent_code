@@ -125,4 +125,19 @@ async fn probes_run_the_program_from_the_named_directory() {
         .await;
     assert!(!r.installed, "{r:?}");
     assert!(!server.join("decoy-ran").exists());
+
+    // A relative directory would mean one in the test's own: refused, and
+    // the decoy there never runs.
+    let r = driver
+        .probe(&params(json!("./bin/codex"), Some(Path::new("."))))
+        .await;
+    assert!(!r.installed, "{r:?}");
+    assert!(
+        r.message
+            .as_deref()
+            .unwrap()
+            .contains("not an absolute path"),
+        "{r:?}"
+    );
+    assert!(!server.join("decoy-ran").exists(), "the decoy ran");
 }

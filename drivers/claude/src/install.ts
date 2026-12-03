@@ -9,10 +9,10 @@ import { delimiter, isAbsolute, join, resolve, sep } from "node:path";
 /** How the bridge looks for Claude. Replaced in tests. */
 export interface Installation {
   /**
-   * The executable: `explicit` when set and runnable, else `claude` on PATH. With `cwd` (the
-   * directory Claude will run in), a relative `explicit` path is resolved against `cwd` and the
-   * absolute path returned; never against the bridge's own working directory. A bare name
-   * (`claude-beta`) is looked up on PATH.
+   * The executable, as an absolute path: `explicit` when set and runnable, else `claude` on PATH.
+   * With `cwd` (the directory Claude will run in), a relative `explicit` path is resolved against
+   * `cwd`, never against the bridge's own working directory; without one, against the bridge's
+   * (as before). A bare name (`claude-beta`) is looked up on PATH.
    */
   locate(explicit: string | undefined, cwd?: string): Promise<string | undefined>;
   /** The output of `<path> --version` run in `cwd` (default: ours), or `undefined` when it does not run. */
@@ -27,7 +27,10 @@ export const systemInstallation: Installation = {
   async locate(explicit, cwd) {
     if (explicit === undefined) return findOnPath("claude", process.env.PATH ?? "");
     if (isBare(explicit)) return findOnPath(explicit, process.env.PATH ?? "");
-    const path = cwd === undefined || isAbsolute(explicit) ? explicit : resolve(cwd, explicit);
+    // Always absolute: Claude is started with its own `cwd` (the temporary directory when a probe
+    // names none), and a relative path given to it would be looked up there, not where it was
+    // found.
+    const path = isAbsolute(explicit) ? explicit : resolve(cwd ?? process.cwd(), explicit);
     return (await isRunnable(path)) ? path : undefined;
   },
   version(path, cwd) {

@@ -84,7 +84,9 @@ describe.skipIf(process.platform === "win32")("probe in a directory", () => {
     const report = await probe("./bin/claude", undefined, sdk);
     expect(report).toMatchObject({ installed: true, version: "6.6.6" });
     expect(sdk.last.options.cwd).toBe(tmpdir());
-    expect(sdk.last.options.pathToClaudeCodeExecutable).toBe("./bin/claude");
+    // The file `--version` ran, as an absolute path: Claude starts in the temporary directory,
+    // where a relative path would name a file anyone can put there.
+    expect(sdk.last.options.pathToClaudeCodeExecutable).toBe(join(server, "bin/claude"));
     expect(sdk.last.options.settingSources).toEqual(["user"]);
     rmSync(join(server, "decoy-ran"));
   });
@@ -108,6 +110,17 @@ describe.skipIf(process.platform === "win32")("probe in a directory", () => {
       expect(report.installed, path).toBe(false);
       expect(report.message).toContain(path);
     }
+    expect(existsSync(join(server, "decoy-ran"))).toBe(false);
+  });
+});
+
+describe("a relative directory", () => {
+  it("is refused: it would mean a directory in our own", async () => {
+    const sdk = new FakeSdk();
+    const report = await probe("./bin/claude", "server", sdk);
+    expect(report.installed).toBe(false);
+    expect(report.message).toContain("not an absolute path");
+    expect(sdk.queries).toHaveLength(0);
     expect(existsSync(join(server, "decoy-ran"))).toBe(false);
   });
 });

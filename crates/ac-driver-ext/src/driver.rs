@@ -215,7 +215,7 @@ impl Driver for ExtDriver {
             LaunchSpec::from_settings(&params.agent_settings, self.opts.default_command.as_deref())
                 .and_then(|s| match &params.cwd {
                     Some(cwd) => s.for_dir(cwd),
-                    None => Ok(s),
+                    None => s.on_path(),
                 });
         let spec = match spec {
             Ok(s) => s,

@@ -138,6 +138,23 @@ describe("open", () => {
     expect((missing as RpcError).error.data?.driver?.code).toBe("not_installed");
     expect(sdk.queries).toHaveLength(0);
   });
+
+  it("refuses a working directory that is not absolute", async () => {
+    const sdk = new FakeSdk();
+    harness = await DriverHarness.start(
+      createClaudeDriver({ loadSdk: async () => sdk, install: fakeInstall(), log: () => {} }),
+    );
+    const relative = await harness
+      .call("session/open", {
+        agent_id: "claude",
+        cwd: "project",
+        session_id: "z",
+        agent_settings: { path: "./bin/claude" },
+      })
+      .catch((e: RpcError) => e);
+    expect((relative as RpcError).error.data?.driver?.code).toBe("invalid_params");
+    expect(sdk.queries).toHaveLength(0);
+  });
 });
 
 describe("a turn", () => {

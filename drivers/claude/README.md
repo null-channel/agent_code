@@ -83,7 +83,7 @@ body).
 
 | Key                  | Meaning                                                                                                                                   |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`               | The `claude` program. Default: `claude` on `PATH`. A relative path is relative to the directory Claude runs in; a bare name is on `PATH`. |
+| `path`               | The `claude` program. Default: `claude` on `PATH`. A relative path is relative to the session's directory (a probe's: below).             |
 | `file_checkpointing` | `true` (default) lets rewind restore files too.                                                                                           |
 | `setting_sources`    | Which Claude settings files load: any of `"user"`, `"project"`, `"local"`. Default: all, as Claude does, in a trusted project; see below. |
 
@@ -143,9 +143,11 @@ person or their organisation, not to the repository.
 names (`cwd`, a project's root for an agent that comes from that project), or
 else in the temporary directory, which any local user can write to; either
 way it uses the user's settings only, with `strictMcpConfig: true`. A
-relative `path` is resolved against that directory (in a session, against
-the session's directory), never against the bridge's own; a bare name is
-looked up on `PATH`.
+relative `path` is resolved against the directory the server names (in a
+session, against the session's directory); when a probe names none, against
+the bridge's own directory as before, never against the temporary directory.
+Claude is always started by absolute path. A bare name is looked up on
+`PATH`; a working directory that is not absolute is refused.
 
 ## Wiring (for the host)
 
