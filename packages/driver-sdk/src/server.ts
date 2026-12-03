@@ -74,6 +74,8 @@ class DriverServer {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly opening = new Set<string>();
   private initialized = false;
+  /** The `driver/initialize` call in progress, if any: later calls wait for it. */
+  private initializing: Promise<unknown> | undefined;
   private stopping = false;
   private finish: (() => void) | undefined;
   private readonly inflight = new Map<object, Promise<void>>();
@@ -165,9 +167,21 @@ class DriverServer {
     params: Record<string, unknown>,
     token: object,
   ): Promise<unknown> {
-    if (method === "driver/initialize") return this.initialize(params);
+    if (method === "driver/initialize") {
+      const running = this.initialize(params);
+      this.initializing = running;
+      try {
+        return await running;
+      } finally {
+        if (this.initializing === running) this.initializing = undefined;
+      }
+    }
     if (!isDriverMethod(method)) {
       throw new RpcFailure(rpcError(ERROR_CODES.method_not_found, `unknown method ${method}`));
+    }
+    // A host may send the next call before `driver/initialize` is answered.
+    if (!this.initialized && this.initializing !== undefined) {
+      await this.initializing.catch(() => undefined);
     }
     if (!this.initialized && method !== "driver/shutdown")
       throw invalidState("`driver/initialize` must be the first call");

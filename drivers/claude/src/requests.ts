@@ -41,6 +41,7 @@ export class RequestBroker {
   /** The `canUseTool` callback for `query()`. */
   readonly canUseTool: CanUseTool = (toolName, input, options) => {
     if (!this.events.alive) return Promise.resolve(deny("The session is closing."));
+    if (options.signal.aborted) return Promise.resolve(deny("The request was cancelled.", true));
     const id = `${toolName === "AskUserQuestion" ? "q" : "p"}-${options.requestId}`;
     const request =
       toolName === "AskUserQuestion"
@@ -216,7 +217,7 @@ function answerQuestion(p: Pending, resolution: Resolution): PermissionResult {
   if (resolution.type !== "answers") {
     return deny(resolution.note ?? "The person dismissed the question without answering.");
   }
-  const answers: Record<string, string | string[]> = {};
+  const answers: Record<string, string> = {};
   p.questions.forEach((q, i) => {
     const answer = resolution.answers[`q${i}`];
     if (answer === undefined || typeof q.question !== "string") return;
@@ -230,7 +231,8 @@ function answerQuestion(p: Pending, resolution: Resolution): PermissionResult {
     });
     if (answer.text !== undefined && answer.text !== "") labels.push(answer.text);
     if (labels.length === 0) return;
-    answers[q.question] = q.multiSelect === true ? labels : labels.join(", ");
+    // The tool takes one string per question; multi-select answers are comma-separated.
+    answers[q.question] = labels.join(", ");
   });
   return { behavior: "allow", updatedInput: { ...p.input, answers } };
 }

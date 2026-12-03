@@ -268,6 +268,9 @@ export class ClaudeSession implements DriverSessionHandler {
     if (turn === undefined) return;
     if (turn.timer !== undefined) clearTimeout(turn.timer);
     this.turn = undefined;
+    // Requests Claude still waits on (opened after an interrupt) are withdrawn and answered, so
+    // its `canUseTool` callback does not hang past the turn.
+    this.broker.withdrawAll();
     this.mapper.endTurn();
     const options: { usage: ReturnType<UsageTracker["current"]>; error?: string } = {
       usage: this.usage.current(),

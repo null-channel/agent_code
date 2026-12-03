@@ -544,7 +544,7 @@ describe("requests", () => {
       behavior: "allow",
       updatedInput: {
         ...input,
-        answers: { "Which database?": "SQLite", "Which parts?": ["API", "Docs"] },
+        answers: { "Which database?": "SQLite", "Which parts?": "API, Docs" },
       },
     });
   });

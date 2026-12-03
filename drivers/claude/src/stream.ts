@@ -67,6 +67,8 @@ export class StreamMapper {
   endTurn(): void {
     if (this.planItem !== undefined) this.events.completeOpenItem(this.planItem, "completed");
     this.planItem = undefined;
+    // Blocks still streaming belong to items the turn's end completes or cancels.
+    this.blocks.clear();
   }
 
   /** A raw stream event. */
@@ -118,7 +120,8 @@ export class StreamMapper {
         const messageId = this.currentMessage.get(key);
         const block =
           messageId === undefined ? undefined : this.blocks.get(`${messageId}/${ev.index}`);
-        if (block === undefined) return;
+        // A block of a turn that already ended (its item was cancelled) streams on: ignore it.
+        if (block === undefined || this.events.openItem(block.itemId) === undefined) return;
         const delta = ev.delta as {
           type: string;
           text?: string;
