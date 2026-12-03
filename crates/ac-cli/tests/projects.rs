@@ -309,3 +309,47 @@ fn the_no_terminal_refusal_names_the_project_to_trust() {
     let want = format!("agentcode projects trust --yes {}", root.display());
     assert!(stderr(&out).contains(&want), "{}", stderr(&out));
 }
+
+/// Before asking, the preview lists an agent's own rules under it (allow
+/// first, as acting without asking), warns about a default mode of full
+/// access, and the summary counts both.
+#[test]
+fn trust_shows_each_agents_own_rules_and_counts_them() {
+    let mut env = Env::new();
+    write(
+        &env,
+        ".agentcode/agents/builder.md",
+        "---\ndriver: mock\npermission_mode: full_access\npermissions:\n  \
+         - { action: edit, resource: \"secrets/**\", effect: deny }\n  \
+         - { action: execute, resource: \"make*\", effect: allow }\n---\nBuild.\n",
+    );
+    write(
+        &env,
+        ".agentcode/config.toml",
+        "[permissions]\nrules = [{ action = \"fetch\", resource = \"https://*\", effect = \"allow\" }]\n",
+    );
+    env.serve(&[]);
+    let out = answered(env.cmd(["projects", "trust"]), "n\n");
+    let shown = ok(&out);
+    let builder = shown.find("  builder  (").unwrap();
+    let allow = shown[builder..]
+        .find("ALLOW WITHOUT ASKING (1): this agent may do these without asking you")
+        .unwrap()
+        + builder;
+    let make = shown.find("#2 execute make*").unwrap();
+    let deny = shown[builder..].find("deny:").unwrap() + builder;
+    assert!(allow < make && make < deny, "{shown}");
+    assert!(
+        shown.contains("WARNING: it defaults to full access"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("2 allow rules that act without asking (1 in the project's own rules, 1 in its agents' own rules)"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("1 agent defaults to full access or auto"),
+        "{shown}"
+    );
+    assert!(!trusted(&env));
+}

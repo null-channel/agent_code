@@ -218,8 +218,21 @@ pub struct ProjectConfigAgent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<PermissionMode>,
     /// True when it carries `permissions` rules (which allow, ask for or
-    /// deny actions).
+    /// deny actions). Kept for older clients; `rules` lists them.
     pub permission_rules: bool,
+    /// The permission rules it carries (its own `permissions`), in the
+    /// order it gives them, in the same shape as the project's
+    /// `permission_rules`; `file` is the file that defines the agent. An
+    /// `allow` rule lets this agent act without asking: show those
+    /// prominently. A rule that cannot be read is left out and named in
+    /// `problems`. Empty when it carries none, and from older servers
+    /// (which give only `permission_rules`).
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub rules: Vec<ProjectConfigRule>,
     /// Names of the MCP servers it would be given, from the project's or the
     /// user's configuration. Empty when none.
     #[serde(

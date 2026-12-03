@@ -2055,7 +2055,7 @@ export interface ProjectConfigAgent {
   permission_mode?: PermissionMode;
   /**
    * True when it carries `permissions` rules (which allow, ask for or
-   * deny actions).
+   * deny actions). Kept for older clients; `rules` lists them.
    */
   permission_rules: boolean;
   /**
@@ -2064,6 +2064,16 @@ export interface ProjectConfigAgent {
    * definition whenever this project is given. Absent for a new id.
    */
   replaces?: AgentOrigin;
+  /**
+   * The permission rules it carries (its own `permissions`), in the
+   * order it gives them, in the same shape as the project's
+   * `permission_rules`; `file` is the file that defines the agent. An
+   * `allow` rule lets this agent act without asking: show those
+   * prominently. A rule that cannot be read is left out and named in
+   * `problems`. Empty when it carries none, and from older servers
+   * (which give only `permission_rules`).
+   */
+  rules?: ProjectConfigRule[];
 }
 
 /**
