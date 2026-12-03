@@ -291,9 +291,11 @@ with a different method or different params is `invalid_params`.
 | `ping` | any | Liveness. |
 | `server/info` | read | Version, data paths, enabled transports. |
 | `server/subscribe`, `server/unsubscribe` | read | Start and stop the server-wide feed (section 7). |
-| `agent/list` | read | Agents with driver, availability, models, config options, capabilities. |
+| `agent/list` | read | Agents with driver, availability, models, config options, capabilities and origin. With a `project_id`, also that project's own agents when it is trusted. |
 | `agent/probe` | read | Re-check one agent: installed, version, authenticated. |
 | `project/list`, `project/add`, `project/remove` | read / operate | Manage project roots. |
+| `project/config` | read | What trusting a project would load from its `.agentcode/` files, without loading anything. |
+| `project/trust` | admin | Mark a project trusted or not. Its own agents and MCP servers load only while it is trusted. |
 | `session/list` | read | Paged; filter by project and status. |
 | `session/create` | operate | `{project_id, agent_id, workspace?, config?, title?}` |
 | `session/get` | read | One session without its items. |

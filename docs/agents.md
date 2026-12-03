@@ -421,14 +421,32 @@ replace, all permission modes except `auto`.
 
 ## 9. Agent files
 
-Markdown with frontmatter, in `~/.config/agentcode/agents/`. The file name is
-the agent id.
+Markdown with frontmatter, in `~/.config/agentcode/agents/` and, for a trusted
+project, in `<project>/.agentcode/agents/`. The file name is the agent id.
 
-Agent files and configuration inside a project (`<project>/.agentcode/`) are
-designed for but not loaded yet: the loader exists and is tested, and nothing
-calls it with a project. A repository someone has just cloned could otherwise
-define agents, commands and permission rules for them, so loading waits for a
-way to mark a project as trusted.
+### Project files and trust
+
+A project can carry its own agents and MCP servers in `.agentcode/config.toml`
+and `.agentcode/agents/*.md`. A repository someone has just cloned could use
+those to define programs the server would run, so they are ignored until a
+person trusts the project:
+
+- A project starts untrusted. `agentcode projects config` shows what trusting
+  it would load: the files, each agent and the command line it would run, each
+  MCP server, what replaces what, and any problems. Nothing is loaded or run
+  to produce that.
+- `agentcode projects trust` shows the same and asks. Trusting needs the admin
+  scope. Trust stays until `agentcode projects untrust`.
+- Once trusted, the project's agents exist for that project only, marked as
+  coming from the project, and take the place of an agent with the same id
+  there. Edits to the files apply without a restart.
+- A project's config may define agents and MCP servers and nothing else. It
+  cannot change server settings, providers, listeners or the data directory;
+  such tables are reported as problems and ignored.
+- Files are read only from inside the project root, with limits on their
+  number and size.
+- When trust is revoked, the project's agents disappear at once. A session
+  created on one can finish a running turn and then cannot start another.
 
 ```markdown
 ---

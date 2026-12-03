@@ -89,13 +89,13 @@ is not running. There is nothing else to launch.
 |------|-------|
 | Config | `~/.config/agentcode/config.toml` |
 | Your agents | `~/.config/agentcode/agents/*.md` |
+| A project's own agents (once trusted) | `.agentcode/config.toml` and `.agentcode/agents/*.md` in the project |
 | Data (database, logs, worktrees) | `~/.local/share/agentcode/` |
 | Socket | `$XDG_RUNTIME_DIR/agentcode/agentcode.sock` |
 
-Configuration and agent files inside a project (`.agentcode/`) are not read
-yet. A repository you have just cloned could otherwise define agents and
-commands for you, so loading them waits for a way to mark a project as
-trusted.
+A project can carry its own agents in `.agentcode/`. They are ignored until
+you trust the project: `agentcode projects config` shows what would be loaded,
+and `agentcode projects trust` trusts it after showing the same and asking.
 
 The server keeps running after Neovim exits. Stop it with
 `pkill -f "agentcode serve"`, or run it under systemd with

@@ -264,6 +264,13 @@ management.
 **D15. The web UI is one React app.** The server serves it, the desktop shell
 wraps it, and the future hosted service reuses it.
 
+**D16. A project's own configuration loads only after a person trusts the
+project.** A repository can carry agents and MCP servers in `.agentcode/`,
+which means it can name programs for the server to run. They are ignored until
+the project is marked trusted, which needs the admin scope and follows a
+preview of exactly what would load. Trust is per project and stays until
+revoked. See [agents.md](agents.md), section 9.
+
 ## 9. Not in the first build
 
 - The hosted relay, the web service and the telemetry receiver. They are a
