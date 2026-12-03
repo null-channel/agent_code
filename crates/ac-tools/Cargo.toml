@@ -8,6 +8,57 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ac-protocol = { path = "../ac-protocol" }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+futures = { workspace = true }
+globset = { workspace = true }
+html2text = "0.17.4"
+ignore = { workspace = true }
+jsonschema = { version = "0.64.1", default-features = false }
+process-wrap = { version = "11.0.0", default-features = false, features = [
+    "tokio1",
+    "process-group",
+    "kill-on-drop",
+] }
+regex = { workspace = true }
+reqwest = { workspace = true }
+rmcp = { version = "3.12.1", default-features = false, features = [
+    "client",
+    "transport-child-process",
+    "transport-streamable-http-client-reqwest",
+    "reqwest",
+] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+similar = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["process", "fs"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["signal"] }
+
+[dev-dependencies]
+axum = { workspace = true }
+rmcp = { version = "3.12.1", default-features = false, features = [
+    "client",
+    "server",
+    "transport-io",
+    "transport-child-process",
+    "transport-streamable-http-client-reqwest",
+    "transport-streamable-http-server",
+    "reqwest",
+] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["process", "fs", "net", "io-std"] }
+
+[[test]]
+name = "mcp"
+path = "tests/mcp.rs"
+harness = false
 
 [lints]
 workspace = true
