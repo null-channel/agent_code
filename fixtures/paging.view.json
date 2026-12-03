@@ -1,0 +1,1902 @@
+{
+  "scenario": "paging",
+  "views": [
+    {
+      "checkpoints": {},
+      "client": "a",
+      "final": {
+        "has_older": false,
+        "last_seq": 40,
+        "open_requests": [],
+        "orphan_items": [],
+        "requests": [],
+        "session": {
+          "agent_id": "mock",
+          "archived": false,
+          "capabilities": {
+            "commands": [
+              {
+                "description": "Pretend to compact the context.",
+                "name": "compact"
+              }
+            ],
+            "config": [
+              {
+                "choices": [
+                  {
+                    "label": "Mock Small",
+                    "value": "mock-small"
+                  },
+                  {
+                    "label": "Mock Large",
+                    "value": "mock-large"
+                  }
+                ],
+                "default": "mock-small",
+                "key": "model",
+                "kind": "select",
+                "label": "Model"
+              },
+              {
+                "choices": [
+                  {
+                    "label": "Low",
+                    "value": "low"
+                  },
+                  {
+                    "label": "High",
+                    "value": "high"
+                  }
+                ],
+                "default": "low",
+                "key": "effort",
+                "kind": "select",
+                "label": "Effort"
+              },
+              {
+                "default": false,
+                "description": "A driver-defined boolean option.",
+                "key": "verbose",
+                "kind": "boolean",
+                "label": "Verbose"
+              }
+            ],
+            "cost": "per_turn",
+            "fork": true,
+            "images": true,
+            "mcp_passthrough": true,
+            "permission_modes": [
+              "ask",
+              "accept_edits",
+              "plan",
+              "auto",
+              "full_access"
+            ],
+            "plan": true,
+            "questions": true,
+            "rate_limits": true,
+            "reasoning": "full",
+            "resume": true,
+            "rewind": "conversation",
+            "steer": true,
+            "subagents": true,
+            "system_prompt": "append",
+            "usage": "per_model"
+          },
+          "config": {
+            "model": "mock-small"
+          },
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "id": "ses_0001",
+          "last_seq": 40,
+          "project_id": "prj_0001",
+          "status": "idle",
+          "title": "Long session",
+          "updated_at": "2026-01-01T00:00:01.000Z",
+          "usage": {
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.005999999999999999,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 200,
+              "waiting": 0,
+              "working": 200
+            },
+            "tokens": {
+              "cache_read": 300,
+              "input": 600,
+              "output": 150
+            },
+            "tool_calls": 0
+          },
+          "workspace": {
+            "mode": "in_place",
+            "path": "/home/user/project"
+          }
+        },
+        "session_id": "ses_0001",
+        "status": "idle",
+        "sync": "synced",
+        "turns": [
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:00:05.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 1: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:04.000Z",
+                "id": "itm_0001",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0001"
+              },
+              {
+                "completed_at": "2026-01-01T00:04:21.000Z",
+                "created_at": "2026-01-01T00:00:09.000Z",
+                "id": "itm_0002",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 1: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0001"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:04:23.000Z",
+              "id": "trn_0001",
+              "index": 0,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:00:02.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:04:29.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 2: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:04:28.000Z",
+                "id": "itm_0003",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0002"
+              },
+              {
+                "completed_at": "2026-01-01T00:08:45.000Z",
+                "created_at": "2026-01-01T00:04:33.000Z",
+                "id": "itm_0004",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 2: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0002"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:08:47.000Z",
+              "id": "trn_0002",
+              "index": 1,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:04:26.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:08:53.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 3: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:08:52.000Z",
+                "id": "itm_0005",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0003"
+              },
+              {
+                "completed_at": "2026-01-01T00:13:09.000Z",
+                "created_at": "2026-01-01T00:08:57.000Z",
+                "id": "itm_0006",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 3: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0003"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:13:11.000Z",
+              "id": "trn_0003",
+              "index": 2,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:08:50.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:13:17.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:13:16.000Z",
+                "id": "itm_0007",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0004"
+              },
+              {
+                "completed_at": "2026-01-01T00:17:33.000Z",
+                "created_at": "2026-01-01T00:13:21.000Z",
+                "id": "itm_0008",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0004"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:17:35.000Z",
+              "id": "trn_0004",
+              "index": 3,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:13:14.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:17:41.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:17:40.000Z",
+                "id": "itm_0009",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0005"
+              },
+              {
+                "completed_at": "2026-01-01T00:21:57.000Z",
+                "created_at": "2026-01-01T00:17:45.000Z",
+                "id": "itm_0010",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0005"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:21:59.000Z",
+              "id": "trn_0005",
+              "index": 4,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:17:38.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          }
+        ],
+        "usage": {
+          "context": {
+            "size": 100000,
+            "used": 150
+          },
+          "cost": {
+            "amount": 0.005999999999999999,
+            "currency": "USD",
+            "source": "reported"
+          },
+          "duration_ms": {
+            "total": 200,
+            "waiting": 0,
+            "working": 200
+          },
+          "tokens": {
+            "cache_read": 300,
+            "input": 600,
+            "output": 150
+          },
+          "tool_calls": 0
+        }
+      },
+      "session_id": "ses_0001"
+    },
+    {
+      "checkpoints": {
+        "page_1": {
+          "has_older": true,
+          "last_seq": 40,
+          "open_requests": [],
+          "orphan_items": [],
+          "requests": [],
+          "session": {
+            "agent_id": "mock",
+            "archived": false,
+            "capabilities": {
+              "commands": [
+                {
+                  "description": "Pretend to compact the context.",
+                  "name": "compact"
+                }
+              ],
+              "config": [
+                {
+                  "choices": [
+                    {
+                      "label": "Mock Small",
+                      "value": "mock-small"
+                    },
+                    {
+                      "label": "Mock Large",
+                      "value": "mock-large"
+                    }
+                  ],
+                  "default": "mock-small",
+                  "key": "model",
+                  "kind": "select",
+                  "label": "Model"
+                },
+                {
+                  "choices": [
+                    {
+                      "label": "Low",
+                      "value": "low"
+                    },
+                    {
+                      "label": "High",
+                      "value": "high"
+                    }
+                  ],
+                  "default": "low",
+                  "key": "effort",
+                  "kind": "select",
+                  "label": "Effort"
+                },
+                {
+                  "default": false,
+                  "description": "A driver-defined boolean option.",
+                  "key": "verbose",
+                  "kind": "boolean",
+                  "label": "Verbose"
+                }
+              ],
+              "cost": "per_turn",
+              "fork": true,
+              "images": true,
+              "mcp_passthrough": true,
+              "permission_modes": [
+                "ask",
+                "accept_edits",
+                "plan",
+                "auto",
+                "full_access"
+              ],
+              "plan": true,
+              "questions": true,
+              "rate_limits": true,
+              "reasoning": "full",
+              "resume": true,
+              "rewind": "conversation",
+              "steer": true,
+              "subagents": true,
+              "system_prompt": "append",
+              "usage": "per_model"
+            },
+            "config": {
+              "model": "mock-small"
+            },
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "id": "ses_0001",
+            "last_seq": 40,
+            "project_id": "prj_0001",
+            "status": "idle",
+            "title": "Long session",
+            "updated_at": "2026-01-01T00:00:01.000Z",
+            "usage": {
+              "context": {
+                "size": 100000,
+                "used": 150
+              },
+              "cost": {
+                "amount": 0.005999999999999999,
+                "currency": "USD",
+                "source": "reported"
+              },
+              "duration_ms": {
+                "total": 200,
+                "waiting": 0,
+                "working": 200
+              },
+              "tokens": {
+                "cache_read": 300,
+                "input": 600,
+                "output": 150
+              },
+              "tool_calls": 0
+            },
+            "workspace": {
+              "mode": "in_place",
+              "path": "/home/user/project"
+            }
+          },
+          "session_id": "ses_0001",
+          "status": "idle",
+          "sync": "synced",
+          "turns": [
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:08:53.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 3: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:08:52.000Z",
+                  "id": "itm_0005",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0003"
+                },
+                {
+                  "completed_at": "2026-01-01T00:13:09.000Z",
+                  "created_at": "2026-01-01T00:08:57.000Z",
+                  "id": "itm_0006",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 3: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0003"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:13:11.000Z",
+                "id": "trn_0003",
+                "index": 2,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:08:50.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:13:17.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:13:16.000Z",
+                  "id": "itm_0007",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0004"
+                },
+                {
+                  "completed_at": "2026-01-01T00:17:33.000Z",
+                  "created_at": "2026-01-01T00:13:21.000Z",
+                  "id": "itm_0008",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0004"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:17:35.000Z",
+                "id": "trn_0004",
+                "index": 3,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:13:14.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:17:41.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:17:40.000Z",
+                  "id": "itm_0009",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0005"
+                },
+                {
+                  "completed_at": "2026-01-01T00:21:57.000Z",
+                  "created_at": "2026-01-01T00:17:45.000Z",
+                  "id": "itm_0010",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0005"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:21:59.000Z",
+                "id": "trn_0005",
+                "index": 4,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:17:38.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            }
+          ],
+          "usage": {
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.005999999999999999,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 200,
+              "waiting": 0,
+              "working": 200
+            },
+            "tokens": {
+              "cache_read": 300,
+              "input": 600,
+              "output": 150
+            },
+            "tool_calls": 0
+          }
+        },
+        "page_2": {
+          "has_older": false,
+          "last_seq": 40,
+          "open_requests": [],
+          "orphan_items": [],
+          "requests": [],
+          "session": {
+            "agent_id": "mock",
+            "archived": false,
+            "capabilities": {
+              "commands": [
+                {
+                  "description": "Pretend to compact the context.",
+                  "name": "compact"
+                }
+              ],
+              "config": [
+                {
+                  "choices": [
+                    {
+                      "label": "Mock Small",
+                      "value": "mock-small"
+                    },
+                    {
+                      "label": "Mock Large",
+                      "value": "mock-large"
+                    }
+                  ],
+                  "default": "mock-small",
+                  "key": "model",
+                  "kind": "select",
+                  "label": "Model"
+                },
+                {
+                  "choices": [
+                    {
+                      "label": "Low",
+                      "value": "low"
+                    },
+                    {
+                      "label": "High",
+                      "value": "high"
+                    }
+                  ],
+                  "default": "low",
+                  "key": "effort",
+                  "kind": "select",
+                  "label": "Effort"
+                },
+                {
+                  "default": false,
+                  "description": "A driver-defined boolean option.",
+                  "key": "verbose",
+                  "kind": "boolean",
+                  "label": "Verbose"
+                }
+              ],
+              "cost": "per_turn",
+              "fork": true,
+              "images": true,
+              "mcp_passthrough": true,
+              "permission_modes": [
+                "ask",
+                "accept_edits",
+                "plan",
+                "auto",
+                "full_access"
+              ],
+              "plan": true,
+              "questions": true,
+              "rate_limits": true,
+              "reasoning": "full",
+              "resume": true,
+              "rewind": "conversation",
+              "steer": true,
+              "subagents": true,
+              "system_prompt": "append",
+              "usage": "per_model"
+            },
+            "config": {
+              "model": "mock-small"
+            },
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "id": "ses_0001",
+            "last_seq": 40,
+            "project_id": "prj_0001",
+            "status": "idle",
+            "title": "Long session",
+            "updated_at": "2026-01-01T00:00:01.000Z",
+            "usage": {
+              "context": {
+                "size": 100000,
+                "used": 150
+              },
+              "cost": {
+                "amount": 0.005999999999999999,
+                "currency": "USD",
+                "source": "reported"
+              },
+              "duration_ms": {
+                "total": 200,
+                "waiting": 0,
+                "working": 200
+              },
+              "tokens": {
+                "cache_read": 300,
+                "input": 600,
+                "output": 150
+              },
+              "tool_calls": 0
+            },
+            "workspace": {
+              "mode": "in_place",
+              "path": "/home/user/project"
+            }
+          },
+          "session_id": "ses_0001",
+          "status": "idle",
+          "sync": "synced",
+          "turns": [
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:05.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 1: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:04.000Z",
+                  "id": "itm_0001",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0001"
+                },
+                {
+                  "completed_at": "2026-01-01T00:04:21.000Z",
+                  "created_at": "2026-01-01T00:00:09.000Z",
+                  "id": "itm_0002",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 1: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0001"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:04:23.000Z",
+                "id": "trn_0001",
+                "index": 0,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:02.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:04:29.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 2: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:04:28.000Z",
+                  "id": "itm_0003",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0002"
+                },
+                {
+                  "completed_at": "2026-01-01T00:08:45.000Z",
+                  "created_at": "2026-01-01T00:04:33.000Z",
+                  "id": "itm_0004",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 2: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0002"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:08:47.000Z",
+                "id": "trn_0002",
+                "index": 1,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:04:26.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:08:53.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 3: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:08:52.000Z",
+                  "id": "itm_0005",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0003"
+                },
+                {
+                  "completed_at": "2026-01-01T00:13:09.000Z",
+                  "created_at": "2026-01-01T00:08:57.000Z",
+                  "id": "itm_0006",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 3: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0003"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:13:11.000Z",
+                "id": "trn_0003",
+                "index": 2,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:08:50.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:13:17.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:13:16.000Z",
+                  "id": "itm_0007",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0004"
+                },
+                {
+                  "completed_at": "2026-01-01T00:17:33.000Z",
+                  "created_at": "2026-01-01T00:13:21.000Z",
+                  "id": "itm_0008",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0004"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:17:35.000Z",
+                "id": "trn_0004",
+                "index": 3,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:13:14.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:17:41.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:17:40.000Z",
+                  "id": "itm_0009",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0005"
+                },
+                {
+                  "completed_at": "2026-01-01T00:21:57.000Z",
+                  "created_at": "2026-01-01T00:17:45.000Z",
+                  "id": "itm_0010",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0005"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:21:59.000Z",
+                "id": "trn_0005",
+                "index": 4,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:17:38.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            }
+          ],
+          "usage": {
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.005999999999999999,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 200,
+              "waiting": 0,
+              "working": 200
+            },
+            "tokens": {
+              "cache_read": 300,
+              "input": 600,
+              "output": 150
+            },
+            "tool_calls": 0
+          }
+        },
+        "snapshot": {
+          "has_older": true,
+          "last_seq": 40,
+          "open_requests": [],
+          "orphan_items": [],
+          "requests": [],
+          "session": {
+            "agent_id": "mock",
+            "archived": false,
+            "capabilities": {
+              "commands": [
+                {
+                  "description": "Pretend to compact the context.",
+                  "name": "compact"
+                }
+              ],
+              "config": [
+                {
+                  "choices": [
+                    {
+                      "label": "Mock Small",
+                      "value": "mock-small"
+                    },
+                    {
+                      "label": "Mock Large",
+                      "value": "mock-large"
+                    }
+                  ],
+                  "default": "mock-small",
+                  "key": "model",
+                  "kind": "select",
+                  "label": "Model"
+                },
+                {
+                  "choices": [
+                    {
+                      "label": "Low",
+                      "value": "low"
+                    },
+                    {
+                      "label": "High",
+                      "value": "high"
+                    }
+                  ],
+                  "default": "low",
+                  "key": "effort",
+                  "kind": "select",
+                  "label": "Effort"
+                },
+                {
+                  "default": false,
+                  "description": "A driver-defined boolean option.",
+                  "key": "verbose",
+                  "kind": "boolean",
+                  "label": "Verbose"
+                }
+              ],
+              "cost": "per_turn",
+              "fork": true,
+              "images": true,
+              "mcp_passthrough": true,
+              "permission_modes": [
+                "ask",
+                "accept_edits",
+                "plan",
+                "auto",
+                "full_access"
+              ],
+              "plan": true,
+              "questions": true,
+              "rate_limits": true,
+              "reasoning": "full",
+              "resume": true,
+              "rewind": "conversation",
+              "steer": true,
+              "subagents": true,
+              "system_prompt": "append",
+              "usage": "per_model"
+            },
+            "config": {
+              "model": "mock-small"
+            },
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "id": "ses_0001",
+            "last_seq": 40,
+            "project_id": "prj_0001",
+            "status": "idle",
+            "title": "Long session",
+            "updated_at": "2026-01-01T00:00:01.000Z",
+            "usage": {
+              "context": {
+                "size": 100000,
+                "used": 150
+              },
+              "cost": {
+                "amount": 0.005999999999999999,
+                "currency": "USD",
+                "source": "reported"
+              },
+              "duration_ms": {
+                "total": 200,
+                "waiting": 0,
+                "working": 200
+              },
+              "tokens": {
+                "cache_read": 300,
+                "input": 600,
+                "output": 150
+              },
+              "tool_calls": 0
+            },
+            "workspace": {
+              "mode": "in_place",
+              "path": "/home/user/project"
+            }
+          },
+          "session_id": "ses_0001",
+          "status": "idle",
+          "sync": "synced",
+          "turns": [
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:17:33.000Z",
+                  "created_at": "2026-01-01T00:13:21.000Z",
+                  "id": "itm_0008",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0004"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:17:35.000Z",
+                "id": "trn_0004",
+                "index": 3,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:13:14.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:17:41.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nprompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:17:40.000Z",
+                  "id": "itm_0009",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0005"
+                },
+                {
+                  "completed_at": "2026-01-01T00:21:57.000Z",
+                  "created_at": "2026-01-01T00:17:45.000Z",
+                  "id": "itm_0010",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: prompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                  "turn_id": "trn_0005"
+                }
+              ],
+              "turn": {
+                "completed_at": "2026-01-01T00:21:59.000Z",
+                "id": "trn_0005",
+                "index": 4,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:17:38.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            }
+          ],
+          "usage": {
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.005999999999999999,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 200,
+              "waiting": 0,
+              "working": 200
+            },
+            "tokens": {
+              "cache_read": 300,
+              "input": 600,
+              "output": 150
+            },
+            "tool_calls": 0
+          }
+        }
+      },
+      "client": "b",
+      "final": {
+        "has_older": false,
+        "last_seq": 40,
+        "open_requests": [],
+        "orphan_items": [],
+        "requests": [],
+        "session": {
+          "agent_id": "mock",
+          "archived": false,
+          "capabilities": {
+            "commands": [
+              {
+                "description": "Pretend to compact the context.",
+                "name": "compact"
+              }
+            ],
+            "config": [
+              {
+                "choices": [
+                  {
+                    "label": "Mock Small",
+                    "value": "mock-small"
+                  },
+                  {
+                    "label": "Mock Large",
+                    "value": "mock-large"
+                  }
+                ],
+                "default": "mock-small",
+                "key": "model",
+                "kind": "select",
+                "label": "Model"
+              },
+              {
+                "choices": [
+                  {
+                    "label": "Low",
+                    "value": "low"
+                  },
+                  {
+                    "label": "High",
+                    "value": "high"
+                  }
+                ],
+                "default": "low",
+                "key": "effort",
+                "kind": "select",
+                "label": "Effort"
+              },
+              {
+                "default": false,
+                "description": "A driver-defined boolean option.",
+                "key": "verbose",
+                "kind": "boolean",
+                "label": "Verbose"
+              }
+            ],
+            "cost": "per_turn",
+            "fork": true,
+            "images": true,
+            "mcp_passthrough": true,
+            "permission_modes": [
+              "ask",
+              "accept_edits",
+              "plan",
+              "auto",
+              "full_access"
+            ],
+            "plan": true,
+            "questions": true,
+            "rate_limits": true,
+            "reasoning": "full",
+            "resume": true,
+            "rewind": "conversation",
+            "steer": true,
+            "subagents": true,
+            "system_prompt": "append",
+            "usage": "per_model"
+          },
+          "config": {
+            "model": "mock-small"
+          },
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "id": "ses_0001",
+          "last_seq": 40,
+          "project_id": "prj_0001",
+          "status": "idle",
+          "title": "Long session",
+          "updated_at": "2026-01-01T00:00:01.000Z",
+          "usage": {
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.005999999999999999,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 200,
+              "waiting": 0,
+              "working": 200
+            },
+            "tokens": {
+              "cache_read": 300,
+              "input": 600,
+              "output": 150
+            },
+            "tool_calls": 0
+          },
+          "workspace": {
+            "mode": "in_place",
+            "path": "/home/user/project"
+          }
+        },
+        "session_id": "ses_0001",
+        "status": "idle",
+        "sync": "synced",
+        "turns": [
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:00:05.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 1: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:04.000Z",
+                "id": "itm_0001",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0001"
+              },
+              {
+                "completed_at": "2026-01-01T00:04:21.000Z",
+                "created_at": "2026-01-01T00:00:09.000Z",
+                "id": "itm_0002",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 1: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0001"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:04:23.000Z",
+              "id": "trn_0001",
+              "index": 0,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:00:02.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:04:29.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 2: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:04:28.000Z",
+                "id": "itm_0003",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0002"
+              },
+              {
+                "completed_at": "2026-01-01T00:08:45.000Z",
+                "created_at": "2026-01-01T00:04:33.000Z",
+                "id": "itm_0004",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 2: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0002"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:08:47.000Z",
+              "id": "trn_0002",
+              "index": 1,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:04:26.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:08:53.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 3: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:08:52.000Z",
+                "id": "itm_0005",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0003"
+              },
+              {
+                "completed_at": "2026-01-01T00:13:09.000Z",
+                "created_at": "2026-01-01T00:08:57.000Z",
+                "id": "itm_0006",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 3: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0003"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:13:11.000Z",
+              "id": "trn_0003",
+              "index": 2,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:08:50.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:13:17.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:13:16.000Z",
+                "id": "itm_0007",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0004"
+              },
+              {
+                "completed_at": "2026-01-01T00:17:33.000Z",
+                "created_at": "2026-01-01T00:13:21.000Z",
+                "id": "itm_0008",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 4: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0004"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:17:35.000Z",
+              "id": "trn_0004",
+              "index": 3,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:13:14.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:17:41.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nprompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:17:40.000Z",
+                "id": "itm_0009",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0005"
+              },
+              {
+                "completed_at": "2026-01-01T00:21:57.000Z",
+                "created_at": "2026-01-01T00:17:45.000Z",
+                "id": "itm_0010",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: prompt 5: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ",
+                "turn_id": "trn_0005"
+              }
+            ],
+            "turn": {
+              "completed_at": "2026-01-01T00:21:59.000Z",
+              "id": "trn_0005",
+              "index": 4,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:17:38.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          }
+        ],
+        "usage": {
+          "context": {
+            "size": 100000,
+            "used": 150
+          },
+          "cost": {
+            "amount": 0.005999999999999999,
+            "currency": "USD",
+            "source": "reported"
+          },
+          "duration_ms": {
+            "total": 200,
+            "waiting": 0,
+            "working": 200
+          },
+          "tokens": {
+            "cache_read": 300,
+            "input": 600,
+            "output": 150
+          },
+          "tool_calls": 0
+        }
+      },
+      "session_id": "ses_0001"
+    }
+  ]
+}

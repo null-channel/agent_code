@@ -99,6 +99,20 @@ dependencies = [
 [[package]]
 name = "ac-fixtures"
 version = "0.1.0"
+dependencies = [
+ "ac-client",
+ "ac-driver-api",
+ "ac-protocol",
+ "ac-server",
+ "ac-store",
+ "futures",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "ac-llm"

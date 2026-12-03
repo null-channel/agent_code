@@ -1,0 +1,1524 @@
+{
+  "scenario": "revert",
+  "views": [
+    {
+      "checkpoints": {
+        "after_revert": {
+          "has_older": false,
+          "last_seq": 43,
+          "open_requests": [],
+          "orphan_items": [],
+          "requests": [
+            {
+              "created_at": "2026-01-01T00:00:30.000Z",
+              "id": "req_0001",
+              "item_id": "itm_0004",
+              "kind": "permission",
+              "liveness": "live",
+              "permission": {
+                "description": "Deletes the build directory.",
+                "options": [
+                  {
+                    "id": "allow",
+                    "kind": "allow_once",
+                    "label": "Allow once"
+                  },
+                  {
+                    "id": "always",
+                    "kind": "allow_always",
+                    "label": "Always allow"
+                  },
+                  {
+                    "id": "deny",
+                    "kind": "deny",
+                    "label": "Deny"
+                  }
+                ],
+                "title": "Run `rm -rf build`"
+              },
+              "resolution": {
+                "option_id": "allow",
+                "type": "option"
+              },
+              "resolved_at": "2026-01-01T00:00:33.000Z",
+              "resolved_by": {
+                "client": "agentcode.nvim",
+                "kind": "editor"
+              },
+              "session_id": "ses_0001",
+              "status": "resolved",
+              "turn_id": "trn_0002"
+            },
+            {
+              "created_at": "2026-01-01T00:01:01.000Z",
+              "id": "req_0002",
+              "item_id": "itm_0007",
+              "kind": "permission",
+              "liveness": "live",
+              "permission": {
+                "description": "Deletes the build directory.",
+                "options": [
+                  {
+                    "id": "allow",
+                    "kind": "allow_once",
+                    "label": "Allow once"
+                  },
+                  {
+                    "id": "always",
+                    "kind": "allow_always",
+                    "label": "Always allow"
+                  },
+                  {
+                    "id": "deny",
+                    "kind": "deny",
+                    "label": "Deny"
+                  }
+                ],
+                "title": "Run `rm -rf build`"
+              },
+              "resolution": {
+                "option_id": "allow",
+                "type": "option"
+              },
+              "resolved_at": "2026-01-01T00:01:04.000Z",
+              "resolved_by": {
+                "client": "agentcode.nvim",
+                "kind": "editor"
+              },
+              "session_id": "ses_0001",
+              "status": "resolved",
+              "turn_id": "trn_0003"
+            }
+          ],
+          "session": {
+            "agent_id": "mock",
+            "archived": false,
+            "capabilities": {
+              "commands": [
+                {
+                  "description": "Pretend to compact the context.",
+                  "name": "compact"
+                }
+              ],
+              "config": [
+                {
+                  "choices": [
+                    {
+                      "label": "Mock Small",
+                      "value": "mock-small"
+                    },
+                    {
+                      "label": "Mock Large",
+                      "value": "mock-large"
+                    }
+                  ],
+                  "default": "mock-small",
+                  "key": "model",
+                  "kind": "select",
+                  "label": "Model"
+                },
+                {
+                  "choices": [
+                    {
+                      "label": "Low",
+                      "value": "low"
+                    },
+                    {
+                      "label": "High",
+                      "value": "high"
+                    }
+                  ],
+                  "default": "low",
+                  "key": "effort",
+                  "kind": "select",
+                  "label": "Effort"
+                },
+                {
+                  "default": false,
+                  "description": "A driver-defined boolean option.",
+                  "key": "verbose",
+                  "kind": "boolean",
+                  "label": "Verbose"
+                }
+              ],
+              "cost": "per_turn",
+              "fork": true,
+              "images": true,
+              "mcp_passthrough": true,
+              "permission_modes": [
+                "ask",
+                "accept_edits",
+                "plan",
+                "auto",
+                "full_access"
+              ],
+              "plan": true,
+              "questions": true,
+              "rate_limits": true,
+              "reasoning": "full",
+              "resume": true,
+              "rewind": "conversation",
+              "steer": true,
+              "subagents": true,
+              "system_prompt": "append",
+              "usage": "per_model"
+            },
+            "config": {
+              "model": "mock-small"
+            },
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "id": "ses_0001",
+            "last_seq": 43,
+            "project_id": "prj_0001",
+            "status": "idle",
+            "title": "Revert",
+            "updated_at": "2026-01-01T00:00:01.000Z",
+            "usage": {
+              "changes": {
+                "added": 3,
+                "files": 3,
+                "removed": 2
+              },
+              "context": {
+                "size": 100000,
+                "used": 150
+              },
+              "cost": {
+                "amount": 0.0036,
+                "currency": "USD",
+                "source": "reported"
+              },
+              "duration_ms": {
+                "total": 322,
+                "waiting": 2,
+                "working": 320
+              },
+              "tokens": {
+                "cache_read": 180,
+                "input": 360,
+                "output": 90
+              },
+              "tool_calls": 2
+            },
+            "workspace": {
+              "mode": "in_place",
+              "path": "/home/user/project"
+            }
+          },
+          "session_id": "ses_0001",
+          "status": "idle",
+          "sync": "synced",
+          "turns": [
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:05.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nfirst",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:04.000Z",
+                  "id": "itm_0001",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0001"
+                },
+                {
+                  "completed_at": "2026-01-01T00:00:14.000Z",
+                  "created_at": "2026-01-01T00:00:10.000Z",
+                  "id": "itm_0002",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: first",
+                  "turn_id": "trn_0001"
+                }
+              ],
+              "turn": {
+                "checkpoint": {
+                  "after": "cp2",
+                  "before": "cp1"
+                },
+                "completed_at": "2026-01-01T00:00:17.000Z",
+                "id": "trn_0001",
+                "index": 0,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:02.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "changes": {
+                    "added": 0,
+                    "files": 0,
+                    "removed": 0
+                  },
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:23.000Z",
+                  "content": [
+                    {
+                      "text": "script: permission\nsecond",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:22.000Z",
+                  "id": "itm_0003",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0002"
+                },
+                {
+                  "completed_at": "2026-01-01T00:00:38.000Z",
+                  "content": [
+                    {
+                      "command": "rm -rf build",
+                      "exit_code": 0,
+                      "output": "removed build/\n",
+                      "truncated": false,
+                      "type": "terminal"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:28.000Z",
+                  "id": "itm_0004",
+                  "kind": "tool_call",
+                  "locations": [],
+                  "status": "completed",
+                  "tool": {
+                    "kind": "execute",
+                    "name": "bash",
+                    "title": "Run `rm -rf build`"
+                  },
+                  "turn_id": "trn_0002"
+                },
+                {
+                  "completed_at": "2026-01-01T00:00:45.000Z",
+                  "created_at": "2026-01-01T00:00:40.000Z",
+                  "id": "itm_0005",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "Done: removed `build/`.",
+                  "turn_id": "trn_0002"
+                }
+              ],
+              "turn": {
+                "checkpoint": {
+                  "after": "cp4",
+                  "before": "cp3"
+                },
+                "completed_at": "2026-01-01T00:00:48.000Z",
+                "id": "trn_0002",
+                "index": 1,
+                "model": "mock-small",
+                "rewound_at": "2026-01-01T00:01:22.000Z",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:20.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "changes": {
+                    "added": 2,
+                    "files": 2,
+                    "removed": 1
+                  },
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 141,
+                    "waiting": 1,
+                    "working": 140
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 1
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:54.000Z",
+                  "content": [
+                    {
+                      "text": "script: permission\nthird",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:53.000Z",
+                  "id": "itm_0006",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0003"
+                },
+                {
+                  "completed_at": "2026-01-01T00:01:09.000Z",
+                  "content": [
+                    {
+                      "command": "rm -rf build",
+                      "exit_code": 0,
+                      "output": "removed build/\n",
+                      "truncated": false,
+                      "type": "terminal"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:59.000Z",
+                  "id": "itm_0007",
+                  "kind": "tool_call",
+                  "locations": [],
+                  "status": "completed",
+                  "tool": {
+                    "kind": "execute",
+                    "name": "bash",
+                    "title": "Run `rm -rf build`"
+                  },
+                  "turn_id": "trn_0003"
+                },
+                {
+                  "completed_at": "2026-01-01T00:01:16.000Z",
+                  "created_at": "2026-01-01T00:01:11.000Z",
+                  "id": "itm_0008",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "Done: removed `build/`.",
+                  "turn_id": "trn_0003"
+                }
+              ],
+              "turn": {
+                "checkpoint": {
+                  "after": "cp6",
+                  "before": "cp5"
+                },
+                "completed_at": "2026-01-01T00:01:19.000Z",
+                "id": "trn_0003",
+                "index": 2,
+                "model": "mock-small",
+                "rewound_at": "2026-01-01T00:01:22.000Z",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:51.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "changes": {
+                    "added": 1,
+                    "files": 1,
+                    "removed": 1
+                  },
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 141,
+                    "waiting": 1,
+                    "working": 140
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 1
+                }
+              }
+            }
+          ],
+          "usage": {
+            "changes": {
+              "added": 3,
+              "files": 3,
+              "removed": 2
+            },
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.0036,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 322,
+              "waiting": 2,
+              "working": 320
+            },
+            "tokens": {
+              "cache_read": 180,
+              "input": 360,
+              "output": 90
+            },
+            "tool_calls": 2
+          }
+        },
+        "before_revert": {
+          "has_older": false,
+          "last_seq": 42,
+          "open_requests": [],
+          "orphan_items": [],
+          "requests": [
+            {
+              "created_at": "2026-01-01T00:00:30.000Z",
+              "id": "req_0001",
+              "item_id": "itm_0004",
+              "kind": "permission",
+              "liveness": "live",
+              "permission": {
+                "description": "Deletes the build directory.",
+                "options": [
+                  {
+                    "id": "allow",
+                    "kind": "allow_once",
+                    "label": "Allow once"
+                  },
+                  {
+                    "id": "always",
+                    "kind": "allow_always",
+                    "label": "Always allow"
+                  },
+                  {
+                    "id": "deny",
+                    "kind": "deny",
+                    "label": "Deny"
+                  }
+                ],
+                "title": "Run `rm -rf build`"
+              },
+              "resolution": {
+                "option_id": "allow",
+                "type": "option"
+              },
+              "resolved_at": "2026-01-01T00:00:33.000Z",
+              "resolved_by": {
+                "client": "agentcode.nvim",
+                "kind": "editor"
+              },
+              "session_id": "ses_0001",
+              "status": "resolved",
+              "turn_id": "trn_0002"
+            },
+            {
+              "created_at": "2026-01-01T00:01:01.000Z",
+              "id": "req_0002",
+              "item_id": "itm_0007",
+              "kind": "permission",
+              "liveness": "live",
+              "permission": {
+                "description": "Deletes the build directory.",
+                "options": [
+                  {
+                    "id": "allow",
+                    "kind": "allow_once",
+                    "label": "Allow once"
+                  },
+                  {
+                    "id": "always",
+                    "kind": "allow_always",
+                    "label": "Always allow"
+                  },
+                  {
+                    "id": "deny",
+                    "kind": "deny",
+                    "label": "Deny"
+                  }
+                ],
+                "title": "Run `rm -rf build`"
+              },
+              "resolution": {
+                "option_id": "allow",
+                "type": "option"
+              },
+              "resolved_at": "2026-01-01T00:01:04.000Z",
+              "resolved_by": {
+                "client": "agentcode.nvim",
+                "kind": "editor"
+              },
+              "session_id": "ses_0001",
+              "status": "resolved",
+              "turn_id": "trn_0003"
+            }
+          ],
+          "session": {
+            "agent_id": "mock",
+            "archived": false,
+            "capabilities": {
+              "commands": [
+                {
+                  "description": "Pretend to compact the context.",
+                  "name": "compact"
+                }
+              ],
+              "config": [
+                {
+                  "choices": [
+                    {
+                      "label": "Mock Small",
+                      "value": "mock-small"
+                    },
+                    {
+                      "label": "Mock Large",
+                      "value": "mock-large"
+                    }
+                  ],
+                  "default": "mock-small",
+                  "key": "model",
+                  "kind": "select",
+                  "label": "Model"
+                },
+                {
+                  "choices": [
+                    {
+                      "label": "Low",
+                      "value": "low"
+                    },
+                    {
+                      "label": "High",
+                      "value": "high"
+                    }
+                  ],
+                  "default": "low",
+                  "key": "effort",
+                  "kind": "select",
+                  "label": "Effort"
+                },
+                {
+                  "default": false,
+                  "description": "A driver-defined boolean option.",
+                  "key": "verbose",
+                  "kind": "boolean",
+                  "label": "Verbose"
+                }
+              ],
+              "cost": "per_turn",
+              "fork": true,
+              "images": true,
+              "mcp_passthrough": true,
+              "permission_modes": [
+                "ask",
+                "accept_edits",
+                "plan",
+                "auto",
+                "full_access"
+              ],
+              "plan": true,
+              "questions": true,
+              "rate_limits": true,
+              "reasoning": "full",
+              "resume": true,
+              "rewind": "conversation",
+              "steer": true,
+              "subagents": true,
+              "system_prompt": "append",
+              "usage": "per_model"
+            },
+            "config": {
+              "model": "mock-small"
+            },
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "id": "ses_0001",
+            "last_seq": 42,
+            "project_id": "prj_0001",
+            "status": "idle",
+            "title": "Revert",
+            "updated_at": "2026-01-01T00:00:01.000Z",
+            "usage": {
+              "changes": {
+                "added": 3,
+                "files": 3,
+                "removed": 2
+              },
+              "context": {
+                "size": 100000,
+                "used": 150
+              },
+              "cost": {
+                "amount": 0.0036,
+                "currency": "USD",
+                "source": "reported"
+              },
+              "duration_ms": {
+                "total": 322,
+                "waiting": 2,
+                "working": 320
+              },
+              "tokens": {
+                "cache_read": 180,
+                "input": 360,
+                "output": 90
+              },
+              "tool_calls": 2
+            },
+            "workspace": {
+              "mode": "in_place",
+              "path": "/home/user/project"
+            }
+          },
+          "session_id": "ses_0001",
+          "status": "idle",
+          "sync": "synced",
+          "turns": [
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:05.000Z",
+                  "content": [
+                    {
+                      "text": "script: plain\nfirst",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:04.000Z",
+                  "id": "itm_0001",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0001"
+                },
+                {
+                  "completed_at": "2026-01-01T00:00:14.000Z",
+                  "created_at": "2026-01-01T00:00:10.000Z",
+                  "id": "itm_0002",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "You said: first",
+                  "turn_id": "trn_0001"
+                }
+              ],
+              "turn": {
+                "checkpoint": {
+                  "after": "cp2",
+                  "before": "cp1"
+                },
+                "completed_at": "2026-01-01T00:00:17.000Z",
+                "id": "trn_0001",
+                "index": 0,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:02.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "changes": {
+                    "added": 0,
+                    "files": 0,
+                    "removed": 0
+                  },
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 40,
+                    "waiting": 0,
+                    "working": 40
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 0
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:23.000Z",
+                  "content": [
+                    {
+                      "text": "script: permission\nsecond",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:22.000Z",
+                  "id": "itm_0003",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0002"
+                },
+                {
+                  "completed_at": "2026-01-01T00:00:38.000Z",
+                  "content": [
+                    {
+                      "command": "rm -rf build",
+                      "exit_code": 0,
+                      "output": "removed build/\n",
+                      "truncated": false,
+                      "type": "terminal"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:28.000Z",
+                  "id": "itm_0004",
+                  "kind": "tool_call",
+                  "locations": [],
+                  "status": "completed",
+                  "tool": {
+                    "kind": "execute",
+                    "name": "bash",
+                    "title": "Run `rm -rf build`"
+                  },
+                  "turn_id": "trn_0002"
+                },
+                {
+                  "completed_at": "2026-01-01T00:00:45.000Z",
+                  "created_at": "2026-01-01T00:00:40.000Z",
+                  "id": "itm_0005",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "Done: removed `build/`.",
+                  "turn_id": "trn_0002"
+                }
+              ],
+              "turn": {
+                "checkpoint": {
+                  "after": "cp4",
+                  "before": "cp3"
+                },
+                "completed_at": "2026-01-01T00:00:48.000Z",
+                "id": "trn_0002",
+                "index": 1,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:20.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "changes": {
+                    "added": 2,
+                    "files": 2,
+                    "removed": 1
+                  },
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 141,
+                    "waiting": 1,
+                    "working": 140
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 1
+                }
+              }
+            },
+            {
+              "items": [
+                {
+                  "completed_at": "2026-01-01T00:00:54.000Z",
+                  "content": [
+                    {
+                      "text": "script: permission\nthird",
+                      "type": "text"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:53.000Z",
+                  "id": "itm_0006",
+                  "kind": "user_message",
+                  "status": "completed",
+                  "turn_id": "trn_0003"
+                },
+                {
+                  "completed_at": "2026-01-01T00:01:09.000Z",
+                  "content": [
+                    {
+                      "command": "rm -rf build",
+                      "exit_code": 0,
+                      "output": "removed build/\n",
+                      "truncated": false,
+                      "type": "terminal"
+                    }
+                  ],
+                  "created_at": "2026-01-01T00:00:59.000Z",
+                  "id": "itm_0007",
+                  "kind": "tool_call",
+                  "locations": [],
+                  "status": "completed",
+                  "tool": {
+                    "kind": "execute",
+                    "name": "bash",
+                    "title": "Run `rm -rf build`"
+                  },
+                  "turn_id": "trn_0003"
+                },
+                {
+                  "completed_at": "2026-01-01T00:01:16.000Z",
+                  "created_at": "2026-01-01T00:01:11.000Z",
+                  "id": "itm_0008",
+                  "kind": "agent_message",
+                  "status": "completed",
+                  "text": "Done: removed `build/`.",
+                  "turn_id": "trn_0003"
+                }
+              ],
+              "turn": {
+                "checkpoint": {
+                  "after": "cp6",
+                  "before": "cp5"
+                },
+                "completed_at": "2026-01-01T00:01:19.000Z",
+                "id": "trn_0003",
+                "index": 2,
+                "model": "mock-small",
+                "session_id": "ses_0001",
+                "started_at": "2026-01-01T00:00:51.000Z",
+                "status": "completed",
+                "stop_reason": "end_turn",
+                "usage": {
+                  "changes": {
+                    "added": 1,
+                    "files": 1,
+                    "removed": 1
+                  },
+                  "context": {
+                    "size": 100000,
+                    "used": 150
+                  },
+                  "cost": {
+                    "amount": 0.0012,
+                    "currency": "USD",
+                    "source": "reported"
+                  },
+                  "duration_ms": {
+                    "total": 141,
+                    "waiting": 1,
+                    "working": 140
+                  },
+                  "tokens": {
+                    "cache_read": 60,
+                    "input": 120,
+                    "output": 30
+                  },
+                  "tool_calls": 1
+                }
+              }
+            }
+          ],
+          "usage": {
+            "changes": {
+              "added": 3,
+              "files": 3,
+              "removed": 2
+            },
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.0036,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 322,
+              "waiting": 2,
+              "working": 320
+            },
+            "tokens": {
+              "cache_read": 180,
+              "input": 360,
+              "output": 90
+            },
+            "tool_calls": 2
+          }
+        }
+      },
+      "client": "a",
+      "final": {
+        "has_older": false,
+        "last_seq": 53,
+        "open_requests": [],
+        "orphan_items": [],
+        "requests": [
+          {
+            "created_at": "2026-01-01T00:00:30.000Z",
+            "id": "req_0001",
+            "item_id": "itm_0004",
+            "kind": "permission",
+            "liveness": "live",
+            "permission": {
+              "description": "Deletes the build directory.",
+              "options": [
+                {
+                  "id": "allow",
+                  "kind": "allow_once",
+                  "label": "Allow once"
+                },
+                {
+                  "id": "always",
+                  "kind": "allow_always",
+                  "label": "Always allow"
+                },
+                {
+                  "id": "deny",
+                  "kind": "deny",
+                  "label": "Deny"
+                }
+              ],
+              "title": "Run `rm -rf build`"
+            },
+            "resolution": {
+              "option_id": "allow",
+              "type": "option"
+            },
+            "resolved_at": "2026-01-01T00:00:33.000Z",
+            "resolved_by": {
+              "client": "agentcode.nvim",
+              "kind": "editor"
+            },
+            "session_id": "ses_0001",
+            "status": "resolved",
+            "turn_id": "trn_0002"
+          },
+          {
+            "created_at": "2026-01-01T00:01:01.000Z",
+            "id": "req_0002",
+            "item_id": "itm_0007",
+            "kind": "permission",
+            "liveness": "live",
+            "permission": {
+              "description": "Deletes the build directory.",
+              "options": [
+                {
+                  "id": "allow",
+                  "kind": "allow_once",
+                  "label": "Allow once"
+                },
+                {
+                  "id": "always",
+                  "kind": "allow_always",
+                  "label": "Always allow"
+                },
+                {
+                  "id": "deny",
+                  "kind": "deny",
+                  "label": "Deny"
+                }
+              ],
+              "title": "Run `rm -rf build`"
+            },
+            "resolution": {
+              "option_id": "allow",
+              "type": "option"
+            },
+            "resolved_at": "2026-01-01T00:01:04.000Z",
+            "resolved_by": {
+              "client": "agentcode.nvim",
+              "kind": "editor"
+            },
+            "session_id": "ses_0001",
+            "status": "resolved",
+            "turn_id": "trn_0003"
+          }
+        ],
+        "session": {
+          "agent_id": "mock",
+          "archived": false,
+          "capabilities": {
+            "commands": [
+              {
+                "description": "Pretend to compact the context.",
+                "name": "compact"
+              }
+            ],
+            "config": [
+              {
+                "choices": [
+                  {
+                    "label": "Mock Small",
+                    "value": "mock-small"
+                  },
+                  {
+                    "label": "Mock Large",
+                    "value": "mock-large"
+                  }
+                ],
+                "default": "mock-small",
+                "key": "model",
+                "kind": "select",
+                "label": "Model"
+              },
+              {
+                "choices": [
+                  {
+                    "label": "Low",
+                    "value": "low"
+                  },
+                  {
+                    "label": "High",
+                    "value": "high"
+                  }
+                ],
+                "default": "low",
+                "key": "effort",
+                "kind": "select",
+                "label": "Effort"
+              },
+              {
+                "default": false,
+                "description": "A driver-defined boolean option.",
+                "key": "verbose",
+                "kind": "boolean",
+                "label": "Verbose"
+              }
+            ],
+            "cost": "per_turn",
+            "fork": true,
+            "images": true,
+            "mcp_passthrough": true,
+            "permission_modes": [
+              "ask",
+              "accept_edits",
+              "plan",
+              "auto",
+              "full_access"
+            ],
+            "plan": true,
+            "questions": true,
+            "rate_limits": true,
+            "reasoning": "full",
+            "resume": true,
+            "rewind": "conversation",
+            "steer": true,
+            "subagents": true,
+            "system_prompt": "append",
+            "usage": "per_model"
+          },
+          "config": {
+            "model": "mock-small"
+          },
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "id": "ses_0001",
+          "last_seq": 53,
+          "project_id": "prj_0001",
+          "status": "idle",
+          "title": "Revert",
+          "updated_at": "2026-01-01T00:00:01.000Z",
+          "usage": {
+            "changes": {
+              "added": 3,
+              "files": 3,
+              "removed": 2
+            },
+            "context": {
+              "size": 100000,
+              "used": 150
+            },
+            "cost": {
+              "amount": 0.0036,
+              "currency": "USD",
+              "source": "reported"
+            },
+            "duration_ms": {
+              "total": 362,
+              "waiting": 2,
+              "working": 360
+            },
+            "tokens": {
+              "cache_read": 180,
+              "input": 360,
+              "output": 90
+            },
+            "tool_calls": 2
+          },
+          "workspace": {
+            "mode": "in_place",
+            "path": "/home/user/project"
+          }
+        },
+        "session_id": "ses_0001",
+        "status": "idle",
+        "sync": "synced",
+        "turns": [
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:00:05.000Z",
+                "content": [
+                  {
+                    "text": "script: plain\nfirst",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:04.000Z",
+                "id": "itm_0001",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0001"
+              },
+              {
+                "completed_at": "2026-01-01T00:00:14.000Z",
+                "created_at": "2026-01-01T00:00:10.000Z",
+                "id": "itm_0002",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "You said: first",
+                "turn_id": "trn_0001"
+              }
+            ],
+            "turn": {
+              "checkpoint": {
+                "after": "cp2",
+                "before": "cp1"
+              },
+              "completed_at": "2026-01-01T00:00:17.000Z",
+              "id": "trn_0001",
+              "index": 0,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:00:02.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "changes": {
+                  "added": 0,
+                  "files": 0,
+                  "removed": 0
+                },
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 0
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:00:23.000Z",
+                "content": [
+                  {
+                    "text": "script: permission\nsecond",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:22.000Z",
+                "id": "itm_0003",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0002"
+              },
+              {
+                "completed_at": "2026-01-01T00:00:38.000Z",
+                "content": [
+                  {
+                    "command": "rm -rf build",
+                    "exit_code": 0,
+                    "output": "removed build/\n",
+                    "truncated": false,
+                    "type": "terminal"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:28.000Z",
+                "id": "itm_0004",
+                "kind": "tool_call",
+                "locations": [],
+                "status": "completed",
+                "tool": {
+                  "kind": "execute",
+                  "name": "bash",
+                  "title": "Run `rm -rf build`"
+                },
+                "turn_id": "trn_0002"
+              },
+              {
+                "completed_at": "2026-01-01T00:00:45.000Z",
+                "created_at": "2026-01-01T00:00:40.000Z",
+                "id": "itm_0005",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "Done: removed `build/`.",
+                "turn_id": "trn_0002"
+              }
+            ],
+            "turn": {
+              "checkpoint": {
+                "after": "cp4",
+                "before": "cp3"
+              },
+              "completed_at": "2026-01-01T00:00:48.000Z",
+              "id": "trn_0002",
+              "index": 1,
+              "model": "mock-small",
+              "rewound_at": "2026-01-01T00:01:22.000Z",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:00:20.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "changes": {
+                  "added": 2,
+                  "files": 2,
+                  "removed": 1
+                },
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 141,
+                  "waiting": 1,
+                  "working": 140
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 1
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:00:54.000Z",
+                "content": [
+                  {
+                    "text": "script: permission\nthird",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:53.000Z",
+                "id": "itm_0006",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0003"
+              },
+              {
+                "completed_at": "2026-01-01T00:01:09.000Z",
+                "content": [
+                  {
+                    "command": "rm -rf build",
+                    "exit_code": 0,
+                    "output": "removed build/\n",
+                    "truncated": false,
+                    "type": "terminal"
+                  }
+                ],
+                "created_at": "2026-01-01T00:00:59.000Z",
+                "id": "itm_0007",
+                "kind": "tool_call",
+                "locations": [],
+                "status": "completed",
+                "tool": {
+                  "kind": "execute",
+                  "name": "bash",
+                  "title": "Run `rm -rf build`"
+                },
+                "turn_id": "trn_0003"
+              },
+              {
+                "completed_at": "2026-01-01T00:01:16.000Z",
+                "created_at": "2026-01-01T00:01:11.000Z",
+                "id": "itm_0008",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "Done: removed `build/`.",
+                "turn_id": "trn_0003"
+              }
+            ],
+            "turn": {
+              "checkpoint": {
+                "after": "cp6",
+                "before": "cp5"
+              },
+              "completed_at": "2026-01-01T00:01:19.000Z",
+              "id": "trn_0003",
+              "index": 2,
+              "model": "mock-small",
+              "rewound_at": "2026-01-01T00:01:22.000Z",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:00:51.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "changes": {
+                  "added": 1,
+                  "files": 1,
+                  "removed": 1
+                },
+                "context": {
+                  "size": 100000,
+                  "used": 150
+                },
+                "cost": {
+                  "amount": 0.0012,
+                  "currency": "USD",
+                  "source": "reported"
+                },
+                "duration_ms": {
+                  "total": 141,
+                  "waiting": 1,
+                  "working": 140
+                },
+                "tokens": {
+                  "cache_read": 60,
+                  "input": 120,
+                  "output": 30
+                },
+                "tool_calls": 1
+              }
+            }
+          },
+          {
+            "items": [
+              {
+                "completed_at": "2026-01-01T00:01:27.000Z",
+                "content": [
+                  {
+                    "text": "script: history\nWhat is left?",
+                    "type": "text"
+                  }
+                ],
+                "created_at": "2026-01-01T00:01:26.000Z",
+                "id": "itm_0009",
+                "kind": "user_message",
+                "status": "completed",
+                "turn_id": "trn_0004"
+              },
+              {
+                "completed_at": "2026-01-01T00:01:38.000Z",
+                "created_at": "2026-01-01T00:01:32.000Z",
+                "id": "itm_0010",
+                "kind": "agent_message",
+                "status": "completed",
+                "text": "Conversation so far:\n1. first",
+                "turn_id": "trn_0004"
+              }
+            ],
+            "turn": {
+              "checkpoint": {
+                "after": "cp8",
+                "before": "cp7"
+              },
+              "completed_at": "2026-01-01T00:01:41.000Z",
+              "id": "trn_0004",
+              "index": 3,
+              "model": "mock-small",
+              "session_id": "ses_0001",
+              "started_at": "2026-01-01T00:01:24.000Z",
+              "status": "completed",
+              "stop_reason": "end_turn",
+              "usage": {
+                "changes": {
+                  "added": 0,
+                  "files": 0,
+                  "removed": 0
+                },
+                "duration_ms": {
+                  "total": 40,
+                  "waiting": 0,
+                  "working": 40
+                },
+                "tool_calls": 0
+              }
+            }
+          }
+        ],
+        "usage": {
+          "changes": {
+            "added": 3,
+            "files": 3,
+            "removed": 2
+          },
+          "context": {
+            "size": 100000,
+            "used": 150
+          },
+          "cost": {
+            "amount": 0.0036,
+            "currency": "USD",
+            "source": "reported"
+          },
+          "duration_ms": {
+            "total": 362,
+            "waiting": 2,
+            "working": 360
+          },
+          "tokens": {
+            "cache_read": 180,
+            "input": 360,
+            "output": 90
+          },
+          "tool_calls": 2
+        }
+      },
+      "session_id": "ses_0001"
+    }
+  ]
+}
