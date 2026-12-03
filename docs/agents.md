@@ -396,6 +396,22 @@ session's permission mode, then user config, then project config, then the
 agent file, then rules saved from "always allow" answers. `deny` in project or
 user config cannot be overridden by an agent file.
 
+The user's rules and a project's rules are written in a `[permissions]` table,
+in `~/.config/agentcode/config.toml` and in a trusted project's
+`.agentcode/config.toml`:
+
+```toml
+[permissions]
+rules = [
+  { action = "execute", resource = "cargo test*", effect = "allow" },
+  { action = "edit",    resource = "secrets/**",  effect = "deny" },
+]
+```
+
+A project's rules load only while the project is trusted, and they appear in
+the trust preview with allow rules listed first, since an allow lets an agent
+act without asking.
+
 ### 8.4 The loop (`ac-agent`)
 
 1. Build the request: system prompt (agent file body, project `AGENTS.md`,

@@ -294,8 +294,8 @@ with a different method or different params is `invalid_params`.
 | `agent/list` | read | Agents with driver, availability, models, config options, capabilities and origin. With a `project_id`, also that project's own agents when it is trusted. |
 | `agent/probe` | read | Re-check one agent: installed, version, authenticated. |
 | `project/list`, `project/add`, `project/remove` | read / operate | Manage project roots. |
-| `project/config` | read | What trusting a project would load from its `.agentcode/` files, without loading anything. |
-| `project/trust` | admin | Mark a project trusted or not. Its own agents and MCP servers load only while it is trusted. |
+| `project/config` | read | What trusting a project would load from its `.agentcode/` files, without loading anything, with a digest of exactly that. |
+| `project/trust` | admin | Mark a project trusted or not. Its own agents, MCP servers and permission rules load only while it is trusted. With the preview's digest, the call is refused as a conflict if the files changed since. |
 | `session/list` | read | Paged; filter by project and status. |
 | `session/create` | operate | `{project_id, agent_id, workspace?, config?, title?}` |
 | `session/get` | read | One session without its items. |
@@ -371,7 +371,7 @@ Server scope (after `server/subscribe`), all ephemeral:
 |------|------|
 | `session.created`, `session.changed`, `session.deleted` | session summary |
 | `agent.changed` | agent availability |
-| `project.changed` | project |
+| `project.changed` | project, and an optional `reason`: `added`, `removed`, `trusted`, `untrusted`, `suspended` (a turn changed the project's own configuration), `suspended_unchecked` |
 
 ## 8. Sync
 
