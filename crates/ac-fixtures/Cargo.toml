@@ -31,7 +31,6 @@ tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "test-ut
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
-tempfile = { workspace = true }
 
 [lints]
 workspace = true
