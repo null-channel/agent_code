@@ -213,3 +213,58 @@ h.test("review: revert files only keeps the conversation", function(env)
   t.ok(#t.notified("the conversation was not rewound") >= 1)
   t.eq(s.state.turns[1].rewound_at, nil)
 end)
+
+h.test("review: diff of a file the turn added and one it deleted", function(env)
+  h.setup(env)
+  local s = h.new_session()
+  local readme = env.project .. "/README.md"
+  local original_readme = vim.fn.readfile(readme)
+  turn_changing(s, 1, function()
+    vim.fn.writefile({ "new file", "line 2" }, env.project .. "/new.txt")
+    vim.fn.delete(readme)
+  end)
+
+  -- The added file: nothing before the turn, nothing at the session's start.
+  vim.cmd.edit(env.project .. "/new.txt")
+  vim.cmd("AgentCode diff 1")
+  h.wait(function()
+    return #diff_windows() == 2
+  end, "the added file's turn diff")
+  local wins = diff_windows()
+  t.eq(lines_of(wins[1]), { "" })
+  t.eq(lines_of(wins[2]), { "new file", "line 2" })
+  vim.cmd("tabclose")
+  local opened
+  require("agentcode").diff({ since_start = true }, function(err)
+    opened = err or true
+  end)
+  h.wait(function()
+    return opened ~= nil
+  end, "the added file's session diff")
+  t.eq(opened, true)
+  t.eq(lines_of(diff_windows()[1]), { "" })
+  vim.cmd("tabclose")
+
+  -- The deleted file, chosen from the turn's files: there is nothing to
+  -- read after the turn, and the view still shows what it held before.
+  vim.cmd("enew")
+  vim.ui.select = function(items, _, on_choice)
+    for _, item in ipairs(items) do
+      if item.path == "README.md" then
+        return on_choice(item)
+      end
+    end
+  end
+  opened = nil
+  require("agentcode").diff({ turn = "1" }, function(err)
+    opened = err or true
+  end)
+  h.wait(function()
+    return opened ~= nil
+  end, "the deleted file's turn diff")
+  t.eq(opened, true)
+  wins = diff_windows()
+  t.eq(lines_of(wins[1]), original_readme)
+  t.eq(lines_of(wins[2]), { "" })
+  vim.cmd("tabclose")
+end)

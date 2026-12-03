@@ -64,7 +64,17 @@ end
 ---@param opts {prompt: string|nil, format_item: (fun(item: any): string)|nil, kind: string|nil}
 ---@param on_choice fun(item: any|nil, index: integer|nil)
 function M.select(items, opts, on_choice)
-  opts = opts or {}
+  opts = vim.tbl_extend("force", {}, opts or {})
+  -- Item text holds server data (titles, labels); pickers show one line
+  -- per item and some write them into a buffer, where a newline fails.
+  local format_item = opts.format_item
+  opts.format_item = function(item)
+    local text = format_item and format_item(item) or item
+    return M.one_line(text)
+  end
+  if opts.prompt then
+    opts.prompt = M.one_line(opts.prompt)
+  end
   local name = M.backend()
   if name then
     local ok, backend = pcall(require, M.backends[name].module)
@@ -82,6 +92,13 @@ function M.select(items, opts, on_choice)
   vim.ui.select(items, opts, on_choice)
 end
 
+--- Text on one line: control characters (newlines included) become spaces.
+---@param text any
+---@return string
+function M.one_line(text)
+  return (tostring(text):gsub("%c", " "))
+end
+
 --- The text an item shows.
 ---@param opts table
 ---@param item any
@@ -97,7 +114,7 @@ end
 ---@param prompt string
 ---@param cb fun(yes: boolean)
 function M.confirm(prompt, cb)
-  vim.ui.select({ "Yes", "No" }, { prompt = prompt }, function(choice)
+  vim.ui.select({ "Yes", "No" }, { prompt = M.one_line(prompt) }, function(choice)
     cb(choice == "Yes")
   end)
 end

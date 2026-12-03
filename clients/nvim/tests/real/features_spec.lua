@@ -243,3 +243,37 @@ h.test(":checkhealth reports the binary, the server and the agents", function(en
   t.contains(text, "Mock (mock): available")
   vim.cmd("bwipeout!")
 end)
+
+h.test("a session title with a newline: the views and the picker still draw", function(env)
+  h.setup(env)
+  local s = h.new_session()
+  require("agentcode").ask("hello")
+  h.wait_idle(s, 1)
+  local done
+  require("agentcode.client").call(
+    "session/update",
+    { session_id = s.id, title = "two\nlines" },
+    function(err, r)
+      done = err or r
+    end
+  )
+  h.wait(function()
+    return done ~= nil and s.state.session.title == "two\nlines"
+  end, "the new title")
+  t.contains(h.buffer_text(s), "# two lines")
+  vim.cmd("AgentCode usage")
+  h.wait(function()
+    return require("agentcode.ui.usage").text():find("By model", 1, true) ~= nil
+  end, "the usage window")
+  t.contains(require("agentcode.ui.usage").text(), "## This session: two lines")
+  local shown
+  vim.ui.select = function(items, opts)
+    shown = opts.format_item(items[1])
+  end
+  vim.cmd("AgentCode sessions")
+  h.wait(function()
+    return shown ~= nil
+  end, "the session picker")
+  t.contains(shown, "two lines")
+  t.eq(#t.notified("newlines"), 0)
+end)

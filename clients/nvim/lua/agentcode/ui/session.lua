@@ -235,10 +235,20 @@ end
 -- ---------------------------------------------------------------------------
 -- Block edits
 
+--- A block's lines as the buffer can hold them. A one-line field from the
+--- server (a title, a label) may hold a newline, which a buffer line cannot:
+--- it becomes a space, so one bad field cannot stop every redraw.
 local function content(block)
   local lines = block.lines
   if #lines == 0 then
-    lines = { "" }
+    return { "" }
+  end
+  for i, line in ipairs(lines) do
+    if type(line) ~= "string" then
+      lines[i] = tostring(line)
+    elseif line:find("\n", 1, true) then
+      lines[i] = line:gsub("\n", " ")
+    end
   end
   return lines
 end

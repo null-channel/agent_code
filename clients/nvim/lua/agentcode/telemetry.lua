@@ -27,8 +27,12 @@ local function show(lines)
     vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, silent = true })
     M.buf = buf
   end
+  local clean = {}
+  for _, line in ipairs(lines) do
+    vim.list_extend(clean, vim.split(tostring(line), "\n", { plain = true }))
+  end
   vim.bo[M.buf].modifiable = true
-  api.nvim_buf_set_lines(M.buf, 0, -1, false, lines)
+  api.nvim_buf_set_lines(M.buf, 0, -1, false, clean)
   vim.bo[M.buf].modifiable = false
   if vim.fn.bufwinid(M.buf) == -1 then
     vim.cmd("botright split")

@@ -36,8 +36,9 @@ function M.read_disk(path)
   return vim.fn.readfile(path)
 end
 
---- `cb(err, lines)` with a file as `fs/read` returns it at a point. A file
---- that did not exist then is an empty list.
+--- `cb(err, lines)` with a file as `fs/read` returns it at a point. The
+--- server refuses a path that did not exist then (invalid_params), so the
+--- callers ask `workspace/diff` first whether the file was added or deleted.
 ---@param session agentcode.Session
 ---@param rel string
 ---@param at string|nil
@@ -60,7 +61,8 @@ function M.read_at(session, rel, at, cb)
   end)
 end
 
---- `cb(err, unified)` with the diff of one file between two points.
+--- `cb(err, unified, file)` with the diff of one file between two points
+--- and its FileDiff entry (nil when the file did not change).
 local function diff_of(session, rel, from, to, cb)
   client.call("workspace/diff", {
     session_id = session.id,
@@ -69,27 +71,43 @@ local function diff_of(session, rel, from, to, cb)
     paths = { rel },
   }, function(err, result)
     if err then
-      return cb(err, nil)
+      return cb(err, nil, nil)
     end
     for _, f in ipairs((result and result.files) or {}) do
       if f.path == rel or f.old_path == rel then
         if f.binary then
-          return cb({ message = rel .. " is binary" }, nil)
+          return cb({ message = rel .. " is binary" }, nil, nil)
         end
-        return cb(nil, f.unified or "")
+        return cb(nil, f.unified or "", f)
       end
     end
-    cb(nil, nil)
+    cb(nil, nil, nil)
   end)
+end
+
+--- The session's current copy of a turn, for its latest fields.
+local function current_turn(session, turn)
+  for _, t in ipairs(session.state.turns) do
+    if t.id == turn.id then
+      return t
+    end
+  end
+  return turn
+end
+
+--- True for a turn a diff can start from: with checkpoints and not undone
+--- by a revert (its change is no longer in the files).
+local function usable(t)
+  return review.has_checkpoints(t) and not t.rewound_at
 end
 
 --- `cb(turn|nil)`: the newest turn with checkpoints that changed `rel`.
 local function last_turn_changing(session, rel, cb)
   local last = review.last[session.id]
-  if last then
+  if last and usable(current_turn(session, last.turn)) then
     for _, f in ipairs(last.files) do
       if f.path == rel then
-        return cb(last.turn)
+        return cb(current_turn(session, last.turn))
       end
     end
   end
@@ -97,7 +115,7 @@ local function last_turn_changing(session, rel, cb)
   for i = #session.state.turns, 1, -1 do
     local t = session.state.turns[i]
     local c = t.usage and t.usage.changes
-    if review.has_checkpoints(t) and not (c and (c.files or 0) == 0) then
+    if usable(t) and not (c and (c.files or 0) == 0) then
       candidates[#candidates + 1] = t
     end
   end
@@ -255,13 +273,20 @@ function M.open(session, opts, cb)
   end
 
   if opts.since_start then
-    return M.read_at(session, rel, "start", function(err, lines)
-      if err then
-        return fail(
-          "could not read " .. rel .. " at the session's start: " .. tostring(err.message)
-        )
+    -- A file the session created did not exist at the start; fs/read
+    -- refuses a missing path (invalid_params), so ask the diff first.
+    return diff_of(session, rel, "start", "now", function(derr, _, f)
+      if not derr and f and f.change == "added" then
+        return working({}, "start")
       end
-      working(lines, "start")
+      M.read_at(session, rel, "start", function(err, lines)
+        if err then
+          return fail(
+            "could not read " .. rel .. " at the session's start: " .. tostring(err.message)
+          )
+        end
+        working(lines, "start")
+      end)
     end)
   end
 
@@ -271,17 +296,14 @@ function M.open(session, opts, cb)
     if not review.has_checkpoints(turn) then
       return fail("Turn " .. tostring((turn.index or 0) + 1) .. " has no checkpoints")
     end
-    return M.read_at(session, rel, turn.id, function(err, after)
-      if err then
-        return fail("could not read " .. rel .. ": " .. tostring(err.message))
+    return diff_of(session, rel, turn.id, turn.id, function(derr, unified, f)
+      if derr then
+        return fail("could not diff " .. rel .. ": " .. tostring(derr.message))
       end
-      diff_of(session, rel, turn.id, turn.id, function(derr, unified)
-        if derr then
-          return fail("could not diff " .. rel .. ": " .. tostring(derr.message))
-        end
-        if not unified or unified == "" then
-          return fail("Turn " .. tostring((turn.index or 0) + 1) .. " did not change " .. rel)
-        end
+      if not unified or unified == "" then
+        return fail("Turn " .. tostring((turn.index or 0) + 1) .. " did not change " .. rel)
+      end
+      local function with_after(after)
         local before, perr = patch.reverse(after, unified)
         if not before then
           return fail("could not rebuild " .. rel .. " before the turn: " .. tostring(perr))
@@ -291,6 +313,16 @@ function M.open(session, opts, cb)
           { name = "agentcode://" .. label .. "-after/" .. rel, lines = after, like = rel }
         )
         cb(nil, view)
+      end
+      if f and f.change == "deleted" then
+        -- Nothing to read after the turn: the turn deleted it.
+        return with_after({})
+      end
+      M.read_at(session, rel, turn.id, function(err, after)
+        if err then
+          return fail("could not read " .. rel .. ": " .. tostring(err.message))
+        end
+        with_after(after)
       end)
     end)
   end

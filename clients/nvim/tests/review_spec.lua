@@ -208,6 +208,48 @@ t.test("context: diagnostics and the quickfix list as blocks", function()
 end)
 
 -- ---------------------------------------------------------------------------
+-- Server text with newlines in one-line places
+
+t.test("render: a title with a newline does not stop the session view", function()
+  t.capture_notify()
+  local s = fake_session(nil)
+  s.state:apply_subscribe({
+    mode = "snapshot",
+    session = {
+      id = s.id,
+      agent_id = "mock",
+      title = "two\nlines",
+      status = "idle",
+      capabilities = {},
+    },
+    turns = {},
+    items = {},
+    requests = {},
+    in_flight = {},
+    last_seq = 1,
+  })
+  local view = require("agentcode.ui.session").get(s)
+  view:flush()
+  t.eq(api.nvim_buf_get_lines(view.buf, 0, 1, false), { "# two lines" })
+  t.eq(#t.notified("redraw failed"), 0)
+
+  local shown
+  local real = vim.ui.select
+  vim.ui.select = function(items, opts, cb)
+    shown = { prompt = opts.prompt, item = opts.format_item(items[1]) }
+    cb(nil)
+  end
+  require("agentcode.pickers").select({ { title = "a\nb" } }, {
+    prompt = "pick\none",
+    format_item = function(i)
+      return i.title
+    end,
+  }, function() end)
+  vim.ui.select = real
+  t.eq(shown, { prompt = "pick one", item = "a b" })
+end)
+
+-- ---------------------------------------------------------------------------
 -- Statusline and windows
 
 t.test("statusline: safe in %{}, %{%%} and %! alike", function()

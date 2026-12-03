@@ -161,6 +161,11 @@ end
 
 local function set_lines(lines, rows)
   local buf = ensure_buf()
+  -- Labels come from the server (session titles, model ids); a newline in
+  -- one cannot go into a buffer line. Rows are by line, so no splitting.
+  for i, line in ipairs(lines) do
+    lines[i] = (tostring(line):gsub("\n", " "))
+  end
   vim.bo[buf].modifiable = true
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false

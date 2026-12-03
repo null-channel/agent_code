@@ -35,4 +35,6 @@ for _, file in ipairs(files) do
 end
 
 local failures = t.run(args[1])
-os.exit(failures > 0 and 1 or 0)
+-- Quit through Neovim, not os.exit(), which skips its cleanup and leaves the
+-- server socket of this instance behind in $XDG_RUNTIME_DIR.
+vim.cmd(failures > 0 and "cquit 1" or "qall!")
