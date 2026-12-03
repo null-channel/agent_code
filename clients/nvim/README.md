@@ -35,8 +35,9 @@ directory:
 }
 ```
 
-Leave out `cmd = "AgentCode"` to load it at startup, which also lets it offer
-to reopen the project's last session when a server is already running.
+Leave out `cmd = "AgentCode"` to load it at startup. With
+`startup = { reopen = "ask" }` it then offers to reopen the project's last
+session when a server is already running; that is off by default.
 
 The statusline component:
 

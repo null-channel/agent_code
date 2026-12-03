@@ -84,8 +84,10 @@ M.defaults = {
     reload = true, -- reload buffers the agent changed (never unsaved ones)
   },
   -- Offer to reopen the project's most recent session when Neovim starts:
-  -- "ask", or false. Only asks when a server is already running.
-  startup = { reopen = "ask" },
+  -- false (the default), or "ask". Off by default because the question
+  -- would also appear when Neovim is opened for a commit message or with
+  -- file arguments. When on, it only asks if a server is already running.
+  startup = { reopen = false },
   complete = {
     files = true, -- `@` completes project files in the prompt
     commands = true, -- `/` at the start of the prompt completes slash commands

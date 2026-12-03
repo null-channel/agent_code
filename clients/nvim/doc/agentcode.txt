@@ -91,7 +91,7 @@ The defaults, each one changeable in |agentcode.setup()|: >lua
         open_quickfix = false,
         reload = true,       -- reload buffers the agent changed
       },
-      startup = { reopen = "ask" },  -- or false; |agentcode-startup|
+      startup = { reopen = false },  -- or "ask"; |agentcode-startup|
       complete = { files = true, commands = true, limit = 50, debounce_ms = 60 },
       usage = { since = "30d" },     -- "7d", "30d", "all"
     })
@@ -332,11 +332,13 @@ current by its server-wide feed, so another editor's sessions show their
 status too. |:AgentCode-sessions-manage| renames, archives, forks and deletes.
 
                                                            *agentcode-startup*
-When Neovim starts and a server is already running, the plugin offers to
-reopen the current project's most recent session. It asks through a
-`--no-start` bridge, so starting Neovim never starts a server, and asks
-nothing when the project has no session. `startup = { reopen = false }`
-turns this off.
+With `startup = { reopen = "ask" }`, when Neovim starts and a server is
+already running, the plugin offers to reopen the current project's most
+recent session. It asks through a `--no-start` bridge, so starting Neovim
+never starts a server, and asks nothing when the project has no session.
+This is off by default, because the question would also appear when Neovim
+is opened for a commit message or with file arguments. |:AgentCode-sessions|
+reopens a session at any time.
 
 ==============================================================================
 11. USAGE                                                    *agentcode-usage*
