@@ -26,6 +26,45 @@ function M.encode(value)
   return vim.json.encode(value)
 end
 
+--- Indented JSON with sorted keys, as lines, for showing a document.
+---@param value any
+---@return string[]
+function M.pretty(value)
+  local out = {}
+  local function emit(v, indent, prefix, suffix)
+    local pad = string.rep("  ", indent)
+    if type(v) ~= "table" or next(v) == nil then
+      local text
+      if type(v) == "table" then
+        text = getmetatable(v) == getmetatable(vim.empty_dict()) and "{}" or "[]"
+      else
+        text = vim.json.encode(v)
+      end
+      out[#out + 1] = pad .. prefix .. text .. suffix
+      return
+    end
+    if vim.islist(v) then
+      out[#out + 1] = pad .. prefix .. "["
+      for i, x in ipairs(v) do
+        emit(x, indent + 1, "", i < #v and "," or "")
+      end
+      out[#out + 1] = pad .. "]" .. suffix
+      return
+    end
+    local keys = vim.tbl_keys(v)
+    table.sort(keys, function(a, b)
+      return tostring(a) < tostring(b)
+    end)
+    out[#out + 1] = pad .. prefix .. "{"
+    for i, k in ipairs(keys) do
+      emit(v[k], indent + 1, vim.json.encode(tostring(k)) .. ": ", i < #keys and "," or "")
+    end
+    out[#out + 1] = pad .. "}" .. suffix
+  end
+  emit(value, 0, "", "")
+  return out
+end
+
 --- An empty table that encodes as a JSON object.
 ---@return table
 function M.object()

@@ -23,12 +23,23 @@ M.rpc = nil ---@type agentcode.Rpc|nil
 M.queue = {} ---@type {method: string, params: table|nil, cb: function, opts: table|nil}[]
 M.dropped = false
 M.started_before = false
+-- Counts connections: each bridge start and each reconnect of the bridge.
+M.conn_id = 0
 
 -- Subscribed sessions by id; each has :on_event(ev) and :resubscribe().
 M.sessions = {} ---@type table<string, table>
 
--- Listeners: "event" (server-scope events), "status" (connection changes).
-M.listeners = { event = {}, status = {} }
+-- Listeners: "event" (server-scope events), "status" (connection changes),
+-- "ready" (the handshake finished, or the bridge reconnected: anything
+-- subscribed on the server side must subscribe again).
+M.listeners = { event = {}, status = {}, ready = {} }
+
+-- The error the bridge answers with for a request it could not deliver
+-- (sent while disconnected, or in flight when the connection dropped).
+M.NOT_CONNECTED = -32000
+
+-- Callbacks waiting for the connection to be usable again, for a retry.
+M.waiters = {} ---@type fun(ok: boolean)[]
 
 local function emit(name, ...)
   for _, fn in ipairs(M.listeners[name]) do
@@ -40,7 +51,7 @@ local function emit(name, ...)
 end
 
 --- Adds a listener for "event" (server-scope events) or "status".
----@param name "event"|"status"
+---@param name "event"|"status"|"ready"
 ---@param fn function
 function M.on(name, fn)
   table.insert(M.listeners[name], fn)
@@ -74,13 +85,29 @@ local function resubscribe_all()
   end
 end
 
+--- Runs the callbacks waiting for the connection.
+---@param ok boolean
+local function wake(ok)
+  local waiters = M.waiters
+  M.waiters = {}
+  for _, fn in ipairs(waiters) do
+    local okc, err = pcall(fn, ok)
+    if not okc then
+      vim.notify("agentcode: " .. tostring(err), vim.log.levels.ERROR)
+    end
+  end
+end
+
 local function on_bridge_status(params)
   local state = params and params.state
   M.bridge_state = state
   if state == "connected" then
     if M.dropped and M.state == "ready" then
       M.dropped = false
+      M.conn_id = M.conn_id + 1
       resubscribe_all()
+      emit("ready")
+      wake(true)
     end
   elseif state ~= nil and M.state == "ready" then
     -- disconnected, connecting, or a state this version does not know.
@@ -120,6 +147,8 @@ local function on_exit(code, signal, stderr)
   msg = msg .. "\nIt starts again on the next command."
   notify(msg, vim.log.levels.WARN)
   fail_queue({ code = rpc.ERR_CLOSED, message = "the bridge stopped" })
+  -- A retry restarts the bridge; it waits for nothing.
+  wake(true)
   if was ~= "stopped" then
     emit("status")
   end
@@ -175,6 +204,7 @@ function M.ensure()
     return e
   end
   M.rpc = client
+  M.conn_id = M.conn_id + 1
   M.state = "starting"
   M.bridge_state = nil
   M.dropped = false
@@ -199,10 +229,64 @@ function M.ensure()
       resubscribe_all()
     end
     flush_queue()
+    emit("ready")
+    wake(true)
   end)
 end
 
+--- Calls `fn(ok)` once the connection can take a call again: at once when
+--- it can (or when the bridge is stopped: the next call starts it), else
+--- when the handshake finishes or the bridge reconnects. `ok` is false when
+--- that takes longer than the request timeout.
+---@param fn fun(ok: boolean)
+function M.when_connected(fn)
+  if M.state == "stopped" or (M.state == "ready" and not M.dropped) then
+    vim.schedule(function()
+      fn(true)
+    end)
+    return
+  end
+  local done = false
+  local function once(ok)
+    if not done then
+      done = true
+      fn(ok)
+    end
+  end
+  table.insert(M.waiters, once)
+  vim.defer_fn(function()
+    for i, w in ipairs(M.waiters) do
+      if w == once then
+        table.remove(M.waiters, i)
+        break
+      end
+    end
+    once(false)
+  end, config.get().request_timeout_ms or 30000)
+end
+
+--- True for an error that means the call never reached the server or its
+--- answer was lost with the connection; not for a stop asked for here.
+---@param err agentcode.RpcError|nil
+---@return boolean
+function M.is_connection_error(err)
+  if not err then
+    return false
+  end
+  if err.code == M.NOT_CONNECTED then
+    return true
+  end
+  return err.code == rpc.ERR_CLOSED and not (type(err.data) == "table" and err.data.stopped)
+end
+
+local raw_call
+
 --- Calls a method on the server. `cb(err, result)` runs on the main loop.
+---
+--- A mutating call (one whose params carry an `idempotency_key`) that a
+--- reconnect interrupted is sent once more with the same key when the
+--- connection is back; the server returns the first result if the first
+--- attempt did reach it.
 ---@param method string
 ---@param params table|nil
 ---@param cb fun(err: agentcode.RpcError|nil, result: any)|nil
@@ -214,6 +298,28 @@ function M.call(method, params, cb, opts)
         notify(method .. ": " .. tostring(err.message), vim.log.levels.ERROR)
       end
     end
+  if type(params) == "table" and params.idempotency_key ~= nil then
+    local inner = cb
+    cb = function(err, result)
+      -- Only the bridge's own "not connected": when the bridge process
+      -- itself dies, it is reported and starts again on the next command.
+      if err and err.code == M.NOT_CONNECTED then
+        M.when_connected(function(ok)
+          if ok then
+            raw_call(method, params, inner, opts)
+          else
+            inner(err, nil)
+          end
+        end)
+        return
+      end
+      inner(err, result)
+    end
+  end
+  raw_call(method, params, cb, opts)
+end
+
+raw_call = function(method, params, cb, opts)
   local spawn_err = M.ensure()
   if M.state == "ready" and M.rpc then
     M.rpc:request(method, params, cb, opts)
@@ -237,7 +343,12 @@ function M.stop()
   if client then
     client:stop()
   end
-  fail_queue({ code = rpc.ERR_CLOSED, message = "the bridge was stopped" })
+  fail_queue({
+    code = rpc.ERR_CLOSED,
+    message = "the bridge was stopped",
+    data = { stopped = true },
+  })
+  wake(false)
   emit("status")
 end
 
@@ -268,6 +379,7 @@ function M._reset()
   M.dropped = false
   M.started_before = false
   M.sessions = {}
+  M.waiters = {}
 end
 
 return M

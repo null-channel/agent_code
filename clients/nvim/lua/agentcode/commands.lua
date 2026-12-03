@@ -1,6 +1,5 @@
--- `:AgentCode [subcommand] [args]`. Subcommands live in a table so the next
--- package adds its own (`diff`, `revert`, `usage`, `model`, `mode`, ...) with
--- `register` instead of editing a dispatcher.
+-- `:AgentCode [subcommand] [args]`. Subcommands live in a table; add your own
+-- with `require("agentcode.commands").register(name, spec)`.
 
 local M = {}
 
@@ -76,14 +75,44 @@ M.register("new", {
   end,
 })
 
+--- Candidates starting with `arglead`.
+---@param list string[]
+---@param arglead string
+---@return string[]
+local function filter(list, arglead)
+  local out = {}
+  for _, v in ipairs(list) do
+    if v:sub(1, #arglead) == arglead then
+      out[#out + 1] = v
+    end
+  end
+  return out
+end
+M.filter = filter
+
+local function current()
+  return require("agentcode.sessions").current()
+end
+
+local function turns(arglead)
+  return filter(require("agentcode.ui.review").turn_numbers(current()), arglead)
+end
+
 M.register("ask", {
-  desc = "Send a prompt; with a range, include the selection: ask [text]",
+  desc = "Send a prompt; with a range, include the selection: ask [--diagnostics] [--quickfix] [text]",
   run = function(args, opts)
     local range
     if opts.range and opts.range > 0 then
       range = { opts.line1, opts.line2 }
     end
-    ac().ask(table.concat(args, " "), range)
+    local flags = {}
+    while args[1] == "--diagnostics" or args[1] == "--quickfix" do
+      flags[table.remove(args, 1):sub(3)] = true
+    end
+    ac().ask(table.concat(args, " "), range, flags)
+  end,
+  complete = function(arglead)
+    return filter({ "--diagnostics", "--quickfix" }, arglead)
   end,
 })
 
@@ -102,9 +131,143 @@ M.register("respond", {
 })
 
 M.register("sessions", {
-  desc = "Pick a session",
+  desc = "Pick a session: sessions [all|manage]",
+  run = function(args)
+    if args[1] == "manage" then
+      ac().manage_sessions()
+    else
+      ac().pick_session({ archived = args[1] == "all" })
+    end
+  end,
+  complete = function(arglead)
+    return filter({ "all", "manage" }, arglead)
+  end,
+})
+
+M.register("rename", {
+  desc = "Rename the current session: rename [title]",
+  run = function(args)
+    local title = table.concat(args, " ")
+    ac().rename(title ~= "" and title or nil)
+  end,
+})
+
+M.register("archive", {
+  desc = "Archive the current session",
   run = function()
-    ac().pick_session()
+    local s = current()
+    if not s then
+      return notify("no session")
+    end
+    require("agentcode.manage").archive(s.id, true)
+  end,
+})
+
+M.register("delete", {
+  desc = "Delete the current session (asks first)",
+  run = function()
+    local s = current()
+    if not s then
+      return notify("no session")
+    end
+    local title = s.state.session and s.state.session.title
+    require("agentcode.manage").delete(s.id, { title = title })
+  end,
+})
+
+M.register("fork", {
+  desc = "Fork the current session after a turn: fork [turn]",
+  run = function(args)
+    ac().fork(args[1])
+  end,
+  complete = turns,
+})
+
+for name, key in pairs({ model = "model", effort = "effort", mode = "permission_mode" }) do
+  M.register(name, {
+    desc = "Set the session's "
+      .. (key == "permission_mode" and "permission mode" or key)
+      .. ": "
+      .. name
+      .. " [value]",
+    run = function(args)
+      ac().set_config(key, args[1])
+    end,
+    complete = function(arglead)
+      return filter(require("agentcode.switch").complete(key), arglead)
+    end,
+  })
+end
+
+M.register("config", {
+  desc = "Set any option the session offers: config <key> [value]",
+  run = function(args)
+    if not args[1] then
+      return notify("config: which key?", vim.log.levels.WARN)
+    end
+    ac().set_config(args[1], args[2])
+  end,
+  complete = function(arglead)
+    local s = current()
+    local keys = { "permission_mode" }
+    for _, o in ipairs(s and s:capabilities().config or {}) do
+      keys[#keys + 1] = o.key
+    end
+    return filter(keys, arglead)
+  end,
+})
+
+M.register("diff", {
+  desc = "Compare the file with a checkpoint: diff [turn|--session|--disk]",
+  run = function(args)
+    local a = args[1]
+    if a == "--session" then
+      ac().diff({ since_start = true })
+    elseif a == "--disk" then
+      ac().diff({ disk = true })
+    else
+      ac().diff({ turn = a })
+    end
+  end,
+  complete = function(arglead)
+    local out = filter({ "--session", "--disk" }, arglead)
+    vim.list_extend(out, turns(arglead))
+    return out
+  end,
+})
+
+M.register("revert", {
+  desc = "Restore files to before a turn (shows what changes, then asks): revert [turn]",
+  run = function(args)
+    ac().revert(args[1])
+  end,
+  complete = turns,
+})
+
+M.register("usage", {
+  desc = "Usage: this session and totals by day, agent, model, project: usage [7d|30d|all]",
+  run = function(args)
+    ac().usage(args[1])
+  end,
+  complete = function(arglead)
+    return filter({ "7d", "30d", "90d", "all" }, arglead)
+  end,
+})
+
+M.register("telemetry", {
+  desc = "Telemetry: status, what the next report holds, the log; on/off asks first",
+  run = function(args)
+    require("agentcode.telemetry").command(args[1])
+  end,
+  complete = function(arglead)
+    return filter({ "status", "preview", "log", "on", "off" }, arglead)
+  end,
+})
+
+M.register("attachments", {
+  desc = "Remove what is attached to the next prompt",
+  run = function()
+    require("agentcode.ui.prompt").manage_attachments()
   end,
 })
 

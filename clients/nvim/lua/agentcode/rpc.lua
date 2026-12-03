@@ -290,7 +290,11 @@ function Rpc:stop()
   local proc = self.proc
   self.proc = nil
   self.generation = self.generation + 1
-  self:fail_pending({ code = M.ERR_CLOSED, message = "the bridge was stopped" })
+  self:fail_pending({
+    code = M.ERR_CLOSED,
+    message = "the bridge was stopped",
+    data = { stopped = true },
+  })
   if not proc then
     return
   end

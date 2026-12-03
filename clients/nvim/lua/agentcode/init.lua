@@ -1,17 +1,14 @@
 -- agentcode.nvim: the Neovim client for the agentcode server.
--- Governed by docs/clients.md section 2. Public API:
+-- Governed by docs/clients.md section 2; the full interface is in
+-- doc/agentcode.txt (:h agentcode-lua). In short:
 --
---   require("agentcode").setup({ bridge = { cmd = {...} }, server = nil,
---     default_agent = nil, panel = { position = "right", width = 0.4 } })
---   require("agentcode").statusline()      -- "agent · working · 12% · $0.31"
---   require("agentcode").toggle() / open() / close()
---   require("agentcode").new(agent?) / ask(text?, {line1, line2}?) / stop()
---   require("agentcode").respond() / pick_session() / pick_agent() / connect(server?)
---   require("agentcode").sessions.create({ agent = "..." }, function(err, s)
---     s:send("review the staged diff")
---     s:on("turn.completed", function(turn) ... end)
---   end)
---   require("agentcode").current()        -- the current session object
+--   local ac = require("agentcode")
+--   ac.setup({ default_agent = "codex", panel = { position = "right", width = 0.4 } })
+--   ac.statusline()                 -- "codex · working · 12％ · $0.31"
+--   local s = ac.sessions.create({ agent = "reviewer" })
+--   s:send("review the staged diff")
+--   s:on("turn.completed", function(turn) ... end)
+--   ac.current()                    -- the current session object
 
 local client = require("agentcode.client")
 local config = require("agentcode.config")
@@ -65,9 +62,12 @@ local function wire()
     end, "load older items")
   end
   -- Every open session gets its view (and so its request notifications and
-  -- keys), also one opened from a script through `sessions.create`.
+  -- keys), its User autocommands and review after turns, also one opened
+  -- from a script through `sessions.create`.
   table.insert(require("agentcode.sessions").listeners, function(s)
     u.session.get(s)
+    require("agentcode.events").attach(s)
+    require("agentcode.ui.review").attach(s)
   end)
   client.on("status", function()
     for _, view in pairs(u.session.views) do
@@ -90,26 +90,48 @@ function M.setup(opts)
   config.set(opts)
   M.config = config.values
   wire()
+  require("agentcode.startup").schedule()
 end
 
 --- The statusline component: agent, state, context share and session cost.
+--- Safe to embed in any statusline (see :h agentcode-statusline).
+---@param opts {format: "safe"|"escaped"|"plain"|nil}|nil
 ---@return string
-function M.statusline()
-  return require("agentcode.statusline").statusline()
+function M.statusline(opts)
+  return require("agentcode.statusline").statusline(opts)
 end
 
 M.sessions = {
-  --- Creates a session for the current project and opens it.
+  --- Creates a session for the current project and opens it (without
+  --- showing it). Returns a handle at once; calls on it wait for the
+  --- session. `cb(err, session)` runs when it exists.
   ---@param opts {agent: string|nil, title: string|nil}|nil
   ---@param cb fun(err: table|nil, session: agentcode.Session|nil)|nil
+  ---@return agentcode.Handle
   create = function(opts, cb)
     wire()
-    require("agentcode.sessions").create(opts, cb)
+    local h = require("agentcode.handle").new()
+    require("agentcode.sessions").create(opts, function(err, s)
+      h:resolve(err, s)
+      if cb then
+        cb(err, s)
+      end
+    end)
+    return h
   end,
-  --- Opens a session by id.
+  --- Opens a session by id (subscribes; does not show it).
+  ---@param id string
+  ---@param cb fun(err: table|nil, session: agentcode.Session|nil)|nil
   open = function(id, cb)
     wire()
     require("agentcode.sessions").open(id, cb)
+  end,
+  --- `cb(err, summaries)` with the server's sessions, newest first.
+  ---@param opts {archived: boolean|nil, project_id: string|nil}|nil
+  ---@param cb fun(err: table|nil, sessions: table[]|nil)
+  list = function(opts, cb)
+    wire()
+    require("agentcode.sessions").list(opts, cb)
   end,
 }
 
@@ -131,6 +153,21 @@ end
 
 function M.close()
   ui().panel.close()
+end
+
+--- Opens a session by id and shows it in the panel.
+---@param id string
+---@param cb fun(err: table|nil, session: agentcode.Session|nil)|nil
+function M.open_session(id, cb)
+  wire()
+  require("agentcode.sessions").open(id, function(err, s)
+    if not err and s then
+      ui().panel.open(s)
+    end
+    if cb then
+      cb(err, s)
+    end
+  end)
 end
 
 --- Starts a session in the current project and shows it.
@@ -163,11 +200,22 @@ local function with_session(fn)
   end)
 end
 
---- The root a selection's path is made relative to: the session's workspace
---- when the file is in it, else the session's project root when the file is
---- there (a worktree session asked about the main checkout: a path relative
---- to the project names the same file in the worktree). Nil when the file is
---- in neither (the path stays absolute).
+--- Runs `fn(session)` with the current session, or says there is none.
+local function need_session(fn)
+  wire()
+  local s = M.current()
+  if not s then
+    notify("no session; start one with :AgentCode new or pick one with :AgentCode sessions")
+    return
+  end
+  fn(s)
+end
+
+--- The root a path in the editor is made relative to: the session's
+--- workspace when the file is in it, else the session's project root when
+--- the file is there (a worktree session asked about the main checkout: a
+--- path relative to the project names the same file in the worktree). Nil
+--- when the file is in neither (the path stays absolute).
 local function selection_root(session, buf)
   local info = session and session.state.session or {}
   local roots = {}
@@ -188,26 +236,45 @@ local function selection_root(session, buf)
   end
   return nil
 end
+M._selection_root = selection_root
 
 --- Sends a prompt. With `range` ({line1, line2} of the current buffer) the
---- lines go along as a selection block. Without text the prompt window
---- opens (with the selection attached) for the rest of the prompt.
+--- lines go along as a selection block; `opts.diagnostics` attaches the
+--- buffer's diagnostics and `opts.quickfix` the quickfix list. Without text
+--- the prompt window opens with the attachments shown, for the rest of the
+--- prompt.
 ---@param text string|nil
 ---@param range integer[]|nil
-function M.ask(text, range)
+---@param opts {diagnostics: boolean|nil, quickfix: boolean|nil}|nil
+function M.ask(text, range, opts)
   wire()
+  opts = opts or {}
   local buf = vim.api.nvim_get_current_buf()
   with_session(function(session)
     local u = ui()
-    if range and buf ~= u.prompt.buf then
-      u.prompt.attach(
-        require("agentcode.context").selection(
-          buf,
-          range[1],
-          range[2],
-          selection_root(session, buf)
-        )
-      )
+    local context = require("agentcode.context")
+    if buf ~= u.prompt.buf then
+      local root = selection_root(session, buf)
+      if range then
+        u.prompt.attach(context.selection(buf, range[1], range[2], root))
+      end
+      if opts.diagnostics then
+        local block = context.diagnostics(buf, root)
+        if block then
+          u.prompt.attach(block)
+        else
+          notify("the buffer has no diagnostics")
+        end
+      end
+    end
+    if opts.quickfix then
+      local blocks = context.quickfix(selection_root(session, buf))
+      if #blocks == 0 then
+        notify("the quickfix list is empty")
+      end
+      for _, b in ipairs(blocks) do
+        u.prompt.attach(b)
+      end
     end
     if text and vim.trim(text) ~= "" then
       u.prompt.send(text)
@@ -254,11 +321,19 @@ function M.respond()
 end
 
 --- Picks a session and shows it.
-function M.pick_session()
+---@param opts {archived: boolean|nil}|nil
+function M.pick_session(opts)
   wire()
   require("agentcode.sessions").pick(function(s)
     ui().panel.open(s)
-  end)
+  end, opts)
+end
+
+--- Picks a session, then what to do with it (open, rename, archive,
+--- delete, fork).
+function M.manage_sessions()
+  wire()
+  require("agentcode.manage").manage()
 end
 
 --- Picks the agent for new sessions.
@@ -267,6 +342,82 @@ function M.pick_agent()
   require("agentcode.sessions").pick_agent(function(id)
     config.values.default_agent = id
     notify("new sessions use " .. id)
+  end)
+end
+
+--- Sets the current session's model, effort, permission mode or a
+--- driver-defined option; asks among the offered values when `value` is nil.
+---@param key "model"|"effort"|"permission_mode"|string
+---@param value any
+---@param cb fun(err: table|nil, result: table|nil)|nil
+function M.set_config(key, value, cb)
+  wire()
+  require("agentcode.switch").switch(M.current(), key, value, cb)
+end
+
+--- Opens the diff view (see :h :AgentCode-diff).
+---@param opts {turn: string|table|nil, since_start: boolean|nil, disk: boolean|nil, path: string|nil}|nil
+---@param cb fun(err: table|nil, view: table|nil)|nil
+function M.diff(opts, cb)
+  wire()
+  opts = vim.deepcopy(opts or {})
+  local s = M.current()
+  if type(opts.turn) == "string" or type(opts.turn) == "number" then
+    local turn = s and require("agentcode.ui.review").resolve_turn(s, tostring(opts.turn))
+    if not turn then
+      notify("no turn " .. tostring(opts.turn), vim.log.levels.WARN)
+      return
+    end
+    opts.turn = turn
+  end
+  require("agentcode.ui.diff").open(s, opts, cb)
+end
+
+--- Reverts files to before a turn (a number, an id, or nil to pick one),
+--- after showing what will change and asking.
+---@param turn string|table|nil
+---@param cb fun(err: table|nil, result: table|nil)|nil
+function M.revert(turn, cb)
+  need_session(function(s)
+    local review = require("agentcode.ui.review")
+    if type(turn) == "string" or type(turn) == "number" then
+      local t = review.resolve_turn(s, tostring(turn))
+      if not t then
+        notify("no turn " .. tostring(turn), vim.log.levels.WARN)
+        return
+      end
+      turn = t
+    end
+    review.revert(s, turn, cb)
+  end)
+end
+
+--- Opens the usage window. `since` is "7d", "30d" or "all".
+---@param since string|nil
+function M.usage(since)
+  wire()
+  require("agentcode.ui.usage").open(since)
+end
+
+--- Renames the current session (asks for the title when nil).
+---@param title string|nil
+function M.rename(title)
+  need_session(function(s)
+    require("agentcode.manage").rename(s.id, title)
+  end)
+end
+
+--- Forks the current session after a turn (a number or id; asks when nil).
+---@param turn string|nil
+---@param cb fun(err: table|nil, forked: agentcode.Session|nil)|nil
+function M.fork(turn, cb)
+  need_session(function(s)
+    local t = turn and require("agentcode.ui.review").resolve_turn(s, tostring(turn))
+    if turn and not t then
+      notify("no turn " .. tostring(turn), vim.log.levels.WARN)
+      return
+    end
+    require("agentcode.manage").fork(s, t, cb)
   end)
 end
 
@@ -294,6 +445,7 @@ function M._reset()
   u.session.views = {}
   u.session.by_buf = {}
   u.prompt._reset()
+  require("agentcode.ui.review").last = {}
   require("agentcode.sessions")._reset()
   client._reset()
 end

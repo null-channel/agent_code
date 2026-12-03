@@ -155,10 +155,14 @@ end
 -- Turns
 
 ---@param turn table
+---@param ctx {waiting: boolean|nil}|nil waiting: a request of the turn is open
 ---@return table block
-function M.turn(turn)
+function M.turn(turn, ctx)
+  ctx = ctx or {}
   local parts = { "## Turn " .. tostring((turn.index or 0) + 1) }
-  if turn.status == "running" then
+  if turn.status == "running" and ctx.waiting then
+    parts[#parts + 1] = "waiting for you"
+  elseif turn.status == "running" then
     parts[#parts + 1] = "working"
   elseif turn.status and turn.status ~= "completed" then
     parts[#parts + 1] = turn.status

@@ -63,21 +63,26 @@ local function slice(list, from)
   return out
 end
 
+-- The options a window showing a session buffer gets, local to the buffer
+-- in that window (agentcode.ui.window).
+M.window_options = {
+  foldmethod = "expr",
+  foldexpr = "v:lua.require'agentcode.ui.session'.foldexpr(v:lnum)",
+  foldlevel = 0,
+  foldenable = true,
+  wrap = true,
+  linebreak = true,
+  number = false,
+  relativenumber = false,
+  signcolumn = "no",
+  spell = false,
+  list = false,
+}
+
 --- The window options for a window showing a session buffer.
 ---@param win integer
 function M.setup_window(win)
-  local wo = vim.wo[win]
-  wo.foldmethod = "expr"
-  wo.foldexpr = "v:lua.require'agentcode.ui.session'.foldexpr(v:lnum)"
-  wo.foldlevel = 0
-  wo.foldenable = true
-  wo.wrap = true
-  wo.linebreak = true
-  wo.number = false
-  wo.relativenumber = false
-  wo.signcolumn = "no"
-  wo.spell = false
-  wo.list = false
+  require("agentcode.ui.window").set_local(win, M.window_options)
 end
 
 --- The view of a session, created on first use.
@@ -368,9 +373,15 @@ function View:desired()
       add_request(r)
     end
   end
+  local waiting = {}
+  for _, r in ipairs(st:open_requests()) do
+    if r.turn_id then
+      waiting[r.turn_id] = true
+    end
+  end
   for _, turn in ipairs(st.turns) do
     add("turn:" .. turn.id, function()
-      return render.turn(turn)
+      return render.turn(turn, { waiting = waiting[turn.id] })
     end)
     -- A request not about an item goes where it happened among the items.
     local loose, next_loose = by_turn[turn.id] or {}, 1
@@ -425,6 +436,11 @@ function View:flush()
   end
   for id in pairs(changes.requests) do
     dirty["req:" .. id] = true
+    -- The turn's heading says whether it waits for an answer.
+    local r = st:request(id)
+    if r and r.turn_id then
+      dirty["turn:" .. r.turn_id] = true
+    end
   end
   for _, r in ipairs(st:open_requests()) do
     dirty["req:" .. r.id] = true
