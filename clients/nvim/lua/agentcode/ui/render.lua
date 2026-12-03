@@ -67,8 +67,9 @@ end
 --- "agent · state · context · cost", as in the statusline.
 ---@param st agentcode.State
 ---@param conn string|nil a connection state to show instead of the status
+---@param opts {model: boolean|nil}|nil model: show the model after the agent
 ---@return string
-function M.summary(st, conn)
+function M.summary(st, conn, opts)
   local s = st.session or {}
   local usage = s.usage or {}
   local running = st:running_turn()
@@ -83,8 +84,12 @@ function M.summary(st, conn)
     -- An open request means waiting, whichever event said so first.
     state_text = "waiting (" .. open .. (open == 1 and " request)" or " requests)")
   end
+  local parts = { s.agent_id or "?" }
+  if opts and opts.model and s.config and s.config.model then
+    parts[#parts + 1] = tostring(s.config.model)
+  end
   return table.concat({
-    s.agent_id or "?",
+    table.concat(parts, " · "),
     state_text,
     ctx_text,
     format.cost(usage.cost, usage.billing).amount,

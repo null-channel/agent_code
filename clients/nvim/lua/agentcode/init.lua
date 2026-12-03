@@ -4,7 +4,7 @@
 --
 --   local ac = require("agentcode")
 --   ac.setup({ default_agent = "codex", panel = { position = "right", width = 0.4 } })
---   ac.statusline()                 -- "codex · working · 12％ · $0.31"
+--   ac.statusline()                 -- "codex · gpt-5.5 · working · 12％ · $0.31"
 --   local s = ac.sessions.create({ agent = "reviewer" })
 --   s:send("review the staged diff")
 --   s:on("turn.completed", function(turn) ... end)

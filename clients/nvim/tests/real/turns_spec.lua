@@ -37,7 +37,7 @@ h.test("a plain turn streams into the session buffer", function(env)
     { name = "AgentCodeTurnStarted", session_id = s.id },
     { name = "AgentCodeTurnCompleted", session_id = s.id },
   })
-  t.contains(ac.statusline({ format = "plain" }), "mock · idle")
+  t.contains(ac.statusline({ format = "plain" }), "mock · mock-small · idle")
   api.nvim_del_augroup_by_id(group)
 end)
 

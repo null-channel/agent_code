@@ -154,11 +154,11 @@ local function scratch(name, lines, filetype)
 end
 
 --- Opens the two sides in a new tab page and turns diff mode on.
----@param left {name: string, lines: string[]}
+---@param right {path: string|nil, buf: integer|nil, name: string|nil, lines: string[]|nil, like: string|nil} `like`: a path for the filetype of a scratch side
 ---@param right {path: string|nil, buf: integer|nil, name: string|nil, lines: string[]|nil}
 ---@return {tab: integer, left: integer, right: integer}
 function M.show(left, right)
-  local ft = vim.filetype.match({ filename = right.path or right.name or "" })
+  local ft = vim.filetype.match({ filename = right.path or right.like or right.name or "" })
   vim.cmd("tabnew")
   local tab = api.nvim_get_current_tabpage()
   local placeholder = api.nvim_get_current_buf()
@@ -288,7 +288,7 @@ function M.open(session, opts, cb)
         end
         local view = M.show(
           { name = "agentcode://" .. label .. "-before/" .. rel, lines = before },
-          { name = "agentcode://" .. label .. "-after/" .. rel, lines = after, path = rel }
+          { name = "agentcode://" .. label .. "-after/" .. rel, lines = after, like = rel }
         )
         cb(nil, view)
       end)

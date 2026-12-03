@@ -129,9 +129,9 @@ t.test("e2e: new session, prompt, stream, approve with a key", function()
   api.nvim_set_current_win(panel.session_win)
   t.eq(vim.fn.maparg("a", "n"), "", "unbound once answered")
   t.ok(view.flushes > 0)
-  t.eq(ac.statusline({ format = "plain" }), "mock · idle · <1% · $0.0012")
-  t.eq(ac.statusline(), "mock · idle · <1％ · $0.0012")
-  t.eq(ac.statusline({ format = "escaped" }), "mock · idle · <1%% · $0.0012")
+  t.eq(ac.statusline({ format = "plain" }), "mock · mock-small · idle · <1% · $0.0012")
+  t.eq(ac.statusline(), "mock · mock-small · idle · <1％ · $0.0012")
+  t.eq(ac.statusline({ format = "escaped" }), "mock · mock-small · idle · <1%% · $0.0012")
   t.eq(#t.notified("bridge stopped"), 0)
 end)
 
@@ -291,6 +291,39 @@ t.test("e2e: a range sent with ask becomes a selection block", function()
     },
     { type = "text", text = "script: plain" },
   })
+end)
+
+t.test("e2e: ask --diagnostics --quickfix attaches both", function()
+  local dir = start("plain_reply")
+  local file = dir .. "/bad.lua"
+  vim.fn.writefile({ "local x =", "return y" }, file)
+  vim.cmd.edit(file)
+  local buf = api.nvim_get_current_buf()
+  local ns = api.nvim_create_namespace("agentcode.test.ask")
+  vim.diagnostic.set(ns, buf, {
+    { lnum = 1, col = 0, severity = vim.diagnostic.severity.ERROR, message = "undefined y" },
+  })
+  vim.fn.setqflist(
+    {},
+    " ",
+    { title = "lint", items = { { filename = file, lnum = 1, text = "syntax" } } }
+  )
+  local s = new_session()
+  api.nvim_set_current_win(vim.fn.bufwinid(buf))
+  vim.cmd("AgentCode ask --diagnostics --quickfix script: plain")
+  wait_idle(s)
+  t.eq(calls_to("turn/start")[1].params.input, {
+    {
+      type = "diagnostics",
+      path = "bad.lua",
+      entries = { { line = 2, severity = "error", message = "undefined y" } },
+    },
+    { type = "file", path = "bad.lua", range = { start_line = 1, end_line = 1 } },
+    { type = "text", text = "Quickfix list (lint):\nbad.lua:1: syntax" },
+    { type = "text", text = "script: plain" },
+  })
+  vim.diagnostic.reset(ns, buf)
+  vim.fn.setqflist({}, "f")
 end)
 
 t.test("e2e: a range without text is attached to the prompt", function()

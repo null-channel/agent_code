@@ -361,8 +361,9 @@ lists the turns behind it; `-` goes back.
 
                                                      *agentcode.statusline()*
 statusline([{opts}])
-    "agent · state · context · cost" for the current session, for example
-    `codex · working · 12％ · $0.31`, or "" without a session. The state is
+    "agent · model · state · context · cost" for the current session, for
+    example `codex · gpt-5.5 · working · 12％ · $0.31`, or "" without a session
+    (the model only when the session names one). The state is
     "waiting (1 request)" while a request is open, "reconnecting" while the
     bridge reconnects.
 >vim

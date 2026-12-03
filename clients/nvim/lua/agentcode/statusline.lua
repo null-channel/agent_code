@@ -1,5 +1,5 @@
--- The statusline component: "agent · state · context · cost" for the current
--- session, numbers in the shared formatting (agentcode.format).
+-- The statusline component: "agent · model · state · context · cost" for
+-- the current session, numbers in the shared formatting (agentcode.format).
 --
 -- The text is safe however it is embedded. In `%{...}` a statusline shows
 -- the result as it is; in `%{%...%}`, `%!...` and in most statusline plugins
@@ -51,7 +51,7 @@ function M.text()
   elseif client.state == "stopped" and client.started_before then
     conn = "offline"
   end
-  return require("agentcode.ui.render").summary(session.state, conn)
+  return require("agentcode.ui.render").summary(session.state, conn, { model = true })
 end
 
 return M

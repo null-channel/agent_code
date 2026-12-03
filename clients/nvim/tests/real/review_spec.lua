@@ -130,7 +130,9 @@ h.test("review: quickfix, reload, diff and revert on a git repository", function
   vim.cmd("silent! undo")
   vim.cmd("tabclose")
 
-  -- With a turn: that turn's change, both sides read-only.
+  -- With a turn: that turn's change, both sides read-only, whatever the
+  -- working file holds now.
+  vim.fn.writefile(vim.list_extend(vim.deepcopy(new_calc), { "-- later" }), calc)
   vim.cmd("AgentCode diff 1")
   h.wait(function()
     return #diff_windows() == 2
@@ -138,7 +140,10 @@ h.test("review: quickfix, reload, diff and revert on a git repository", function
   wins = diff_windows()
   t.eq(lines_of(wins[1]), original_calc)
   t.eq(lines_of(wins[2]), new_calc)
+  t.eq(vim.bo[api.nvim_win_get_buf(wins[2])].buftype, "nofile", "the after side is a scratch")
   vim.cmd("tabclose")
+  vim.fn.writefile(new_calc, calc)
+  require("agentcode.reload").reload_buffer(calc_buf)
 
   -- --session: since the session began.
   vim.cmd("AgentCode diff --session")

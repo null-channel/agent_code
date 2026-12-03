@@ -117,7 +117,7 @@ lua/agentcode/
   health.lua        :checkhealth agentcode
   format.lua        usage numbers (crates/ac-usage/format-vectors.json)
   context.lua       content blocks: text, selection, file, diagnostics, quickfix
-  statusline.lua    "agent · state · context · cost", safe in any statusline
+  statusline.lua    "agent · model · state · context · cost", safe in any statusline
   commands.lua      :AgentCode subcommands (register more with commands.register)
   pickers/          vim.ui.select, or Telescope, fzf-lua, snacks.nvim when installed
   ui/render.lua     state to lines (pure)
