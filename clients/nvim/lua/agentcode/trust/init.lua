@@ -9,7 +9,9 @@
 --     its own configuration and is not trusted, and the quiet marker in the
 --     panel header while that is so (it never asks anything by itself);
 --   - a single notice when the current project stops being trusted
---     elsewhere (another client, the command line, the server);
+--     elsewhere (another client, the command line, the server), saying
+--     why from the event's reason: revoked, or withdrawn by the server
+--     after a turn changed the project's configuration or was cut off;
 --   - messages for the errors trust causes, which say what happened and
 --     what to do.
 --
@@ -22,6 +24,7 @@ local M = {}
 
 -- JSON-RPC error codes (crates/ac-protocol/src/error.rs).
 M.FORBIDDEN = -32002
+M.CONFLICT = -32004
 M.INVALID_STATE = -32007
 
 M.by_id = {} ---@type table<string, table> the latest Project by id
@@ -162,6 +165,32 @@ local function current_project(id)
   return false
 end
 
+-- Why trust went, by the `reason` of `project.changed`. Anything else (an
+-- unknown reason, or none from an older server) is an ordinary revocation.
+local WHY = {
+  suspended = "the server withdrew trust because a turn changed the project's own configuration (.agentcode/), so its .agentcode/ files are not loaded. Look at what changed first (:AgentCode project shows the configuration as it is now), then :AgentCode trust trusts it again",
+  suspended_unchecked = "the server withdrew trust because a turn was cut off (the server or its session stopped) before it could check whether the turn changed the project's own configuration (.agentcode/), so its .agentcode/ files are not loaded. Look at the configuration first (:AgentCode project shows it), then :AgentCode trust trusts it again",
+}
+
+--- The message for the current project's trust going, from the event's
+--- `reason`.
+---@param p table the Project
+---@param reason any
+---@return string
+function M.withdrawn_message(p, reason)
+  local why = type(reason) == "string" and WHY[reason]
+  if why then
+    return "project "
+      .. tostring(p.name)
+      .. " is no longer trusted: "
+      .. why
+      .. ". Until then sessions on its own agents cannot start another turn"
+  end
+  return "project "
+    .. tostring(p.name)
+    .. " is no longer trusted: trust was revoked outside this editor, so its .agentcode/ files are not loaded, and sessions on its own agents cannot start another turn. :AgentCode project shows its configuration; :AgentCode trust trusts it again"
+end
+
 --- Applies a `project.changed` event.
 ---@param ev table
 function M.on_event(ev)
@@ -188,12 +217,7 @@ function M.on_event(ev)
     -- This editor's own :AgentCode trust or untrust; it says so itself.
     M.expect[p.id] = nil
   elseif was and not now and current_project(p.id) then
-    notify(
-      "project "
-        .. tostring(p.name)
-        .. " is no longer trusted (changed outside this editor): its .agentcode/ files are not loaded, and sessions on its own agents cannot start another turn. :AgentCode project shows its configuration; :AgentCode trust trusts it again",
-      vim.log.levels.WARN
-    )
+    notify(M.withdrawn_message(p, d.reason), vim.log.levels.WARN)
     -- The panel notice need not repeat it.
     M.noticed[p.id] = true
   end
@@ -224,7 +248,8 @@ function M.trust_error(err, project, trusting)
       tostring(name),
       trusting and "trust" or "untrust",
       -- Quoted as a shell needs it, so a root with spaces stays one path.
-      require("agentcode.trust.preview").arg(project and project.root or ".")
+      -- Raw: the notification makes the whole message visible once.
+      require("agentcode.trust.preview").quote(project and project.root or ".")
     )
   end
   return "could not change the trust of " .. tostring(name) .. ": " .. tostring(err.message)

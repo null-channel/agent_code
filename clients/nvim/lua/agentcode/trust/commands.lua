@@ -2,9 +2,12 @@
 --
 -- trust    shows what trusting the current project would load
 --          (`project/config`) in a scratch window, then asks, with No as
---          the default. After a yes it reads the preview again and refuses
---          when anything differs from what was shown; only then does it
---          call `project/trust`.
+--          the default (naming the allow rules, when there are any). After
+--          a yes it calls `project/trust` with the preview's digest, so
+--          the server trusts exactly what was shown or refuses (conflict)
+--          when the files changed since; then the new preview is shown and
+--          nothing is trusted. From a server that sends no digest it reads
+--          the preview again and refuses here when anything differs.
 -- untrust  asks, then withdraws trust.
 -- project  shows the project's state and the same preview; asks nothing.
 --
@@ -55,9 +58,11 @@ function M.show(shown, footer)
     vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, silent = true })
     M.buf = buf
   end
+  -- The preview's values were made visible as it was rendered; the guard
+  -- only catches a control character that was not.
   local lines = {}
   for i, l in ipairs(shown.lines) do
-    lines[i] = require("agentcode.text").visible(l)
+    lines[i] = require("agentcode.text").guard(l)
   end
   for _, l in ipairs(footer or {}) do
     lines[#lines + 1] = l
@@ -230,7 +235,11 @@ function M.project(cb)
   end)
 end
 
-local function set_trust(project, value, cb)
+--- Calls `project/trust`. With `digest` (of the preview shown), the server
+--- trusts only while the files still match it; a `conflict` then means
+--- they changed since, and is passed to `cb` unannounced for the caller to
+--- say so.
+local function set_trust(project, value, cb, digest)
   -- As read just before asking: when it already has `value`, nothing
   -- changes and no event follows.
   if project.trusted == value then
@@ -241,10 +250,14 @@ local function set_trust(project, value, cb)
   client.call("project/trust", {
     project_id = project.id,
     trusted = value,
+    digest = digest,
     idempotency_key = key(),
   }, function(err, result)
     if err or not (result and result.project) then
       trust.expect[project.id] = nil
+      if digest and err and err.code == trust.CONFLICT then
+        return cb(err)
+      end
       notify(
         trust.trust_error(err or { message = "no answer" }, project, value),
         vim.log.levels.ERROR
@@ -262,8 +275,68 @@ local function set_trust(project, value, cb)
   end)
 end
 
---- `:AgentCode trust`: preview, ask (No by default), read the preview again
---- and trust only when it is unchanged.
+--- The question `:AgentCode trust` asks about `cfg`: one line, naming the
+--- allow rules when there are any. Their count comes before the project's
+--- name: a prompt cut to the screen's width (agentcode.pickers.fit_rows)
+--- cuts the server's text, not the count.
+---@param project table
+---@param cfg table a ProjectConfigResult
+---@return string
+function M.question(project, cfg)
+  local q = "agentcode: "
+  local allow = require("agentcode.trust.rules").allow_count(cfg)
+  if allow > 0 then
+    q = q .. string.format("%d allow rule(s) would let agents act without asking. ", allow)
+  end
+  return q
+    .. "Trust project "
+    .. tostring(project.name)
+    .. "? Its .agentcode/ files would be loaded and can run the commands shown"
+end
+
+--- Says that the configuration changed since it was shown and shows it as
+--- it is now (`again`, or read now); nothing was trusted.
+local function changed(project, cb, again)
+  local function show(cfg)
+    if cfg then
+      M.display(project, cfg, {
+        "",
+        "This is the configuration as it is now. It changed since it was shown, so nothing was trusted.",
+      })
+    end
+    notify(
+      "the project's configuration changed since it was shown, so nothing was trusted; the window shows it as it is now, and :AgentCode trust asks again",
+      vim.log.levels.ERROR
+    )
+    cb({ message = "changed" })
+  end
+  if again then
+    return show(again)
+  end
+  read_config(project, show)
+end
+
+--- After `project/trust`: says it is trusted and shows what was trusted.
+local function trusted(err, p, cfg, cb)
+  if err then
+    return cb(err)
+  end
+  M.display(p, cfg, {
+    "",
+    "Trusted. :AgentCode untrust withdraws trust.",
+  })
+  notify(
+    "project "
+      .. tostring(p.name)
+      .. " is trusted: its .agentcode/ files are loaded, and its agents are offered in this project"
+  )
+  cb(nil)
+end
+
+--- `:AgentCode trust`: preview, ask (No by default), then trust exactly
+--- what was shown: with the preview's digest the server refuses when the
+--- files changed since; from a server without digests the preview is read
+--- again and compared here.
 ---@param cb fun(err: table|nil)|nil
 function M.trust(cb)
   cb = cb or function() end
@@ -302,45 +375,33 @@ function M.trust(cb)
       end
       -- Draw the preview before the question, which may block the screen.
       draw()
-      local prompt = "agentcode: trust project "
-        .. tostring(project.name)
-        .. "? Its .agentcode/ files would be loaded and can run the commands shown"
       require("agentcode.pickers").select({ "No", "Yes, trust it" }, {
-        prompt = prompt,
+        prompt = M.question(project, shown),
       }, function(choice)
         if choice ~= "Yes, trust it" then
           notify("project " .. tostring(project.name) .. " not trusted; nothing changed")
           return cb({ message = "cancelled" })
         end
+        local digest = preview.digest(shown)
+        if digest then
+          -- The server trusts exactly what was shown, or refuses.
+          return set_trust(project, true, function(err, p)
+            if err and err.code == trust.CONFLICT then
+              return changed(project, cb)
+            end
+            trusted(err, p, shown, cb)
+          end, digest)
+        end
+        -- A server without digests: read it again and compare here.
         read_config(project, function(again)
           if not again then
             return cb({ message = "no preview" })
           end
           if not preview.same(shown, again) then
-            M.display(project, again, {
-              "",
-              "This is the configuration as it is now. It changed after it was shown, so nothing was trusted.",
-            })
-            notify(
-              "the project's configuration changed after it was shown, so nothing was trusted; the window shows it as it is now, and :AgentCode trust asks again",
-              vim.log.levels.ERROR
-            )
-            return cb({ message = "changed" })
+            return changed(project, cb, again)
           end
           set_trust(project, true, function(err, p)
-            if err then
-              return cb(err)
-            end
-            M.display(p, again, {
-              "",
-              "Trusted. :AgentCode untrust withdraws trust.",
-            })
-            notify(
-              "project "
-                .. tostring(p.name)
-                .. " is trusted: its .agentcode/ files are loaded, and its agents are offered in this project"
-            )
-            cb(nil)
+            trusted(err, p, again, cb)
           end)
         end)
       end)

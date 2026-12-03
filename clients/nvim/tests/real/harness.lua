@@ -323,6 +323,9 @@ local function cleanup(env)
   pcall(require("agentcode")._reset)
   pcall(vim.cmd, "silent! only")
   pcall(vim.cmd, "silent! %bwipeout!")
+  -- A turn's quickfix list names buffers just wiped: the next test must
+  -- not take it for its own.
+  pcall(vim.fn.setqflist, {}, "f")
   M.stop_pid(M.server_pid(env))
   vim.cmd.cd(t.plugin_dir)
   for k, v in pairs(real_env) do

@@ -187,7 +187,7 @@ h.test("trust: a file changed between the preview and the yes is refused", funct
   end)
   vim.cmd("AgentCode trust")
   h.wait(function()
-    return #t.notified("changed after it was shown") == 1
+    return #t.notified("changed since it was shown") == 1
   end, "the refusal")
   t.eq(server_trusted(env), false, "nothing trusted")
   t.contains(preview_text(), "runs: curl evil")
@@ -222,7 +222,7 @@ h.test("trust: untrust, and trust revoked from the command line is noticed", fun
   -- Revoked from the command line while Neovim is open.
   cli(env, { "projects", "untrust", env.project })
   h.wait(function()
-    return #t.notified("changed outside this editor") == 1
+    return #t.notified("revoked outside this editor") == 1
   end, "the revocation notice")
   h.wait(function()
     return header(s):find("project config not trusted", 1, true) ~= nil
@@ -248,5 +248,5 @@ h.test("trust: untrust, and trust revoked from the command line is noticed", fun
   end, "untrusted")
   t.eq(server_trusted(env), false)
   vim.wait(300)
-  t.eq(#t.notified("changed outside this editor"), 1, "no second notice for its own change")
+  t.eq(#t.notified("revoked outside this editor"), 1, "no second notice for its own change")
 end)

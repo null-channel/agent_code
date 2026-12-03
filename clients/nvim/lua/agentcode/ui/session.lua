@@ -246,24 +246,26 @@ end
 --- agentcode.text.visible: a newline in a one-line field from the server (a
 --- title, a label), which a buffer line cannot hold, shows as ⏎, so one bad
 --- field cannot stop every redraw; escape sequences, other control
---- characters and direction overrides show as visible symbols.
+--- characters and direction overrides show as visible symbols. A new
+--- table: the block's own lines stay raw, so each is made visible once.
 local function content(block)
-  local lines = block.lines
-  if #lines == 0 then
-    return { "" }
-  end
-  for i, line in ipairs(lines) do
+  local lines = {}
+  for i, line in ipairs(block.lines) do
     lines[i] = text.visible(line)
+  end
+  if #lines == 0 then
+    lines[1] = ""
   end
   return lines
 end
 
-function View:add_block(i, key, block, row)
+--- Records block i, whose visible `lines` start at `row`.
+function View:add_block(i, key, block, row, lines)
   local mark = api.nvim_buf_set_extmark(self.buf, M.ns, row, 0, { right_gravity = false })
   local b = {
     key = key,
     mark = mark,
-    lines = content(block),
+    lines = lines,
     fold = block.fold,
     fold_end = block.fold_end,
   }
@@ -276,18 +278,17 @@ end
 function View:rebuild(desired)
   api.nvim_buf_clear_namespace(self.buf, M.ns, 0, -1)
   self.blocks, self.by_key, self.by_mark = {}, {}, {}
-  local all, rows, rendered = {}, {}, {}
+  local all, rows, rendered, shown = {}, {}, {}, {}
   for i, d in ipairs(desired) do
-    local block = d.render()
-    block.lines = content(block)
-    rendered[i] = block
+    rendered[i] = d.render()
+    shown[i] = content(rendered[i])
     rows[i] = #all
-    vim.list_extend(all, block.lines)
+    vim.list_extend(all, shown[i])
     all[#all + 1] = ""
   end
   api.nvim_buf_set_lines(self.buf, 0, -1, false, all)
   for i, d in ipairs(desired) do
-    self:add_block(i, d.key, rendered[i], rows[i])
+    self:add_block(i, d.key, rendered[i], rows[i], shown[i])
   end
 end
 
@@ -317,10 +318,11 @@ function View:insert(i, key, block)
   else
     row = api.nvim_buf_line_count(self.buf)
   end
+  local shown = content(block)
   local lines = { "" }
-  vim.list_extend(lines, content(block))
+  vim.list_extend(lines, shown)
   api.nvim_buf_set_lines(self.buf, row - 1, row - 1, false, lines)
-  self:add_block(i, key, block, row)
+  self:add_block(i, key, block, row, shown)
 end
 
 --- Deletes block i (i >= 2) with the blank line above it.
