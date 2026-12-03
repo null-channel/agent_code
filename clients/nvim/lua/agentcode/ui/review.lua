@@ -216,7 +216,8 @@ function M.qf_items(session, files)
       -- The name stays exact, so the entry opens the right file (as data:
       -- jumping to an entry never reads its name as a command); the text
       -- says what the name holds.
-      text = text .. " (the name holds control characters: " .. safe.one_line(path) .. ")"
+      -- Raw here: the whole text is made visible once, below.
+      text = text .. " (the name holds control characters: " .. path .. ")"
     end
     items[#items + 1] = {
       filename = M.abs(session, path),

@@ -120,7 +120,7 @@ end
 
 local function turn_row(r)
   local f = format.usage(r.usage, nil)
-  local when = tostring(r.started_at or ""):gsub("T", " "):gsub("%.%d+Z$", "Z")
+  local when = text.one_line((tostring(r.started_at or ""):gsub("T", " "):gsub("%.%d+Z$", "Z")))
   return {
     when,
     r.model and text.one_line(r.model) or format.DASH,
@@ -164,11 +164,11 @@ end
 
 local function set_lines(lines, rows)
   local buf = ensure_buf()
-  -- Labels come from the server (session titles, model ids); a newline in
-  -- one cannot go into a buffer line. Rows are by line, so no splitting:
-  -- control characters show as visible symbols instead.
+  -- Labels come from the server (session titles, model ids) and were made
+  -- visible where they were put in (text.one_line); a newline cannot go
+  -- into a buffer line, so the guard catches anything that was not.
   for i, line in ipairs(lines) do
-    lines[i] = text.visible(line)
+    lines[i] = text.guard(line)
   end
   vim.bo[buf].modifiable = true
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -230,13 +230,13 @@ local function render_summary(view)
       local s = require("agentcode.sessions").current()
       if s and s.state.session then
         local info = s.state.session
-        lines[#lines + 1] = "## This session: " .. (info.title or s.id)
+        lines[#lines + 1] = "## This session: " .. text.one_line(info.title or s.id)
         vim.list_extend(lines, M.six(info.usage, #s.state.turns))
         rows[#lines] = nil
         lines[#lines + 1] = ""
       end
       if failed then
-        lines[#lines + 1] = "Totals could not be loaded: " .. tostring(failed.message)
+        lines[#lines + 1] = "Totals could not be loaded: " .. text.one_line(failed.message)
       end
       local period = view.since and view.since ~= "all" and (" (last " .. view.since .. ")")
         or " (all time)"
@@ -296,7 +296,7 @@ local function render_turns(view)
     end
     local lines = { "# Usage: " .. view.by .. " " .. tostring(view.label), hint(), "" }
     if err then
-      lines[#lines + 1] = "Could not load the turns: " .. tostring(err.message)
+      lines[#lines + 1] = "Could not load the turns: " .. text.one_line(err.message)
       return set_lines(lines)
     end
     local rows = {}

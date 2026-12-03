@@ -104,7 +104,8 @@ local function choose_permission(session, request, cb)
     prompt = pv.shortened and string.format("agentcode (all %d lines above): ", #lines)
       or "agentcode (all of it above): "
   end
-  prompt = prompt .. text.one_line(p.title or "Permission", PROMPT_TITLE)
+  -- Raw: pickers.select makes the prompt visible, once.
+  prompt = prompt .. text.shorten(p.title or "Permission", PROMPT_TITLE)
   pickers.select(items, {
     prompt = prompt,
     format_item = function(o)
@@ -133,7 +134,7 @@ local function choose_permission(session, request, cb)
 end
 
 local function ask_text(q, prompt, done)
-  prompt = text.one_line(prompt, PROMPT_TITLE + 40)
+  prompt = text.one_line(text.shorten(prompt, PROMPT_TITLE + 40))
   if q.secret then
     -- vim.ui.input cannot hide what is typed; inputsecret can.
     vim.schedule(function()
@@ -153,7 +154,7 @@ local DECLINE_ITEM = { id = "\0decline", label = DECLINE }
 local function ask_question(q, index, total, done)
   local title = (q.header and (tostring(q.header) .. ": ") or "") .. tostring(q.text or "")
   local prompt =
-    string.format("agentcode (%d/%d): %s ", index, total, text.one_line(title, PROMPT_TITLE))
+    string.format("agentcode (%d/%d): %s ", index, total, text.shorten(title, PROMPT_TITLE))
   if not q.options or #q.options == 0 then
     ask_text(q, prompt, function(text)
       if text == nil then
@@ -382,11 +383,10 @@ function M.on_request_opened(view, request)
   end
   local what
   if request.kind == "permission" then
-    what = "asks permission: "
-      .. text.one_line((request.permission or {}).title or "", PROMPT_TITLE)
+    what = "asks permission: " .. text.shorten((request.permission or {}).title or "", PROMPT_TITLE)
   elseif request.kind == "question" then
     local q = ((request.question or {}).questions or {})[1]
-    what = "has a question" .. (q and (": " .. text.one_line(q.text, PROMPT_TITLE)) or "")
+    what = "has a question" .. (q and (": " .. text.shorten(q.text, PROMPT_TITLE)) or "")
   else
     what = "needs an answer"
   end
