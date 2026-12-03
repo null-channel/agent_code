@@ -1,0 +1,174 @@
+// Opening a session and playing recorded scenarios through the placeholder features: the
+// composer starts the turn, the timeline shows the items, the request card answers. The
+// scenario server checks every call against the recording, params included.
+
+import { formatUsage } from "@agentcode/client";
+import { ERROR_CODES } from "@agentcode/protocol";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { FakeServer, rpcError } from "../../test/fake-server";
+import { loadTranscript, loadViews } from "../../test/fixtures";
+import { renderApp, savedServer } from "../../test/render";
+import { ScenarioServer } from "../../test/scenario-server";
+
+function open(scenario: string) {
+  const server = new ScenarioServer(loadTranscript(scenario));
+  window.location.hash = `#/s/${server.session.id}`;
+  const app = renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
+  return { server, app };
+}
+
+/** The prompt the recording sent with `turn/start`. */
+function recordedPrompt(scenario: string): string {
+  const t = loadTranscript(scenario);
+  const r = t.records.find(
+    (x) => x.type === "message" && x.dir === "to_server" && x.message.method === "turn/start",
+  );
+  if (r?.type !== "message") throw new Error("no turn/start in the recording");
+  const input = (r.message.params as { input: { text: string }[] }).input;
+  return input[0]?.text ?? "";
+}
+
+async function sendPrompt(user: ReturnType<typeof userEvent.setup>, text: string) {
+  const box = await screen.findByLabelText("Prompt");
+  // user.type treats some characters as keys; paste the recorded text as it is.
+  await user.click(box);
+  await user.paste(text);
+  await user.click(screen.getByRole("button", { name: "Send" }));
+}
+
+function finalAgentText(scenario: string): string {
+  const view = loadViews(scenario)[0];
+  const items = view?.final.turns.flatMap((t) => t.items) ?? [];
+  const last = items.filter((i) => i.kind === "agent_message").at(-1);
+  // Rendered as Markdown: inline code marks do not show as text.
+  return (last?.text ?? "").replaceAll("`", "");
+}
+
+describe("a session", () => {
+  it("renders a recorded plain reply through the placeholders, with the six numbers", async () => {
+    const { server } = open("plain_reply");
+    const user = userEvent.setup();
+
+    const header = await screen.findByRole("heading", { level: 1, name: "Fixture" });
+    expect(header).toBeTruthy();
+    expect(screen.getByTestId("session-agent").textContent).toBe("Mock Agent");
+    expect(screen.getByRole("link", { name: /Fixture/ }).getAttribute("aria-current")).toBe("page");
+
+    await sendPrompt(user, recordedPrompt("plain_reply"));
+
+    const timeline = screen.getByTestId("timeline");
+    await waitFor(() => expect(timeline.textContent).toContain(finalAgentText("plain_reply")));
+    expect(timeline.textContent).toContain("Hello there");
+    await waitFor(() => expect(server.done).toBe(true));
+    expect(server.errors).toEqual([]);
+
+    // The header shows the session's usage, formatted as every client formats it.
+    const usage = loadViews("plain_reply")[0]?.final as unknown as { usage: object };
+    const expected = formatUsage(usage.usage, 1);
+    await waitFor(() =>
+      expect(document.querySelector('[data-usage="tokens"]')?.textContent).toBe(expected.tokens),
+    );
+    for (const key of ["cost", "time", "turns", "changes", "context"] as const) {
+      expect(document.querySelector(`[data-usage="${key}"]`)?.textContent).toBe(expected[key]);
+    }
+    expect(screen.getByText("Tokens in / out")).toBeTruthy();
+    // No reply is pending, so the composer is ready again.
+    expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
+  });
+
+  it("answers a permission request through the placeholder card", async () => {
+    const { server } = open("permission_allowed");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { level: 1, name: "Permission" });
+    await sendPrompt(user, recordedPrompt("permission_allowed"));
+
+    const card = await screen.findByRole("region", { name: "Permission request" });
+    expect(within(card).getByText("Run `rm -rf build`")).toBeTruthy();
+    // The sidebar marks the session as waiting while it is open... (from the session feed)
+    expect(within(card).getByRole("button", { name: "Deny" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Interrupt" })).toBeTruthy();
+    await user.click(within(card).getByRole("button", { name: "Allow once" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Permission request" })).toBeNull(),
+    );
+    const timeline = screen.getByTestId("timeline");
+    await waitFor(() =>
+      expect(timeline.textContent).toContain(finalAgentText("permission_allowed")),
+    );
+    // The tool call renders from its kind.
+    expect(timeline.querySelector('[data-tool-kind="execute"]')).not.toBeNull();
+    await waitFor(() => expect(server.done).toBe(true));
+    expect(server.errors).toEqual([]);
+    expect(server.received.find((r) => r.method === "request/respond")?.params).toEqual(
+      expect.objectContaining({ resolution: { type: "option", option_id: "allow" } }),
+    );
+  });
+
+  it("answers a question request with a choice and free text", async () => {
+    const { server } = open("question");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { level: 1, name: "Question" });
+    await sendPrompt(user, recordedPrompt("question"));
+
+    const card = await screen.findByRole("region", { name: "Question" });
+    await user.click(within(card).getByRole("radio", { name: "dev" }));
+    await user.type(
+      within(card).getByRole("textbox", { name: "Anything else?" }),
+      "Run the tests first",
+    );
+    await user.click(within(card).getByRole("button", { name: "Answer" }));
+
+    const timeline = screen.getByTestId("timeline");
+    await waitFor(() => expect(timeline.textContent).toContain(finalAgentText("question")));
+    await waitFor(() => expect(server.done).toBe(true));
+    // The scenario server compared the answers with the recording.
+    expect(server.errors).toEqual([]);
+  });
+
+  it("keeps the session through a dropped connection and shows the status meanwhile", async () => {
+    const { server, app } = open("reconnect_replay");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { level: 1, name: "Reconnect" });
+    const seen: string[] = [];
+    const client = app.services.connection.getSnapshot();
+    client?.status.subscribe(() => seen.push(client.status.getSnapshot().state));
+    await sendPrompt(user, recordedPrompt("reconnect_replay"));
+
+    const timeline = screen.getByTestId("timeline");
+    await waitFor(
+      () => expect(timeline.textContent).toContain(finalAgentText("reconnect_replay")),
+      {
+        timeout: 3000,
+      },
+    );
+    await waitFor(() => expect(server.done).toBe(true));
+    expect(server.errors).toEqual([]);
+    // The client resubscribed with its last seq, as the recording expects.
+    const subscribes = server.received.filter((r) => r.method === "session/subscribe");
+    expect(subscribes.at(-1)?.params).toEqual(expect.objectContaining({ after_seq: 5 }));
+    expect(server.received.filter((r) => r.method === "initialize")).toHaveLength(2);
+    // The status went through disconnected and back, on the same client.
+    expect(seen).toEqual(["disconnected", "connecting", "connected"]);
+    expect(app.services.connection.getSnapshot()).toBe(client);
+  });
+
+  it("says when a session cannot be opened", async () => {
+    const server = new FakeServer();
+    server.handler = (req) => {
+      if (req.method === "session/subscribe") {
+        throw rpcError(ERROR_CODES.not_found, "no session ses_missing");
+      }
+      if (req.method === "project/list") return { projects: [] };
+      if (req.method === "agent/list") return { agents: [] };
+      if (req.method === "session/list") return { items: [] };
+      return {};
+    };
+    window.location.hash = "#/s/ses_missing";
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
+    expect(await screen.findByText("This session cannot be opened")).toBeTruthy();
+    expect(screen.getByText("no session ses_missing")).toBeTruthy();
+  });
+});

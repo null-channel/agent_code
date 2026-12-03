@@ -1,0 +1,117 @@
+// A modal dialog: rendered over the page, closed by Escape, the close button or a click on
+// the backdrop. Focus moves into it on open (to the first field, or the dialog itself) and
+// back to where it was on close; Tab stays inside.
+
+import { type ReactNode, useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
+import { IconButton } from "./Button";
+import { cx } from "./cx";
+
+export interface DialogProps {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly title: string;
+  /** One line under the title. */
+  readonly description?: string;
+  readonly children?: ReactNode;
+  /** Buttons at the bottom, right-aligned. */
+  readonly footer?: ReactNode;
+  readonly className?: string;
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function Dialog({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  className,
+}: DialogProps) {
+  const titleId = useId();
+  const descId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    const el = panel.current;
+    const first = el?.querySelector<HTMLElement>(
+      "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
+    );
+    (first ?? el)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || el === null) return;
+      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (items.length === 0) return;
+      const firstItem = items[0] as HTMLElement;
+      const lastItem = items[items.length - 1] as HTMLElement;
+      if (e.shiftKey && document.activeElement === firstItem) {
+        e.preventDefault();
+        lastItem.focus();
+      } else if (!e.shiftKey && document.activeElement === lastItem) {
+        e.preventDefault();
+        firstItem.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      before?.focus?.();
+    };
+  }, [open]);
+
+  if (!open) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+      <div
+        className="absolute inset-0 bg-black/40"
+        aria-hidden="true"
+        onClick={() => onCloseRef.current()}
+      />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description !== undefined ? descId : undefined}
+        tabIndex={-1}
+        className={cx(
+          "relative z-10 flex max-h-[90dvh] w-full flex-col rounded-t-xl border border-line bg-surface shadow-xl outline-none sm:max-w-lg sm:rounded-xl",
+          className,
+        )}
+      >
+        <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
+          <div>
+            <h2 id={titleId} className="text-base font-semibold">
+              {title}
+            </h2>
+            {description !== undefined ? (
+              <p id={descId} className="mt-0.5 text-sm text-muted">
+                {description}
+              </p>
+            ) : null}
+          </div>
+          <IconButton icon="close" label="Close" size="sm" onClick={() => onCloseRef.current()} />
+        </div>
+        <div className="overflow-y-auto px-4 py-3">{children}</div>
+        {footer !== undefined ? (
+          <div className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3">
+            {footer}
+          </div>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}

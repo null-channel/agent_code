@@ -1,0 +1,199 @@
+// Adding a server, or changing a known server's token: a URL and either a token or a
+// one-time pairing code (redeemed for a token). The server is checked before it is saved,
+// so a refused token or code is reported here.
+
+import { type FormEvent, useState } from "react";
+import { Button } from "../../common/components/Button";
+import { Dialog } from "../../common/components/Dialog";
+import { TextField } from "../../common/components/Field";
+import { useApp } from "../../common/hooks/app";
+import { checkServer } from "./connection";
+import { normaliseServerUrl, PAGE_SERVER_ID, type SavedServer } from "./servers";
+
+type AuthMode = "token" | "pairing" | "none";
+
+export interface ServerDialogProps {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  /** A known server to edit; absent to add a new one. */
+  readonly server?: SavedServer | null;
+}
+
+export function ServerDialog({ open, onClose, server }: ServerDialogProps) {
+  // Remount the form on each open so it starts clean.
+  if (!open) return null;
+  return <ServerForm onClose={onClose} server={server ?? null} />;
+}
+
+function ServerForm({ onClose, server }: { onClose: () => void; server: SavedServer | null }) {
+  const { servers, connection } = useApp();
+  const editing = server !== null;
+  const [name, setName] = useState(server?.name ?? "");
+  const [url, setUrl] = useState(server?.url ?? "");
+  const [mode, setMode] = useState<AuthMode>("token");
+  const [token, setToken] = useState("");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = (wsUrl: string, newToken: string | undefined, serverName: string | undefined) => {
+    const finalName = name.trim() || serverName || new URL(wsUrl).host;
+    if (server !== null) {
+      servers.update(server.id, { name: finalName, url: wsUrl, token: newToken });
+      servers.setCurrent(server.id);
+      // The same key (an unchanged token) does not restart the client by itself.
+      connection.retry();
+    } else {
+      servers.add({ name: finalName, url: wsUrl, ...(newToken ? { token: newToken } : {}) });
+    }
+    onClose();
+  };
+
+  const parse = (): string | null => {
+    const wsUrl = normaliseServerUrl(url);
+    setUrlError(
+      wsUrl === null
+        ? "Enter a ws://, wss://, http:// or https:// address, without a token."
+        : null,
+    );
+    return wsUrl;
+  };
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const wsUrl = parse();
+    if (wsUrl === null) return;
+    if (mode === "pairing" && code.trim() === "") {
+      setError("Enter the pairing code shown by `agentcode pair` or another client.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const auth =
+        mode === "token"
+          ? { token: token.trim() }
+          : mode === "pairing"
+            ? { pairingCode: code.trim() }
+            : {};
+      const checked = await checkServer(
+        wsUrl,
+        auth,
+        connection.connectorFor,
+        connection.clientInfo,
+      );
+      save(wsUrl, checked.token, checked.serverName);
+    } catch (err) {
+      setError(`The server refused or could not be reached: ${errorText(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveUnchecked = () => {
+    const wsUrl = parse();
+    if (wsUrl === null) return;
+    save(wsUrl, mode === "token" && token.trim() !== "" ? token.trim() : undefined, undefined);
+  };
+
+  const formId = "server-dialog-form";
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={editing ? `Connect to ${server.name}` : "Add a server"}
+      description="Tokens are kept in this browser's local storage only."
+      footer={
+        <>
+          {mode === "token" ? (
+            <Button variant="ghost" onClick={saveUnchecked} disabled={busy}>
+              Save without checking
+            </Button>
+          ) : null}
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" form={formId} disabled={busy}>
+            {busy ? "Connecting…" : "Connect"}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="flex flex-col gap-3" onSubmit={onSubmit} noValidate>
+        <TextField
+          label="Server address"
+          placeholder="wss://devbox.example:7433"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          error={urlError}
+          disabled={server?.id === PAGE_SERVER_ID}
+          autoComplete="url"
+          inputMode="url"
+          spellCheck={false}
+          required
+        />
+        <TextField
+          label="Name"
+          placeholder="Optional"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1 text-sm font-medium">Sign in with</legend>
+          <div className="flex flex-wrap gap-4 text-sm">
+            {(
+              [
+                ["token", "A token"],
+                ["pairing", "A pairing code"],
+                ["none", "Nothing"],
+              ] as const
+            ).map(([value, label]) => (
+              <label key={value} className="inline-flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="auth-mode"
+                  value={value}
+                  checked={mode === value}
+                  onChange={() => setMode(value)}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {mode === "token" ? (
+          <TextField
+            label="Token"
+            type="password"
+            placeholder="act_…"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            hint="Create one with `agentcode token create` on the server."
+          />
+        ) : null}
+        {mode === "pairing" ? (
+          <TextField
+            label="Pairing code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            autoComplete="one-time-code"
+            spellCheck={false}
+            hint="A one-time code from `agentcode pair`; it is exchanged for a token."
+          />
+        ) : null}
+        {error !== null ? (
+          <p role="alert" className="rounded-md border border-danger/40 p-2 text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

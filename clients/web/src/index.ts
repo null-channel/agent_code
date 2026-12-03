@@ -1,4 +1,20 @@
-// @agentcode/web: placeholder created by work package F1. Owner: A5 (shell), A6 (timeline), A7 (composer and requests), A8 (review, usage, settings).
+// @agentcode/web: the web UI. The served build's entry is `main.tsx`; this module is for
+// code that embeds the app (the desktop shell) and for the feature packages' types.
 
-/** Package name, exported so the skeleton has something to test. */
+export { App, type AppOptions, createServices, disposeServices } from "./app/App";
+export type { ConnectorFor } from "./app/connection/connection";
+export {
+  normaliseServerUrl,
+  PAGE_SERVER_ID,
+  pageServer,
+  type SavedServer,
+  ServerList,
+} from "./app/connection/servers";
+export type { AppServices } from "./app/context";
+export { mount } from "./app/mount";
+export type { ThemePreference } from "./app/theme";
+export { buildRegistry, type Registry } from "./extensions/registry";
+export * from "./extensions/types";
+
+/** Package name. */
 export const packageName = "@agentcode/web";

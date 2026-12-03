@@ -1,0 +1,195 @@
+/* The web UI's styles: Tailwind plus a small set of semantic colour tokens, so features use
+   `bg-surface`, `text-muted`, `border-line` and get light and dark themes for free. System
+   fonts only: nothing is loaded from another host. */
+
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-bg: var(--ac-bg);
+  --color-surface: var(--ac-surface);
+  --color-raised: var(--ac-raised);
+  --color-fg: var(--ac-fg);
+  --color-muted: var(--ac-muted);
+  --color-line: var(--ac-line);
+  --color-accent: var(--ac-accent);
+  --color-accent-fg: var(--ac-accent-fg);
+  --color-danger: var(--ac-danger);
+  --color-warn: var(--ac-warn);
+  --color-ok: var(--ac-ok);
+  --font-sans:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+:root {
+  color-scheme: light;
+  --ac-bg: #f7f7f8;
+  --ac-surface: #ffffff;
+  --ac-raised: #f0f0f2;
+  --ac-fg: #18181b;
+  --ac-muted: #63636b;
+  --ac-line: #dedee3;
+  --ac-accent: #2f5bd3;
+  --ac-accent-fg: #ffffff;
+  --ac-danger: #c62a2a;
+  --ac-warn: #a75c00;
+  --ac-ok: #1d7f45;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --ac-bg: #111113;
+  --ac-surface: #19191c;
+  --ac-raised: #242428;
+  --ac-fg: #ececef;
+  --ac-muted: #9d9da6;
+  --ac-line: #323238;
+  --ac-accent: #7b9cff;
+  --ac-accent-fg: #0b0b0d;
+  --ac-danger: #ff7a7a;
+  --ac-warn: #f2b24c;
+  --ac-ok: #5cd08d;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ac-bg);
+  color: var(--ac-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Markdown from agents: readable defaults without a typography plugin. */
+.ac-markdown > * + * {
+  margin-top: 0.6em;
+}
+.ac-markdown h1,
+.ac-markdown h2,
+.ac-markdown h3,
+.ac-markdown h4 {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.ac-markdown h1 {
+  font-size: 1.25em;
+}
+.ac-markdown h2 {
+  font-size: 1.15em;
+}
+.ac-markdown h3 {
+  font-size: 1.05em;
+}
+.ac-markdown ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.ac-markdown ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+}
+.ac-markdown a {
+  color: var(--ac-accent);
+  text-decoration: underline;
+}
+.ac-markdown blockquote {
+  border-left: 3px solid var(--ac-line);
+  padding-left: 0.8em;
+  color: var(--ac-muted);
+}
+.ac-markdown :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--ac-raised);
+  border-radius: 4px;
+  padding: 0.1em 0.3em;
+}
+.ac-markdown table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+}
+.ac-markdown th,
+.ac-markdown td {
+  border: 1px solid var(--ac-line);
+  padding: 0.25em 0.5em;
+}
+
+/* Syntax highlighting token colours (highlight.js class names, produced by lowlight). */
+.ac-code .hljs-comment,
+.ac-code .hljs-quote {
+  color: #6a737d;
+  font-style: italic;
+}
+.ac-code .hljs-keyword,
+.ac-code .hljs-selector-tag,
+.ac-code .hljs-built_in,
+.ac-code .hljs-type {
+  color: #a1287a;
+}
+.ac-code .hljs-string,
+.ac-code .hljs-regexp,
+.ac-code .hljs-addition {
+  color: #1d7f45;
+}
+.ac-code .hljs-number,
+.ac-code .hljs-literal,
+.ac-code .hljs-symbol {
+  color: #b35900;
+}
+.ac-code .hljs-title,
+.ac-code .hljs-section,
+.ac-code .hljs-function {
+  color: #2f5bd3;
+}
+.ac-code .hljs-attr,
+.ac-code .hljs-attribute,
+.ac-code .hljs-variable,
+.ac-code .hljs-property {
+  color: #7a4fc7;
+}
+.ac-code .hljs-deletion {
+  color: #c62a2a;
+}
+.dark .ac-code .hljs-keyword,
+.dark .ac-code .hljs-selector-tag,
+.dark .ac-code .hljs-built_in,
+.dark .ac-code .hljs-type {
+  color: #f08bd0;
+}
+.dark .ac-code .hljs-string,
+.dark .ac-code .hljs-regexp,
+.dark .ac-code .hljs-addition {
+  color: #7fdc9f;
+}
+.dark .ac-code .hljs-number,
+.dark .ac-code .hljs-literal,
+.dark .ac-code .hljs-symbol {
+  color: #f6b26b;
+}
+.dark .ac-code .hljs-title,
+.dark .ac-code .hljs-section,
+.dark .ac-code .hljs-function {
+  color: #8fb0ff;
+}
+.dark .ac-code .hljs-attr,
+.dark .ac-code .hljs-attribute,
+.dark .ac-code .hljs-variable,
+.dark .ac-code .hljs-property {
+  color: #c4a5ff;
+}
+.dark .ac-code .hljs-deletion {
+  color: #ff8a8a;
+}
+.dark .ac-code .hljs-comment,
+.dark .ac-code .hljs-quote {
+  color: #8b949e;
+}

@@ -2,20 +2,41 @@
   "name": "@agentcode/web",
   "version": "0.1.0",
   "private": true,
-  "description": "Web UI, served by the server at `/` and wrapped by the desktop app. React, Vite and Tailwind are set up by A5",
+  "description": "Web UI, served by the server at `/` and wrapped by the desktop app: React, Vite and Tailwind on @agentcode/client",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "lint": "biome check ."
   },
+  "dependencies": {
+    "@agentcode/client": "workspace:*",
+    "@agentcode/protocol": "workspace:*",
+    "@tanstack/react-virtual": "3.14.31",
+    "lowlight": "3.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
+  },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@tailwindcss/vite": "4.3.5",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.14",
     "@types/node": "catalog:",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "31.0.1",
+    "tailwindcss": "4.3.5",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
