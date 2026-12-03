@@ -6,7 +6,7 @@
 import type { Item, ToolContent, UnknownVariant } from "@agentcode/protocol";
 import { isKnownToolContent } from "@agentcode/protocol";
 import type { ReactNode } from "react";
-import { CodeBlock, cx, ToolKindIcon, toolKindLabel } from "../../common";
+import { CodeBlock, cx, Revealed, ToolKindIcon, toolKindLabel } from "../../common";
 import { Chevron, CopyButton, ItemStatusText, Shortened } from "./parts";
 import { useToggle } from "./state";
 
@@ -49,7 +49,9 @@ export function ToolCall({
         <Chevron open={open} />
         <ToolKindIcon kind={kind} className="shrink-0 text-muted" />
         <span className="shrink-0 text-xs text-muted">{toolKindLabel(kind)}</span>
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className="min-w-0 flex-1 truncate">
+          <Revealed text={title} />
+        </span>
         <Summary item={item} childCount={childCount} />
         <ItemStatusText status={item.status} />
       </button>
@@ -167,7 +169,9 @@ export function ToolBlock({ block }: { readonly block: ToolContent | UnknownVari
         <div data-terminal="">
           <div className="flex items-center gap-2 font-mono text-xs">
             <span className="text-muted">$</span>
-            <code className="min-w-0 flex-1 break-all">{block.command}</code>
+            <code className="min-w-0 flex-1 break-all whitespace-pre-wrap">
+              <Revealed text={block.command} />
+            </code>
             <CopyButton text={block.command} label="Copy command" />
           </div>
           {block.cwd !== undefined && block.cwd !== null ? (

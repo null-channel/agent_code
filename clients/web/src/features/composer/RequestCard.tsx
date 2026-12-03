@@ -6,7 +6,7 @@
 import type { AnyItem, Request, Resolution } from "@agentcode/protocol";
 import { isKnownRequest } from "@agentcode/protocol";
 import { forwardRef, type ReactNode, useState } from "react";
-import { Button, cx, IconButton } from "../../common";
+import { Button, cx, IconButton, Revealed } from "../../common";
 import { describeError } from "./errors";
 import { PermissionBody } from "./PermissionBody";
 import { QuestionForm } from "./QuestionForm";
@@ -126,7 +126,9 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
         data-request-status={request.status}
       >
         <span className="min-w-0 flex-1">
-          <span className="text-muted">{requestTitle(request)} </span>
+          <span className="text-muted">
+            <Revealed text={requestTitle(request)} />{" "}
+          </span>
           <span role="status">{outcomeText(request)}</span>
         </span>
         <IconButton icon="close" size="sm" label="Close" onClick={onClose} />
