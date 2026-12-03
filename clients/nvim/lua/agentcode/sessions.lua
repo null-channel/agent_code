@@ -63,13 +63,14 @@ end
 --- default, the only available agent, or one the user picks.
 ---@param agent string|nil
 ---@param cb fun(agent: string)
-function M.resolve_agent(agent, cb)
+---@param project_id string|nil the agents as this project sees them
+function M.resolve_agent(agent, cb, project_id)
   agent = agent or config.get().default_agent
   if agent and agent ~= "" then
     cb(agent)
     return
   end
-  M.pick_agent(cb)
+  M.pick_agent(cb, project_id)
 end
 
 --- True for an agent a session can be started with: one that is available,
@@ -82,10 +83,48 @@ function M.selectable(agent)
   return agent.availability == "available" or agent.availability == "unknown"
 end
 
---- Lets the user pick an available agent with vim.ui.select.
+local ORIGIN = {
+  built_in = "built in",
+  user = "your config",
+  project = "this project's .agentcode/",
+}
+
+--- Where an agent comes from, for a picker: "built in", "your config", or
+--- for one this project's own files define, a marked "this project's
+--- .agentcode/".
+---@param agent table an AgentInfo
+---@return string
+function M.origin_label(agent)
+  local o = agent.origin
+  if o == nil then
+    return "origin not given"
+  end
+  return ORIGIN[o] or tostring(o)
+end
+
+--- One line for an agent in a picker. An agent from the project's own
+--- files starts with a mark.
+---@param a table an AgentInfo
+---@return string
+function M.describe_agent(a)
+  return (a.origin == "project" and "[project] " or "")
+    .. tostring(a.name or a.id)
+    .. " ("
+    .. tostring(a.id)
+    .. ") · "
+    .. M.origin_label(a)
+    .. (a.availability ~= "available" and " [not checked yet]" or "")
+    .. (a.description and (" — " .. a.description) or "")
+end
+
+--- Lets the user pick an available agent with vim.ui.select. With
+--- `project_id` the list is the one that project sees: a trusted project's
+--- own agents are in it (and take the place of one with the same id).
 ---@param cb fun(agent: string)
-function M.pick_agent(cb)
-  client.call("agent/list", nil, function(err, result)
+---@param project_id string|nil
+function M.pick_agent(cb, project_id)
+  local params = project_id and { project_id = project_id } or nil
+  client.call("agent/list", params, function(err, result)
     if err then
       notify("could not list agents: " .. tostring(err.message), vim.log.levels.ERROR)
       return
@@ -106,14 +145,7 @@ function M.pick_agent(cb)
     end
     require("agentcode.pickers").select(agents, {
       prompt = "agentcode: agent",
-      format_item = function(a)
-        return tostring(a.name or a.id)
-          .. " ("
-          .. a.id
-          .. ")"
-          .. (a.availability ~= "available" and " [not checked yet]" or "")
-          .. (a.description and (" — " .. a.description) or "")
-      end,
+      format_item = M.describe_agent,
     }, function(choice)
       if choice then
         cb(choice.id)
@@ -129,16 +161,16 @@ end
 function M.create(opts, cb)
   opts = opts or {}
   cb = cb or function() end
-  M.resolve_agent(opts.agent, function(agent)
-    projects.ensure(nil, function(perr, project)
-      if perr or not project then
-        notify(
-          "no project for " .. vim.fn.getcwd() .. ": " .. tostring(perr and perr.message),
-          vim.log.levels.ERROR
-        )
-        cb(perr or { message = "no project" }, nil)
-        return
-      end
+  projects.ensure(nil, function(perr, project)
+    if perr or not project then
+      notify(
+        "no project for " .. vim.fn.getcwd() .. ": " .. tostring(perr and perr.message),
+        vim.log.levels.ERROR
+      )
+      cb(perr or { message = "no project" }, nil)
+      return
+    end
+    M.resolve_agent(opts.agent, function(agent)
       client.call("session/create", {
         project_id = project.id,
         agent_id = agent,
@@ -146,16 +178,19 @@ function M.create(opts, cb)
         idempotency_key = session_mod.idempotency_key(),
       }, function(err, result)
         if err or not (result and result.session) then
-          notify(
-            "could not create a session: " .. tostring(err and err.message),
-            vim.log.levels.ERROR
-          )
-          cb(err or { message = "no session" }, nil)
+          local function fail(message)
+            notify(
+              message or ("could not create a session: " .. tostring(err and err.message)),
+              vim.log.levels.ERROR
+            )
+            cb(err or { message = "no session" }, nil)
+          end
+          require("agentcode.trust").explain_create(err, project.id, agent, fail)
           return
         end
         M.open(result.session.id, cb)
       end)
-    end)
+    end, project.id)
   end)
 end
 

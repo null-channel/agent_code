@@ -1,6 +1,7 @@
 -- :checkhealth agentcode: the Neovim version, the binary and its version,
--- whether a server answers (without starting one), and each agent's state
--- as the server reports it.
+-- whether a server answers (without starting one), each agent's state as
+-- the server reports it, and, when the working directory's project has its
+-- own configuration (.agentcode/), whether that project is trusted.
 
 local M = {}
 
@@ -84,6 +85,31 @@ local function agents_report(h, agents)
   end
 end
 
+--- The working directory's project, when it has its own configuration
+--- (`.agentcode/`): whether it is trusted.
+local function project_report(h, projects)
+  if not projects then
+    return
+  end
+  local mod = require("agentcode.projects")
+  local p = mod.find(projects, mod.normalize(vim.fn.getcwd()))
+  if not (p and p.local_config) then
+    return
+  end
+  local one_line = require("agentcode.text").one_line
+  h.start("agentcode: project")
+  local where = one_line(tostring(p.name) .. " (" .. tostring(p.root) .. ")")
+  if p.trusted then
+    h.ok(where .. ": trusted; its own configuration (.agentcode/) is loaded", {
+      ":AgentCode project shows what it loads; :AgentCode untrust stops trusting it.",
+    })
+  else
+    h.warn(where .. ": has its own configuration (.agentcode/), not loaded: not trusted", {
+      ":AgentCode project shows what it would load; :AgentCode trust trusts it after asking.",
+    })
+  end
+end
+
 function M.check()
   local h = vim.health
   local config = require("agentcode.config")
@@ -96,7 +122,7 @@ function M.check()
   end
 
   h.start("agentcode: server")
-  local err, info, agents
+  local err, info, agents, projects
   if client.state == "ready" and not client.dropped then
     h.ok("this Neovim is connected")
     err, info = sync_call("server/info", nil)
@@ -105,14 +131,24 @@ function M.check()
       err = aerr
       agents = list and list.agents
     end
+    if not err then
+      local perr, plist = sync_call("project/list", nil)
+      projects = not perr and plist and plist.projects or nil
+    end
   else
     local results
     err, results = require("agentcode.probe").run_sync({
       { "server/info", vim.empty_dict() },
       { "agent/list", vim.empty_dict() },
+      { "project/list", vim.empty_dict() },
     }, 8000)
     info = results[1]
     agents = results[2] and results[2].agents
+    projects = results[3] and results[3].projects
+    if err and agents then
+      -- Only the project list failed (an older server): report the rest.
+      err = nil
+    end
   end
   if err and not info then
     h.warn("no server answers: " .. tostring(err.message), {
@@ -143,6 +179,7 @@ function M.check()
     return
   end
   agents_report(h, agents or {})
+  project_report(h, projects)
 end
 
 return M

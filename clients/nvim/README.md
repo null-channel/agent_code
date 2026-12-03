@@ -67,6 +67,17 @@ vim.o.statusline = "%f %= %{v:lua.require'agentcode'.statusline()}"
    the agent offers; `:AgentCode usage` shows tokens, cost, time, turns,
    changes and context; `:AgentCode sessions` picks another session.
 
+A project can carry its own configuration (`.agentcode/config.toml`,
+`.agentcode/agents/*.md`), which the server ignores until you trust the
+project. When the panel opens in such a project the plugin says so once and
+the panel header shows a marker; it never asks by itself. `:AgentCode
+project` shows everything trusting it would load (each agent's driver and
+command line, MCP servers, what replaces what, and problems first);
+`:AgentCode trust` shows the same and asks, No by default, and trusts only if
+nothing changed in between; `:AgentCode untrust` withdraws it. A trusted
+project's agents appear in the agent pickers marked `[project]`. See
+`:h agentcode-trust`.
+
 ## Commands
 
 | Command | Does |
@@ -86,6 +97,9 @@ vim.o.statusline = "%f %= %{v:lua.require'agentcode'.statusline()}"
 | `:AgentCode usage [7d\|30d\|all]` | Usage window; `<CR>` lists a total's turns |
 | `:AgentCode attachments` | Remove what is attached to the next prompt |
 | `:AgentCode telemetry [status\|preview\|log\|on\|off]` | The server's telemetry, shown in full |
+| `:AgentCode project` | This project's trust and everything trusting it would load |
+| `:AgentCode trust` | Show what trusting this project loads, ask (No by default), trust only if nothing changed meanwhile |
+| `:AgentCode untrust` | Stop trusting this project's own configuration (asks first) |
 | `:AgentCode connect [server]` | Switch server (`servers.toml` name) |
 
 Keys, events (`User AgentCodeTurnStarted`, `AgentCodeTurnCompleted`,
@@ -115,6 +129,8 @@ lua/agentcode/
   reload.lua        reloading changed buffers, marking unsaved ones
   startup.lua       the reopen offer
   telemetry.lua     :AgentCode telemetry
+  trust/            trusting a project: state, notices, error messages (init.lua),
+                    the preview text (preview.lua), trust/untrust/project (commands.lua)
   health.lua        :checkhealth agentcode
   format.lua        usage numbers (crates/ac-usage/format-vectors.json)
   context.lua       content blocks: text, selection, file, diagnostics, quickfix

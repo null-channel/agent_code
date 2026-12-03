@@ -55,15 +55,9 @@ function M.ensure(dir, cb)
     cb(nil, cached)
     return
   end
-  client.call("project/list", nil, function(err, result)
-    if err then
-      cb(err, nil)
-      return
-    end
-    local found = M.find(result and result.projects, dir)
-    if found then
-      M.cache[dir] = found
-      cb(nil, found)
+  M.lookup(dir, function(err, found)
+    if err or found then
+      cb(err, found)
       return
     end
     client.call("project/add", { root = dir }, function(aerr, added)
@@ -73,8 +67,38 @@ function M.ensure(dir, cb)
       end
       local project = added and added.project
       M.cache[dir] = project
+      if project then
+        require("agentcode.trust").remember({ project })
+      end
       cb(nil, project)
     end)
+  end)
+end
+
+--- Calls `cb(err, project)` with the project for `dir` (default: the
+--- current working directory), or `cb(nil, nil)` when the server knows
+--- none. Never adds one.
+---@param dir string|nil
+---@param cb fun(err: table|nil, project: table|nil)
+function M.lookup(dir, cb)
+  dir = norm(dir or vim.fn.getcwd())
+  local cached = M.cache[dir]
+  if cached then
+    cb(nil, cached)
+    return
+  end
+  client.call("project/list", nil, function(err, result)
+    if err then
+      cb(err, nil)
+      return
+    end
+    local list = (result and result.projects) or {}
+    require("agentcode.trust").remember(list)
+    local found = M.find(list, dir)
+    if found then
+      M.cache[dir] = found
+    end
+    cb(nil, found)
   end)
 end
 

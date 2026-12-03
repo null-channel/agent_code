@@ -30,6 +30,7 @@ CONTENTS                                                  *agentcode-contents*
  14. Lua interface .................................... |agentcode-lua|
  15. Health and telemetry ............................. |agentcode-health|
  16. Server text ...................................... |agentcode-security|
+ 17. Trusting a project ............................... |agentcode-trust|
 
 ==============================================================================
 1. SETUP                                                     *agentcode-setup*
@@ -197,6 +198,20 @@ All commands are subcommands of `:AgentCode`, completed with <Tab>.
 
 :AgentCode telemetry [status | preview | log | on | off] *:AgentCode-telemetry*
     The server's telemetry. See |agentcode-telemetry|.
+
+:AgentCode project                                        *:AgentCode-project*
+    Show whether the current project is trusted and whether it has its own
+    configuration, and everything trusting it would load. Asks nothing.
+    See |agentcode-trust|.
+
+:AgentCode trust                                            *:AgentCode-trust*
+    Show what trusting the current project would load, then ask, with No as
+    the default. After a yes the preview is read again; when anything
+    changed since it was shown, nothing is trusted. See |agentcode-trust|.
+
+:AgentCode untrust                                        *:AgentCode-untrust*
+    Stop trusting the current project, after asking. Its own configuration
+    is ignored again. See |agentcode-trust|.
 
 :AgentCode connect [{server}]                             *:AgentCode-connect*
     Restart the bridge for another server, by its name in servers.toml
@@ -473,6 +488,9 @@ fork([{turn}], [{cb}])        Fork the current session.
 rename([{title}])
 usage([{since}])              The usage window.
 pick_session(), manage_sessions(), pick_agent()
+trust([{cb}]), untrust([{cb}]), project([{cb}])
+                              As |:AgentCode-trust|, |:AgentCode-untrust| and
+                              |:AgentCode-project|; {cb}(err) when done.
 connect([{server}])
 
                                                     *agentcode.sessions.create()*
@@ -534,7 +552,9 @@ require("agentcode.ui.complete").items({kind}, {prefix}, {cb})
 
 `:checkhealth agentcode` reports the Neovim version, the binary and its
 version, whether a server answers (it asks through a `--no-start` bridge, so
-it never starts one), and each agent's state as the server reports it.
+it never starts one), and each agent's state as the server reports it. When
+the current project has its own configuration, it also says whether the
+project is trusted (|agentcode-trust|).
 
                                                          *agentcode-telemetry*
 Telemetry is the server's, off unless you turn it on; the plugin itself
@@ -569,5 +589,48 @@ labels, question text, model names. The plugin shows it and never runs it:
   that cuts a long title says how much it left out; the whole of it is in
   the request's card.
 - Completion offers no file name or value with control characters in it.
+
+==============================================================================
+17. TRUSTING A PROJECT                                         *agentcode-trust*
+
+A project can hold its own configuration at its root: `.agentcode/config.toml`
+and agent files in `.agentcode/agents/*.md`. These can define agents, the
+commands the server runs for them, MCP servers and permission rules, so
+anyone who can write to the repository could choose them. A project starts
+untrusted and the server ignores those files until you trust it; trust stays
+until you withdraw it.
+
+|:AgentCode-project| shows the project's state and what trusting it would
+load, in a window (`agentcode://project`, `q` closes it): the files and any
+that cannot be read; each agent with its driver, the command line it would
+run, the environment variable names it sets and what it replaces; each MCP
+server with its command or URL. Problems come first and are highlighted:
+among them are an agent's settings that change what runs but are not shown
+as a command line, so read the files they name before trusting. Nothing in
+the window is shortened (long lines wrap), text from the files is shown
+inertly (|agentcode-security|), and values of environment variables and
+headers are never shown, only their names.
+
+|:AgentCode-trust| shows the same window and asks, with No as the default.
+After a yes it reads the preview again: if any file changed after it was
+shown, nothing is trusted and the window shows the new state. Otherwise it
+asks the server to trust the project. Its agents are then offered in the
+agent pickers (|:AgentCode-new| without an agent, |:AgentCode-agent|), marked
+`[project]`; every agent shows where it comes from (built in, your config,
+this project's .agentcode/). |:AgentCode-untrust| asks, then withdraws trust.
+
+The plugin never asks about trust unless you run one of these commands. When
+the panel opens in a project that has its own configuration and is not
+trusted, it says so once per Neovim session, and the panel header shows
+`project config not trusted (:AgentCode project)` while that is so.
+
+When trust is withdrawn elsewhere (another editor, `agentcode projects
+untrust`, the server), the plugin says so once. Sessions on one of the
+project's own agents can finish a running turn and then cannot start another;
+sending to one says why and what to do. Starting a session on a project's
+agent while the project is not trusted says the same. Trusting needs the
+server's admin scope: a remote server reached with a limited token refuses,
+and the plugin says to trust it on the server's machine instead
+(`agentcode projects trust`).
 
  vim:tw=78:ts=8:noet:ft=help:norl:
