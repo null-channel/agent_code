@@ -147,3 +147,125 @@ async fn stops_calling_the_model_when_the_server_drops_the_events() {
     let session = s.session.take().unwrap();
     session.close().await.unwrap();
 }
+
+/// The session's log file in the state directory.
+fn log_path(bed: &Bed) -> std::path::PathBuf {
+    let dir = bed.state.path().join("sessions");
+    let mut logs: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+        .collect();
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    logs.pop().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_session_file_only_grows_by_appended_lines() {
+    let provider = FakeProvider::new(|_| text("ok"));
+    let bed = Bed::new(provider.clone());
+    let mut s = bed.open(json!({})).await;
+    s.turn("one").await;
+    let path = log_path(&bed);
+    let before = std::fs::read(&path).unwrap();
+    s.turn("two").await;
+    let after = std::fs::read(&path).unwrap();
+    // The old content is untouched; the turn added a turn mark, the prompt
+    // and the reply, one line each.
+    assert_eq!(&after[..before.len()], &before[..]);
+    let added = String::from_utf8(after[before.len()..].to_vec()).unwrap();
+    let kinds: Vec<String> = added
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["kind"].to_string())
+        .collect();
+    assert_eq!(kinds, [r#""turn""#, r#""message""#, r#""message""#]);
+    let token = s.token.clone().unwrap();
+    s.finish().await;
+
+    // A crash in the middle of a write leaves a cut-off last line; the
+    // session still resumes, with everything before it.
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    std::io::Write::write_all(&mut f, br#"{"kind":"message","message":{"role":"us"#).unwrap();
+    drop(f);
+    let mut params = bed.params(json!({}));
+    params.resume = Some(token);
+    let mut s = bed.open_with(params).await;
+    s.turn("three").await;
+    let last = provider.requests().pop().unwrap();
+    assert_eq!(last.messages.len(), 5);
+    s.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_cannot_be_opened_twice_at_once() {
+    let provider = FakeProvider::new(|_| text("ok"));
+    let bed = Bed::new(provider.clone());
+    let mut s = bed.open(json!({})).await;
+    s.turn("one").await;
+    let token = s.token.clone().unwrap();
+    let mut params = bed.params(json!({}));
+    params.resume = Some(token);
+
+    let Err(err) = S::try_open(&bed.driver, params.clone()).await else {
+        panic!("opened twice");
+    };
+    assert_eq!(
+        err.code(),
+        ac_protocol::driver::DriverErrorCode::InvalidState
+    );
+    assert!(err.to_string().contains("already open"), "{err}");
+    // Another driver on the same state directory (a second server) is
+    // refused too.
+    let other = Bed::driver(&provider, bed.state.path(), Vec::new());
+    let Err(err) = S::try_open(&other, params.clone()).await else {
+        panic!("opened twice");
+    };
+    assert_eq!(
+        err.code(),
+        ac_protocol::driver::DriverErrorCode::InvalidState
+    );
+
+    // Once the first is closed, it opens.
+    s.finish().await;
+    let mut again = S::open(&bed.driver, params.clone()).await;
+    again.turn("two").await;
+    // Dropping a session without closing it also releases it.
+    drop(again.session.take());
+    let again = S::open(&bed.driver, params).await;
+    again.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forking_at_a_rewound_turn_is_invalid_state() {
+    let provider = FakeProvider::new(|_| text("ok"));
+    let bed = Bed::new(provider.clone());
+    let mut s = bed.open(json!({})).await;
+    s.turn("ONE").await;
+    let two = turn_id(&s.turn("TWO").await);
+    s.session().rewind(&two).await.unwrap();
+    let err = s.session().fork(Some(&two)).await.unwrap_err();
+    assert_eq!(
+        err.code(),
+        ac_protocol::driver::DriverErrorCode::InvalidState
+    );
+    let err = s.session().fork(Some("never-was")).await.unwrap_err();
+    assert_eq!(err.code(), ac_protocol::driver::DriverErrorCode::NotFound);
+    // Rewinding to it again is still not found, as the contract says.
+    let err = s.session().rewind(&two).await.unwrap_err();
+    assert_eq!(err.code(), ac_protocol::driver::DriverErrorCode::NotFound);
+    // The rewound turn is remembered across a resume.
+    let token = s.token.clone().unwrap();
+    s.finish().await;
+    let mut params = bed.params(json!({}));
+    params.resume = Some(token);
+    let mut s = bed.open_with(params).await;
+    let err = s.session().fork(Some(&two)).await.unwrap_err();
+    assert_eq!(
+        err.code(),
+        ac_protocol::driver::DriverErrorCode::InvalidState
+    );
+    s.finish().await;
+}

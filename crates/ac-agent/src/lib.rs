@@ -38,7 +38,7 @@
 //! - internal: the loop (`agent_loop`), streaming into items (`stream`),
 //!   tool calls (`calls`), requests (`requests`), subagents (`subagent`),
 //!   compaction (`compact`), the system prompt (`prompt`), persistence
-//!   (`store`).
+//!   (`store` for the record, `journal` for its append-only log on disk).
 //!
 //! # Capabilities
 //!
@@ -55,7 +55,9 @@ mod calls;
 mod compact;
 pub mod config;
 mod core;
+mod cut;
 pub mod driver;
+mod journal;
 pub mod names;
 mod prompt;
 mod requests;

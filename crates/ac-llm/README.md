@@ -10,6 +10,7 @@ for cost estimates.
 ```rust
 let registry = Registry::from_config(&providers)?;       // BTreeMap<String, ProviderConfig> from TOML
 let target = registry.resolve("anthropic/claude-opus-5-5")?;
+let listed = registry.provider("anthropic").map(|p| p.models());  // a provider by name, no model id
 let mut req = ModelRequest::new(target.model.clone(), history.clone());
 req.system = Some(system_prompt);
 req.tools = tools;

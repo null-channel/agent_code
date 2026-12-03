@@ -13,11 +13,11 @@ use async_trait::async_trait;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent_loop::{Convo, Loop};
+use crate::agent_loop::{Convo, Loop, message_text};
 use crate::config::{check_mode, effect_of, parse_effort};
 use crate::core::{Core, lock};
 use crate::prompt::environment_note;
-use crate::store::TokenData;
+use crate::store::{Entry, TokenData};
 use crate::usage::TurnUsage;
 
 struct RunningTurn {
@@ -156,6 +156,7 @@ async fn run_turn(core: Arc<Core>, cancel: CancellationToken) {
     let model = config.model.clone().unwrap_or_default();
     let effort = config.effort.as_deref().and_then(|e| parse_effort(e).ok());
     let usage = Arc::new(Mutex::new(TurnUsage::new()));
+    let task = lock(&core.record).turn_prompt().map(message_text);
     let mut lp = Loop {
         core: Arc::clone(&core),
         convo: Convo::Session,
@@ -173,11 +174,15 @@ async fn run_turn(core: Arc<Core>, cancel: CancellationToken) {
         depth: 0,
         plan_item: tokio::sync::Mutex::new(None),
         force_compact: false,
+        task,
         last_size: None,
     };
     let end = lp.run().await;
+    // A turn that ends normally closed steering when it last checked for
+    // it. Any other end closes it here: steering accepted before this
+    // point is kept for the next turn, and none is accepted after it.
+    lock(&core.steer).closed = true;
     lp.finish().await;
-    // Steering that arrived too late for this turn is kept for the next.
     let report = lock(&usage).report();
     let (stop, error) = match end.stop {
         StopReason::Error => (StopReason::Error, end.error),
@@ -202,6 +207,9 @@ impl DriverSession for NativeSession {
         }
         let mut blocks = to_model_blocks(&input);
         let turn_id = uuid::Uuid::new_v4().simple().to_string();
+        // Steering opens before the turn shows as running; anything
+        // accepted from here on goes into this turn's prompt or later.
+        lock(&self.core.steer).closed = false;
         self.core
             .emitter
             .turn_started(&turn_id)
@@ -210,23 +218,28 @@ impl DriverSession for NativeSession {
                 EmitError::Closed => crashed(),
                 EmitError::Invalid(m) => invalid_state(&m),
             })?;
-        {
-            let mut rec = lock(&self.core.record);
-            if rec.history().is_empty() {
-                blocks.insert(
-                    0,
-                    ac_llm::ContentBlock::Text {
-                        text: environment_note(),
-                    },
-                );
-            }
-            rec.start_turn(&turn_id);
-            let mut steer = lock(&self.core.steer);
-            let mut all = std::mem::take(&mut *steer);
-            all.extend(blocks);
-            rec.append(ac_llm::Message::user(all));
+        if lock(&self.core.record).history().is_empty() {
+            blocks.insert(
+                0,
+                ac_llm::ContentBlock::Text {
+                    text: environment_note(),
+                },
+            );
         }
-        self.core.save().await;
+        let prompt = {
+            let mut steer = lock(&self.core.steer);
+            let mut all = std::mem::take(&mut steer.blocks);
+            all.extend(blocks);
+            ac_llm::Message::user(all)
+        };
+        self.core
+            .commit(vec![
+                Entry::Turn {
+                    id: turn_id.clone(),
+                },
+                Entry::Message { message: prompt },
+            ])
+            .await;
         let cancel = CancellationToken::new();
         let task = tokio::spawn(run_turn(Arc::clone(&self.core), cancel.clone()));
         self.turn = Some(RunningTurn { task, cancel });
@@ -277,10 +290,11 @@ impl DriverSession for NativeSession {
     ) -> Result<ConfigEffect, DriverError> {
         self.check_alive().await?;
         self.check_config(key, &value)?;
-        if !lock(&self.core.record).config.set(key, value) {
+        let mut config = self.core.config();
+        if !config.set(key, value) {
             return Err(invalid_params(format!("wrong value type for `{key}`")));
         }
-        self.core.save().await;
+        self.core.commit(vec![Entry::Config { config }]).await;
         Ok(effect_of(key))
     }
 
@@ -289,7 +303,7 @@ impl DriverSession for NativeSession {
         if !self.closed {
             self.closed = true;
             self.core.emitter.close().await;
-            self.core.save().await;
+            self.core.close_log().await;
             self.core.mcp.shutdown().await;
         }
         Ok(())
@@ -300,7 +314,11 @@ impl DriverSession for NativeSession {
         if !self.turn_running().await {
             return Err(invalid_state("no turn is running"));
         }
-        lock(&self.core.steer).extend(to_model_blocks(&input));
+        let mut steer = lock(&self.core.steer);
+        if steer.closed {
+            return Err(invalid_state("the turn is completing"));
+        }
+        steer.blocks.extend(to_model_blocks(&input));
         Ok(())
     }
 
@@ -310,6 +328,11 @@ impl DriverSession for NativeSession {
             return Err(invalid_state("cannot fork while a turn runs"));
         }
         let idx = match at {
+            Some(t) if lock(&self.core.record).rewound.iter().any(|r| r == t) => {
+                return Err(invalid_state(&format!(
+                    "turn `{t}` was rewound; fork at a turn still in the conversation"
+                )));
+            }
             Some(t) => Some(self.turn_index(t)?),
             None => lock(&self.core.record).turns.len().checked_sub(1),
         };
@@ -324,7 +347,7 @@ impl DriverSession for NativeSession {
         self.core
             .driver
             .sessions
-            .save(&record)
+            .create(&record)
             .await
             .map_err(|e| DriverError::Other {
                 code: "internal".into(),
@@ -338,9 +361,12 @@ impl DriverSession for NativeSession {
         if self.turn_running().await {
             return Err(invalid_state("cannot rewind while a turn runs"));
         }
-        let idx = self.turn_index(to)?;
-        lock(&self.core.record).rewind_to(idx);
-        self.core.save().await;
+        self.turn_index(to)?;
+        self.core
+            .commit(vec![Entry::Rewind {
+                turn: to.to_owned(),
+            }])
+            .await;
         Ok(())
     }
 }
@@ -352,6 +378,11 @@ impl Drop for NativeSession {
             // Dropping the turn's future stops its tools (their processes
             // are killed on drop) and sends nothing further.
             t.task.abort();
+        }
+        // Release the session for another open now when the log is free;
+        // otherwise it goes when the turn's task lets go of the core.
+        if let Ok(mut log) = self.core.log.try_lock() {
+            log.take();
         }
     }
 }

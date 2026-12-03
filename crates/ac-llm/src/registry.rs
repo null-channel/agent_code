@@ -89,6 +89,17 @@ impl Registry {
         self.providers.keys().map(String::as_str)
     }
 
+    /// The provider configured under `name`, for calls that name no model
+    /// (such as listing the provider's models).
+    pub fn provider(&self, name: &str) -> Option<Arc<dyn ModelProvider>> {
+        self.providers.get(name).map(|(_, p)| Arc::clone(p))
+    }
+
+    /// The kind of the provider configured under `name`.
+    pub fn kind(&self, name: &str) -> Option<ProviderKind> {
+        self.providers.get(name).map(|(k, _)| *k)
+    }
+
     /// Resolve `provider/model`.
     pub fn resolve(&self, id: &str) -> Result<Resolved, LlmError> {
         let id = ModelId::parse(id)?;

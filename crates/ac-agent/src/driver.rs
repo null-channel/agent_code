@@ -16,12 +16,13 @@ use ac_tools::mcp::{McpClient, McpSettings};
 use async_trait::async_trait;
 
 use crate::config::{self, capabilities, check_mode, parse_effort};
-use crate::core::{Core, DriverInner};
+use crate::core::{Core, DriverInner, Steer};
+use crate::journal::{OpenError, SessionLog};
 use crate::prompt::{read_agents_md, system_prompt};
 use crate::rules::{canonical_root, validate};
 use crate::session::NativeSession;
 use crate::settings::{AgentDefinition, NativeSettings};
-use crate::store::{SessionRecord, TokenData};
+use crate::store::{Entry, SessionRecord, TokenData};
 
 /// The driver kind, as written in config (`driver = "native"`).
 pub const NATIVE_KIND: &str = "native";
@@ -78,10 +79,31 @@ fn invalid(message: impl Into<String>) -> DriverError {
     }
 }
 
+fn open_error(e: OpenError) -> DriverError {
+    match e {
+        OpenError::Busy(id) => DriverError::InvalidState {
+            message: format!(
+                "native session `{id}` is already open; close it before opening it again"
+            ),
+        },
+        OpenError::NotFound(id) => DriverError::NotFound {
+            message: format!("no saved native session `{id}`"),
+        },
+        OpenError::Io(e) => DriverError::Other {
+            code: "internal".into(),
+            message: format!("reading the session: {e}"),
+        },
+    }
+}
+
 /// Everything `open` resolves before it starts anything.
 struct Prepared {
     settings: NativeSettings,
     record: SessionRecord,
+    /// The session's log, locked for this open.
+    log: SessionLog,
+    /// The resumed session's configuration, when this open changed it.
+    config_changed: Option<SessionConfig>,
     root: PathBuf,
     servers: Vec<McpServer>,
     subagents: Vec<AgentDefinition>,
@@ -160,32 +182,6 @@ impl NativeDriver {
         if !root.is_dir() {
             return Err(invalid(format!("`{}` is not a directory", params.cwd)));
         }
-        let record = match &params.resume {
-            Some(token) => {
-                let data = TokenData::parse(token).ok_or_else(|| {
-                    invalid("this resume token was not issued by the native driver")
-                })?;
-                let mut record = self
-                    .inner
-                    .sessions
-                    .load(&data.session)
-                    .await
-                    .map_err(|e| DriverError::Other {
-                        code: "internal".into(),
-                        message: format!("reading session `{}`: {e}", data.session),
-                    })?
-                    .ok_or_else(|| DriverError::NotFound {
-                        message: format!("no saved native session `{}`", data.session),
-                    })?;
-                record.config = self.resolve_config(&settings, record.config, &params.config)?;
-                record
-            }
-            None => {
-                let config =
-                    self.resolve_config(&settings, SessionConfig::default(), &params.config)?;
-                SessionRecord::new(uuid::Uuid::new_v4().simple().to_string(), config)
-            }
-        };
         let servers: Vec<McpServer> = match &settings.mcp {
             None => params.mcp_servers.clone(),
             Some(names) => {
@@ -225,9 +221,43 @@ impl NativeDriver {
         if settings.limits.subagent_depth == 0 {
             subagents.clear();
         }
+        // The log is opened last, so nothing above leaves a file behind,
+        // and it stays locked while the session is open.
+        let (record, log, config_changed) = match &params.resume {
+            Some(token) => {
+                let data = TokenData::parse(token).ok_or_else(|| {
+                    invalid("this resume token was not issued by the native driver")
+                })?;
+                let (mut record, log) = self
+                    .inner
+                    .sessions
+                    .open(&data.session, None)
+                    .await
+                    .map_err(open_error)?;
+                let config =
+                    self.resolve_config(&settings, record.config.clone(), &params.config)?;
+                let changed = (config != record.config).then(|| config.clone());
+                record.config = config;
+                (record, log, changed)
+            }
+            None => {
+                let config =
+                    self.resolve_config(&settings, SessionConfig::default(), &params.config)?;
+                let fresh = SessionRecord::new(uuid::Uuid::new_v4().simple().to_string(), config);
+                let (record, log) = self
+                    .inner
+                    .sessions
+                    .open(&fresh.id.clone(), Some(fresh))
+                    .await
+                    .map_err(open_error)?;
+                (record, log, None)
+            }
+        };
         Ok(Prepared {
             settings,
             record,
+            log,
+            config_changed,
             root,
             servers,
             subagents,
@@ -340,12 +370,14 @@ impl Driver for NativeDriver {
             subagents: p.subagents,
             session_rules: Mutex::new(Vec::new()),
             record: Mutex::new(p.record),
-            write_lock: tokio::sync::Mutex::new(()),
+            log: tokio::sync::Mutex::new(Some(p.log)),
             pending: Mutex::new(Default::default()),
-            steer: Mutex::new(Vec::new()),
+            steer: Mutex::new(Steer::default()),
             caps: Mutex::new(caps),
         });
-        core.save().await;
+        if let Some(config) = p.config_changed {
+            core.commit(vec![Entry::Config { config }]).await;
+        }
         let ready = ReadyEvent {
             resume_token: Some(token),
             config,

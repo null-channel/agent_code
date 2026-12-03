@@ -1,7 +1,8 @@
 //! The loop (agents.md section 8.4), shared by a session's turns and by
 //! subagents.
 //!
-//! 1. Compact when the next request would exceed the context budget.
+//! 1. Compact when the next request would exceed the context budget (also
+//!    inside a long turn; see `compact`).
 //! 2. Build the request: the stable system prompt, the tool list, history.
 //! 3. Stream the model, emitting items and deltas.
 //! 4. Append the assistant message as the provider returned it. Run its
@@ -20,7 +21,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use ac_llm::{AssistantTurn, ContentBlock, Effort, LlmError, Message, ModelRequest, Role};
+use ac_llm::{AssistantTurn, ContentBlock, Effort, LlmError, Message, ModelRequest};
 use ac_protocol::model::{ItemStatus, NoticeCode, NoticeLevel, PermissionMode, StopReason};
 use tokio_util::sync::CancellationToken;
 
@@ -28,6 +29,7 @@ use crate::config::stricter;
 use crate::core::{Core, lock};
 use crate::rules::{Rule, RuleSet};
 use crate::settings::AgentDefinition;
+use crate::store::Entry;
 use crate::stream::{StreamEnd, Streamer};
 use crate::toolset::ToolSet;
 use crate::usage::TurnUsage;
@@ -99,6 +101,9 @@ pub(crate) struct Loop {
     pub depth: u32,
     pub plan_item: tokio::sync::Mutex<Option<String>>,
     pub force_compact: bool,
+    /// The text of the request that started this turn (a subagent's
+    /// prompt), restated after a summary that cuts inside the turn.
+    pub task: Option<String>,
     /// History length and token count of the last request, for estimates.
     pub last_size: Option<(usize, u64)>,
 }
@@ -161,20 +166,15 @@ impl Loop {
 
     pub async fn append(&mut self, m: Message) {
         match &mut self.convo {
-            Convo::Session => {
-                lock(&self.core.record).append(m);
-                self.core.save().await;
-            }
+            Convo::Session => self.core.commit(vec![Entry::Message { message: m }]).await,
             Convo::Child(h) => h.push(m),
         }
     }
 
+    /// Starts a new history (compaction): a new generation for a session.
     pub async fn replace_history(&mut self, messages: Vec<Message>) {
         match &mut self.convo {
-            Convo::Session => {
-                lock(&self.core.record).replace_history(messages);
-                self.core.save().await;
-            }
+            Convo::Session => self.core.commit(vec![Entry::Generation { messages }]).await,
             Convo::Child(h) => *h = messages,
         }
     }
@@ -183,7 +183,21 @@ impl Loop {
         if !self.steerable {
             return Vec::new();
         }
-        std::mem::take(&mut *lock(&self.core.steer))
+        std::mem::take(&mut lock(&self.core.steer).blocks)
+    }
+
+    /// Before the turn completes: takes steering that arrived since the
+    /// last check, or, when there is none, closes steering for this turn in
+    /// the same step, so nothing is accepted that the turn would not read.
+    fn take_steer_or_close(&self) -> Vec<ContentBlock> {
+        if !self.steerable {
+            return Vec::new();
+        }
+        let mut steer = lock(&self.core.steer);
+        if steer.blocks.is_empty() {
+            steer.closed = true;
+        }
+        std::mem::take(&mut steer.blocks)
     }
 
     pub async fn toolset(&self) -> ToolSet {
@@ -267,6 +281,9 @@ impl Loop {
                     );
                 }
             };
+            // A long turn may outgrow the context more than once; each time
+            // gets one forced compaction.
+            too_long_retried = false;
             if let Some(total) = turn.usage.total_input_tokens() {
                 self.last_size = Some((history_len, total + turn.usage.output_tokens.unwrap_or(0)));
             }
@@ -356,7 +373,7 @@ impl Loop {
                 }
                 continue;
             }
-            let steer = self.take_steer();
+            let steer = self.take_steer_or_close();
             if !steer.is_empty() {
                 self.append(Message::user(steer)).await;
                 continue;
@@ -470,13 +487,5 @@ impl Loop {
                 .complete_item(&id, ItemStatus::Completed)
                 .await;
         }
-    }
-
-    pub fn is_user_turn_start(m: &Message) -> bool {
-        m.role == Role::User
-            && !m
-                .content
-                .iter()
-                .any(|b| matches!(b, ContentBlock::ToolResult { .. }))
     }
 }

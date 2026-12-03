@@ -435,3 +435,51 @@ async fn images_reach_the_model() {
     );
     s.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn steering_is_read_by_the_turn_or_refused_never_held_back() {
+    // Steering keeps arriving while turns end. Every steer the session
+    // accepts must reach the model within the same turn; once the turn has
+    // made its last check, steering is refused instead of being held for
+    // the next turn.
+    let provider = FakeProvider::new(|_| text("ok"));
+    let bed = Bed::new(provider.clone());
+    let mut s = bed
+        .open(json!({"limits": {"max_model_calls": 100_000}}))
+        .await;
+    let mut n = 0usize;
+    for round in 0..20u64 {
+        let from = provider.requests().len();
+        s.start(&format!("round {round}")).await;
+        let mut accepted = Vec::new();
+        loop {
+            n += 1;
+            let mark = format!("[steer {n}]");
+            match s.session().steer(vec![UserBlock::text(&mark)]).await {
+                Ok(()) => accepted.push(mark),
+                Err(e) => {
+                    assert_eq!(e.code(), ac_protocol::driver::DriverErrorCode::InvalidState);
+                    break;
+                }
+            }
+            if accepted.len() >= 50 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_micros(200 * (round % 4))).await;
+        }
+        let events = s.turn_end().await;
+        assert_eq!(completed_turn(&events).stop_reason, StopReason::EndTurn);
+        let seen: String = provider.requests()[from..]
+            .iter()
+            .map(all_user_text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        for mark in &accepted {
+            assert!(
+                seen.contains(mark.as_str()),
+                "round {round}: {mark} was accepted but not read by its turn"
+            );
+        }
+    }
+    s.finish().await;
+}

@@ -153,6 +153,12 @@ fn registry_resolves_ids() {
     assert_eq!(r.model, "qwen/qwen3-coder:30b");
     assert!(matches!(reg.resolve("nope/x"), Err(LlmError::Config(_))));
     assert!(matches!(reg.resolve("no-slash"), Err(LlmError::Config(_))));
+    // A configured provider by name, without a model id.
+    assert!(reg.provider("anthropic").is_some());
+    assert_eq!(reg.kind("anthropic"), Some(ProviderKind::Anthropic));
+    assert!(reg.provider("nope").is_none());
+    assert_eq!(reg.kind("nope"), None);
+    assert!(reg.provider("anthropic/claude-opus-5-5").is_none());
     assert_eq!(
         reg.catalog_key("anthropic/claude-opus-5-5").as_deref(),
         Some("anthropic/claude-opus-5-5")
