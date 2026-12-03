@@ -60,6 +60,8 @@ pub struct TestServerBuilder {
     project_root: Option<String>,
     namespace: Option<String>,
     config: Option<ServerConfig>,
+    no_maintenance: bool,
+    zone: Option<crate::services::usage::LocalZone>,
 }
 
 impl TestServerBuilder {
@@ -132,6 +134,18 @@ impl TestServerBuilder {
         self
     }
 
+    /// Sets the zone usage days are grouped in.
+    pub fn usage_zone(mut self, zone: crate::services::usage::LocalZone) -> Self {
+        self.zone = Some(zone);
+        self
+    }
+
+    /// Turns the maintenance timer off.
+    pub fn maintenance_off(mut self) -> Self {
+        self.no_maintenance = true;
+        self
+    }
+
     /// Replaces the server configuration (its `limits` are replaced by
     /// [`TestServerBuilder::limits`] when that is set too).
     pub fn server_config(mut self, config: ServerConfig) -> Self {
@@ -168,12 +182,12 @@ impl TestServerBuilder {
                 source,
             })?;
         for (kind, d) in self.drivers {
-            registry
-                .register_as(kind.as_str(), d)
-                .map_err(|source| ServerError::UnknownDriver {
+            registry.register_as(kind.as_str(), d).map_err(|source| {
+                ServerError::UnknownDriver {
                     agent: kind.clone(),
                     source,
-                })?;
+                }
+            })?;
         }
         let mut agents = self.agents;
         if agents.is_empty() {
@@ -202,6 +216,12 @@ impl TestServerBuilder {
         }
         if let Some(c) = self.clock {
             b = b.clock(c);
+        }
+        if let Some(z) = self.zone {
+            b = b.usage_zone(z);
+        }
+        if self.no_maintenance {
+            b = b.maintenance(false);
         }
         if let Some(u) = self.usage {
             b = b.usage(u);

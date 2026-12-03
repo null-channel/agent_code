@@ -267,7 +267,7 @@ impl Actor {
 
     /// The driver dropped its event channel without `fatal`.
     pub(super) async fn on_driver_gone(&mut self) {
-        if self.turn.is_some() || !self.requests.is_empty() {
+        if self.turn.is_some() || !self.requests.is_empty() || !self.items.is_empty() {
             self.on_fatal(DriverError::Crashed {
                 message: "the driver session ended unexpectedly".into(),
             })

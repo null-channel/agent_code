@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ac_protocol::{TokenId, Timestamp};
+use ac_protocol::{Timestamp, TokenId};
 
 use crate::conn::outbound::Outbound;
 use crate::hub::ConnectionId;

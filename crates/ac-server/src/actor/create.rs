@@ -369,11 +369,7 @@ impl Actor {
         let driver_turns: HashMap<TurnId, String> = copies
             .map
             .iter()
-            .filter_map(|(old, new)| {
-                self.driver_turns
-                    .get(old)
-                    .map(|d| (new.clone(), d.clone()))
-            })
+            .filter_map(|(old, new)| self.driver_turns.get(old).map(|d| (new.clone(), d.clone())))
             .collect();
         let last_turn = copies
             .turns

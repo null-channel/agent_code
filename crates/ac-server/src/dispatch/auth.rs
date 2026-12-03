@@ -39,7 +39,10 @@ impl PairingLimiter {
 
     fn prune(&self, q: &mut VecDeque<Instant>) {
         let now = Instant::now();
-        while q.front().is_some_and(|t| now.duration_since(*t) >= self.window) {
+        while q
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= self.window)
+        {
             q.pop_front();
         }
     }

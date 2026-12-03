@@ -270,17 +270,16 @@ impl WorkspaceService for GitWorkspace {
         checkpoint: &str,
     ) -> Result<bool, WorkspaceError> {
         let ws = self.at(&ctx.path).await?;
-        ws.matches_checkpoint(&Self::session(ctx), Point::Checkpoint(checkpoint.to_owned()))
-            .await
-            .map_err(wrap)
+        ws.matches_checkpoint(
+            &Self::session(ctx),
+            Point::Checkpoint(checkpoint.to_owned()),
+        )
+        .await
+        .map_err(wrap)
     }
 
     async fn list(&self, ctx: &WorkspaceCtx, path: &str) -> Result<FsListResult, WorkspaceError> {
-        self.at(&ctx.path)
-            .await?
-            .fs_list(path)
-            .await
-            .map_err(wrap)
+        self.at(&ctx.path).await?.fs_list(path).await.map_err(wrap)
     }
 
     async fn read(

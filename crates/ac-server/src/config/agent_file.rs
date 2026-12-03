@@ -85,7 +85,10 @@ impl AgentFile {
 
     /// The agent this file defines. `inherit` is the definition it
     /// overrides, whose driver is used when the file names none.
-    pub fn to_definition(&self, inherit: Option<&AgentDefinition>) -> Result<AgentDefinition, AgentFileError> {
+    pub fn to_definition(
+        &self,
+        inherit: Option<&AgentDefinition>,
+    ) -> Result<AgentDefinition, AgentFileError> {
         let driver = match (&self.driver, inherit) {
             (Some(d), _) => d.clone(),
             (None, Some(i)) => i.driver.to_string(),
@@ -174,7 +177,7 @@ pub fn parse(
             .ok_or_else(|| fail("`mcp` must be a list of names".to_owned()))?,
         Some(_) => return Err(fail("`mcp` must be a list of names".to_owned())),
     };
-    let mcp_servers = super::file::resolve_mcp(&mcp_names, mcp).map_err(fail)?;
+    let mcp_servers = super::tables::resolve_mcp(&mcp_names, mcp).map_err(fail)?;
     let prompt = body.trim();
     Ok(AgentFile {
         id: id.to_owned(),
@@ -261,7 +264,10 @@ mod tests {
     #[test]
     fn splits_front_matter_and_body() {
         assert_eq!(split("hello").unwrap(), (None, "hello"));
-        assert_eq!(split("---\na: 1\n---\nbody\n").unwrap(), (Some("a: 1\n"), "body\n"));
+        assert_eq!(
+            split("---\na: 1\n---\nbody\n").unwrap(),
+            (Some("a: 1\n"), "body\n")
+        );
         assert_eq!(split("---\na: 1\n---").unwrap(), (Some("a: 1\n"), ""));
         assert!(split("---\na: 1\n").is_err());
     }

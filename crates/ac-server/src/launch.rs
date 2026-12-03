@@ -92,7 +92,12 @@ pub struct Started {
 
 impl ServerSetup {
     /// A setup with defaults for everything else.
-    pub fn new(config: LoadedConfig, store: Store, registry: DriverRegistry, zone: LocalZone) -> Self {
+    pub fn new(
+        config: LoadedConfig,
+        store: Store,
+        registry: DriverRegistry,
+        zone: LocalZone,
+    ) -> Self {
         Self {
             config,
             store,
@@ -124,10 +129,9 @@ impl ServerSetup {
             store.set_setting(USAGE_KEEP_AFTER_DELETE, keep).await?;
         }
 
-        let tconfig = TelemetryConfig::with_endpoint_setting(
-            config.server.telemetry_endpoint.as_deref(),
-        )
-        .map_err(|e| ServerError::Config(format!("server.telemetry_endpoint: {e}")))?;
+        let tconfig =
+            TelemetryConfig::with_endpoint_setting(config.server.telemetry_endpoint.as_deref())
+                .map_err(|e| ServerError::Config(format!("server.telemetry_endpoint: {e}")))?;
         let telemetry = Telemetry::open(store.clone(), tconfig, telemetry_env)
             .await
             .map_err(|e| ServerError::Config(format!("telemetry: {e}")))?;

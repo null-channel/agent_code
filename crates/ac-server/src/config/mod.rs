@@ -3,6 +3,7 @@
 //!
 //! - [`file`]: `config.toml` from the user's config directory and a
 //!   project's `.agentcode/config.toml`, merged ([`load`]).
+//! - [`paths`]: the config and data directories.
 //! - [`agent_file`]: agent files (Markdown with front matter).
 //! - [`agents`]: the final agent list: built-in defaults, config tables,
 //!   then files, by precedence.
@@ -10,12 +11,14 @@
 pub mod agent_file;
 pub mod agents;
 pub mod file;
+pub mod paths;
+mod tables;
 
 pub use agent_file::{AgentFile, AgentFileError};
 pub use agents::{AgentSources, default_agents, resolve_agents};
-pub use file::{
-    ConfigError, ConfigPaths, LoadedConfig, McpServerConfig, ServerSettings, UsageTimeZone, load,
-};
+pub use file::{ConfigError, LoadedConfig, ServerSettings, load};
+pub use paths::{ConfigPaths, UsageTimeZone};
+pub use tables::McpServerConfig;
 
 use std::time::Duration;
 
