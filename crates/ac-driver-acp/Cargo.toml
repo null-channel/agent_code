@@ -8,6 +8,21 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ac-driver-api = { path = "../ac-driver-api" }
+ac-protocol = { path = "../ac-protocol" }
+agent-client-protocol = "5.6.1"
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+similar = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["process", "rt"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["process", "rt", "test-util"] }
 
 [lints]
 workspace = true
