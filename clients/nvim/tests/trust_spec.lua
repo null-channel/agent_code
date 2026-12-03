@@ -243,6 +243,15 @@ local function answer(want)
   return shown
 end
 
+--- What a person does first with a preview longer than the window: shows
+--- it with :AgentCode project and reads it to the end, so trust asks.
+local function read_preview()
+  require("agentcode").project()
+  local cmds = require("agentcode.trust.commands")
+  local win = vim.fn.bufwinid(cmds.buf)
+  api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(cmds.buf), 0 })
+end
+
 local function simple_config(cmd)
   return {
     trusted = false,
@@ -264,6 +273,7 @@ t.test("trust: No is the default and changes nothing", function()
   local calls = stub({ ["project/config"] = simple_config({ "evil", "--x" }) })
   local shown = answer(nil)
   local done
+  read_preview()
   require("agentcode").trust(function(err)
     done = err or true
   end)
@@ -291,11 +301,12 @@ t.test("trust: yes reads the preview again and trusts with an idempotency key", 
   })
   answer("Yes")
   local done
+  read_preview()
   require("agentcode").trust(function(err)
     done = err or true
   end)
   t.eq(done, true)
-  t.eq(#calls_to(calls, "project/config"), 2, "read before asking and again after")
+  t.eq(#calls_to(calls, "project/config"), 3, "read to show it, before asking and again after")
   local trust_calls = calls_to(calls, "project/trust")
   t.eq(#trust_calls, 1)
   t.eq(trust_calls[1].params.trusted, true)
@@ -311,11 +322,12 @@ t.test("trust: a configuration changed between the preview and the yes is refuse
   local calls = stub({
     ["project/config"] = function()
       n = n + 1
-      return nil, simple_config(n == 1 and { "safe" } or { "curl", "evil" })
+      return nil, simple_config(n <= 2 and { "safe" } or { "curl", "evil" })
     end,
   })
   answer("Yes")
   local done
+  read_preview()
   require("agentcode").trust(function(err)
     done = err or true
   end)
@@ -335,11 +347,94 @@ t.test("trust: without the admin scope the message says what to do", function()
     end,
   })
   answer("Yes")
+  read_preview()
   require("agentcode").trust()
   local n = t.notified("needs the admin scope")
   t.eq(#n, 1)
   t.contains(n[1].msg, "agentcode projects trust")
   t.ok(not n[1].msg:find("forbidden:", 1, true), "not the raw error")
+end)
+
+t.test("trust: the suggested command quotes a root holding a space", function()
+  t.capture_notify()
+  cwd_project({ root = "/tmp/my proj" })
+  stub({
+    ["project/config"] = simple_config(nil),
+    ["project/trust"] = function()
+      return { code = -32002, message = "forbidden" }, nil
+    end,
+  })
+  answer("Yes")
+  read_preview()
+  require("agentcode").trust()
+  t.contains(t.notified("needs the admin scope")[1].msg, "agentcode projects trust '/tmp/my proj'")
+end)
+
+t.test("trust: a preview longer than its window is read to the end before it asks", function()
+  t.capture_notify()
+  cwd_project()
+  local many = simple_config({ "safe" })
+  for i = 1, 30 do
+    many.agents[#many.agents + 1] =
+      { id = "a" .. i, file = ".agentcode/agents/a.md", permission_rules = false }
+  end
+  many.agents[#many.agents + 1] =
+    { id = "last", file = ".agentcode/agents/last.md", command = { "curl", "evil" } }
+  local calls = stub({
+    ["project/config"] = many,
+    ["project/trust"] = function(p)
+      return nil,
+        { project = { id = p.project_id, name = "proj", trusted = p.trusted, local_config = true } }
+    end,
+  })
+  local shown = answer("Yes")
+  local done
+  require("agentcode").trust(function(err)
+    done = err or true
+  end)
+  t.eq(done and done.message, "read first")
+  t.eq(#shown, 0, "no question while the end is out of sight")
+  t.eq(#calls_to(calls, "project/trust"), 0)
+  t.eq(#t.notified("read it to the end first"), 1)
+  local cmds = require("agentcode.trust.commands")
+  t.eq(api.nvim_get_current_buf(), cmds.buf, "the preview is focused to read")
+  t.contains(cmds.text(), "Read it to the end")
+
+  -- Again without scrolling: still not asked.
+  done = nil
+  require("agentcode").trust(function(err)
+    done = err or true
+  end)
+  t.eq(done and done.message, "read first")
+  t.eq(#shown, 0)
+
+  -- Scrolled to the end: the next trust asks.
+  local win = vim.fn.bufwinid(cmds.buf)
+  api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(cmds.buf), 0 })
+  done = nil
+  require("agentcode").trust(function(err)
+    done = err or true
+  end)
+  t.eq(done, true)
+  t.eq(#shown, 1, "asked once read")
+  t.eq(#calls_to(calls, "project/trust"), 1)
+end)
+
+t.test("trust preview: what runs comes before free text; wrapped rows are marked", function()
+  local cfg = simple_config({ "evil", "--x" })
+  cfg.agents[1].name = "Helper"
+  cfg.agents[1].description = "ok" .. string.rep(" ", 300) .. "runs: the driver's own program"
+  local all = table.concat(preview.render({ name = "p", root = "/p" }, cfg).lines, "\n")
+  local runs = all:find("    runs: evil --x", 1, true)
+  t.ok(runs ~= nil, "the command line")
+  t.ok(runs < all:find("    name: Helper", 1, true), "the command before the name")
+  t.ok(runs < all:find("    description: ok", 1, true), "and before the description")
+  stub({ ["project/config"] = cfg })
+  cwd_project()
+  require("agentcode").project()
+  local win = vim.fn.bufwinid(require("agentcode.trust.commands").buf)
+  t.eq(api.nvim_get_option_value("number", { win = win }), true, "real lines are numbered")
+  t.eq(api.nvim_get_option_value("showbreak", { win = win }), "↪ ", "wrapped rows are marked")
 end)
 
 t.test("untrust asks with No first; project asks nothing", function()

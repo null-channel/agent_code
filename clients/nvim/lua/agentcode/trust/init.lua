@@ -223,7 +223,8 @@ function M.trust_error(err, project, trusting)
       trusting and "trusting" or "withdrawing trust in",
       tostring(name),
       trusting and "trust" or "untrust",
-      tostring(project and project.root or "")
+      -- Quoted as a shell needs it, so a root with spaces stays one path.
+      require("agentcode.trust.preview").arg(project and project.root or ".")
     )
   end
   return "could not change the trust of " .. tostring(name) .. ": " .. tostring(err.message)
@@ -301,6 +302,7 @@ end
 
 --- For tests.
 function M._reset()
+  require("agentcode.trust.commands").seen = { cfg = nil, to_end = false }
   M.by_id = {}
   M.noticed = {}
   M.expect = {}

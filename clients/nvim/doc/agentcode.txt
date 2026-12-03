@@ -611,8 +611,15 @@ the window is shortened (long lines wrap), text from the files is shown
 inertly (|agentcode-security|), and values of environment variables and
 headers are never shown, only their names.
 
+The window has line numbers, and a row that only continues a wrapped line
+starts with `↪`, so a long or padded value cannot pass for a line of its
+own. An agent's command line comes right after its driver, before its name
+and description.
+
 |:AgentCode-trust| shows the same window and asks, with No as the default.
-After a yes it reads the preview again: if any file changed after it was
+When the preview is longer than the window, it asks only once you have
+scrolled it to the end: the first time it focuses the window and says so;
+read it (`G` goes to the end) and run |:AgentCode-trust| again. After a yes it reads the preview again: if any file changed after it was
 shown, nothing is trusted and the window shows the new state. Otherwise it
 asks the server to trust the project. Its agents are then offered in the
 agent pickers (|:AgentCode-new| without an agent, |:AgentCode-agent|), marked

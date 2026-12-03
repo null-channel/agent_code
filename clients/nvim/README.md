@@ -73,7 +73,8 @@ project. When the panel opens in such a project the plugin says so once and
 the panel header shows a marker; it never asks by itself. `:AgentCode
 project` shows everything trusting it would load (each agent's driver and
 command line, MCP servers, what replaces what, and problems first);
-`:AgentCode trust` shows the same and asks, No by default, and trusts only if
+`:AgentCode trust` shows the same and asks, No by default (once you have
+scrolled a preview longer than its window to the end), and trusts only if
 nothing changed in between; `:AgentCode untrust` withdraws it. A trusted
 project's agents appear in the agent pickers marked `[project]`. See
 `:h agentcode-trust`.

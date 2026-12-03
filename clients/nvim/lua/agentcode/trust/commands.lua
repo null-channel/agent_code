@@ -30,6 +30,14 @@ local function key()
   return require("agentcode.session").idempotency_key()
 end
 
+--- Draws the screen now, when a UI shows it: a question that follows
+--- can block the screen before it would be drawn.
+local function draw()
+  if #api.nvim_list_uis() > 0 then
+    pcall(vim.cmd.redraw)
+  end
+end
+
 --- Shows the rendered preview in the project window, opening it if needed.
 ---@param shown agentcode.TrustPreview
 ---@param footer string[]|nil lines after the preview (this plugin's own words)
@@ -70,12 +78,70 @@ function M.show(shown, footer)
     win = api.nvim_get_current_win()
     api.nvim_win_set_buf(win, M.buf)
   end
+  -- Line numbers, and a mark at the start of every wrapped row: a long or
+  -- padded value that wraps cannot start a row that reads like a line of
+  -- the listing (a fake "runs:"), because only real lines are numbered.
   require("agentcode.ui.window").set_local(win, {
     wrap = true,
     conceallevel = 0,
     list = false,
+    number = true,
+    relativenumber = false,
+    breakindent = false,
+    showbreak = "↪ ",
   })
+  -- As tall as the text needs, leaving room for the question below it.
+  local room = math.max(5, vim.o.lines - vim.o.cmdheight - 10)
+  local ok, h = pcall(api.nvim_win_text_height, win, {})
+  local need = ok and type(h) == "table" and h.all or #lines
+  pcall(api.nvim_win_set_height, win, math.max(3, math.min(need, room)))
   pcall(api.nvim_win_set_cursor, win, { 1, 0 })
+  M.watch(win)
+end
+
+--- True when the window shows the whole preview at once.
+---@param win integer
+---@return boolean
+local function fits(win)
+  local ok, h = pcall(api.nvim_win_text_height, win, {})
+  if not ok or type(h) ~= "table" then
+    return false
+  end
+  return h.all <= api.nvim_win_get_height(win)
+end
+
+--- True when the window shows the preview's last line.
+---@param win integer
+---@return boolean
+local function at_end(win)
+  if not (M.buf and api.nvim_win_is_valid(win)) then
+    return false
+  end
+  return vim.fn.line("w$", win) >= api.nvim_buf_line_count(M.buf)
+end
+
+-- What the person has been able to read: the configuration last shown, and
+-- whether the window has been scrolled to its end since.
+M.seen = { cfg = nil, to_end = false }
+
+--- Records it when the person scrolls the window to the end.
+---@param win integer
+function M.watch(win)
+  M.augroup = M.augroup or api.nvim_create_augroup("agentcode.trust.preview", { clear = true })
+  api.nvim_clear_autocmds({ group = M.augroup, buffer = M.buf })
+  api.nvim_create_autocmd({ "CursorMoved", "WinScrolled" }, {
+    group = M.augroup,
+    buffer = M.buf,
+    callback = function()
+      local w = vim.fn.bufwinid(M.buf)
+      if w ~= -1 and at_end(w) then
+        M.seen.to_end = true
+      end
+    end,
+  })
+  if fits(win) then
+    M.seen.to_end = true
+  end
 end
 
 --- The window's text, for tests.
@@ -85,6 +151,23 @@ function M.text()
     return ""
   end
   return table.concat(api.nvim_buf_get_lines(M.buf, 0, -1, false), "\n")
+end
+
+--- Shows the preview of `cfg`. What the person has read of it (scrolled
+--- to the end) is kept while the configuration stays the same.
+---@param project table
+---@param cfg table a ProjectConfigResult
+---@param footer string[]|nil
+function M.display(project, cfg, footer)
+  if not (M.seen.cfg and preview.same(M.seen.cfg, cfg)) then
+    M.seen = { cfg = cfg, to_end = false }
+  elseif M.buf and api.nvim_buf_is_valid(M.buf) then
+    local win = vim.fn.bufwinid(M.buf)
+    if win ~= -1 and at_end(win) then
+      M.seen.to_end = true
+    end
+  end
+  M.show(preview.render(project, cfg), footer)
 end
 
 --- `cb(project)` with the current directory's project; `opts.add` adds it
@@ -141,7 +224,7 @@ function M.project(cb)
       elseif #(cfg.files or {}) > 0 then
         footer[#footer + 1] = ":AgentCode trust trusts it, after showing this again and asking."
       end
-      M.show(preview.render(project, cfg), footer)
+      M.display(project, cfg, footer)
       cb(nil)
     end)
   end)
@@ -190,17 +273,35 @@ function M.trust(cb)
         return cb({ message = "no preview" })
       end
       if shown.trusted then
-        M.show(preview.render(project, shown), {
+        M.display(project, shown, {
           "",
           "This project is already trusted. :AgentCode untrust withdraws trust.",
         })
         notify("project " .. tostring(project.name) .. " is already trusted")
         return cb(nil)
       end
-      M.show(preview.render(project, shown), {
+      M.display(project, shown, {
         "",
         "Trust it? The question asks now; No is the default.",
       })
+      if not M.seen.to_end then
+        -- The question would cover the window before the person could
+        -- read past its first screen: let them read it all first.
+        M.display(project, shown, {
+          "",
+          "This is longer than the window. Read it to the end (G goes there), then",
+          ":AgentCode trust again asks whether to trust it.",
+        })
+        local win = vim.fn.bufwinid(M.buf)
+        if win ~= -1 then
+          api.nvim_set_current_win(win)
+        end
+        draw()
+        notify("read it to the end first, then :AgentCode trust asks")
+        return cb({ message = "read first" })
+      end
+      -- Draw the preview before the question, which may block the screen.
+      draw()
       local prompt = "agentcode: trust project "
         .. tostring(project.name)
         .. "? Its .agentcode/ files would be loaded and can run the commands shown"
@@ -216,7 +317,7 @@ function M.trust(cb)
             return cb({ message = "no preview" })
           end
           if not preview.same(shown, again) then
-            M.show(preview.render(project, again), {
+            M.display(project, again, {
               "",
               "This is the configuration as it is now. It changed after it was shown, so nothing was trusted.",
             })
@@ -230,7 +331,7 @@ function M.trust(cb)
             if err then
               return cb(err)
             end
-            M.show(preview.render(p, again), {
+            M.display(p, again, {
               "",
               "Trusted. :AgentCode untrust withdraws trust.",
             })
@@ -279,7 +380,7 @@ function M.untrust(cb)
               .. " is no longer trusted: its .agentcode/ files are ignored, and sessions on its own agents cannot start another turn"
           )
           if M.buf and vim.fn.bufwinid(M.buf) ~= -1 then
-            M.show(preview.render(p, vim.tbl_extend("force", cfg, { trusted = false })))
+            M.display(p, vim.tbl_extend("force", cfg, { trusted = false }))
           end
           cb(nil)
         end)

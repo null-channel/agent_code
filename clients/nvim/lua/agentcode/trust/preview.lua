@@ -191,12 +191,9 @@ function M.render(project, cfg)
       "    driver: "
         .. (a.driver and u(a.driver) or "none named; it takes the driver of the agent it replaces")
     )
-    if a.name then
-      add("    name: " .. u(a.name))
-    end
-    if a.description then
-      add("    description: " .. u(a.description))
-    end
+    -- What runs comes right after the driver; free text (name,
+    -- description) comes last, so no long or padded value can push the
+    -- command line out of view or wrap into a fake one above it.
     if a.command then
       add("    runs: " .. M.command(a.command))
     else
@@ -227,6 +224,12 @@ function M.render(project, cfg)
       )
     else
       add("    a new agent: replaces nothing")
+    end
+    if a.name then
+      add("    name: " .. u(a.name))
+    end
+    if a.description then
+      add("    description: " .. u(a.description))
     end
   end
 

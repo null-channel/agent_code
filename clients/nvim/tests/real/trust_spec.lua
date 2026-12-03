@@ -76,6 +76,21 @@ local function preview_text()
   return require("agentcode.trust.commands").text()
 end
 
+--- As a person does with a preview longer than the window: shows it with
+--- :AgentCode project and reads it to the end, so :AgentCode trust asks.
+local function read_preview()
+  local cmds = require("agentcode.trust.commands")
+  local done
+  require("agentcode").project(function()
+    done = true
+  end)
+  h.wait(function()
+    return done
+  end, "the preview")
+  local win = vim.fn.bufwinid(cmds.buf)
+  vim.api.nvim_win_set_cursor(win, { vim.api.nvim_buf_line_count(cmds.buf), 0 })
+end
+
 local function header(s)
   local text = h.buffer_text(s)
   return text:sub(1, (text:find("\n\n", 1, true) or #text))
@@ -105,6 +120,7 @@ h.test("trust: notice once, preview, no, yes, then the project's agent runs a tu
   t.eq(ac.current().id, s.id, "no new session")
 
   -- The preview, answered No.
+  read_preview()
   local shown = answer(nil)
   vim.cmd("AgentCode trust")
   h.wait(function()
@@ -159,6 +175,7 @@ end)
 h.test("trust: a file changed between the preview and the yes is refused", function(env)
   project_files(env)
   h.setup(env)
+  read_preview()
   answer("Yes", function()
     write(env, ".agentcode/agents/helper.md", {
       "---",
@@ -219,6 +236,7 @@ h.test("trust: untrust, and trust revoked from the command line is noticed", fun
   t.contains(t.notified("cannot start another turn")[1].msg, ":AgentCode trust")
 
   -- Trust and untrust from this editor: its own words, no second notice.
+  read_preview()
   answer("Yes")
   vim.cmd("AgentCode trust")
   h.wait(function()
