@@ -10,12 +10,14 @@
 //! Every file is mode 0600 in a 0700 directory and replaced atomically.
 
 mod files;
+pub mod probe;
 pub mod secrets;
 mod servers;
 mod settings;
 
 use std::path::{Path, PathBuf};
 
+pub use probe::{KeychainProbe, PROBE_LIMIT};
 pub use secrets::{Keychain, OsKeychain, SecretStoreKind, Secrets};
 pub use servers::{SavedServer, ServerStore, ServersState};
 pub use settings::Settings;

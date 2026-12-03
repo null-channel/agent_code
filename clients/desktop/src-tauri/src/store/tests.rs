@@ -73,7 +73,7 @@ fn the_list_round_trips_and_tokens_stay_out_of_the_file() {
 
     let state = ServersState {
         servers: vec![
-            server("local", "agentcode-local:", None),
+            server("local", "local://this-computer", None),
             server("s_1", "wss://devbox:7433/ws", Some("act_secret1")),
             server("s_2", "ssh://lab", None),
         ],
@@ -218,6 +218,34 @@ fn a_broken_list_is_refused() {
     };
     assert!(matches!(store.save(&long), Err(StoreError::Invalid(_))));
 
+    for url in [
+        "",
+        "http://a",
+        "file:///etc/passwd",
+        "ssh://",
+        "javascript:x",
+        "ws://a\nb",
+    ] {
+        let odd = ServersState {
+            servers: vec![server("a", url, None)],
+            current_id: None,
+        };
+        assert!(
+            matches!(store.save(&odd), Err(StoreError::Invalid(_))),
+            "{url:?}"
+        );
+    }
+    let gone = ServersState {
+        servers: vec![server("a", "ws://a/ws", None)],
+        current_id: Some("b".into()),
+    };
+    assert!(matches!(store.save(&gone), Err(StoreError::Invalid(_))));
+    let id = ServersState {
+        servers: vec![server("a\u{0}", "ws://a/ws", None)],
+        current_id: None,
+    };
+    assert!(matches!(store.save(&id), Err(StoreError::Invalid(_))));
+
     std::fs::write(dir.path().join("servers.json"), "{ not json").unwrap();
     assert!(matches!(store.load(), Err(StoreError::Corrupt { .. })));
 }
@@ -252,4 +280,56 @@ fn settings_are_kept_privately() {
         Some("dark")
     );
     assert!(settings.set("big", Some(&"x".repeat(300 * 1024))).is_err());
+    assert!(settings.set("", Some("1")).is_err());
+    assert!(settings.set("a\nb", Some("1")).is_err());
+    assert!(settings.set(&"k".repeat(300), Some("1")).is_err());
+}
+
+#[test]
+fn a_hung_credential_store_costs_at_most_the_time_limit_then_the_file_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let probe = KeychainProbe::spawn(
+        move || {
+            // A Secret Service that never answers (until the test lets it).
+            let _ = wait.recv();
+            Some(Box::new(FakeKeychain::default()) as Box<dyn Keychain>)
+        },
+        std::time::Duration::from_millis(200),
+    );
+    let secrets = Secrets::probing(probe, dir.path().join("tokens.json"));
+    assert_eq!(secrets.preferred(), SecretStoreKind::Checking);
+    let started = std::time::Instant::now();
+    assert_eq!(secrets.set("a", "t1").unwrap(), SecretStoreKind::File);
+    let waited = started.elapsed();
+    assert!(
+        waited >= std::time::Duration::from_millis(150),
+        "{waited:?}"
+    );
+    assert!(waited < std::time::Duration::from_secs(2), "{waited:?}");
+    assert_eq!(secrets.preferred(), SecretStoreKind::File);
+    // A late answer changes nothing for this run.
+    release.send(()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(secrets.preferred(), SecretStoreKind::File);
+    assert_eq!(secrets.get("a").unwrap().as_deref(), Some("t1"));
+}
+
+#[test]
+fn a_credential_store_that_answers_in_time_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let keychain = FakeKeychain::default();
+    let inner = keychain.clone();
+    let probe = KeychainProbe::spawn(
+        move || Some(Box::new(inner) as Box<dyn Keychain>),
+        std::time::Duration::from_secs(5),
+    );
+    let secrets = Secrets::probing(probe, dir.path().join("tokens.json"));
+    assert_eq!(secrets.set("a", "t1").unwrap(), SecretStoreKind::Keychain);
+    assert_eq!(keychain.get_raw("a").as_deref(), Some("t1"));
+    assert_eq!(secrets.preferred(), SecretStoreKind::Keychain);
+
+    let none = KeychainProbe::spawn(|| None, std::time::Duration::from_secs(5));
+    let secrets = Secrets::probing(none, dir.path().join("tokens.json"));
+    assert_eq!(secrets.set("b", "t2").unwrap(), SecretStoreKind::File);
 }

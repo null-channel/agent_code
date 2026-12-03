@@ -32,7 +32,15 @@ fn ssh_hosts_are_checked() {
     for ok in ["lab", "me@lab.example", "lab-2", "[::1]", "devbox_alias"] {
         assert!(check_ssh_host(ok).is_ok(), "{ok}");
     }
-    for bad in ["", "-oProxyCommand=sh", "lab host", "lab\n", "a\tb"] {
+    for bad in [
+        "",
+        "-oProxyCommand=sh",
+        "lab host",
+        "lab\n",
+        "a\tb",
+        "ssh://lab",
+        "a/b",
+    ] {
         assert!(check_ssh_host(bad).is_err(), "{bad:?}");
     }
     assert!(check_ssh_host(&"a".repeat(300)).is_err());

@@ -4,8 +4,9 @@
 //! turn or needs an answer, see `src/attention.ts`) and calls [`show`]. The
 //! shell shows it only while the window is not focused. On Linux a click on
 //! the notification raises the window and tells the web view to open the
-//! session ([`OPEN_SESSION_EVENT`]); on macOS the notification is shown
-//! without a click action.
+//! session ([`OPEN_SESSION_EVENT`]), through one handler for every
+//! notification ([`Notifier`], bounded by [`pending::MAX_PENDING`]); on macOS
+//! the notification is shown without a click action.
 //!
 //! The tray icon's tooltip (and on Linux its label) and the dock or taskbar
 //! badge show how many sessions wait for an answer ([`set_attention`]).
@@ -13,13 +14,24 @@
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 /// The event the web view listens to: open this session on this server.
 pub const OPEN_SESSION_EVENT: &str = "agentcode://open-session";
 /// The main window's label (see `tauri.conf.json`).
 pub const MAIN_WINDOW: &str = "main";
 const TRAY_ID: &str = "main";
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+pub mod pending;
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub use linux::{Notifier, Shown};
+#[cfg(target_os = "macos")]
+pub use macos::{Notifier, Shown};
 
 /// A notification the web view asks for.
 #[derive(Debug, Clone, Deserialize)]
@@ -32,7 +44,7 @@ pub struct Note {
 }
 
 /// What a click on a notification opens.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenSession {
     pub server_id: String,
@@ -56,44 +68,27 @@ pub fn bring_up(app: &AppHandle) {
 }
 
 /// Shows `note` unless the window is focused. Returns whether it was shown.
-pub fn show(app: &AppHandle, note: Note) -> bool {
+pub fn show(app: &AppHandle, notifier: &std::sync::Arc<Notifier>, note: Note) -> bool {
     if window_focused(app) {
         return false;
     }
-    let app = app.clone();
-    // Showing (and on Linux waiting for a click) blocks; keep it off the
-    // main thread and the async runtime.
-    std::thread::spawn(move || {
-        let open = OpenSession {
-            server_id: note.server_id.clone(),
-            session_id: note.session_id.clone(),
-        };
-        let mut n = notify_rust::Notification::new();
-        n.appname("agentcode")
-            .summary(&clip(&note.title, 120))
-            .body(&escape_markup(&clip(&note.body, 400)));
-        #[cfg(all(unix, not(target_os = "macos")))]
-        n.action("default", "Open");
-        match n.show() {
-            #[cfg(all(unix, not(target_os = "macos")))]
-            Ok(handle) => handle.wait_for_action(|action| {
-                if action == "default" {
-                    bring_up(&app);
-                    let _ = app.emit(OPEN_SESSION_EVENT, &open);
-                }
-            }),
-            #[cfg(not(all(unix, not(target_os = "macos"))))]
-            Ok(_) => {
-                let _ = (&app, &open);
-            }
-            Err(e) => tracing::warn!(error = %e, "could not show a notification"),
-        }
-    });
+    let open = OpenSession {
+        server_id: note.server_id,
+        session_id: note.session_id,
+    };
+    notifier.show(
+        app,
+        Shown {
+            title: note.title,
+            body: note.body,
+            open,
+        },
+    );
     true
 }
 
 /// Shortens text to `max` characters.
-fn clip(text: &str, max: usize) -> String {
+pub(crate) fn clip(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max).collect();
     if text.chars().count() > max {
         out.push('…');
@@ -103,7 +98,7 @@ fn clip(text: &str, max: usize) -> String {
 
 /// Notification servers may read a small markup in the body; text from a
 /// server (session titles) must not be read as markup.
-fn escape_markup(text: &str) -> String {
+pub(crate) fn escape_markup(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
