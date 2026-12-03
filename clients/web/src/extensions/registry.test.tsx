@@ -72,9 +72,9 @@ describe("buildRegistry", () => {
     expect(warn).toHaveBeenCalledTimes(4);
   });
 
-  it("finds the three feature directories of this build", () => {
+  it("finds the feature directories of this build", () => {
     const r = loadRegistry();
-    expect(r.features.map((f) => f.id)).toEqual(["composer", "review", "timeline"]);
+    expect(r.features.map((f) => f.id)).toEqual(["composer", "projects", "review", "timeline"]);
     expect(r.slots.timeline).toBeDefined();
     expect(r.slots.composer).toBeDefined();
     expect(r.slots.requests).toBeDefined();

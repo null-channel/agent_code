@@ -1,6 +1,7 @@
 // A modal dialog: rendered over the page, closed by Escape, the close button or a click on
 // the backdrop. Focus moves into it on open (to the first field, or the dialog itself) and
-// back to where it was on close; Tab stays inside.
+// back to where it was on close; Tab stays inside. Dialogs stack: one opened from another
+// (the trust dialog from the new-session dialog) takes the keys until it closes.
 
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -17,7 +18,12 @@ export interface DialogProps {
   /** Buttons at the bottom, right-aligned. */
   readonly footer?: ReactNode;
   readonly className?: string;
+  /** A wider panel from `sm` up, for long content such as a configuration to review. */
+  readonly wide?: boolean;
 }
+
+/** Open dialogs, oldest first; only the last one answers keys. */
+const stack: object[] = [];
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -30,6 +36,7 @@ export function Dialog({
   children,
   footer,
   className,
+  wide,
 }: DialogProps) {
   const titleId = useId();
   const descId = useId();
@@ -41,11 +48,14 @@ export function Dialog({
     if (!open) return;
     const before = document.activeElement as HTMLElement | null;
     const el = panel.current;
+    const self = {};
+    stack.push(self);
     const first = el?.querySelector<HTMLElement>(
       "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
     );
     (first ?? el)?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (stack[stack.length - 1] !== self) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onCloseRef.current();
@@ -67,6 +77,8 @@ export function Dialog({
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      const at = stack.indexOf(self);
+      if (at >= 0) stack.splice(at, 1);
       before?.focus?.();
     };
   }, [open]);
@@ -87,7 +99,8 @@ export function Dialog({
         aria-describedby={description !== undefined ? descId : undefined}
         tabIndex={-1}
         className={cx(
-          "relative z-10 flex max-h-[90dvh] w-full flex-col rounded-t-xl border border-line bg-surface shadow-xl outline-none sm:max-w-lg sm:rounded-xl",
+          "relative z-10 flex max-h-[90dvh] w-full flex-col rounded-t-xl border border-line bg-surface shadow-xl outline-none sm:rounded-xl",
+          wide === true ? "sm:max-w-2xl" : "sm:max-w-lg",
           className,
         )}
       >

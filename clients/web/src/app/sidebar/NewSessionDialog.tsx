@@ -3,13 +3,24 @@
 // disabled, with the reason. An agent not checked yet, or whose check failed, can still be
 // chosen: the server does not refuse it, and with `--no-probe` (or while the first checks
 // run) every agent is unchecked.
+//
+// The agents are listed as the chosen project sees them (`agent/list` with its id): a
+// trusted project's own agents are included, in place of agents with the same id, and every
+// agent carries a badge saying where it comes from. A project with configuration of its own
+// that is not trusted gets a one-line banner with the trust dialog; a session refused
+// because the project is not trusted says so and offers the same.
 
 import type { AgentInfo, ProjectId, SessionCreateParams } from "@agentcode/protocol";
 import { type FormEvent, useState } from "react";
 import { Button } from "../../common/components/Button";
+import { cx } from "../../common/components/cx";
 import { Dialog } from "../../common/components/Dialog";
 import { SelectField, TextField } from "../../common/components/Field";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { Revealed } from "../../common/text/Revealed";
+import { useProjectAgents } from "../../common/trust/agents";
+import { OriginBadge, TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
+import { errorMessage, isTrustRefusalFor } from "../../common/trust/trust";
 import { navigate, pathOf } from "../router";
 
 export interface NewSessionDialogProps {
@@ -42,6 +53,9 @@ export function NewSessionDialog({ open, onClose, projectId }: NewSessionDialogP
   return <NewSessionForm onClose={onClose} projectId={projectId ?? null} />;
 }
 
+/** Why session/create failed: a plain message, or the project's trust. */
+type CreateError = { readonly text: string; readonly trust: boolean };
+
 function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId: string | null }) {
   const view = useServerView();
   const info = useConnectionInfo();
@@ -52,14 +66,17 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
   const project = view.projects.some((p) => p.id === projectChoice)
     ? projectChoice
     : (view.projects[0]?.id ?? "");
-  const usable = view.agents.filter(selectable);
+  const projectAgents = useProjectAgents(project === "" ? null : project);
+  // Until the project's own list arrives, the server-wide list.
+  const agents = projectAgents.agents ?? view.agents;
+  const usable = agents.filter(selectable);
   const agent = usable.some((a) => a.id === agentChoice)
     ? agentChoice
     : ((usable.find((a) => a.availability === "available") ?? usable[0])?.id ?? "");
   const [title, setTitle] = useState("");
   const [worktree, setWorktree] = useState(false);
   const [branch, setBranch] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<CreateError | null>(null);
   const [busy, setBusy] = useState(false);
 
   const chosenProject = view.projects.find((p) => p.id === project);
@@ -71,7 +88,7 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
     e.preventDefault();
     if (info === null) return;
     if (project === "" || agent === "") {
-      setError("Choose a project and an agent.");
+      setError({ text: "Choose a project and an agent.", trust: false });
       return;
     }
     const params: SessionCreateParams = {
@@ -89,7 +106,8 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
       onClose();
       navigate(pathOf("s", session.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const trust = await isTrustRefusalFor(info.call, err, chosenProject, agent);
+      setError({ text: errorMessage(err), trust });
     } finally {
       setBusy(false);
     }
@@ -125,6 +143,7 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
             onChange={(e) => {
               setProject(e.target.value);
               setWorktree(false);
+              setError(null);
             }}
           >
             {view.projects.map((p) => (
@@ -134,18 +153,13 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
             ))}
           </SelectField>
         )}
-        <SelectField label="Agent" value={agent} onChange={(e) => setAgent(e.target.value)}>
-          {view.agents.length === 0 ? <option value="">No agents configured</option> : null}
-          {view.agents.map((a) => {
-            const reason = availabilityNote(a);
-            return (
-              <option key={a.id} value={a.id} disabled={!selectable(a)}>
-                {a.name}
-                {reason !== null ? ` (${reason})` : ""}
-              </option>
-            );
-          })}
-        </SelectField>
+        <TrustBanner projectId={project} className="-mx-1 rounded-md border" />
+        <AgentChoice agents={agents} value={agent} onChange={setAgent} />
+        {projectAgents.error !== null ? (
+          <p className="text-xs text-muted">
+            This project's agents could not be listed ({projectAgents.error}); showing the server's.
+          </p>
+        ) : null}
         <TextField
           label="Title"
           placeholder="Optional"
@@ -178,12 +192,68 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
             This connection cannot start sessions (no operate scope).
           </p>
         ) : null}
-        {error !== null ? (
+        {error?.trust && chosenProject !== undefined ? (
+          <TrustRefusal
+            project={chosenProject}
+            what="The session was not started"
+            message={error.text}
+          />
+        ) : error !== null ? (
           <p role="alert" className="text-sm text-danger">
-            {error}
+            {error.text}
           </p>
         ) : null}
       </form>
     </Dialog>
+  );
+}
+
+/** The agents as radio buttons: name drawn exactly, where it comes from, and availability. */
+function AgentChoice({
+  agents,
+  value,
+  onChange,
+}: {
+  readonly agents: readonly AgentInfo[];
+  readonly value: string;
+  readonly onChange: (id: string) => void;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1 text-sm font-medium">Agent</legend>
+      {agents.length === 0 ? <p className="text-sm text-muted">No agents configured.</p> : null}
+      <ul className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-md border border-line p-1">
+        {agents.map((a) => {
+          const reason = availabilityNote(a);
+          const disabled = !selectable(a);
+          return (
+            <li key={a.id}>
+              <label
+                className={cx(
+                  "flex items-center gap-2 rounded px-2 py-1 text-sm",
+                  disabled ? "opacity-60" : "cursor-pointer hover:bg-raised",
+                  a.id === value && "bg-raised",
+                )}
+                data-agent-id={a.id}
+              >
+                <input
+                  type="radio"
+                  name="agent"
+                  value={a.id}
+                  checked={a.id === value}
+                  disabled={disabled}
+                  onChange={() => onChange(a.id)}
+                />
+                <span className="min-w-0 flex-1 break-words">
+                  <Revealed exact breaks text={a.name} />
+                  {reason !== null ? <span className="text-muted"> ({reason})</span> : null}
+                </span>
+                <OriginBadge origin={a.origin} />
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </fieldset>
   );
 }

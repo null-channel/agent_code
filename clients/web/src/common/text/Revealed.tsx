@@ -28,8 +28,8 @@ function Mark({ mark }: { readonly mark: HiddenMark }) {
   );
 }
 
-function piecesOf(text: string): ReactNode[] {
-  return revealPieces(text).map((p, i) =>
+function piecesOf(text: string, breaks?: boolean): ReactNode[] {
+  return revealPieces(text, { breaks: breaks === true }).map((p, i) =>
     typeof p === "string" ? (
       // biome-ignore lint/suspicious/noArrayIndexKey: pieces have no identity beyond their place.
       <Fragment key={i}>{p}</Fragment>
@@ -49,22 +49,29 @@ function piecesOf(text: string): ReactNode[] {
  * and description. Without it, right-to-left letters still reorder the neutral characters
  * between them even with no bidirectional control in sight: `cat א > ב` would be drawn as
  * `cat ב < א` and `/srv/אב/גד/x` as `/srv/גד/אב/x`. Prose (a question) is left readable.
+ *
+ * With `breaks`, for one value (an argument, a name, a path): line breaks and tabs are
+ * markers too and spaces are kept as they are, so `a\nb` is not drawn as `a b` and a
+ * thousand line breaks are not drawn as one space.
  */
 export function Revealed({
   text,
   exact,
+  breaks,
   className,
 }: {
   readonly text: string;
   readonly exact?: boolean;
+  readonly breaks?: boolean;
   readonly className?: string;
 }) {
-  const nodes = useMemo(() => piecesOf(text), [text]);
+  const nodes = useMemo(() => piecesOf(text, breaks), [text, breaks]);
   return (
     <bdi
       dir="ltr"
       className={cx(
         exact === true ? "[unicode-bidi:isolate-override]" : "[unicode-bidi:isolate]",
+        breaks === true && "whitespace-pre-wrap",
         className,
       )}
       data-revealed={exact === true ? "exact" : ""}

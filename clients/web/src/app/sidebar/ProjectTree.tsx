@@ -1,5 +1,6 @@
 // Projects and their sessions, with live status from the server store, a marker on every
-// session waiting for an answer, and search.
+// session waiting for an answer, a quiet marker on a project whose own configuration is not
+// loaded (it opens the trust dialog), and search. A project's name opens its page.
 
 import type { ServerView } from "@agentcode/client";
 import type { Project, SessionSummary } from "@agentcode/protocol";
@@ -9,6 +10,7 @@ import { Link } from "../../common/components/Link";
 import { RelativeTime } from "../../common/components/RelativeTime";
 import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
 import { Icon } from "../../common/icons/icons";
+import { TrustMarker } from "../../common/trust/TrustBanner";
 import { pathOf } from "../router";
 
 const COLLAPSED_LIMIT = 8;
@@ -127,7 +129,18 @@ function ProjectSection({
         title={group.project?.root}
       >
         <Icon name="folder" size={12} />
-        <span className="truncate">{name}</span>
+        {group.project !== null ? (
+          <Link
+            to={pathOf("p", group.project.id)}
+            onClick={onNavigate}
+            className="min-w-0 truncate hover:underline"
+          >
+            {name}
+          </Link>
+        ) : (
+          <span className="truncate">{name}</span>
+        )}
+        <TrustMarker project={group.project} />
         {waiting > 0 ? (
           <span className="ml-auto rounded-full bg-warn px-1.5 text-[10px] text-bg normal-case">
             {waiting}

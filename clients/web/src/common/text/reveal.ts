@@ -104,19 +104,52 @@ function markOf(raw: string): HiddenMark | null {
   return { raw, label: hex(code), title: `${hex(code)}: ${what}` };
 }
 
+export interface RevealOptions {
+  /**
+   * Also mark line breaks (a run of them as one marker saying how many) and tabs: for a
+   * single value such as one argument of a command line, a name or a path, where a line
+   * break drawn as a space (or thousands of them drawn as one) would disguise the value.
+   */
+  readonly breaks?: boolean;
+}
+
+/** Line breaks and tabs, for `breaks`. */
+const BREAKS = /\n+|\t/g;
+
+function breakMark(raw: string): HiddenMark {
+  if (raw === "\t") return { raw, label: "TAB", title: "U+0009: tab" };
+  if (raw.length === 1) return { raw, label: "LF", title: "U+000A: line break" };
+  return { raw, label: `${raw.length} LF`, title: `${raw.length} line breaks in a row` };
+}
+
+function markBreaks(text: string, out: RevealedPiece[]): void {
+  let last = 0;
+  for (const m of text.matchAll(BREAKS)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push(text.slice(last, at));
+    out.push(breakMark(m[0]));
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+}
+
 /** `text` cut into plain pieces and markers for every hidden character in it. */
-export function revealPieces(text: string): RevealedPiece[] {
+export function revealPieces(text: string, options?: RevealOptions): RevealedPiece[] {
   const out: RevealedPiece[] = [];
+  const plain = (s: string) => {
+    if (options?.breaks === true) markBreaks(s, out);
+    else out.push(s);
+  };
   let last = 0;
   for (const m of text.matchAll(HIDDEN)) {
     const mark = markOf(m[0]);
     if (mark === null) continue;
     const at = m.index ?? 0;
-    if (at > last) out.push(text.slice(last, at));
+    if (at > last) plain(text.slice(last, at));
     out.push(mark);
     last = at + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) plain(text.slice(last));
   return out;
 }
 

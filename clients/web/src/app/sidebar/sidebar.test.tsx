@@ -141,7 +141,8 @@ describe("sidebar", () => {
     expect(added.dataset.status).toBe("running");
     const titles = within(nav)
       .getAllByRole("link")
-      .map((a) => a.dataset.sessionId);
+      .map((a) => a.dataset.sessionId)
+      .filter((id) => id !== undefined);
     expect(titles).toEqual(["ses_2", "ses_1"]);
 
     // Answered: the marker goes away. Deleted: the session goes away.
@@ -211,8 +212,8 @@ describe("sidebar", () => {
     await user.click(sidebar().getByRole("button", { name: "New session" }));
     const dialog = await screen.findByRole("dialog", { name: "New session" });
     // Unavailable agents are listed but cannot be chosen.
-    const broken = within(dialog).getByRole("option", { name: /Broken \(not installed\)/ });
-    expect((broken as HTMLOptionElement).disabled).toBe(true);
+    const broken = within(dialog).getByRole("radio", { name: /Broken.*not installed/ });
+    expect((broken as HTMLInputElement).disabled).toBe(true);
     await user.click(within(dialog).getByLabelText("Work in a new git worktree"));
     await user.type(within(dialog).getByLabelText("Branch"), "feature/x");
     await user.type(within(dialog).getByLabelText("Title"), "Try it");
@@ -256,9 +257,9 @@ describe("sidebar", () => {
     await sidebar().findByRole("region", { name: "webapp" });
     await user.click(sidebar().getByRole("button", { name: "New session" }));
     const dialog = await screen.findByRole("dialog", { name: "New session" });
-    const helper = within(dialog).getByRole("option", { name: /Helper \(not checked yet\)/ });
-    expect((helper as HTMLOptionElement).disabled).toBe(false);
-    expect((within(dialog).getByLabelText("Agent") as HTMLSelectElement).value).toBe("helper");
+    const helper = within(dialog).getByRole("radio", { name: /Helper.*not checked yet/ });
+    expect((helper as HTMLInputElement).disabled).toBe(false);
+    expect((helper as HTMLInputElement).checked).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "Start session" }));
 
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_8"));

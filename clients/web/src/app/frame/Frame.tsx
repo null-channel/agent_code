@@ -8,6 +8,7 @@ import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { ConnectionBanner, ConnectionIndicator } from "../connection/ConnectionStatus";
+import { ProjectRoute } from "../project/ProjectRoute";
 import { matchPath, usePath } from "../router";
 import { SessionRoute } from "../session/SessionRoute";
 import { SettingsRoute } from "../settings/SettingsRoute";
@@ -27,6 +28,13 @@ function useMain(path: string): { node: ReactNode; sessionId: SessionId | null }
     return {
       node: <SessionRoute key={id} sessionId={id} tab={session.tab} />,
       sessionId: id,
+    };
+  }
+  const project = matchPath("/p/:projectId", path);
+  if (project !== null) {
+    return {
+      node: <ProjectRoute key={project.projectId} projectId={project.projectId as string} />,
+      sessionId: null,
     };
   }
   const settings = matchPath("/settings", path) ?? matchPath("/settings/:page", path);
@@ -66,7 +74,8 @@ export function Frame() {
   }, [path]);
 
   useEffect(() => {
-    if (sessionId !== null) return;
+    // The session and project pages name themselves.
+    if (sessionId !== null || path.startsWith("/p/")) return;
     const route = registry.routes.find((r) => matchPath(r.path, path) !== null);
     document.title = route !== undefined ? `${route.title} · agentcode` : "agentcode";
   }, [path, sessionId, registry.routes]);

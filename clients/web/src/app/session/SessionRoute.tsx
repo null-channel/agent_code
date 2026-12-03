@@ -10,6 +10,7 @@ import { StatusBadge } from "../../common/components/StatusBadge";
 import { TabPanel, Tabs } from "../../common/components/Tabs";
 import { useApp, useConnectionInfo, useServerView, useSessionView } from "../../common/hooks/app";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
+import { TrustBanner } from "../../common/trust/TrustBanner";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
 import { UsageSummary } from "./UsageSummary";
@@ -113,6 +114,7 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
           <UsageSummary usage={view.usage} turns={turnCount(view)} />
         </details>
       </header>
+      <TrustBanner projectId={session.project_id} />
       {tabs.length > 0 ? (
         <Tabs
           className="border-b border-line bg-surface px-2"
