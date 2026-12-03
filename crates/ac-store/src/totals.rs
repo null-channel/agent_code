@@ -23,8 +23,11 @@ use ac_protocol::model::{
 ///   turns counts twice;
 /// - `context` is the value with the latest `started_at` (ties: the one
 ///   added last), not a sum;
-/// - `billing` is the common value of the values that report one, or
-///   `mixed` when they differ;
+/// - `billing` ignores values that are absent or `unknown`: it is the one
+///   known value when exactly one occurs, `mixed` when two different known
+///   values occur (or a summed value was already `mixed`), and otherwise
+///   `unknown` when some value reported `unknown`, else absent. A value this
+///   version does not recognise counts as known;
 /// - a summed cost is `estimated` when any part is not `reported`;
 /// - `models` are totalled per model id with the same rules.
 #[derive(Debug, Clone, Default)]
@@ -53,6 +56,10 @@ impl UsageTotals {
         if let Some(b) = &u.billing {
             self.billing = Some(match self.billing.take() {
                 None => b.clone(),
+                // `unknown` gives way to any known value and never makes a
+                // total mixed.
+                Some(prev) if *b == Billing::NotKnown => prev,
+                Some(Billing::NotKnown) => b.clone(),
                 Some(prev) if prev == *b => prev,
                 Some(_) => Billing::Mixed,
             });
@@ -190,5 +197,56 @@ mod tests {
         assert!((cost.amount - 1.5).abs() < 1e-9);
         assert_eq!(cost.source, CostSource::Estimated);
         assert_eq!(u.tokens, None);
+    }
+
+    fn billing_total(values: &[Option<Billing>]) -> Option<Billing> {
+        let mut t = UsageTotals::new();
+        for (i, b) in values.iter().enumerate() {
+            let u = Usage {
+                billing: b.clone(),
+                ..Usage::default()
+            };
+            t.add(&u, ts(i64::try_from(i).unwrap()));
+        }
+        t.total().billing
+    }
+
+    #[test]
+    fn billing_ignores_unknown_and_absent() {
+        use Billing::{Metered, Mixed, NotKnown, Subscription};
+        assert_eq!(billing_total(&[]), None);
+        assert_eq!(billing_total(&[None, None]), None);
+        assert_eq!(billing_total(&[None, Some(NotKnown)]), Some(NotKnown));
+        assert_eq!(
+            billing_total(&[Some(NotKnown), Some(NotKnown)]),
+            Some(NotKnown)
+        );
+        // One known value, in any position among unknown and absent ones.
+        for values in [
+            vec![Some(NotKnown), Some(Metered)],
+            vec![Some(Metered), Some(NotKnown)],
+            vec![None, Some(Metered), Some(NotKnown), None, Some(Metered)],
+        ] {
+            assert_eq!(billing_total(&values), Some(Metered), "{values:?}");
+        }
+        // Two different known values.
+        assert_eq!(
+            billing_total(&[Some(Metered), Some(NotKnown), Some(Subscription)]),
+            Some(Mixed)
+        );
+        assert_eq!(
+            billing_total(&[Some(Subscription), Some(Metered), Some(NotKnown)]),
+            Some(Mixed)
+        );
+        // A total of totals that was already mixed stays mixed.
+        assert_eq!(billing_total(&[Some(Mixed), Some(NotKnown)]), Some(Mixed));
+        assert_eq!(billing_total(&[Some(Metered), Some(Mixed)]), Some(Mixed));
+        // A value this version does not know is a value, not `unknown`.
+        let future = Billing::Unknown("prepaid".into());
+        assert_eq!(
+            billing_total(&[Some(NotKnown), Some(future.clone())]),
+            Some(future.clone())
+        );
+        assert_eq!(billing_total(&[Some(Metered), Some(future)]), Some(Mixed));
     }
 }
