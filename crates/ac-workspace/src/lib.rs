@@ -42,13 +42,16 @@ mod git;
 mod repo;
 mod revert;
 mod service;
+mod snapshot;
 mod worktree;
 
 pub use checkpoint::{Checkpoint, Point, Side, is_checkpoint_ref};
 pub use error::{CHECKPOINTS_CAPABILITY, GitError, Result, RevertBlock, WorkspaceError};
 pub use fs::FsLimits;
-pub use git::GitConfig;
+pub use git::{GitConfig, MIN_GIT_VERSION};
 pub use repo::{CHECKPOINT_REF_ROOT, RepoInfo};
 pub use revert::RevertOutcome;
 pub use service::{Workspace, WorkspaceOptions};
-pub use worktree::{DEFAULT_BRANCH_PREFIX, WorktreeInfo, WorktreeRemoval, WorktreeRequest};
+pub use worktree::{
+    CREATED_BRANCH_MARKER, DEFAULT_BRANCH_PREFIX, WorktreeInfo, WorktreeRemoval, WorktreeRequest,
+};

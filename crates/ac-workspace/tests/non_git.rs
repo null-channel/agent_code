@@ -55,7 +55,11 @@ async fn check_everything_git_is_unsupported(ws: &Workspace) {
         .await
         .unwrap_err(),
     );
-    assert_unsupported(ws.remove_worktree("/nonexistent", true).await.unwrap_err());
+    assert_unsupported(
+        ws.remove_worktree("/nonexistent", "/nonexistent/x", true)
+            .await
+            .unwrap_err(),
+    );
 }
 
 #[tokio::test]

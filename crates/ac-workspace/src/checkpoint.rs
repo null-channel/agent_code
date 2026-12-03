@@ -1,9 +1,8 @@
 //! Checkpoints: snapshots of the working tree as commits behind hidden refs.
 //!
-//! A snapshot is built in a temporary index file, seeded from a copy of the
-//! user's index (for its stat cache) or from `HEAD`, then `git add -A`: every
-//! tracked file plus every untracked file that is not ignored. The user's
-//! index, branch, stash and working tree are never written. The commit has no
+//! A snapshot is a tree written from a temporary index (see `snapshot.rs`):
+//! every tracked file plus every untracked file that is not ignored. The
+//! user's index, branch, stash and working tree are never written. The commit has no
 //! parent and is held by a ref under [`CHECKPOINT_REF_ROOT`], written without
 //! a reflog.
 
@@ -115,66 +114,11 @@ impl<'a> Repo<'a> {
         Git::new(self.git, &self.info.toplevel)
     }
 
-    fn head_commit(&self) -> Result<Option<String>> {
+    pub(crate) fn head_commit(&self) -> Result<Option<String>> {
         Ok(self
             .top_cmd()
             .args(["rev-parse", "--verify", "-q", "HEAD^{commit}"])
             .probe()?)
-    }
-
-    /// Writes the working tree (tracked plus untracked, not ignored) as a
-    /// tree object and returns its id. Touches nothing but the object store.
-    pub(crate) fn snapshot_tree(&self) -> Result<String> {
-        let dir = tempfile::Builder::new()
-            .prefix("agentcode-index-")
-            .tempdir()
-            .map_err(|e| WorkspaceError::io("creating a temporary index", e))?;
-        let index = dir.path().join("index");
-        let user_index = self.info.git_dir.join("index");
-        if user_index.is_file() && std::fs::copy(&user_index, &index).is_ok() {
-            match self.snapshot_into(&index, true) {
-                Ok(tree) => return Ok(tree),
-                Err(_) => {
-                    // The copy may carry extensions this path cannot use;
-                    // start again from HEAD.
-                    let _ = std::fs::remove_file(&index);
-                }
-            }
-        }
-        self.snapshot_into(&index, false)
-    }
-
-    fn snapshot_into(&self, index: &Path, copied: bool) -> Result<String> {
-        let base = || {
-            self.top_cmd().index(index).args([
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "core.splitIndex=false",
-            ])
-        };
-        if copied {
-            // Entries marked assume-unchanged would hide real edits from
-            // `add -A`; clear the bit in the copy.
-            let listing = base().args(["ls-files", "-v", "-z"]).output()?;
-            let mut hidden = Vec::new();
-            for rec in listing.split(|b| *b == 0).filter(|r| r.len() > 2) {
-                if rec[0].is_ascii_lowercase() {
-                    hidden.extend_from_slice(&rec[2..]);
-                    hidden.push(0);
-                }
-            }
-            if !hidden.is_empty() {
-                base()
-                    .args(["update-index", "--no-assume-unchanged", "-z", "--stdin"])
-                    .stdin(hidden)
-                    .output()?;
-            }
-        } else if let Some(head) = self.head_commit()? {
-            base().args(["read-tree", &head]).output()?;
-        }
-        base().args(["add", "-A", "--", ":/"]).output()?;
-        Ok(base().arg("write-tree").text()?)
     }
 
     /// Commits a tree as a parentless checkpoint commit.
@@ -310,63 +254,4 @@ impl<'a> Repo<'a> {
 /// True when `git_ref` is one of this crate's hidden refs.
 pub fn is_checkpoint_ref(git_ref: &str) -> bool {
     git_ref.starts_with(CHECKPOINT_REF_ROOT)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::repo::{Discovery, discover};
-
-    fn isolated(dir: &Path) -> GitConfig {
-        let cfg = dir.join("gitconfig");
-        std::fs::write(&cfg, "").unwrap();
-        GitConfig {
-            program: "git".into(),
-            env: vec![
-                ("GIT_CONFIG_GLOBAL".into(), cfg.into_os_string()),
-                ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
-                ("GIT_AUTHOR_NAME".into(), "T".into()),
-                ("GIT_AUTHOR_EMAIL".into(), "t@example.invalid".into()),
-                ("GIT_COMMITTER_NAME".into(), "T".into()),
-                ("GIT_COMMITTER_EMAIL".into(), "t@example.invalid".into()),
-            ],
-        }
-    }
-
-    /// The fast path (a copy of the user's index) works on its own, and
-    /// clears assume-unchanged so edits behind it are captured.
-    #[test]
-    fn snapshot_from_a_copied_index() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("r");
-        std::fs::create_dir(&root).unwrap();
-        let git = isolated(tmp.path());
-        let run = |args: &[&str]| Git::new(&git, &root).args(args).output().unwrap();
-        run(&["init", "-q", "-b", "main"]);
-        std::fs::write(root.join("a"), "a\n").unwrap();
-        run(&["add", "a"]);
-        run(&["commit", "-q", "-m", "i"]);
-        run(&["update-index", "--assume-unchanged", "a"]);
-        std::fs::write(root.join("a"), "b\n").unwrap();
-        std::fs::write(root.join("u"), "u\n").unwrap();
-        let Discovery::Repo(info) = discover(&git, &root) else {
-            panic!("not a repository");
-        };
-        let repo = Repo {
-            git: &git,
-            info: &info,
-            root: &root,
-        };
-        let index = tmp.path().join("index-copy");
-        std::fs::copy(info.git_dir.join("index"), &index).unwrap();
-        let tree = repo.snapshot_into(&index, true).unwrap();
-        let blob = |p: &str| {
-            Git::new(&git, &root)
-                .args(["cat-file", "blob", &format!("{tree}:{p}")])
-                .text()
-                .unwrap()
-        };
-        assert_eq!(blob("a"), "b");
-        assert_eq!(blob("u"), "u");
-    }
 }

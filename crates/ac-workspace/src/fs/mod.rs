@@ -4,7 +4,9 @@
 //! through `..`, an absolute path or a symbolic link, is refused with an
 //! error that maps to `invalid_params` naming the field. Listing and search
 //! respect `.gitignore`, `.ignore` and `.git/info/exclude`, in git
-//! repositories and outside them, and never descend into `.git`.
+//! repositories and outside them, and never descend into `.git`. A path
+//! inside any `.git` directory (or naming a `.git` file) is refused like an
+//! escape.
 
 pub(crate) mod list;
 pub(crate) mod path;
@@ -47,7 +49,7 @@ impl Default for FsLimits {
 }
 
 /// A walker over `dir` that respects ignore files, includes hidden files,
-/// skips `.git`, and does not follow symbolic links.
+/// skips every `.git` directory and file (nested ones too), and does not follow symbolic links.
 pub(crate) fn walker(dir: &Path, limits: &FsLimits) -> WalkBuilder {
     let mut b = WalkBuilder::new(dir);
     b.hidden(false)
@@ -58,6 +60,6 @@ pub(crate) fn walker(dir: &Path, limits: &FsLimits) -> WalkBuilder {
         .git_exclude(true)
         .ignore(true)
         .git_global(limits.global_gitignore)
-        .filter_entry(|e| e.file_name() != ".git");
+        .filter_entry(|e| !path::is_git_dir_name(&e.file_name().to_string_lossy()));
     b
 }

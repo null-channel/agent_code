@@ -207,3 +207,98 @@ async fn large_files_are_checkpointed() {
     let size = r.git(&["cat-file", "-s", &format!("{}:big.bin", cp.id)]);
     assert_eq!(size.trim(), (3 * 1024 * 1024).to_string());
 }
+
+/// `matches_checkpoint` answers whether the working tree is exactly a
+/// checkpoint's state, as after a driver rewound files by itself.
+#[tokio::test]
+async fn matches_checkpoint_compares_the_working_tree() {
+    let r = TestRepo::new();
+    setup_rich(&r);
+    let ws = r.ws().await;
+    let (s, t) = (session(), turn());
+    ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+    let before = Point::Before(t.clone());
+    assert!(ws.matches_checkpoint(&s, before.clone()).await.unwrap());
+    assert!(ws.matches_checkpoint(&s, Point::Start).await.unwrap());
+    assert!(ws.matches_checkpoint(&s, Point::Now).await.unwrap());
+
+    // An ignored file does not count; an untracked one, an edit, a
+    // deletion and a mode change each do.
+    r.write("build.log", "ignored\n");
+    assert!(ws.matches_checkpoint(&s, before.clone()).await.unwrap());
+    r.write("new.txt", "untracked\n");
+    assert!(!ws.matches_checkpoint(&s, before.clone()).await.unwrap());
+    r.remove("new.txt");
+    r.write("src/lib.rs", "pub fn b() {}\n");
+    assert!(!ws.matches_checkpoint(&s, before.clone()).await.unwrap());
+    r.write("src/lib.rs", "pub fn a() {}\n");
+    assert!(ws.matches_checkpoint(&s, before.clone()).await.unwrap());
+    r.remove("gone.txt");
+    assert!(!ws.matches_checkpoint(&s, before.clone()).await.unwrap());
+    r.write("gone.txt", "delete me\n");
+    set_exec(&r.path("gone.txt"), true);
+    assert!(!ws.matches_checkpoint(&s, before.clone()).await.unwrap());
+    set_exec(&r.path("gone.txt"), false);
+
+    // A "rewind" done outside this crate: edit, checkpoint after, put the
+    // files back by hand, then verify against the checkpoint before.
+    r.write("src/lib.rs", "agent edit\n");
+    ws.checkpoint(&s, &t, Side::After).await.unwrap();
+    assert!(!ws.matches_checkpoint(&s, before.clone()).await.unwrap());
+    assert!(
+        ws.matches_checkpoint(&s, Point::After(t.clone()))
+            .await
+            .unwrap()
+    );
+    r.write("src/lib.rs", "pub fn a() {}\n");
+    assert!(ws.matches_checkpoint(&s, before).await.unwrap());
+
+    let e = ws
+        .matches_checkpoint(&s, Point::Before(turn()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, WorkspaceError::CheckpointNotFound { .. }),
+        "{e:?}"
+    );
+}
+
+/// In a sparse checkout, files outside the cone are absent from the disk
+/// but a checkpoint still holds them unchanged, so nothing reads as deleted.
+#[tokio::test]
+async fn sparse_checkouts_keep_files_outside_the_cone() {
+    let r = TestRepo::new();
+    r.write("inside/a.txt", "a\n");
+    r.write("outside/deep/b.txt", "b\n");
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "two dirs"]);
+    r.git(&["sparse-checkout", "set", "--cone", "inside"]);
+    assert!(!r.exists("outside/deep/b.txt"));
+    for sparse_index in ["false", "true"] {
+        r.git(&["config", "index.sparse", sparse_index]);
+        r.git(&["sparse-checkout", "reapply"]);
+        let ws = r.ws().await;
+        let (s, t) = (session(), turn());
+        let cp = ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+        assert!(
+            tree_listing(&r, &cp.id)
+                .iter()
+                .any(|l| l.ends_with(" outside/deep/b.txt")),
+            "{sparse_index}"
+        );
+        r.write("inside/new.txt", "new\n");
+        ws.checkpoint(&s, &t, Side::After).await.unwrap();
+        let d = ws.diff(&s, Point::Start, Point::Now, None).await.unwrap();
+        let paths: Vec<_> = d.files.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(paths, ["inside/new.txt"], "{sparse_index}");
+        let changes = ws.turn_changes(&s, &t).await.unwrap();
+        assert_eq!(changes.files, 1);
+        let read = ws
+            .read_at(&s, Point::Start, "outside/deep/b.txt", None)
+            .await
+            .unwrap();
+        assert_eq!(read.content, "b\n");
+        r.remove("inside/new.txt");
+        assert!(ws.matches_checkpoint(&s, Point::Start).await.unwrap());
+    }
+}

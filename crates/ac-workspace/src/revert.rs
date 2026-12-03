@@ -198,7 +198,35 @@ pub(crate) fn revert(
     );
     let safety = repo.snapshot_to_ref(&safety_ref, &message)?;
 
-    for path in &removing {
+    // From here on the working tree changes. If anything fails, the error
+    // names the safety snapshot so the caller can put everything back with
+    // `restore_safety`.
+    if let Err(source) = apply(repo, &target_tree, &removing, &restoring) {
+        return Err(WorkspaceError::RevertIncomplete {
+            safety,
+            source: Box::new(source),
+        });
+    }
+
+    let mut files: Vec<String> = entries.iter().map(|e| e.src.clone()).collect();
+    files.sort();
+    files.dedup();
+    Ok(RevertOutcome {
+        files,
+        safety: Some(safety),
+    })
+}
+
+/// Removes the files created since the target and writes back the ones that
+/// differ.
+fn apply(
+    repo: &Repo<'_>,
+    target_tree: &str,
+    removing: &BTreeSet<String>,
+    restoring: &[&RawEntry],
+) -> Result<()> {
+    let root = repo.root;
+    for path in removing {
         let full = root.join(path);
         match std::fs::remove_file(&full) {
             Ok(()) => {}
@@ -218,10 +246,10 @@ pub(crate) fn revert(
         let index = dir.path().join("index");
         repo.top_cmd()
             .index(&index)
-            .args(["read-tree", &target_tree])
+            .args(["read-tree", target_tree])
             .output()?;
         let mut list = Vec::new();
-        for e in &restoring {
+        for e in restoring {
             list.extend_from_slice(e.src.as_bytes());
             list.push(0);
         }
@@ -234,11 +262,36 @@ pub(crate) fn revert(
             .output()?;
     }
 
-    let mut files: Vec<String> = entries.iter().map(|e| e.src.clone()).collect();
-    files.sort();
-    files.dedup();
-    Ok(RevertOutcome {
-        files,
-        safety: Some(safety),
-    })
+    Ok(())
+}
+
+/// Puts the working tree back to a safety snapshot of `session`, after a
+/// revert that went wrong or to undo one. Takes a new safety snapshot first,
+/// like any revert.
+pub(crate) fn restore_safety(
+    repo: &Repo<'_>,
+    session: &SessionId,
+    safety_ref: &str,
+) -> Result<RevertOutcome> {
+    let prefix = repo::safety_ref_dir(session)?;
+    let suffix = safety_ref.strip_prefix(&prefix).unwrap_or_default();
+    if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(WorkspaceError::param(
+            "safety",
+            format!("`{safety_ref}` is not a safety snapshot of this session"),
+        ));
+    }
+    let commit = repo
+        .top_cmd()
+        .args([
+            "rev-parse",
+            "--verify",
+            "-q",
+            &format!("{safety_ref}^{{commit}}"),
+        ])
+        .probe()?
+        .ok_or_else(|| WorkspaceError::CheckpointNotFound {
+            point: safety_ref.to_owned(),
+        })?;
+    revert(repo, session, &Point::Checkpoint(commit), None)
 }
