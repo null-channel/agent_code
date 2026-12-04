@@ -247,7 +247,11 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       },
     );
     if (action === "none") {
-      if (e.key === "Escape" && completing && token !== null) setClosedAt(token.start);
+      if (e.key === "Escape" && completing && token !== null) {
+        // Handled: only the list closes, not a dialog or drawer around (focus-trap.ts).
+        e.preventDefault();
+        setClosedAt(token.start);
+      }
       return;
     }
     e.preventDefault();

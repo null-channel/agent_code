@@ -3,7 +3,7 @@
 // keeps its current entry in view, a request takes the focus only when nobody is typing, and
 // what the option buttons and hints mean shows on focus.
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -112,6 +112,32 @@ describe("the completion list", () => {
   });
 });
 
+describe("Escape in the completion list", () => {
+  it("is marked handled when it closes the list, also one with only a note", async () => {
+    await openSession({
+      caps: { ...CAPS, commands: [{ name: "compact", description: "a" }] },
+    });
+    const user = userEvent.setup();
+    const box = await prompt();
+    box.focus();
+    // `preventDefault` tells a dialog or drawer around it not to close as well.
+    await user.keyboard("/co");
+    await screen.findByRole("listbox", { name: "Commands" });
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await user.clear(box);
+    // Elsewhere in the text: the list closed at the start stays closed there.
+    await user.keyboard("see @");
+    await screen.findByText("Type to search the project's files");
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
+    await waitFor(() =>
+      expect(screen.queryByText("Type to search the project's files")).toBeNull(),
+    );
+    // With nothing open, Escape is not the prompt's: it is left to whatever is around.
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(true);
+  });
+});
+
 describe("a request that opens", () => {
   it("leaves the focus in the prompt while someone types, and is announced", async () => {
     const s = await openSession({ turns: [runningTurn()], inFlight: [toolCall()] });
@@ -130,6 +156,24 @@ describe("a request that opens", () => {
     // Typing goes on into the prompt, not into the card.
     await user.keyboard(" more");
     expect(box.value).toBe("half a sentence more");
+  });
+
+  it("leaves the focus in the open drawer, and is announced", async () => {
+    const s = await openSession({ turns: [runningTurn()], inFlight: [toolCall()] });
+    const user = userEvent.setup();
+    screen.getByRole("button", { name: "Open sidebar" }).focus();
+    await user.keyboard("{Enter}");
+    const panel = within(screen.getByTestId("sidebar-drawer")).getByRole("complementary");
+    // The drawer's panel has the focus: no text field, but the person is busy in the drawer.
+    expect(document.activeElement).toBe(panel);
+    s.event("request.opened", { request: permissionRequest({ turn_id: TURN_ID }) });
+    await screen.findByRole("region", { name: "Permission request" });
+    await waitFor(() =>
+      expect(screen.getByTestId("request-announcement").textContent).toBe(
+        "Permission request waiting for your answer, above the prompt.",
+      ),
+    );
+    expect(document.activeElement).toBe(panel);
   });
 
   it("takes the focus when the focus is not in a text field", async () => {

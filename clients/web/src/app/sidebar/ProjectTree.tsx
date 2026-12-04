@@ -133,10 +133,12 @@ function ProjectSection({
       >
         <Icon name="folder" size={12} />
         {group.project !== null ? (
-          // The directory, which the heading's `title` gives on hover, on keyboard focus too.
+          // The directory, which the heading's `title` gives on hover, on keyboard focus too;
+          // drawn over the page, so the sidebar's scrolling box neither cuts it nor scrolls.
           <Tooltip
             text={group.project.root}
             focusOnly
+            floating
             side="bottom"
             align="start"
             className="flex min-w-0 normal-case"
@@ -239,7 +241,7 @@ function SessionLink({
   );
   // The full date behind the relative time (its `title` on hover), on keyboard focus too.
   return updated !== null ? (
-    <Tooltip text={updated} focusOnly side="bottom" align="start" className="block">
+    <Tooltip text={updated} focusOnly floating side="bottom" align="start" className="block">
       {link}
     </Tooltip>
   ) : (

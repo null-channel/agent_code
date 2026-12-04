@@ -33,6 +33,17 @@ export function focusMainArea(): void {
 const TABBABLE =
   'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
 
+/**
+ * Whether `el` is drawn: not inside `display: none` (a class such as Tailwind's `hidden` at
+ * some width), `visibility: hidden` or `content-visibility: hidden`. Where the browser cannot
+ * tell (no `checkVisibility`, as in jsdom), it counts as drawn: guessing "not drawn" there
+ * would leave nothing to focus.
+ */
+export function isRendered(el: Element): boolean {
+  if (typeof el.checkVisibility !== "function") return true;
+  return el.checkVisibility({ visibilityProperty: true });
+}
+
 /** The elements inside `root` that Tab reaches, in document order. */
 export function tabbables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE)).filter((el) => {
@@ -41,6 +52,8 @@ export function tabbables(root: HTMLElement): HTMLElement[] {
     if (el instanceof HTMLInputElement && el.type === "hidden") return false;
     // Inside a hidden or inert container: not reachable.
     if (el.closest("[hidden], [inert]") !== null) return false;
+    // Not drawn (a CSS class hides it): the browser's own Tab skips it too.
+    if (!isRendered(el)) return false;
     // Inside a closed disclosure only its summary is reachable.
     const closed = el.closest("details:not([open])");
     if (closed !== null && !(el.tagName === "SUMMARY" && el.parentElement === closed)) {

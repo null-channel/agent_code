@@ -22,6 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { isTextField } from "../hooks/focus";
 import { cx } from "./cx";
 import { SCROLL_FOCUS } from "./ScrollArea";
 
@@ -134,6 +135,10 @@ export function VirtualList<T>({
   const scroller = useRef<HTMLElement>(null);
   const hasHeight = useHasHeight(scroller);
   const atEnd = useRef(true);
+  // Left the end from the keyboard (see `onKeyDown`): not at the end, however near, until
+  // the view next moves down. `lastTop` tells which way a scroll went.
+  const heldOff = useRef(false);
+  const lastTop = useRef(0);
   const reported = useRef<boolean | null>(null);
   const report = useRef(onAtEndChange);
   report.current = onAtEndChange;
@@ -230,6 +235,7 @@ export function VirtualList<T>({
   const scrollToEnd = useCallback(() => {
     const el = scroller.current;
     if (el === null) return;
+    heldOff.current = false;
     setAtEnd(true);
     el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
     // Browsers fire `scroll` for the change; say so at once, so the virtualiser renders the
@@ -275,15 +281,43 @@ export function VirtualList<T>({
   useEffect(() => {
     const el = scroller.current;
     if (el === null) return;
-    if (!atEnd.current && distanceFromEnd(el) < AT_END_SLACK) setAtEnd(true);
+    if (!atEnd.current && !heldOff.current && distanceFromEnd(el) < AT_END_SLACK) setAtEnd(true);
     else if (reported.current === null) setAtEnd(atEnd.current);
   });
 
   const onScroll = () => {
     const el = scroller.current;
     if (el === null) return;
-    setAtEnd(distanceFromEnd(el) < AT_END_SLACK);
+    if (el.scrollTop > lastTop.current) heldOff.current = false;
+    lastTop.current = el.scrollTop;
+    setAtEnd(!heldOff.current && distanceFromEnd(el) < AT_END_SLACK);
     capture();
+  };
+
+  // One press of the up arrow scrolls less than `AT_END_SLACK`: still "at the end" by
+  // distance, so the next row would pull the view back down. Scrolling up from the keyboard
+  // therefore leaves the end outright, as soon as the key is pressed (before the browser
+  // scrolls, so a row arriving in between does not follow), until the view moves down again.
+  // Only keys the browser scrolls this box with: not from a field, nor one a control in a
+  // row handled itself.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const el = scroller.current;
+    if (el === null || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (isTextField(e.target as Element)) return;
+    const up =
+      e.key === "ArrowUp" ||
+      e.key === "PageUp" ||
+      e.key === "Home" ||
+      (e.key === " " && e.shiftKey);
+    // At the top already: nothing will scroll, and nothing to leave.
+    if (!up || el.scrollTop <= 0) return;
+    // A box in a row that can scroll up itself (tool output) takes the key instead.
+    for (let n = e.target as HTMLElement | null; n !== null && n !== el; n = n.parentElement) {
+      if (n.scrollTop > 0 && n.scrollHeight > n.clientHeight) return;
+    }
+    heldOff.current = true;
+    lastTop.current = el.scrollTop;
+    setAtEnd(false);
   };
 
   let body: ReactNode;
@@ -332,6 +366,7 @@ export function VirtualList<T>({
       className={cx("relative overflow-y-auto", SCROLL_FOCUS, className)}
       data-virtual={hasHeight ? "" : undefined}
       onScroll={onScroll}
+      onKeyDown={onKeyDown}
       // The keyboard scrolls the list from here (arrows, Page Up and Down, Home, End): rows
       // of plain text have nothing else to focus.
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable.

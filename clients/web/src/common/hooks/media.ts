@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 export const SHORT_SCREEN = "(max-height: 700px)";
 /** Narrower than Tailwind's `sm`. */
 export const NARROW_SCREEN = "(max-width: 639px)";
+/** Tailwind's `md` and up: the sidebar is a column, not a drawer. */
+export const MEDIUM_SCREEN = "(min-width: 768px)";
 
 function matches(query: string): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"

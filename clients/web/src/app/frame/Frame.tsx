@@ -9,6 +9,7 @@ import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { useRouteFocus } from "../../common/hooks/focus";
 import { useFocusTrap } from "../../common/hooks/focus-trap";
+import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
 import { ConnectionBanner, ConnectionIndicator } from "../connection/ConnectionStatus";
 import { ProjectRoute } from "../project/ProjectRoute";
 import { matchPath, usePath } from "../router";
@@ -72,8 +73,14 @@ export function Frame() {
   const content = useRef<HTMLDivElement>(null);
   const drawerPanel = useRef<HTMLElement>(null);
   useRouteFocus(path, main, content);
+  // From `md` up the drawer is not drawn (the sidebar is a column): a window made wider
+  // closes it, so its focus trap does not hold Tab with nothing on screen to move to.
+  const wide = useMediaQuery(MEDIUM_SCREEN);
+  useEffect(() => {
+    if (wide) setDrawer(false);
+  }, [wide]);
   // Focus moves into the open drawer and stays there; Escape closes it, back to its button.
-  useFocusTrap(drawer, drawerPanel, {
+  useFocusTrap(drawer && !wide, drawerPanel, {
     onEscape: () => setDrawer(false),
     initialFocus: () => drawerPanel.current,
   });

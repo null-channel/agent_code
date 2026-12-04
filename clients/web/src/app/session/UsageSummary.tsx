@@ -2,13 +2,15 @@
 // number the agent does not report is a dash, never zero.
 //
 // A value cut short by its column is given in full by pointing at it (the row's `title`).
-// For the keyboard, only such a row becomes a Tab stop, and while it has the focus the full
-// value shows in a line over the numbers: the rows that fit add no stops.
+// For the keyboard, only such a row becomes a Tab stop, and while it has keyboard focus the
+// full value shows in a line over the numbers: the rows that fit add no stops. That line
+// lies over the composer, so it never takes a click.
 
 import type { Usage } from "@agentcode/protocol";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../../common/components/cx";
 import { formatUsage, USAGE_LABELS, USAGE_NOTES, type UsageView } from "../../common/format";
+import { focusIsVisible } from "../../common/hooks/modality";
 
 const EMPTY: Usage = {};
 
@@ -81,7 +83,10 @@ export function UsageSummary({
                 ? {
                     tabIndex: 0,
                     "aria-describedby": hintId,
-                    onFocus: () => setFocused(key),
+                    // Keyboard focus only: a click (the row is focusable) has the `title`.
+                    onFocus: (e: React.FocusEvent<HTMLElement>) => {
+                      if (focusIsVisible(e.currentTarget)) setFocused(key);
+                    },
                     onBlur: () => setFocused(null),
                   }
                 : {})}
@@ -98,7 +103,7 @@ export function UsageSummary({
         id={hintId}
         role="tooltip"
         hidden={focused === null || !cutSet.has(focused)}
-        className="absolute bottom-full left-0 z-50 mb-1 max-w-full rounded bg-fg px-2 py-1 text-xs break-words text-bg shadow"
+        className="pointer-events-none absolute bottom-full left-0 z-50 mb-1 max-w-full rounded bg-fg px-2 py-1 text-xs break-words text-bg shadow"
         data-usage-full=""
       >
         {focused !== null ? `${USAGE_LABELS[focused]}: ${full(focused)}` : ""}

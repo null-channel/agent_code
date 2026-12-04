@@ -30,6 +30,8 @@ export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
   // The button that shows the rows is gone while they are shown; closing them returns the
   // focus to it.
   const actions = useRef<HTMLDivElement>(null);
+  // Set by the button: the rows take the focus when a person asks for them, not on a remount.
+  const focusRows = useRef(false);
   const usage = view.usage ?? {};
   const agentName = (id: string) => server.agents.find((a) => a.id === id)?.name ?? id;
 
@@ -95,7 +97,13 @@ export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
         ) : null}
         <div ref={actions} className="flex flex-wrap gap-2">
           {!rows ? (
-            <Button size="sm" onClick={() => setRows(true)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                focusRows.current = true;
+                setRows(true);
+              }}
+            >
               Show the server's rows for this session
             </Button>
           ) : null}
@@ -112,6 +120,7 @@ export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
             agentName={agentName}
             onClose={() => setRows(false)}
             returnFocus={() => actions.current?.querySelector("button") ?? null}
+            focusRequest={focusRows}
           />
         ) : null}
       </section>

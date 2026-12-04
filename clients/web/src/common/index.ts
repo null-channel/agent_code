@@ -54,7 +54,12 @@ export {
   useCapability,
 } from "./hooks/capabilities";
 export { focusMainArea, isTextField, useFocusRescue } from "./hooks/focus";
-export { type FocusTrapOptions, useFocusTrap } from "./hooks/focus-trap";
+export {
+  type FocusTrapOptions,
+  topTrap,
+  useFocusTrap,
+  wouldLeaveTrap,
+} from "./hooks/focus-trap";
 export { NOW_TICK, useNow } from "./hooks/now";
 export { type ScrollAreaProps as ScrollAreaAttributes, useScrollArea } from "./hooks/scroll-area";
 export { useHost, useWording } from "./host";

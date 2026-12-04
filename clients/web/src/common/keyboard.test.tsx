@@ -73,7 +73,7 @@ function NoFieldDialog({ hiddenButton }: { readonly hiddenButton?: boolean }) {
 }
 
 describe("Dialog from the keyboard", () => {
-  it("starts on a named body when there is no field, and Tab never leaves it", async () => {
+  it("starts on the body when there is no field, and Tab never leaves it", async () => {
     const user = userEvent.setup();
     render(<NoFieldDialog hiddenButton />);
     await user.tab();
@@ -82,7 +82,9 @@ describe("Dialog from the keyboard", () => {
     const dialog = screen.getByRole("dialog", { name: "Read me" });
     const body = dialog.querySelector<HTMLElement>("[data-dialog-body]");
     expect(document.activeElement).toBe(body);
-    expect(body?.getAttribute("aria-label")).toBe("Read me: contents");
+    // A body that fits is no landmark: it is a named region only while it scrolls (below).
+    expect(body?.hasAttribute("role")).toBe(false);
+    expect(body?.hasAttribute("aria-label")).toBe(false);
     // Shift+Tab from the body: to the close button above it, not to the page behind.
     await user.tab({ shift: true });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
@@ -123,6 +125,8 @@ describe("Dialog from the keyboard", () => {
     await user.keyboard("{Enter}");
     const body = document.querySelector<HTMLElement>("[data-dialog-body]");
     expect(body?.tabIndex).toBe(0);
+    expect(body?.getAttribute("role")).toBe("region");
+    expect(body?.getAttribute("aria-label")).toBe("Read me: contents");
     expect(document.activeElement).toBe(body);
     const more = screen.getByTestId("dialog-more-below");
     more.focus();

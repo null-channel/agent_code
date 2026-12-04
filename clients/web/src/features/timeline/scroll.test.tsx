@@ -94,6 +94,74 @@ describe("following the end", () => {
   });
 });
 
+describe("scrolling up from the keyboard while following", () => {
+  // One step of a key scrolls less than the slack that still counts as "at the end": the
+  // key itself must leave the end, or the next row pulls the view back down.
+  for (const [key, step] of [
+    ["ArrowUp", 40],
+    ["PageUp", 360],
+    ["Home", Number.POSITIVE_INFINITY],
+  ] as const) {
+    it(`leaves the end on ${key}`, async () => {
+      const { session, t, store } = session50();
+      mount(store);
+      const el = scroller();
+      await waitFor(() => expect(distanceFromEnd(el)).toBeLessThan(1));
+      const end = el.scrollTop;
+      act(() => el.focus());
+      // The key, then what the browser does for it: scroll the focused box up.
+      await act(async () => {
+        fireEvent.keyDown(el, { key });
+        scrollTo(el, Math.max(0, end - step));
+      });
+      const top = el.scrollTop;
+      await screen.findByRole("button", { name: /Jump to latest/ });
+      for (let i = 0; i < 3; i++) await addItem(store, session.id, agentText(t, `new ${i}`), i + 1);
+      expect(el.scrollTop).toBe(top);
+      expect(screen.getByRole("button", { name: /Jump to latest/ })).toBeTruthy();
+    });
+  }
+
+  it("follows again once the person scrolls back down to the end", async () => {
+    const { session, t, store } = session50();
+    mount(store);
+    const el = scroller();
+    await waitFor(() => expect(distanceFromEnd(el)).toBeLessThan(1));
+    const end = el.scrollTop;
+    act(() => el.focus());
+    await act(async () => {
+      fireEvent.keyDown(el, { key: "ArrowUp" });
+      scrollTo(el, end - 40);
+    });
+    await screen.findByRole("button", { name: /Jump to latest/ });
+    // Down again (the down arrow, End, the wheel): following resumes as before.
+    await act(async () => {
+      fireEvent.keyDown(el, { key: "ArrowDown" });
+      scrollTo(el, end);
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull(),
+    );
+    await addItem(store, session.id, agentText(t, "after"), 1);
+    await waitFor(() => expect(distanceFromEnd(el)).toBeLessThan(1));
+  });
+
+  it("leaves the end only for keys that scroll the list, not from a field in a row", async () => {
+    const { store } = session50();
+    mount(store);
+    const el = scroller();
+    await waitFor(() => expect(distanceFromEnd(el)).toBeLessThan(1));
+    const end = el.scrollTop;
+    // A key that scrolls nothing, then a small scroll up by other means (a wheel nudge
+    // within the slack): still at the end, as before.
+    await act(async () => {
+      fireEvent.keyDown(el, { key: "ArrowLeft" });
+      scrollTo(el, end - 40);
+    });
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+  });
+});
+
 describe("older history", () => {
   it("pages back through a recorded session as the top comes into view", async () => {
     const t = loadTranscript("paging");

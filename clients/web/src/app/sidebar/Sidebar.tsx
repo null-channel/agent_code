@@ -64,6 +64,13 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
             placeholder="Search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Escape clears the search first (in every browser), and only that: in the
+              // phone drawer a second Escape closes the drawer (focus-trap.ts).
+              if (e.key !== "Escape" || query === "" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              setQuery("");
+            }}
             className={cx(inputClass, "pl-7")}
           />
         </div>

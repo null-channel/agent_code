@@ -9,9 +9,11 @@ import {
   formatDateTime,
   formatUsage,
   IconButton,
+  isTextField,
   ScrollArea,
   USAGE_LABELS,
   useFocusRescue,
+  wouldLeaveTrap,
 } from "../../../common";
 import { own } from "../../../common/lookup";
 import type { Call } from "../../../extensions/types";
@@ -48,6 +50,7 @@ export function TurnsPanel({
   agentName,
   onClose,
   returnFocus,
+  focusRequest,
 }: {
   readonly call: Call;
   /** What the rows are behind, for the heading: `Turns behind Mock Agent`. */
@@ -61,6 +64,11 @@ export function TurnsPanel({
    * focus when the panel opened (the row that opened it).
    */
   readonly returnFocus?: () => HTMLElement | null;
+  /**
+   * Set to true by the opener's action (a person opening the panel, or choosing other turns
+   * for it); the panel then takes the focus once and sets it back to false.
+   */
+  readonly focusRequest?: { current: boolean };
 }) {
   const key = JSON.stringify(drill);
   // The key shown now: an answer for another key (a page asked for before the drill-down
@@ -138,9 +146,12 @@ export function TurnsPanel({
     };
   }, [key]);
 
-  // Opening the panel (or showing other turns in it) moves the focus into it; closing it with
-  // the focus inside hands the focus back to what opened it. A button in it that goes away
-  // ("Load older turns" once there are no more) leaves the focus on the panel.
+  // A person opening the panel (or showing other turns in it) moves the focus into it: the
+  // opener sets `focusRequest`, and the panel takes the focus once. Nothing else does: not
+  // the drill-down changing as a date is typed, not a remount on reconnecting, and never
+  // out of a text field or an open dialog or drawer. Closing it with the focus inside hands
+  // the focus back to what opened it. A button in it that goes away ("Load older turns"
+  // once there are no more) leaves the focus on the panel.
   const section = useRef<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const back = useRef(returnFocus);
@@ -156,14 +167,21 @@ export function TurnsPanel({
     },
     [rescue],
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: moves the focus when `key` changes.
+  const mounted = useRef(false);
   useEffect(() => {
+    const first = !mounted.current;
+    mounted.current = true;
+    const asked = focusRequest?.current === true;
+    if (!first && !asked) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement && section.current?.contains(active) !== true) {
       opener.current = active;
     }
+    if (!asked || focusRequest === undefined) return;
+    focusRequest.current = false;
+    if (isTextField(active) || wouldLeaveTrap(section.current)) return;
     section.current?.focus();
-  }, [key]);
+  });
 
   const rows = page?.key === key ? page.rows : [];
   const more = page?.key === key ? page.cursor : undefined;

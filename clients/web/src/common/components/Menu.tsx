@@ -59,11 +59,14 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
     );
     const i = els.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape") {
+      // Handled: a dialog or drawer around the menu stays open (see focus-trap.ts).
       e.preventDefault();
       close();
     } else if (e.key === "Tab") {
-      // The focus moves on from the button, as if the menu had not been opened.
-      trigger.current?.focus();
+      // The focus moves on from the button, as if the menu had not been opened: the browser
+      // moves it from there. Inside a focus trap, the trap has already moved it from the
+      // button (wrapping round when the button is its last stop); it stays where it went.
+      if (!e.defaultPrevented) trigger.current?.focus();
       setOpen(false);
     } else if (e.key === "ArrowDown") {
       e.preventDefault();

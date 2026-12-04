@@ -3,7 +3,7 @@
 // of the rows built in the browser (docs/metrics.md section 1).
 
 import type { UsageGroup, UsageGroupBy } from "@agentcode/protocol";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button, cx, formatDate, SelectField, TextField, useWording } from "../../../common";
 import type { RouteProps } from "../../../extensions/types";
 import { connectionKey, useLoad } from "../shared/load";
@@ -28,6 +28,8 @@ export function UsagePage({ connection, serverView }: RouteProps) {
   const [to, setTo] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [chosen, setOpen] = useState<UsageGroup | null>(null);
+  // Set when a person opens a row's turns: the panel takes the focus then, and only then.
+  const focusTurns = useRef(false);
   const call = connection?.call;
 
   const bounds = useMemo(() => boundsOf(preset, from, to, now), [preset, from, to, now]);
@@ -167,7 +169,15 @@ export function UsagePage({ connection, serverView }: RouteProps) {
             total={summary.value.total}
             nameOf={nameOf}
             open={open?.key ?? null}
-            onOpen={canDrill ? (g) => setOpen(open?.key === g.key ? null : g) : null}
+            onOpen={
+              canDrill
+                ? (g) => {
+                    const next = open?.key === g.key ? null : g;
+                    focusTurns.current = next !== null;
+                    setOpen(next);
+                  }
+                : null
+            }
           />
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -211,6 +221,7 @@ export function UsagePage({ connection, serverView }: RouteProps) {
               sessionName={sessionName}
               agentName={agentName}
               onClose={() => setOpen(null)}
+              focusRequest={focusTurns}
             />
           ) : null}
         </>

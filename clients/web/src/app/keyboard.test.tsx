@@ -225,3 +225,51 @@ describe("hints shown on focus", () => {
     expect(full?.hidden).toBe(true);
   });
 });
+
+describe("hints shown on keyboard focus only", () => {
+  it("shows no sidebar hint for a click, and draws it over the page, not in the sidebar", async () => {
+    feed([summary("ses_1", "Fix the retry test", "idle")]);
+    const user = userEvent.setup();
+    const project = await sidebar().findByRole("link", { name: "webapp" });
+    const session = sidebar().getByRole("link", { name: /Fix the retry test/ });
+    // A press focuses the link; its `title` covers hovering, so no second copy shows.
+    await user.pointer({ keys: "[MouseLeft>]", target: session });
+    expect(document.activeElement).toBe(session);
+    expect(tipOf(session)?.hidden).toBe(true);
+    await tabTo(user, project);
+    const tip = tipOf(project) as HTMLElement;
+    expect(tip.hidden).toBe(false);
+    // Fixed to the window: the sidebar's scrolling box neither cuts it nor scrolls for it.
+    expect(tip.className).toContain("fixed");
+    expect(tip.className).not.toContain("absolute");
+    expect(tip.className).toContain("pointer-events-none");
+  });
+
+  it("does not show a usage number in full for a click, and the line never takes the pointer", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.dataset.usage === "tokens" ? 200 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.dataset.usage === "tokens" ? 50 : 0;
+    });
+    await openSession();
+    const user = userEvent.setup();
+    const strip = screen.getByTestId("session-usage");
+    const tokens = strip.querySelector('[data-usage="tokens"]')?.parentElement as HTMLElement;
+    await waitFor(() => expect(tokens.tabIndex).toBe(0));
+    const full = strip.querySelector<HTMLElement>("[data-usage-full]") as HTMLElement;
+    // It lies over the composer: clicks go through it.
+    expect(full.className).toContain("pointer-events-none");
+    await user.click(tokens);
+    expect(document.activeElement).toBe(tokens);
+    expect(full.hidden).toBe(true);
+    await user.tab({ shift: true });
+    await user.tab();
+    expect(document.activeElement).toBe(tokens);
+    expect(full.hidden).toBe(false);
+  });
+});

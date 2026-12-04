@@ -4,7 +4,7 @@
 // diffs and usage tables are Tab stops the arrow keys scroll.
 
 import type { FileDiff, UsageGroup, UsageRow } from "@agentcode/protocol";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, savedServer } from "../../../test/render";
@@ -60,6 +60,16 @@ describe("a diff", () => {
     await waitFor(() => expect(screen.queryByText(/Showing/)).toBeNull());
     const box = document.querySelector("[data-diff-rows]");
     expect(document.activeElement).toBe(box);
+  });
+
+  it("is no region while its lines fit, so a page of diffs is not a page of landmarks", () => {
+    render(<DiffView file={bigDiff(3)} />);
+    const box = document.querySelector<HTMLElement>("[data-diff-rows]") as HTMLElement;
+    expect(box.hasAttribute("role")).toBe(false);
+    expect(box.hasAttribute("aria-label")).toBe(false);
+    expect(screen.queryByRole("region", { name: "Diff of big.txt" })).toBeNull();
+    // The focus can still be handed to it from code (when "Show the other lines" goes).
+    expect(box.tabIndex).toBe(-1);
   });
 
   it("is a named Tab stop while its lines are wider than the box", async () => {
@@ -164,6 +174,58 @@ describe("the turns panel", () => {
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("region", { name: "Turns behind Mock Agent" })).toBeNull();
     expect(document.activeElement).toBe(row);
+  });
+
+  it("does not take the focus out of a date field typed in while it is open", async () => {
+    const { server } = turnsServer();
+    window.location.hash = "#/usage";
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText("Period"), "custom");
+    const byAgent = await screen.findByRole("button", { name: "Agent" });
+    await tabTo(user, byAgent);
+    await user.keyboard("{Enter}");
+    const row = await screen.findByRole("button", { name: "Mock Agent: show the turns" });
+    await tabTo(user, row);
+    await user.keyboard("{Enter}");
+    const panel = await screen.findByRole("region", { name: "Turns behind Mock Agent" });
+    expect(document.activeElement).toBe(panel);
+    // Typing a date changes what the panel shows; the caret stays in the field.
+    const from = screen.getByLabelText("From") as HTMLInputElement;
+    await tabTo(user, from);
+    const turns = server.requests("usage/turns").length;
+    for (const value of ["2025-12-01", "2025-12-15", "2026-01-01"]) {
+      fireEvent.change(from, { target: { value } });
+      await waitFor(() =>
+        expect(screen.getByRole("region", { name: "Turns behind Mock Agent" })).toBeTruthy(),
+      );
+      expect(document.activeElement).toBe(from);
+    }
+    await waitFor(() => expect(server.requests("usage/turns").length).toBeGreaterThan(turns));
+    expect(document.activeElement).toBe(from);
+  });
+
+  it("does not take the focus when it is shown again after reconnecting", async () => {
+    const { server } = turnsServer();
+    window.location.hash = "#/usage";
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
+    const user = userEvent.setup();
+    const byAgent = await screen.findByRole("button", { name: "Agent" });
+    await tabTo(user, byAgent);
+    await user.keyboard("{Enter}");
+    const row = await screen.findByRole("button", { name: "Mock Agent: show the turns" });
+    await tabTo(user, row);
+    await user.keyboard("{Enter}");
+    const panel = await screen.findByRole("region", { name: "Turns behind Mock Agent" });
+    expect(document.activeElement).toBe(panel);
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    await tabTo(user, refresh);
+    act(() => server.drop());
+    await waitFor(() => expect(server.connections.length).toBe(2));
+    const again = await screen.findByRole("region", { name: "Turns behind Mock Agent" });
+    await waitFor(() => expect(within(again).queryByText("Loading turns…")).toBeNull());
+    expect(again.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Refresh" }));
   });
 
   it("returns the focus to the button that showed a session's rows", async () => {

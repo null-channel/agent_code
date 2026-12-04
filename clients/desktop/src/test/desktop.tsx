@@ -48,7 +48,12 @@ interface Received {
 /** A shell whose bridge leads to a small scripted server. */
 export function desktop(
   info: DesktopInfo = INFO,
-  options: { telemetry?: Record<string, unknown>; settings?: Record<string, string> } = {},
+  options: {
+    telemetry?: Record<string, unknown>;
+    settings?: Record<string, string>;
+    /** Methods whose replies wait for `release()`. */
+    hold?: readonly string[];
+  } = {},
 ) {
   const host = new FakeHost();
   const saved: { servers: StoredServers; settings: Record<string, string> } = {
@@ -73,6 +78,8 @@ export function desktop(
     ...options.telemetry,
   };
   const received: Received[] = [];
+  /** Replies to methods in `options.hold`, sent by `release()`. */
+  const held: (() => void)[] = [];
   const links: FakeLink[] = [];
   const sessions = [summary("ses_1", "Fix the retry test", "running")];
   installBridge(host, (link) => {
@@ -101,7 +108,9 @@ export function desktop(
                     : msg.method === "telemetry/preview"
                       ? { report: { schema: 1, install_id: "8c1f", sessions: 3 } }
                       : {};
-      link.server.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+      const reply = () => link.server.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+      if (options.hold?.includes(msg.method) === true) held.push(reply);
+      else reply();
     });
   });
   const event = (session: SessionSummary) =>
@@ -117,7 +126,11 @@ export function desktop(
         },
       }),
     );
-  return { host, saved, received, links, event };
+  /** Sends the replies held so far. */
+  const release = () => {
+    for (const reply of held.splice(0)) reply();
+  };
+  return { host, saved, received, links, event, release };
 }
 
 let booted: Booted | null = null;

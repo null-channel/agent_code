@@ -1,13 +1,13 @@
 // The request cards above the composer: one per open request, and in place, a short line
 // for a request another client answered (or that expired) while it was shown here. When a
 // request opens in the session being viewed, the focus moves to its card, except from a
-// text field: someone typing keeps the caret (a key meant for the prompt must not land on
-// the card), and the request is announced instead.
+// text field or an open dialog or drawer: someone typing keeps the caret (a key meant for
+// the prompt must not land on the card), and the request is announced instead.
 
 import { getItem } from "@agentcode/client";
 import type { Request, RequestId, Resolution } from "@agentcode/protocol";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { hasScope, isTextField } from "../../common";
+import { hasScope, isTextField, wouldLeaveTrap } from "../../common";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { RequestCard, requestLabel } from "./RequestCard";
 import {
@@ -57,8 +57,11 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
     shownOpen.current = new Set(openIds);
     if (takeCardFocus(session.id)) focusFirstOpen(openIds);
     else if (fresh.length === 0) return;
-    else if (!isTextField(document.activeElement)) focusFirstOpen(fresh);
-    else {
+    // An open dialog or drawer holds the focus as a text field does: the person is busy in
+    // it, and the card is behind it.
+    else if (!isTextField(document.activeElement) && !wouldLeaveTrap(region.current)) {
+      focusFirstOpen(fresh);
+    } else {
       const first = view.openRequests.find((r) => r.id === fresh[0]);
       const what =
         fresh.length === 1 && first !== undefined
