@@ -1,7 +1,8 @@
 # Keyboard
 
 Status: design, waiting for sign-off. Round 0 (the baseline, section 7) is
-being built, because every version of this design needs it; nothing else is.
+built and merged, because every version of this design needs it. Nothing
+else is built.
 
 Decided with the user on 2026-12-03:
 
