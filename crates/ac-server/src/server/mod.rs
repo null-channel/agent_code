@@ -2,7 +2,9 @@
 //! state every part of it shares.
 
 pub(crate) mod agents;
+pub(crate) mod arrange;
 pub(crate) mod bindings;
+pub(crate) mod browse;
 pub(crate) mod memory;
 pub(crate) mod projects;
 pub(crate) mod repair;
@@ -64,6 +66,11 @@ pub(crate) struct Shared {
     pub repair: Arc<repair::RepairGate>,
     /// The digest each running turn's project configuration started with.
     pub turn_digests: turn_digests::TurnDigests,
+    /// Taken by changes to the projects' order and archived flags (see
+    /// [`arrange`]).
+    pub arrange: tokio::sync::Mutex<()>,
+    /// The places `project/browse` reads directories in.
+    pub browse: browse::BrowseGate,
     next_conn: AtomicU64,
 }
 
@@ -268,6 +275,7 @@ impl ServerBuilder {
         .with_repair(repair.clone());
         let feed = Feed::new(self.services.clock.clone());
         let started_at = self.services.clock.now();
+        let browse = browse::BrowseGate::new(self.config.limits.browse_concurrent);
         let shared = Arc::new(Shared {
             usage: ac_usage::UsageQueries::new(self.store.clone(), zone),
             pairing,
@@ -287,6 +295,8 @@ impl ServerBuilder {
             started_at,
             repair,
             turn_digests: turn_digests::TurnDigests::default(),
+            arrange: tokio::sync::Mutex::new(()),
+            browse,
             next_conn: AtomicU64::new(0),
         });
         if self.background_repair {

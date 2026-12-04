@@ -27,6 +27,7 @@
 //! no drivers. A trusted project's own agents are worked out per project by
 //! the server, over this list, with the user's MCP servers.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ac_driver_api::DriverRegistry;
@@ -86,6 +87,11 @@ pub struct ServerSetup {
     /// Drivers made for one trusted project (default: none). See
     /// [`ProjectDrivers`].
     pub project_drivers: Option<Arc<dyn ProjectDrivers>>,
+    /// The home directory of the server's user, which a path beginning
+    /// with `~` means in `project/add` and `project/browse` (default:
+    /// `$HOME` when it is an absolute path, read like the configuration
+    /// and data directories; `None` refuses such paths).
+    pub home_dir: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for ServerSetup {
@@ -127,6 +133,7 @@ impl ServerSetup {
             default_agents: Vec::new(),
             background_repair: true,
             project_drivers: None,
+            home_dir: home_from_env(),
         }
     }
 
@@ -145,6 +152,7 @@ impl ServerSetup {
             default_agents: wanted,
             background_repair,
             project_drivers,
+            home_dir,
         } = self;
         let id = server_id(&store).await?;
         if let Some(keep) = config.server.usage_keep_after_delete {
@@ -202,6 +210,9 @@ impl ServerSetup {
             },
             data_dir: data_dir.to_string_lossy().into_owned(),
             config_dir: config.paths.config_dir.to_string_lossy().into_owned(),
+            home_dir: home_dir
+                .filter(|h| h.is_absolute())
+                .map(|h| h.to_string_lossy().into_owned()),
             transports,
             usage_offset: match &zone {
                 LocalZone::Fixed(o) => *o,
@@ -235,6 +246,13 @@ impl ServerSetup {
             problems,
         })
     }
+}
+
+/// `$HOME`, when it is set to an absolute path.
+fn home_from_env() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|h| h.is_absolute())
 }
 
 /// The stored server id, created and stored on first use.

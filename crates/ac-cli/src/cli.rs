@@ -59,8 +59,8 @@ pub enum Command {
     Sessions(SessionsArgs),
     /// List agents.
     Agents(AgentsArgs),
-    /// List projects; trust, untrust or preview a project's own
-    /// configuration (`.agentcode/`).
+    /// List projects; archive or unarchive one; trust, untrust or preview
+    /// a project's own configuration (`.agentcode/`).
     Projects(ProjectsArgs),
     /// Usage tables and export.
     Usage(UsageArgs),
@@ -197,7 +197,10 @@ pub struct AgentsArgs {
 /// `projects`.
 #[derive(Debug, Clone, Args)]
 pub struct ProjectsArgs {
-    /// What to do (default: list the projects).
+    /// Include archived projects in the list.
+    #[arg(long)]
+    pub all: bool,
+    /// What to do (default: list the projects, in the server's order).
     #[command(subcommand)]
     pub command: Option<ProjectsCommand>,
 }
@@ -223,6 +226,18 @@ pub enum ProjectsCommand {
     },
     /// Show what trusting the project loads, changing nothing.
     Config {
+        /// A directory in the project (default: the current directory).
+        path: Option<PathBuf>,
+    },
+    /// Archive the project: it leaves the lists with its sessions; nothing
+    /// is deleted. Adding it again or starting a session in it brings it
+    /// back.
+    Archive {
+        /// A directory in the project (default: the current directory).
+        path: Option<PathBuf>,
+    },
+    /// Bring an archived project back into the lists.
+    Unarchive {
         /// A directory in the project (default: the current directory).
         path: Option<PathBuf>,
     },

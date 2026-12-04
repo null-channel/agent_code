@@ -8,7 +8,7 @@ use ac_protocol::methods::{
     TurnSteerParams,
 };
 use ac_protocol::model::{ClientKind, ResolvedBy};
-use ac_protocol::{ErrorObject, RpcResponse};
+use ac_protocol::{ErrorObject, ProjectId, RpcResponse};
 
 use super::{Ctx, Reply, ok, via_actor};
 use crate::actor::Command;
@@ -27,6 +27,11 @@ pub(super) async fn create(
     p: SessionCreateParams,
 ) -> Result<Reply, ErrorObject> {
     let session = crate::actor::create::create_session(ctx.shared, p).await?;
+    // A session in an archived project brings the project back. The
+    // session exists either way, so a failure here is only logged.
+    if let Err(e) = unarchive(ctx, &session.project_id).await {
+        tracing::warn!(error = %e.message, "unarchiving the new session's project failed");
+    }
     // The response goes out before the `session.created` it caused.
     let result = serde_json::to_value(SessionCreateResult {
         session: session.clone(),
@@ -38,6 +43,19 @@ pub(super) async fn create(
         .feed
         .publish(crate::actor::create::session_created(&session));
     Ok(Reply::Pushed(Ok(result)))
+}
+
+async fn unarchive(ctx: &Ctx<'_>, id: &ProjectId) -> Result<(), ErrorObject> {
+    let pid = id.clone();
+    let project = ctx
+        .shared
+        .db
+        .rpc(move |s| async move { s.project(pid).await })
+        .await?;
+    if let Some(project) = project {
+        crate::server::arrange::unarchive_on_use(ctx.shared, project).await?;
+    }
+    Ok(())
 }
 
 pub(super) async fn get(ctx: &mut Ctx<'_>, p: SessionGetParams) -> Result<Reply, ErrorObject> {

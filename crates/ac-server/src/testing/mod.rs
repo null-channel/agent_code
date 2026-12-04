@@ -73,9 +73,21 @@ pub struct TestServerBuilder {
     rule_enforcing: Vec<DriverKind>,
     user_rules: Vec<crate::config::PermissionRule>,
     project_drivers: Option<Arc<dyn ProjectDrivers>>,
+    home_dir: Option<String>,
 }
 
+/// The home directory a test server has unless told otherwise: a fixed
+/// path that does not exist, so no test reads the real one.
+pub const TEST_HOME: &str = "/nonexistent/agentcode-test-home";
+
 impl TestServerBuilder {
+    /// The home directory `~` means (default: [`TEST_HOME`]). Replaces the
+    /// one in [`TestServerBuilder::server_config`] too.
+    pub fn home_dir(mut self, home: impl Into<String>) -> Self {
+        self.home_dir = Some(home.into());
+        self
+    }
+
     /// Uses this store instead of a new in-memory one (reopen a file store
     /// to test a restart).
     pub fn store(mut self, store: Store) -> Self {
@@ -253,8 +265,12 @@ impl TestServerBuilder {
         let mut config = self.config.unwrap_or_else(|| ServerConfig {
             data_dir: "/tmp/agentcode-test".to_owned(),
             config_dir: "/tmp/agentcode-test".to_owned(),
+            home_dir: Some(TEST_HOME.to_owned()),
             ..ServerConfig::default()
         });
+        if let Some(h) = self.home_dir {
+            config.home_dir = Some(h);
+        }
         if let Some(l) = self.limits {
             config.limits = l;
         }
@@ -309,7 +325,6 @@ impl TestServerBuilder {
                     created_at: clock.now(),
                     trusted: false,
                     local_config: false,
-                    // P1: a test project starts unarchived and unplaced.
                     archived: false,
                     position: None,
                 };

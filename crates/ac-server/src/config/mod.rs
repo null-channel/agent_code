@@ -185,6 +185,17 @@ pub struct Limits {
     pub project_agent_files: usize,
     /// The largest file read from a project's `.agentcode/`, in bytes.
     pub project_file_bytes: usize,
+    /// Directory entries one `project/browse` call examines at most; past
+    /// it the listing stops and says `truncated`.
+    pub browse_entries: usize,
+    /// The longest one `project/browse` call takes, waiting for its turn
+    /// included; a slower listing (a hung network mount) answers with no
+    /// entries and `truncated`.
+    pub browse_timeout: Duration,
+    /// `project/browse` listings that read the disk at once. A listing that
+    /// outlives its time limit keeps its place until the read returns, so
+    /// hung reads cannot pile up threads.
+    pub browse_concurrent: usize,
 }
 
 impl Default for Limits {
@@ -216,6 +227,9 @@ impl Default for Limits {
             idempotency_retention: Duration::from_secs(24 * 3600),
             project_agent_files: 64,
             project_file_bytes: 128 * 1024,
+            browse_entries: 10_000,
+            browse_timeout: Duration::from_secs(2),
+            browse_concurrent: 4,
         }
     }
 }
@@ -230,6 +244,10 @@ pub struct ServerConfig {
     pub data_dir: String,
     /// Absolute path of the configuration directory, for `server/info`.
     pub config_dir: String,
+    /// The home directory of the server's user, which a path beginning
+    /// with `~` means (`project/add`, `project/browse`). `None` when it is
+    /// not known: such a path is then `invalid_params`.
+    pub home_dir: Option<String>,
     /// The transports the caller listens on, for `server/info`.
     pub transports: Vec<TransportInfo>,
     /// The offset `usage/summary` uses to group rows by day.
@@ -248,6 +266,7 @@ impl Default for ServerConfig {
             },
             data_dir: String::new(),
             config_dir: String::new(),
+            home_dir: None,
             transports: Vec::new(),
             usage_offset: UtcOffset::UTC,
             limits: Limits::default(),

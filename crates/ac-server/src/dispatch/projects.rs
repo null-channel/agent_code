@@ -1,35 +1,70 @@
-//! `project/*`: list, add, remove, trust and the preview of what trusting
-//! loads (`project/config`).
+//! `project/*`: list, add, remove, update (archive), reorder, browse, trust
+//! and the preview of what trusting loads (`project/config`).
 //!
 //! Every project returned carries `local_config`, worked out from its root
 //! when answering. Only `project/trust` changes the `trusted` flag:
 //! `project/add` stores a new project untrusted (the store enforces it) and
-//! returns an existing one as it is.
+//! returns an existing one as it is, unarchived. The order and the archived
+//! flag are [`crate::server::arrange`]'s; browsing is
+//! [`crate::server::browse`]'s.
 
 use std::path::Path;
 
 use ac_protocol::events::{EventPayload, ProjectChangeReason, ProjectChangedData};
 use ac_protocol::methods::{
-    ProjectAddParams, ProjectAddResult, ProjectConfigParams, ProjectListResult,
-    ProjectRemoveParams, ProjectRemoveResult, ProjectTrustParams, ProjectTrustResult,
+    ProjectAddParams, ProjectAddResult, ProjectBrowseParams, ProjectConfigParams,
+    ProjectListResult, ProjectRemoveParams, ProjectRemoveResult, ProjectReorderParams,
+    ProjectReorderResult, ProjectTrustParams, ProjectTrustResult, ProjectUpdateParams,
+    ProjectUpdateResult,
 };
 use ac_protocol::model::Project;
 use ac_protocol::{ErrorObject, ProjectId};
 
 use super::{Ctx, Reply, ok};
 use crate::config::{digest_from_hex, digest_hex};
-use crate::server::projects::{one_with_local_config, with_local_config};
+use crate::server::projects::one_with_local_config;
 use crate::server::session_agent::settled_project;
+use crate::server::{arrange, browse};
 
 pub(super) async fn project_list(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject> {
-    let projects = ctx
-        .shared
-        .db
-        .rpc(|s| async move { s.projects().await })
-        .await?;
-    let mut projects = with_local_config(projects).await;
-    projects.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    let projects = arrange::listed(ctx.shared).await?;
     ok(ProjectListResult { projects })
+}
+
+/// `project/update`: only the archived flag, for now.
+pub(super) async fn project_update(
+    ctx: &mut Ctx<'_>,
+    p: ProjectUpdateParams,
+) -> Result<Reply, ErrorObject> {
+    let project = match p.archived {
+        Some(archived) => arrange::set_archived(ctx.shared, &p.project_id, archived).await?,
+        None => {
+            let id = p.project_id.clone();
+            let project = ctx
+                .shared
+                .db
+                .rpc(move |s| async move { s.project(id).await })
+                .await?
+                .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
+            one_with_local_config(project).await
+        }
+    };
+    ok(ProjectUpdateResult { project })
+}
+
+pub(super) async fn project_reorder(
+    ctx: &mut Ctx<'_>,
+    p: ProjectReorderParams,
+) -> Result<Reply, ErrorObject> {
+    let projects = arrange::reorder(ctx.shared, &p.project_ids).await?;
+    ok(ProjectReorderResult { projects })
+}
+
+pub(super) async fn project_browse(
+    ctx: &mut Ctx<'_>,
+    p: ProjectBrowseParams,
+) -> Result<Reply, ErrorObject> {
+    ok(browse::browse(ctx.shared, p).await?)
 }
 
 fn publish(ctx: &Ctx<'_>, project: &Project, removed: bool) {
@@ -51,17 +86,28 @@ pub(super) async fn project_add(
     ctx: &mut Ctx<'_>,
     p: ProjectAddParams,
 ) -> Result<Reply, ErrorObject> {
+    // `~` and `~/...` are the server's user's home; anything else goes to
+    // the workspace service as typed, which refuses a relative path.
+    let typed = if p.root.starts_with('~') {
+        browse::expand_tilde(&p.root, ctx.shared.config.home_dir.as_deref())
+            .map_err(|e| e.to_error("root", &p.root))?
+    } else {
+        p.root.clone()
+    };
     let facts = ctx
         .shared
         .services
         .workspace
-        .inspect_project(&p.root)
+        .inspect_project(&typed)
         .await
         .map_err(|e| match e {
             crate::services::WorkspaceError::NotFound(_)
             | crate::services::WorkspaceError::InvalidPath { .. } => ErrorObject::invalid_param(
                 "root",
-                format!("`{}` is not an absolute path to a directory", p.root),
+                format!(
+                    "`{}` is not a directory given by an absolute path or one beginning with `~/`",
+                    p.root
+                ),
             ),
             other => other.to_error_object(),
         })?;
@@ -72,6 +118,8 @@ pub(super) async fn project_add(
         .rpc(move |s| async move { s.project_by_root(root).await })
         .await?;
     if let Some(project) = existing {
+        // Adding an archived project's root brings it back.
+        let project = arrange::unarchive_on_use(ctx.shared, project).await?;
         let project = one_with_local_config(project).await;
         return ok(ProjectAddResult { project });
     }
@@ -89,9 +137,8 @@ pub(super) async fn project_add(
         // A new project is untrusted; only `project/trust` changes that.
         trusted: false,
         local_config: false,
-        // P1: a new project starts unarchived and unplaced (the store
-        // ignores both on insert); re-adding an archived project's root
-        // should unarchive it before this point is reached.
+        // A new project starts unarchived and unplaced (the store ignores
+        // both on insert).
         archived: false,
         position: None,
     };

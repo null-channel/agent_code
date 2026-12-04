@@ -1,8 +1,11 @@
 //! `agentcode projects`: the list, and trusting a project's own
 //! configuration (`.agentcode/config.toml`, `.agentcode/agents/*.md`).
 //!
-//! - `projects` lists projects, with whether each is trusted and has its own
-//!   configuration.
+//! - `projects` lists projects in the server's order, with whether each is
+//!   trusted and has its own configuration. Archived projects are left out
+//!   unless `--all`, which marks them.
+//! - `projects archive [PATH]` and `projects unarchive [PATH]` set the
+//!   project's archived flag.
 //! - `projects trust [PATH]` shows what trusting loads (the server reads the
 //!   files; nothing runs), asks with No as the default, then trusts exactly
 //!   what it showed (the preview's digest goes with `project/trust`, which
@@ -18,7 +21,8 @@ use std::path::{Path, PathBuf};
 use ac_client::Client;
 use ac_protocol::methods::{
     ProjectAdd, ProjectAddParams, ProjectConfig, ProjectConfigParams, ProjectConfigResult,
-    ProjectList, ProjectListParams, ProjectTrust, ProjectTrustParams,
+    ProjectList, ProjectListParams, ProjectTrust, ProjectTrustParams, ProjectUpdate,
+    ProjectUpdateParams,
 };
 use ac_protocol::model::Project;
 use ac_protocol::{ErrorCode, ProjectId};
@@ -33,10 +37,12 @@ use crate::output::{Table, print_json, println_out};
 /// `agentcode projects ...`.
 pub async fn projects(ctx: &Ctx, args: ProjectsArgs) -> CliResult {
     match args.command {
-        None => list(ctx).await,
+        None => list(ctx, args.all).await,
         Some(ProjectsCommand::Trust { path, yes }) => trust(ctx, path, yes).await,
         Some(ProjectsCommand::Untrust { path }) => untrust(ctx, path).await,
         Some(ProjectsCommand::Config { path }) => config(ctx, path).await,
+        Some(ProjectsCommand::Archive { path }) => set_archived(ctx, path, true).await,
+        Some(ProjectsCommand::Unarchive { path }) => set_archived(ctx, path, false).await,
     }
 }
 
@@ -44,17 +50,26 @@ fn yes_no(b: bool) -> String {
     if b { "yes" } else { "no" }.to_owned()
 }
 
-async fn list(ctx: &Ctx) -> CliResult {
+async fn list(ctx: &Ctx, include_archived: bool) -> CliResult {
     let client = ctx.client().await?;
-    let projects = all(&client).await?;
+    // In the server's order (`project/list`), which every client shares.
+    let projects: Vec<Project> = all(&client)
+        .await?
+        .into_iter()
+        .filter(|p| include_archived || !p.archived)
+        .collect();
     if ctx.json() {
         return print_json(&projects);
     }
     let mut t = Table::new(["ID", "NAME", "GIT", "TRUSTED", "OWN CONFIG", "ROOT"]);
     for p in &projects {
+        let mut name = p.name.clone();
+        if p.archived {
+            name.push_str(" (archived)");
+        }
         t.row([
             p.id.to_string(),
-            p.name.clone(),
+            name,
             yes_no(p.git),
             yes_no(p.trusted),
             yes_no(p.local_config),
@@ -299,6 +314,38 @@ async fn untrust(ctx: &Ctx, path: Option<PathBuf>) -> CliResult {
     } else {
         println_out("The project was not trusted; nothing changed.")
     }
+}
+
+async fn set_archived(ctx: &Ctx, path: Option<PathBuf>, archived: bool) -> CliResult {
+    let dir = directory(path.as_deref())?;
+    let client = ctx.client().await?;
+    let project = holding(&client, &dir)
+        .await?
+        .ok_or_else(|| no_project(&dir))?;
+    let changed = project.archived != archived;
+    let project = client
+        .call::<ProjectUpdate>(ProjectUpdateParams {
+            project_id: project.id.clone(),
+            archived: Some(archived),
+            idempotency_key: None,
+        })
+        .await?
+        .project;
+    if ctx.json() {
+        return print_json(&json!({"project": project, "changed": changed}));
+    }
+    let text = match (archived, changed) {
+        (true, true) => format!(
+            "Archived {}. It and its sessions are left out of the lists; nothing was deleted. \
+             `agentcode projects unarchive {}` brings it back.",
+            project.name,
+            shell_word(&project.root)
+        ),
+        (true, false) => "The project was already archived; nothing changed.".to_owned(),
+        (false, true) => format!("Unarchived {}.", project.name),
+        (false, false) => "The project was not archived; nothing changed.".to_owned(),
+    };
+    println_out(&text)
 }
 
 #[cfg(test)]

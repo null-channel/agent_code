@@ -24,7 +24,7 @@ mod workspace;
 
 use std::sync::Arc;
 
-use ac_protocol::methods::{PingResult, client_method, names}; // P1: `names` only for the stubs below
+use ac_protocol::methods::{PingResult, client_method};
 use ac_protocol::model::RequiredScope;
 use ac_protocol::{ClientCall, ErrorObject, RpcId, RpcRequest, RpcResponse};
 use serde::Serialize;
@@ -200,11 +200,9 @@ async fn run_call(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObj
         ClientCall::ProjectRemove(p) => projects::project_remove(ctx, p).await,
         ClientCall::ProjectTrust(p) => projects::project_trust(ctx, p).await,
         ClientCall::ProjectConfig(p) => projects::project_config(ctx, p).await,
-        // P1: `project/update` (archive, unarchive), `project/reorder` and
-        // `project/browse` go here. Until then they answer as unknown methods.
-        ClientCall::ProjectUpdate(_) => Err(ErrorObject::method_not_found(names::PROJECT_UPDATE)),
-        ClientCall::ProjectReorder(_) => Err(ErrorObject::method_not_found(names::PROJECT_REORDER)),
-        ClientCall::ProjectBrowse(_) => Err(ErrorObject::method_not_found(names::PROJECT_BROWSE)),
+        ClientCall::ProjectUpdate(p) => projects::project_update(ctx, p).await,
+        ClientCall::ProjectReorder(p) => projects::project_reorder(ctx, p).await,
+        ClientCall::ProjectBrowse(p) => projects::project_browse(ctx, p).await,
         ClientCall::SessionList(p) => sessions::list(ctx, p).await,
         ClientCall::SessionCreate(p) => sessions::create(ctx, p).await,
         ClientCall::SessionGet(p) => sessions::get(ctx, p).await,

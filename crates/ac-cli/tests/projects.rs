@@ -1,4 +1,4 @@
-//! `projects trust`, `untrust` and `config`, the listings, the doctor and
+//! `projects trust`, `untrust`, `config`, `archive` and `unarchive`, the listings, the doctor and
 //! `run` notes, against a real server on the mock driver, with a project
 //! holding its own `.agentcode/` files.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -352,4 +352,61 @@ fn trust_shows_each_agents_own_rules_and_counts_them() {
         "{shown}"
     );
     assert!(!trusted(&env));
+}
+
+#[test]
+fn archived_projects_are_hidden_unless_all_and_come_back_when_used() {
+    let mut env = Env::new();
+    env.serve(&[]);
+    // `run` adds the project.
+    ok(&env.run(["run", "--agent", "mock", "hi"]));
+    let listed = |env: &Env, args: &[&str]| -> Vec<Value> {
+        let mut a = vec!["--json", "projects"];
+        a.extend_from_slice(args);
+        ok_json(&env.run(a)).as_array().unwrap().clone()
+    };
+    assert_eq!(listed(&env, &[]).len(), 1);
+
+    let out = ok(&env.run(["projects", "archive"]));
+    assert!(out.contains("Archived"), "{out}");
+    assert!(out.contains("agentcode projects unarchive"), "{out}");
+    assert!(listed(&env, &[]).is_empty());
+    let all = listed(&env, &["--all"]);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0]["archived"], true);
+    let table = ok(&env.run(["projects"]));
+    assert!(table.contains("No projects."), "{table}");
+    let table = ok(&env.run(["projects", "--all"]));
+    assert!(table.contains("(archived)"), "{table}");
+    let out = ok(&env.run(["projects", "archive", &s(&env.project)]));
+    assert!(out.contains("already archived"), "{out}");
+    let r = ok_json(&env.run(["--json", "projects", "archive"]));
+    assert_eq!(r["changed"], false);
+    assert_eq!(r["project"]["archived"], true);
+
+    let out = ok(&env.run(["projects", "unarchive"]));
+    assert!(out.contains("Unarchived"), "{out}");
+    assert_eq!(listed(&env, &[]).len(), 1);
+    let out = ok(&env.run(["projects", "unarchive"]));
+    assert!(out.contains("was not archived"), "{out}");
+    let table = ok(&env.run(["projects", "--all"]));
+    assert!(!table.contains("(archived)"), "{table}");
+
+    // A session in an archived project brings it back.
+    ok(&env.run(["projects", "archive"]));
+    assert!(listed(&env, &[]).is_empty());
+    ok(&env.run(["run", "--agent", "mock", "again"]));
+    let back = listed(&env, &[]);
+    assert_eq!(back.len(), 1);
+    assert!(back[0].get("archived").is_none());
+
+    // A directory no project holds.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let out = env.run(["projects", "archive", &s(elsewhere.path())]);
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("no project holds"),
+        "{}",
+        stderr(&out)
+    );
 }
