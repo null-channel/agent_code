@@ -3,18 +3,22 @@
 // model request of its own for it.
 //
 // The SDK (0.3.334) has no message in the query stream that announces the title, so the bridge
-// reads it with `getSessionInfo` once the first turn's result came: Claude Code's own title is
-// the `summary` when that is not empty, there is no `customTitle`, and `summary` is not just
-// the first prompt (which is what `summary` falls back to before a title exists). Not there
-// yet: it looks again a few times with growing pauses, then once more when the second turn
-// ends, and then never again. It reads nothing but what the SDK function returns: no files of
-// Claude Code's, no credentials, no session tokens (architecture.md section 11, O1).
+// reads it with `getSessionInfo` once the first turn's result came. In that answer
+// `customTitle` is the person's custom title or else Claude Code's generated title (the SDK
+// builds it as `customTitle || aiTitle`), so for a session the bridge watches (new, opened
+// without a title) it is the title: Claude Code's own, or a rename the person made inside
+// Claude Code. Either is passed on, trimmed, when it is not blank. `summary` plays no part:
+// before a title exists it is the LAST prompt (`customTitle || lastPrompt || summaryHint ||
+// firstPrompt`), not a title. Not there yet: it looks again a few times with growing pauses,
+// then once more when the second turn ends, and then never again. It reads nothing but what
+// the SDK function returns: no files of Claude Code's, no credentials, no session tokens
+// (architecture.md section 11, O1).
 //
 // A session opened with a title (`OpenParams.title`) gets it as the SDK's `Options.title` and
 // is not watched; neither is a resumed session.
 
 import type { Logger } from "@agentcode/driver-sdk";
-import type { SDKSessionInfo, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSdk } from "./sdk.js";
 import { messageOf } from "./util.js";
 
@@ -29,51 +33,15 @@ export function openTitle(title: string | undefined): string | undefined {
   return title !== undefined && title.trim() !== "" ? title : undefined;
 }
 
-/** The text of a user message the bridge sent. */
-export function promptText(message: SDKUserMessage): string {
-  const content = message.message.content;
-  if (typeof content === "string") return content;
-  const parts: string[] = [];
-  for (const block of content) {
-    if (block.type === "text") parts.push(block.text);
-  }
-  return parts.join("\n");
-}
-
-const collapse = (s: string): string => s.replace(/\s+/g, " ").trim();
-const ELLIPSES = ["…", "..."];
-
-/** True when `summary` is `prompt`, its first line, or a cut of it marked with an ellipsis. */
-function echoes(summary: string, prompt: string | undefined): boolean {
-  if (prompt === undefined) return false;
-  const p = collapse(prompt);
-  if (p === "") return false;
-  const firstLine = collapse(prompt.trim().split("\n")[0] ?? "");
-  if (summary === p || summary === firstLine) return true;
-  for (const e of ELLIPSES) {
-    if (summary.endsWith(e)) {
-      const stem = collapse(summary.slice(0, -e.length));
-      if (stem !== "" && p.startsWith(stem)) return true;
-    }
-  }
-  return false;
-}
-
 /**
- * Claude Code's own title in `info`: a string when there is one; `null` when there never will
- * be one to pass on (someone named the session: `customTitle`); `undefined` when not yet.
- * `sent` is the first prompt's text as the bridge sent it.
+ * The title of a watched session in `info`: `customTitle` (Claude Code's generated title, or a
+ * rename made inside Claude Code), trimmed, when it is not blank; `undefined` when not yet.
  */
-export function harnessTitle(
-  info: SDKSessionInfo | undefined,
-  sent: string | undefined,
-): string | null | undefined {
-  if (info === undefined) return undefined;
-  if (typeof info.customTitle === "string" && info.customTitle.trim() !== "") return null;
-  const summary = typeof info.summary === "string" ? collapse(info.summary) : "";
-  if (summary === "") return undefined;
-  if (echoes(summary, info.firstPrompt) || echoes(summary, sent)) return undefined;
-  return info.summary.trim();
+export function harnessTitle(info: SDKSessionInfo | undefined): string | undefined {
+  const title = info?.customTitle;
+  if (typeof title !== "string") return undefined;
+  const trimmed = title.trim();
+  return trimmed === "" ? undefined : trimmed;
 }
 
 /** What a watch needs. */
@@ -92,7 +60,6 @@ export interface TitleWatchDeps {
 
 /** Watches a new session for Claude Code's title and passes it on once. */
 export class TitleWatch {
-  private prompt: string | undefined;
   private turns = 0;
   private stopped = false;
   /** Looks are running (the first turn's, or the last one). */
@@ -103,11 +70,6 @@ export class TitleWatch {
   private wake: (() => void) | undefined;
 
   constructor(private readonly deps: TitleWatchDeps) {}
-
-  /** A turn's prompt was sent. Only the first one counts. */
-  promptSent(text: string): void {
-    this.prompt ??= text;
-  }
 
   /** A turn ended (its result came, or it was interrupted). */
   turnEnded(): void {
@@ -162,7 +124,7 @@ export class TitleWatch {
     }
   }
 
-  /** Looks once. True when the watch is over (sent, or nothing will ever be sent). */
+  /** Looks once. True when the watch is over (the title was sent, or the session closed). */
   private async look(): Promise<boolean> {
     const { sdk, sessionId, dir, log } = this.deps;
     let info: SDKSessionInfo | undefined;
@@ -173,14 +135,12 @@ export class TitleWatch {
       return false;
     }
     if (this.stopped) return true;
-    const title = harnessTitle(info, this.prompt);
+    const title = harnessTitle(info);
     if (title === undefined) return false;
-    if (title !== null) {
-      try {
-        this.deps.send(title);
-      } catch (err) {
-        log(`passing the session's title on failed: ${messageOf(err)}`);
-      }
+    try {
+      this.deps.send(title);
+    } catch (err) {
+      log(`passing the session's title on failed: ${messageOf(err)}`);
     }
     return true;
   }

@@ -1,7 +1,8 @@
 // A fake Claude Agent SDK for tests: no process, no network, no model. The messages the tests
 // feed it are HAND-WRITTEN from the shapes documented in the SDK's TypeScript reference and its
 // type declarations (@anthropic-ai/claude-agent-sdk 0.3.334, sdk.d.ts); they are not recordings
-// of a real Claude session.
+// of a real Claude session. `getSessionInfo` answers are not hand-written: tests state what a
+// transcript holds, and the fake builds the answer from that the way the SDK does.
 
 import type {
   ModelUsage,
@@ -123,8 +124,12 @@ export class FakeSdk implements ClaudeSdk {
   init: Promise<Init> = Promise.resolve(fakeInit());
   sessions = new Map<string, SessionMessage[]>();
   forks: { id: string; options: unknown }[] = [];
-  /** What `getSessionInfo` answers per session (hand-written), ahead of `sessions`. */
-  info = new Map<string, Partial<SDKSessionInfo>>();
+  /**
+   * What Claude Code has written to each session's transcript, as facts; `getSessionInfo`
+   * builds its answer from them the way the SDK does (see `sessionInfo`). Without an entry a
+   * session still has the prompts the bridge sent it (or those in `sessions`).
+   */
+  transcripts = new Map<string, TranscriptFacts>();
   /** Every `getSessionInfo` call: the session id and the options. */
   infoCalls: { id: string; options: unknown }[] = [];
   /** `getSessionInfo` rejects this many more times. */
@@ -157,10 +162,75 @@ export class FakeSdk implements ClaudeSdk {
       this.infoFailures--;
       throw new Error("the transcript could not be read");
     }
-    const info = this.info.get(id);
-    if (info !== undefined) return { sessionId: id, summary: "", lastModified: 0, ...info };
-    return this.sessions.has(id) ? { sessionId: id, summary: "", lastModified: 0 } : undefined;
+    const facts = this.transcripts.get(id);
+    if (facts !== undefined) {
+      return sessionInfo(id, { ...facts, prompts: facts.prompts ?? this.promptsSent(id) });
+    }
+    const messages = this.sessions.get(id);
+    if (messages === undefined) {
+      // A session the bridge started has a transcript holding the prompts it sent.
+      const sent = this.promptsSent(id);
+      return sent.length > 0 ? sessionInfo(id, { prompts: sent }) : undefined;
+    }
+    // A transcript that can be resumed had a prompt; the tests' transcripts may leave it out.
+    const prompts = messages.filter((m) => m.type === "user").map((m) => textOf(m.message));
+    return sessionInfo(id, { prompts: prompts.length > 0 ? prompts : ["(an earlier prompt)"] });
   }
+
+  /** The prompts the bridge has sent to Claude for session `id`, in order. */
+  promptsSent(id: string): string[] {
+    return this.queries
+      .filter((q) => q.options.sessionId === id || q.options.resume === id)
+      .flatMap((q) => q.prompts.map((p) => textOf(p.message)));
+  }
+}
+
+/** What a transcript holds that `getSessionInfo` reads. */
+export interface TranscriptFacts {
+  /** A custom title: a rename made in Claude Code, or the title the session was opened with. */
+  customTitle?: string;
+  /** Claude Code's generated title. */
+  aiTitle?: string;
+  /**
+   * The prompts in the transcript, in order. Default: the prompts the bridge has sent for the
+   * session so far (Claude Code writes each prompt to the transcript as it takes it).
+   */
+  prompts?: string[];
+  /** A summary entry's text (the SDK calls it `summaryHint`). */
+  summaryHint?: string;
+}
+
+/**
+ * `SDKSessionInfo` built from `facts` the way @anthropic-ai/claude-agent-sdk 0.3.334 does it
+ * (sdk.mjs, both code paths that build it): `customTitle` is `customTitle || aiTitle`,
+ * `summary` is `customTitle || lastPrompt || summaryHint || firstPrompt`, and a transcript
+ * with none of these has no info at all.
+ */
+export function sessionInfo(id: string, facts: TranscriptFacts): SDKSessionInfo | undefined {
+  const prompts = facts.prompts ?? [];
+  const firstPrompt = prompts[0] || undefined;
+  const lastPrompt = prompts.at(-1) || undefined;
+  const customTitle = facts.customTitle || facts.aiTitle || undefined;
+  const summary = customTitle || lastPrompt || facts.summaryHint || firstPrompt;
+  if (!summary) return undefined;
+  return {
+    sessionId: id,
+    summary,
+    lastModified: 0,
+    ...(customTitle === undefined ? {} : { customTitle }),
+    ...(firstPrompt === undefined ? {} : { firstPrompt }),
+  };
+}
+
+/** The text of a message's content: a string, or its text blocks joined. */
+function textOf(message: unknown): string {
+  const content = (message as { content?: unknown } | undefined)?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((b): b is { type: "text"; text: string } => b?.type === "text")
+    .map((b) => b.text)
+    .join("\n");
 }
 
 /** A fake installation: `claude` at /opt/claude/bin/claude, version 2.1.334. */

@@ -51,7 +51,7 @@ import { accountState, rateLimitInfo, stopReasonOf } from "./results.js";
 import type { ClaudeQuery, ClaudeSdk } from "./sdk.js";
 import { allowedSources, type ClaudeSettings } from "./settings.js";
 import { StreamMapper } from "./stream.js";
-import { openTitle, promptText, TitleWatch } from "./title.js";
+import { openTitle, TitleWatch } from "./title.js";
 import { encodeToken } from "./token.js";
 import { UsageTracker } from "./usage.js";
 import { messageOf, withTimeout } from "./util.js";
@@ -357,7 +357,6 @@ export class ClaudeSession implements DriverSessionHandler {
     this.turn = { id, pending: new Set([id]), steers: 0, interrupted: false, timer: undefined };
     this.usage.startTurn();
     this.events.startTurn(id);
-    this.title?.promptSent(promptText(message));
     this.input.push(message);
   }
 

@@ -70,7 +70,7 @@ optional packages is a root `pnpm-workspace.yaml` decision for the lead.
 - **rate limits**: `rate_limit_event` to `rate_limit`
 - **notices**: compaction (`compact_boundary`), retries (`api_retry`), a sign-in failure
 - **crash**: the message stream ending or throwing ends the session with `fatal` (`crashed`)
-- **session title**: a new session opened with a title (`OpenParams.title`) gets it as `Options.title`, so Claude Code does not name it, and the bridge sends no `session_title`. A new session opened without one gets Claude Code's own title as one `session_title` with no `usage` (the bridge makes no request for it). The SDK has no message announcing that title, so the bridge reads `getSessionInfo(id, {dir})` after the first turn's result: at once, then after 0.5, 1, 2 and 3 s more, then once after the second turn's result (which cuts a pause short), and never after that. It takes `summary` when it is not empty, there is no `customTitle` (someone named the session: nothing is sent), and it is not the first prompt (`firstPrompt` or the text sent, whole, its first line, or cut with an ellipsis). A failed read is logged and retried at the next look; closing stops the looks and clears the timer. A resumed session is never named (`src/title.ts`)
+- **session title**: a new session opened with a title (`OpenParams.title`) gets it as `Options.title`, so Claude Code does not name it, and the bridge sends no `session_title`. A new session opened without one gets Claude Code's own title as one `session_title` with no `usage` (the bridge makes no request for it). The SDK has no message announcing that title, so the bridge reads `getSessionInfo(id, {dir})` after the first turn's result: at once, then after 0.5, 1, 2 and 3 s more, then once after the second turn's result (which cuts a pause short), and never after that. It takes `customTitle`, trimmed, when it is not blank: in SDK 0.3.334 that field is the custom title or else Claude Code's generated title (`customTitle || aiTitle`), so it carries both Claude Code's own name and a rename the person made inside Claude Code, and either is passed on. `summary` is not used: before a title exists it is the last prompt (`customTitle || lastPrompt || summaryHint || firstPrompt`). A failed read is logged and retried at the next look; closing stops the looks and clears the timer. A resumed session is never named (`src/title.ts`)
 
 Capabilities: resume, steer, fork, images, MCP pass-through, plan, questions,
 subagents, rate limits; rewind `conversation_and_files` (`conversation` with
@@ -176,8 +176,9 @@ Claude is always started by absolute path. A bare name is looked up on
   working directory).
 - Session titles are not verified against a real Claude: whether Claude Code
   names a session it runs for the SDK, how soon `getSessionInfo` shows the
-  name, and whether `summary` carries it are assumptions. A title that only
-  appears after the second turn ends is not passed on.
+  name are assumptions. That `customTitle` carries Claude Code's generated
+  title is read from the SDK's code (0.3.334), not seen in a real session. A
+  title that only appears after the second turn ends is not passed on.
 - A token whose session has no transcript yet starts fresh, but counts as a
   resume for titles: no `session_title` is sent. A title it was opened with
   still goes to Claude as `Options.title`.
@@ -189,7 +190,8 @@ documented shapes, not recordings. The tests cover text, reasoning and command
 streaming, edits and diffs, the plan, subagents, steering, permissions with
 suggestions and denial notes, questions, interrupt (with and without Claude's
 answer), a crash of the Claude process, close, config changes, rate limits,
-resume, fork, rewind, session titles (hand-written `getSessionInfo` answers)
+resume, fork, rewind, session titles (`getSessionInfo` answers built from stated
+transcript facts the way the SDK builds them)
 and the probe. Nothing starts Claude or calls a model.
 
 Check this package with `just check-pkg driver-claude`.
