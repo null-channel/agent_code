@@ -230,7 +230,7 @@ fn title_usage(mut u: Usage, model: Option<String>) -> Usage {
     {
         u.models.push(ModelUsage {
             model,
-            tokens: u.tokens.clone(),
+            tokens: u.tokens,
             cost: None,
         });
     }

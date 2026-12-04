@@ -214,7 +214,7 @@ fn a_title_may_name_the_one_model_that_made_it() {
     // One entry: allowed without `usage: per_model`, because the server
     // prices the title's row by the model that made it.
     let one = Usage {
-        tokens: tokens.clone(),
+        tokens,
         models: vec![model_usage("small")],
         ..Usage::default()
     };
