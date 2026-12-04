@@ -24,6 +24,9 @@ const DOCUMENTED_CLIENT: &[(&str, RequiredScope)] = &[
     ("project/list", RequiredScope::Read),
     ("project/add", RequiredScope::Operate),
     ("project/remove", RequiredScope::Operate),
+    ("project/update", RequiredScope::Operate),
+    ("project/reorder", RequiredScope::Operate),
+    ("project/browse", RequiredScope::Operate),
     ("session/list", RequiredScope::Read),
     ("session/create", RequiredScope::Operate),
     ("session/get", RequiredScope::Read),
@@ -130,8 +133,13 @@ fn mutating_methods_accept_an_idempotency_key() {
         let props = defs[m.params]["properties"].as_object();
         let has_key = props.is_some_and(|p| p.contains_key("idempotency_key"));
         assert_eq!(has_key, m.mutating, "{}: mutating={}", m.name, m.mutating);
+        // Methods that need `operate` or `admin` change state, with two
+        // exceptions that only read: `auth/token/list` (admin, because
+        // token metadata is sensitive) and `project/browse` (operate, the
+        // right to add a project, because it lists directories outside the
+        // projects).
         let expect_mutating = matches!(m.scope, RequiredScope::Operate | RequiredScope::Admin)
-            && m.name != "auth/token/list"
+            && !matches!(m.name, "auth/token/list" | "project/browse")
             || m.name == "auth/pair/redeem";
         assert_eq!(m.mutating, expect_mutating, "{}", m.name);
     }

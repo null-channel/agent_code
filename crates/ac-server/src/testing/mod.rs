@@ -309,6 +309,9 @@ impl TestServerBuilder {
                     created_at: clock.now(),
                     trusted: false,
                     local_config: false,
+                    // P1: a test project starts unarchived and unplaced.
+                    archived: false,
+                    position: None,
                 };
                 s.insert_project(p.clone()).await?;
                 Ok(p)

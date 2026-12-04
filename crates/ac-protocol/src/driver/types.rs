@@ -170,6 +170,11 @@ pub struct OpenParams {
     /// the person (in their home directory) is unaffected.
     #[serde(default, deserialize_with = "crate::util::null_default")]
     pub project_trusted: bool,
+    /// The session's title, when it was opened with one (a person gave
+    /// it). A driver that can name sessions sends no `session_title` when
+    /// this is present. Absent when the session has no title yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 open_union! {

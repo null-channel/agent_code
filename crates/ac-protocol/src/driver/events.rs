@@ -57,6 +57,10 @@ open_union! {
         /// The harness changed model or mode by itself, or the options it
         /// offers changed.
         ConfigChanged = "config_changed" (ConfigChangedEvent),
+        /// The agent named the session. At most once, during the first turn
+        /// of a new session; never for a resumed one, and never when the
+        /// session was opened with a title (`OpenParams.title`).
+        SessionTitle = "session_title" (SessionTitleEvent),
         /// The turn ended.
         TurnCompleted = "turn_completed" (TurnCompletedEvent),
         /// The driver session died or cannot continue. No further events
@@ -186,6 +190,33 @@ pub struct ConfigChangedEvent {
         skip_serializing_if = "Option::is_none"
     )]
     pub capabilities: Option<Capabilities>,
+}
+
+/// Data of `session_title`: the agent's name for the session.
+///
+/// A driver sends it at most once per session, during the session's first
+/// turn (it may arrive after that turn's `turn_completed`, when the title is
+/// made alongside the turn). It never sends one for a resumed session, nor
+/// when the session was opened with `OpenParams.title`. The server uses the
+/// title when the session has none or only the provisional one it took from
+/// the first prompt, after tidying it (one line, no surrounding quotes, no
+/// final full stop, at most 80 characters); a title a person set is never
+/// replaced.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SessionTitleEvent {
+    /// The title. Must not be empty.
+    pub title: String,
+    /// What making the title cost, when the driver made a model call of its
+    /// own for it (for example a separate request to a small model). The
+    /// server records it as a usage row with purpose `title`, whether or not
+    /// it uses the title. Absent when the title cost nothing extra (the
+    /// harness made it anyway, or it came with the turn's own usage).
+    #[serde(
+        default,
+        deserialize_with = "crate::util::opt_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub usage: Option<Usage>,
 }
 
 /// Data of `turn_completed`.

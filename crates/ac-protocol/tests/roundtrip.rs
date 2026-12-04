@@ -184,7 +184,7 @@ fn every_variant_is_sampled() {
         tags("SessionSubscribeResult", "mode"),
         known(&["replay", "snapshot"])
     );
-    assert_eq!(tags("DriverEvent", "type").len(), 13);
+    assert_eq!(tags("DriverEvent", "type").len(), 14);
 }
 
 /// The validator used above catches the mistakes it claims to.

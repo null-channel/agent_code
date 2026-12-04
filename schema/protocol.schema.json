@@ -1260,6 +1260,30 @@
       ],
       "description": "A point in a session's history: `start` (before the first turn), `now` (the working tree), or a turn id (as `from`: before that turn; as `to` and as `fs/read`'s `at`: after it)."
     },
+    "DirectoryEntry": {
+      "description": "One directory `project/browse` suggests.",
+      "properties": {
+        "git": {
+          "default": false,
+          "description": "True when the entry has a `.git`, so it is a git repository.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The entry's name, without a trailing `/`.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The entry's absolute path (`directory` followed by `name`), without\na trailing `/`. Compare it with a project's `root` to mark one that\nis already a project.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "git"
+      ],
+      "type": "object"
+    },
     "DriverAck": {
       "description": "An empty successful result.",
       "type": "object"
@@ -1557,6 +1581,26 @@
             }
           ],
           "description": "The harness changed model or mode by itself, or the options it\noffers changed."
+        },
+        {
+          "allOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "session_title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "$ref": "#/$defs/SessionTitleEvent"
+            }
+          ],
+          "description": "The agent named the session. At most once, during the first turn\nof a new session; never for a resumed one, and never when the\nsession was opened with a title (`OpenParams.title`)."
         },
         {
           "allOf": [
@@ -1924,6 +1968,13 @@
         },
         "system_prompt": {
           "description": "Text for the system prompt (an agent file's body), applied as the\ndriver's `system_prompt` capability allows. Absent when none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The session's title, when it was opened with one (a person gave\nit). A driver that can name sessions sends no `session_title` when\nthis is present. Absent when the session has no title yet.",
           "type": [
             "string",
             "null"
@@ -4819,6 +4870,10 @@
     "Project": {
       "description": "A root directory on the server's machine, usually a git repository.",
       "properties": {
+        "archived": {
+          "description": "True when a person archived the project (`project/update`): it is\nleft out of what a person browses, with its sessions; nothing is\ndeleted. Clients filter; `project/list` returns archived projects\ntoo. Adding its directory again (`project/add`) or creating a\nsession in it unarchives it. Absent means not archived.",
+          "type": "boolean"
+        },
         "created_at": {
           "$ref": "#/$defs/Timestamp",
           "description": "When it was added."
@@ -4839,6 +4894,15 @@
         "name": {
           "description": "Display name; defaults to the root's last path component.",
           "type": "string"
+        },
+        "position": {
+          "description": "The project's place among the projects, lowest first\n(`project/reorder`). Projects without one come after those with one,\nby name. Absent until the projects are arranged.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "root": {
           "description": "Absolute path of the root directory.",
@@ -4876,7 +4940,7 @@
           ]
         },
         "root": {
-          "description": "Absolute path of an existing directory on the server's machine. Adding\na root that is already a project returns that project.",
+          "description": "Path of an existing directory on the server's machine: absolute, or\nbeginning with `~/` for the home directory of the server's user.\nAdding a root that is already a project returns that project; when\nthat project is archived, adding it unarchives it (a\n`project.changed` event with reason `updated` follows).",
           "type": "string"
         }
       },
@@ -4898,6 +4962,53 @@
       ],
       "type": "object"
     },
+    "ProjectBrowseParams": {
+      "description": "Params of `project/browse`: suggestions for a directory being typed, for\nexample in the field that adds a project. Reads directory names on the\nserver's machine and changes nothing.\n\nNeeds the `operate` scope, the same as `project/add`: such a client can\nalready add any directory as a project and read it, so this shows it\nnothing it could not reach. Unlike `fs/*`, which stays inside project\nand worktree roots, it lists directory names anywhere.",
+      "properties": {
+        "limit": {
+          "description": "The most entries to return: default 50, at most 200 (a larger value\nreads as 200).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "path": {
+          "default": "",
+          "description": "What has been typed. Must be absolute or begin with `~`, the home\ndirectory of the server's user (`~` alone reads as `~/`; another\nuser's `~name` is not supported); anything else is `invalid_params`.\nEmpty means `~/`.\n\nEverything up to the last `/` is the directory listed; what follows\nis the beginning of a name, which entries must start with. It is\nmatched ignoring case unless it has a capital letter, then exactly.\nNames beginning with `.` are listed only when it begins with `.`.\nFor example `~/code/ag` lists the directories in `~/code` whose\nnames begin with `ag`, `Ag` or `AG`, and `/srv/` every directory in\n`/srv` whose name does not begin with `.`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ProjectBrowseResult": {
+      "description": "Result of `project/browse`.",
+      "properties": {
+        "directory": {
+          "description": "The directory listed: absolute, with `~` expanded, ending in `/`.",
+          "type": "string"
+        },
+        "entries": {
+          "description": "That directory's child directories (links to directories included)\nwhose names begin with what was typed after the last `/`, sorted by\nname, at most `limit` of them. Empty, not an error, when the\ndirectory does not exist or cannot be read.",
+          "items": {
+            "$ref": "#/$defs/DirectoryEntry"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "default": false,
+          "description": "True when more entries matched than `limit` allowed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "directory",
+        "entries",
+        "truncated"
+      ],
+      "type": "object"
+    },
     "ProjectChangeReason": {
       "anyOf": [
         {
@@ -4907,7 +5018,9 @@
             "trusted",
             "untrusted",
             "suspended",
-            "suspended_unchecked"
+            "suspended_unchecked",
+            "updated",
+            "reordered"
           ],
           "type": "string"
         },
@@ -4915,7 +5028,7 @@
           "type": "string"
         }
       ],
-      "description": "Why `project.changed` was sent.\n\nOpen enum: readers must accept values not listed here.\n\n- `added`: The project was added.\n- `removed`: The project was removed (`removed` is true).\n- `trusted`: A person trusted it (`project/trust`).\n- `untrusted`: A person withdrew trust (`project/trust`).\n- `suspended`: The server withdrew trust because a turn changed the project's own configuration (`.agentcode/`). Trusting it again, after reviewing it, loads the files as they are then.\n- `suspended_unchecked`: The server withdrew trust because a turn was cut off (the server or its session stopped) before it could check whether the turn changed the project's own configuration.",
+      "description": "Why `project.changed` was sent.\n\nOpen enum: readers must accept values not listed here.\n\n- `added`: The project was added.\n- `removed`: The project was removed (`removed` is true).\n- `trusted`: A person trusted it (`project/trust`).\n- `untrusted`: A person withdrew trust (`project/trust`).\n- `suspended`: The server withdrew trust because a turn changed the project's own configuration (`.agentcode/`). Trusting it again, after reviewing it, loads the files as they are then.\n- `suspended_unchecked`: The server withdrew trust because a turn was cut off (the server or its session stopped) before it could check whether the turn changed the project's own configuration.\n- `updated`: It was archived or unarchived (`project/update`, or by use: `project/add` of its directory or `session/create` in it).\n- `reordered`: Its position changed (`project/reorder`).",
       "x-open-enum": true
     },
     "ProjectChangedData": {
@@ -5311,7 +5424,7 @@
       "description": "Result of `project/list`. Not paged: the list is short.",
       "properties": {
         "projects": {
-          "description": "Every project, by name.",
+          "description": "Every project, archived ones included (clients filter on\n`archived`): by `position`, lowest first, then those without a\nposition, by name.",
           "items": {
             "$ref": "#/$defs/Project"
           },
@@ -5345,6 +5458,45 @@
     },
     "ProjectRemoveResult": {
       "description": "Result of `project/remove`: empty.",
+      "type": "object"
+    },
+    "ProjectReorderParams": {
+      "description": "Params of `project/reorder`.",
+      "properties": {
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project_ids": {
+          "description": "Projects in their new order. They take positions 0, 1, 2… in the\norder given; every project not listed follows them in the order it\nhad (`project/list` order), and gets a position too. An unknown or\nrepeated id is `invalid_params`, and nothing changes.",
+          "items": {
+            "$ref": "#/$defs/ProjectId"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "project_ids"
+      ],
+      "type": "object"
+    },
+    "ProjectReorderResult": {
+      "description": "Result of `project/reorder`.",
+      "properties": {
+        "projects": {
+          "description": "Every project, archived ones included, in the new order (the order\n`project/list` now returns). Each project whose position changed\ngets a `project.changed` event with reason `reordered` on the server\nfeed.",
+          "items": {
+            "$ref": "#/$defs/Project"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "projects"
+      ],
       "type": "object"
     },
     "ProjectTrustParams": {
@@ -5385,6 +5537,46 @@
         "project": {
           "$ref": "#/$defs/Project",
           "description": "The project with its new `trusted` flag. When the flag changed, a\n`project.changed` event follows on the server feed."
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
+    "ProjectUpdateParams": {
+      "description": "Params of `project/update`. Absent members are unchanged.",
+      "properties": {
+        "archived": {
+          "description": "New archived flag: true archives the project (it leaves what a\nperson browses, with its sessions; nothing is deleted), false\nunarchives it. Setting the value the project already has succeeds\nand changes nothing.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project_id": {
+          "$ref": "#/$defs/ProjectId",
+          "description": "The project. An unknown project is `not_found`."
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "ProjectUpdateResult": {
+      "description": "Result of `project/update`.",
+      "properties": {
+        "project": {
+          "$ref": "#/$defs/Project",
+          "description": "The project as it is now. When it changed, a `project.changed` event\nwith reason `updated` follows on the server feed."
         }
       },
       "required": [
@@ -6562,7 +6754,7 @@
         },
         "project_id": {
           "$ref": "#/$defs/ProjectId",
-          "description": "The project to work in."
+          "description": "The project to work in. Creating a session in an archived project\nunarchives it (a `project.changed` event with reason `updated`\nfollows on the server feed)."
         },
         "title": {
           "description": "A title. Absent to generate one later.",
@@ -7322,6 +7514,30 @@
         "workspace",
         "created_at",
         "updated_at"
+      ],
+      "type": "object"
+    },
+    "SessionTitleEvent": {
+      "description": "Data of `session_title`: the agent's name for the session.\n\nA driver sends it at most once per session, during the session's first\nturn (it may arrive after that turn's `turn_completed`, when the title is\nmade alongside the turn). It never sends one for a resumed session, nor\nwhen the session was opened with `OpenParams.title`. The server uses the\ntitle when the session has none or only the provisional one it took from\nthe first prompt, after tidying it (one line, no surrounding quotes, no\nfinal full stop, at most 80 characters); a title a person set is never\nreplaced.",
+      "properties": {
+        "title": {
+          "description": "The title. Must not be empty.",
+          "type": "string"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What making the title cost, when the driver made a model call of its\nown for it (for example a separate request to a small model). The\nserver records it as a usage row with purpose `title`, whether or not\nit uses the title. Absent when the title cost nothing extra (the\nharness made it anyway, or it came with the turn's own usage)."
+        }
+      },
+      "required": [
+        "title"
       ],
       "type": "object"
     },

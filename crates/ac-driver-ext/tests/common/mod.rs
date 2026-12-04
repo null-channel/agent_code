@@ -89,6 +89,9 @@ pub fn open_params(settings: Map<String, Value>) -> OpenParams {
         system_prompt: None,
         mcp_servers: vec![],
         project_trusted: false,
+        // P3: tests of the driver naming a session (or not, when
+        // a title is given) set this.
+        title: None,
     }
 }
 

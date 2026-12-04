@@ -89,6 +89,11 @@ pub(super) async fn project_add(
         // A new project is untrusted; only `project/trust` changes that.
         trusted: false,
         local_config: false,
+        // P1: a new project starts unarchived and unplaced (the store
+        // ignores both on insert); re-adding an archived project's root
+        // should unarchive it before this point is reached.
+        archived: false,
+        position: None,
     };
     let stored = project.clone();
     ctx.shared

@@ -349,6 +349,11 @@ open_enum! {
         /// or its session stopped) before it could check whether the turn
         /// changed the project's own configuration.
         SuspendedUnchecked = "suspended_unchecked",
+        /// It was archived or unarchived (`project/update`, or by use:
+        /// `project/add` of its directory or `session/create` in it).
+        Updated = "updated",
+        /// Its position changed (`project/reorder`).
+        Reordered = "reordered",
     }
 }
 

@@ -202,11 +202,24 @@ const V3: &str = r#"
 ALTER TABLE project ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0;
 "#;
 
-const MIGRATION_LIST: &[M<'static>] = &[M::up(V1).foreign_key_check(), M::up(V2), M::up(V3)];
+/// Whether a person archived a project, and its place among the projects
+/// (`NULL` until they are arranged). Every existing project starts
+/// unarchived, without a position.
+const V4: &str = r#"
+ALTER TABLE project ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE project ADD COLUMN position INTEGER;
+"#;
+
+const MIGRATION_LIST: &[M<'static>] = &[
+    M::up(V1).foreign_key_check(),
+    M::up(V2),
+    M::up(V3),
+    M::up(V4),
+];
 
 /// The schema version this build writes. Databases with a higher
 /// `user_version` are refused with [`Error::SchemaTooNew`].
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// Every table the store creates, for documentation and tests.
 pub const TABLES: &[&str] = &[
@@ -312,6 +325,41 @@ mod tests {
         assert_eq!(
             trusted,
             [("prj_1".to_owned(), false), ("prj_2".to_owned(), false)]
+        );
+    }
+
+    /// A version 3 database upgrades in place: every existing project is
+    /// unarchived and has no position, and its trusted flag is kept.
+    #[test]
+    fn v3_database_upgrades_with_every_project_unarchived_and_unplaced() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        Migrations::from_slice(MIGRATION_LIST)
+            .to_version(&mut conn, 3)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO project VALUES ('prj_1', '/p', 'p', 1, 0, 1);
+             INSERT INTO project VALUES ('prj_2', '/q', 'q', 0, 1, 0);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        let rows: Vec<(String, bool, bool, Option<u32>)> = conn
+            .prepare("SELECT id, trusted, archived, position FROM project ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("prj_1".to_owned(), true, false, None),
+                ("prj_2".to_owned(), false, false, None)
+            ]
         );
     }
 }

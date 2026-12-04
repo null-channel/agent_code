@@ -39,7 +39,7 @@ export type ErrorCodeName = keyof typeof ERROR_CODES;
  */
 export const OPEN_UNIONS = {
   ContentBlock: { tag: "type", known: ["text", "file", "selection", "image", "diagnostics"] },
-  DriverEvent: { tag: "type", known: ["ready", "turn_started", "item_started", "item_delta", "item_updated", "item_completed", "request_opened", "request_withdrawn", "usage", "rate_limit", "config_changed", "turn_completed", "fatal"] },
+  DriverEvent: { tag: "type", known: ["ready", "turn_started", "item_started", "item_delta", "item_updated", "item_completed", "request_opened", "request_withdrawn", "usage", "rate_limit", "config_changed", "session_title", "turn_completed", "fatal"] },
   DriverItem: { tag: "kind", known: ["user_message", "agent_message", "reasoning", "tool_call", "plan", "notice"] },
   DriverRequest: { tag: "kind", known: ["permission", "question"] },
   Event: { tag: "type", known: ["session.updated", "turn.started", "turn.completed", "turns.rewound", "item.started", "item.delta", "item.updated", "item.completed", "request.opened", "request.resolved", "usage.updated", "rate_limit.updated", "checkpoint.created", "sync.lost", "session.created", "session.changed", "session.deleted", "agent.changed", "project.changed"] },

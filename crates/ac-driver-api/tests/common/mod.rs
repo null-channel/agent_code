@@ -27,6 +27,7 @@ pub fn open_params(settings: Value) -> OpenParams {
         system_prompt: None,
         mcp_servers: vec![],
         project_trusted: false,
+        title: None,
     }
 }
 

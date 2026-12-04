@@ -14,6 +14,9 @@ export interface ClientMethods {
   "project/list": { params: T.ProjectListParams; result: T.ProjectListResult };
   "project/add": { params: T.ProjectAddParams; result: T.ProjectAddResult };
   "project/remove": { params: T.ProjectRemoveParams; result: T.ProjectRemoveResult };
+  "project/update": { params: T.ProjectUpdateParams; result: T.ProjectUpdateResult };
+  "project/reorder": { params: T.ProjectReorderParams; result: T.ProjectReorderResult };
+  "project/browse": { params: T.ProjectBrowseParams; result: T.ProjectBrowseResult };
   "project/trust": { params: T.ProjectTrustParams; result: T.ProjectTrustResult };
   "project/config": { params: T.ProjectConfigParams; result: T.ProjectConfigResult };
   "session/list": { params: T.SessionListParams; result: T.SessionListResult };
@@ -152,7 +155,7 @@ export const CLIENT_METHODS = [
   },
   {
     "before_initialize": false,
-    "doc": "List project roots.",
+    "doc": "List project roots, archived ones included: by position, then by\nname.",
     "mutating": false,
     "name": "project/list",
     "params": "ProjectListParams",
@@ -161,7 +164,7 @@ export const CLIENT_METHODS = [
   },
   {
     "before_initialize": false,
-    "doc": "Add a project root.",
+    "doc": "Add a project root (`~/` allowed). Adding an archived project's\ndirectory unarchives it.",
     "mutating": true,
     "name": "project/add",
     "params": "ProjectAddParams",
@@ -175,6 +178,33 @@ export const CLIENT_METHODS = [
     "name": "project/remove",
     "params": "ProjectRemoveParams",
     "result": "ProjectRemoveResult",
+    "scope": "operate"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Archive or unarchive a project.",
+    "mutating": true,
+    "name": "project/update",
+    "params": "ProjectUpdateParams",
+    "result": "ProjectUpdateResult",
+    "scope": "operate"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Put projects in a new order; returns every project in it.",
+    "mutating": true,
+    "name": "project/reorder",
+    "params": "ProjectReorderParams",
+    "result": "ProjectReorderResult",
+    "scope": "operate"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Directories on the server's machine matching a typed path, for adding\na project. Changes nothing.",
+    "mutating": false,
+    "name": "project/browse",
+    "params": "ProjectBrowseParams",
+    "result": "ProjectBrowseResult",
     "scope": "operate"
   },
   {
@@ -206,7 +236,7 @@ export const CLIENT_METHODS = [
   },
   {
     "before_initialize": false,
-    "doc": "Create a session.",
+    "doc": "Create a session. In an archived project, unarchives the project.",
     "mutating": true,
     "name": "session/create",
     "params": "SessionCreateParams",

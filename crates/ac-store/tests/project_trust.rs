@@ -145,6 +145,8 @@ async fn upgrade_from_version_2_leaves_projects_untrusted() {
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(
             "ALTER TABLE project DROP COLUMN trusted;
+             ALTER TABLE project DROP COLUMN archived;
+             ALTER TABLE project DROP COLUMN position;
              INSERT INTO project VALUES ('prj_old1', '/old/one', 'one', 1, 5);
              INSERT INTO project VALUES ('prj_old2', '/old/two', 'two', 0, 6);
              PRAGMA user_version = 2;",

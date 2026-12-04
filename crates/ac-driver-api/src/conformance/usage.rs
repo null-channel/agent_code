@@ -47,46 +47,12 @@ impl UsageCheck {
         caps: Option<&Capabilities>,
         final_: bool,
     ) -> Vec<(Rule, String)> {
-        let mut out = Vec::new();
         let what = if final_ {
             "turn_completed.usage"
         } else {
             "usage"
         };
-        if u.duration_ms.is_some() || u.changes.is_some() {
-            out.push((
-                Rule::UsageServerFields,
-                format!("`{what}` carries `duration_ms` or `changes`, which the server measures"),
-            ));
-        }
-        if let Some(caps) = caps {
-            let tokens_allowed = matches!(caps.usage, UsageDetail::PerTurn | UsageDetail::PerModel)
-                || !caps.usage.is_known();
-            if caps.usage == UsageDetail::None && (u.tokens.is_some() || u.context.is_some()) {
-                out.push((
-                    Rule::Capability,
-                    format!("`{what}` reports usage with the `usage: none` capability"),
-                ));
-            } else if u.tokens.is_some() && !tokens_allowed {
-                out.push((
-                    Rule::Capability,
-                    format!("`{what}` reports tokens with `usage: {}`", caps.usage),
-                ));
-            }
-            if !u.models.is_empty() && caps.usage != UsageDetail::PerModel {
-                out.push((
-                    Rule::Capability,
-                    format!("`{what}` reports per-model usage without `usage: per_model`"),
-                ));
-            }
-            let has_cost = u.cost.is_some() || u.models.iter().any(|m| m.cost.is_some());
-            if has_cost && caps.cost == CostDetail::None {
-                out.push((
-                    Rule::Capability,
-                    format!("`{what}` reports cost with `cost: none`"),
-                ));
-            }
-        }
+        let mut out = usage_shape(u, caps, what);
         if let Some(prev) = &self.last {
             if let (Some(a), Some(b)) = (&prev.tokens, &u.tokens) {
                 for ((name, before), (_, now)) in token_fields(a).into_iter().zip(token_fields(b)) {
@@ -115,7 +81,55 @@ impl UsageCheck {
         self.last = Some(u.clone());
         out
     }
+}
 
+/// The usage rules that hold for any one report, whatever came before:
+/// nothing the server measures, nothing the capabilities forbid. `what`
+/// names the report in messages.
+pub(super) fn usage_shape(
+    u: &Usage,
+    caps: Option<&Capabilities>,
+    what: &str,
+) -> Vec<(Rule, String)> {
+    let mut out = Vec::new();
+    if u.duration_ms.is_some() || u.changes.is_some() {
+        out.push((
+            Rule::UsageServerFields,
+            format!("`{what}` carries `duration_ms` or `changes`, which the server measures"),
+        ));
+    }
+    if let Some(caps) = caps {
+        let tokens_allowed = matches!(caps.usage, UsageDetail::PerTurn | UsageDetail::PerModel)
+            || !caps.usage.is_known();
+        if caps.usage == UsageDetail::None && (u.tokens.is_some() || u.context.is_some()) {
+            out.push((
+                Rule::Capability,
+                format!("`{what}` reports usage with the `usage: none` capability"),
+            ));
+        } else if u.tokens.is_some() && !tokens_allowed {
+            out.push((
+                Rule::Capability,
+                format!("`{what}` reports tokens with `usage: {}`", caps.usage),
+            ));
+        }
+        if !u.models.is_empty() && caps.usage != UsageDetail::PerModel {
+            out.push((
+                Rule::Capability,
+                format!("`{what}` reports per-model usage without `usage: per_model`"),
+            ));
+        }
+        let has_cost = u.cost.is_some() || u.models.iter().any(|m| m.cost.is_some());
+        if has_cost && caps.cost == CostDetail::None {
+            out.push((
+                Rule::Capability,
+                format!("`{what}` reports cost with `cost: none`"),
+            ));
+        }
+    }
+    out
+}
+
+impl UsageCheck {
     /// Records the turn's final usage; returns a message the first time the
     /// series of turns looks like running session totals.
     pub(super) fn turn_completed(&mut self, _caps: Option<&Capabilities>) -> Option<String> {

@@ -6,7 +6,7 @@ use ac_protocol::methods::session::{SessionListParams, SessionListResult};
 use ac_protocol::model::{Project, Session, SessionSummary};
 use ac_protocol::{ProjectId, SessionId};
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{OptionalExtension, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::codec::{decode_cursor, encode_cursor, limit, ms};
 use crate::error::{Error, Result};
@@ -14,7 +14,7 @@ use crate::handle::Store;
 use crate::rows::{self, SUMMARY_COLS, project_from_row, summary_from_row, unique_to_conflict};
 use crate::settings::USAGE_KEEP_AFTER_DELETE;
 
-const PROJECT_COLS: &str = "id, root, name, git, created_ms, trusted";
+const PROJECT_COLS: &str = "id, root, name, git, created_ms, trusted, archived, position";
 
 impl Store {
     // ------------------------------------------------------------ projects
@@ -23,8 +23,10 @@ impl Store {
     ///
     /// The project is stored untrusted whatever its `trusted` field says:
     /// only [`Store::set_project_trusted`] grants trust, so a project removed
-    /// and added again at the same root starts untrusted. `local_config` is
-    /// not stored.
+    /// and added again at the same root starts untrusted. Likewise it is
+    /// stored unarchived and without a position whatever `archived` and
+    /// `position` say (see [`Store::set_project_archived`] and
+    /// [`Store::set_project_positions`]). `local_config` is not stored.
     pub async fn insert_project(&self, project: Project) -> Result<()> {
         self.write(move |c| {
             c.execute(
@@ -47,9 +49,10 @@ impl Store {
         .await
     }
 
-    /// Replaces a project's root, name and git flag. Its trusted flag is left
-    /// as it is (see [`Store::set_project_trusted`]); `local_config` is not
-    /// stored.
+    /// Replaces a project's root, name and git flag. Its trusted flag,
+    /// archived flag and position are left as they are (see
+    /// [`Store::set_project_trusted`], [`Store::set_project_archived`] and
+    /// [`Store::set_project_positions`]); `local_config` is not stored.
     pub async fn update_project(&self, project: Project) -> Result<()> {
         self.write(move |c| {
             let n = c
@@ -87,13 +90,51 @@ impl Store {
             if n == 0 {
                 return Err(Error::not_found("project", &project_id));
             }
-            let sql = format!("SELECT {PROJECT_COLS} FROM project WHERE id = ?1");
-            let mut st = c.prepare_cached(&sql)?;
-            let mut rows = st.query([project_id.as_str()])?;
-            match rows.next()? {
-                Some(r) => project_from_row(r),
-                None => Err(Error::not_found("project", &project_id)),
+            load_project(c, &project_id)
+        })
+        .await
+    }
+
+    /// Sets a project's archived flag and returns the updated project.
+    /// [`Error::NotFound`] when it does not exist. Setting the value it
+    /// already has succeeds and changes nothing. Its position is kept. The
+    /// returned project's `local_config` is `false`: it is not stored.
+    pub async fn set_project_archived(
+        &self,
+        project_id: ProjectId,
+        archived: bool,
+    ) -> Result<Project> {
+        self.write(move |c| {
+            let n = c.execute(
+                "UPDATE project SET archived = ?2 WHERE id = ?1",
+                params![project_id.as_str(), archived],
+            )?;
+            if n == 0 {
+                return Err(Error::not_found("project", &project_id));
             }
+            load_project(c, &project_id)
+        })
+        .await
+    }
+
+    /// Sets the positions of several projects in one transaction and
+    /// returns every project, as [`Store::projects`] does. Projects not
+    /// listed keep theirs. [`Error::NotFound`] when any listed project does
+    /// not exist, and then nothing changes. Working out the order
+    /// (`project/reorder`) is the caller's.
+    pub async fn set_project_positions(
+        &self,
+        positions: Vec<(ProjectId, u32)>,
+    ) -> Result<Vec<Project>> {
+        self.write(move |c| {
+            let mut st = c.prepare_cached("UPDATE project SET position = ?2 WHERE id = ?1")?;
+            for (project_id, position) in &positions {
+                if st.execute(params![project_id.as_str(), position])? == 0 {
+                    return Err(Error::not_found("project", project_id));
+                }
+            }
+            drop(st);
+            all_projects(c)
         })
         .await
     }
@@ -146,19 +187,10 @@ impl Store {
         .await
     }
 
-    /// Every project, oldest first.
+    /// Every project, archived ones included, oldest first (ordering by
+    /// position and name is the caller's).
     pub async fn projects(&self) -> Result<Vec<Project>> {
-        self.read(|c| {
-            let sql = format!("SELECT {PROJECT_COLS} FROM project ORDER BY created_ms, id");
-            let mut st = c.prepare_cached(&sql)?;
-            let mut rows = st.query([])?;
-            let mut out = Vec::new();
-            while let Some(r) = rows.next()? {
-                out.push(project_from_row(r)?);
-            }
-            Ok(out)
-        })
-        .await
+        self.read(|c| all_projects(c)).await
     }
 
     // ------------------------------------------------------------ sessions
@@ -278,4 +310,27 @@ impl Store {
         })
         .await
     }
+}
+
+/// One project, inside a transaction. [`Error::NotFound`] when absent.
+fn load_project(c: &Connection, project_id: &ProjectId) -> Result<Project> {
+    let sql = format!("SELECT {PROJECT_COLS} FROM project WHERE id = ?1");
+    let mut st = c.prepare_cached(&sql)?;
+    let mut rows = st.query([project_id.as_str()])?;
+    match rows.next()? {
+        Some(r) => project_from_row(r),
+        None => Err(Error::not_found("project", project_id)),
+    }
+}
+
+/// Every project, oldest first, inside a transaction.
+fn all_projects(c: &Connection) -> Result<Vec<Project>> {
+    let sql = format!("SELECT {PROJECT_COLS} FROM project ORDER BY created_ms, id");
+    let mut st = c.prepare_cached(&sql)?;
+    let mut rows = st.query([])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        out.push(project_from_row(r)?);
+    }
+    Ok(out)
 }

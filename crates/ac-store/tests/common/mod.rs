@@ -62,6 +62,8 @@ pub fn project() -> Project {
         created_at: ts(1_000),
         trusted: false,
         local_config: false,
+        archived: false,
+        position: None,
     }
 }
 

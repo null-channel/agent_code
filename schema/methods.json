@@ -65,7 +65,7 @@
     },
     {
       "before_initialize": false,
-      "doc": "List project roots.",
+      "doc": "List project roots, archived ones included: by position, then by\nname.",
       "mutating": false,
       "name": "project/list",
       "params": "ProjectListParams",
@@ -74,7 +74,7 @@
     },
     {
       "before_initialize": false,
-      "doc": "Add a project root.",
+      "doc": "Add a project root (`~/` allowed). Adding an archived project's\ndirectory unarchives it.",
       "mutating": true,
       "name": "project/add",
       "params": "ProjectAddParams",
@@ -88,6 +88,33 @@
       "name": "project/remove",
       "params": "ProjectRemoveParams",
       "result": "ProjectRemoveResult",
+      "scope": "operate"
+    },
+    {
+      "before_initialize": false,
+      "doc": "Archive or unarchive a project.",
+      "mutating": true,
+      "name": "project/update",
+      "params": "ProjectUpdateParams",
+      "result": "ProjectUpdateResult",
+      "scope": "operate"
+    },
+    {
+      "before_initialize": false,
+      "doc": "Put projects in a new order; returns every project in it.",
+      "mutating": true,
+      "name": "project/reorder",
+      "params": "ProjectReorderParams",
+      "result": "ProjectReorderResult",
+      "scope": "operate"
+    },
+    {
+      "before_initialize": false,
+      "doc": "Directories on the server's machine matching a typed path, for adding\na project. Changes nothing.",
+      "mutating": false,
+      "name": "project/browse",
+      "params": "ProjectBrowseParams",
+      "result": "ProjectBrowseResult",
       "scope": "operate"
     },
     {
@@ -119,7 +146,7 @@
     },
     {
       "before_initialize": false,
-      "doc": "Create a session.",
+      "doc": "Create a session. In an archived project, unarchives the project.",
       "mutating": true,
       "name": "session/create",
       "params": "SessionCreateParams",

@@ -118,6 +118,9 @@ fn params(mode: &str, dir: &Path) -> OpenParams {
         system_prompt: None,
         mcp_servers: vec![],
         project_trusted: false,
+        // P4: tests of the driver naming a session (or not, when
+        // a title is given) set this.
+        title: None,
     }
 }
 

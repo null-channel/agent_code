@@ -9,6 +9,7 @@ use ac_protocol::model::{
 };
 
 use super::rules::{Rule, Violation};
+use super::title::TitleCheck;
 use super::usage::UsageCheck;
 
 /// Checks one session's events, fed in order with [`Validator::event`].
@@ -37,6 +38,7 @@ pub struct Validator {
     items: HashMap<String, ItemState>,
     requests: HashMap<String, bool>,
     usage: UsageCheck,
+    title: TitleCheck,
 }
 
 #[derive(Debug)]
@@ -279,6 +281,12 @@ impl Validator {
                             format!("permission mode `{mode}` is not declared"),
                         );
                     }
+                }
+            }
+            DriverEvent::SessionTitle(t) => {
+                let caps = self.caps.clone();
+                for (rule, msg) in self.title.check(t, caps.as_ref()) {
+                    self.violate(rule, msg);
                 }
             }
             DriverEvent::TurnCompleted(t) => self.turn_completed(t),

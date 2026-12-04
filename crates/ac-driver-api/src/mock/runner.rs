@@ -321,6 +321,10 @@ impl Runner {
                 }
             }
             Step::RateLimit { info } => self.emitter.rate_limit(info.clone()).await?,
+            Step::SessionTitle { title, usage } => {
+                let usage = usage.clone().and_then(|u| trim_usage(u, &self.caps()));
+                self.emitter.session_title(self.fill(title), usage).await?;
+            }
             Step::SetConfig {
                 key,
                 value,

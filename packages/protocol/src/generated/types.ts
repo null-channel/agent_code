@@ -615,6 +615,20 @@ export type DiffPoint =
   | ("start" | "now")
   | TurnId;
 
+/** One directory `project/browse` suggests. */
+export interface DirectoryEntry {
+  /** True when the entry has a `.git`, so it is a git repository. */
+  git: boolean;
+  /** The entry's name, without a trailing `/`. */
+  name: string;
+  /**
+   * The entry's absolute path (`directory` followed by `name`), without
+   * a trailing `/`. Compare it with a project's `root` to mark one that
+   * is already a project.
+   */
+  path: string;
+}
+
 /** An empty successful result. */
 export type DriverAck = Record<string, never>;
 
@@ -692,6 +706,12 @@ export type DriverEvent =
    * offers changed.
    */
   | ({ type: "config_changed" } & ConfigChangedEvent)
+  /**
+   * The agent named the session. At most once, during the first turn
+   * of a new session; never for a resumed one, and never when the
+   * session was opened with a title (`OpenParams.title`).
+   */
+  | ({ type: "session_title" } & SessionTitleEvent)
   /** The turn ended. */
   | ({ type: "turn_completed" } & TurnCompletedEvent)
   /**
@@ -829,6 +849,12 @@ export interface DriverOpenParams {
    * driver's `system_prompt` capability allows. Absent when none.
    */
   system_prompt?: string;
+  /**
+   * The session's title, when it was opened with one (a person gave
+   * it). A driver that can name sessions sends no `session_title` when
+   * this is present. Absent when the session has no title yet.
+   */
+  title?: string;
 }
 
 /** Result of `session/open` (driver protocol). */
@@ -1929,6 +1955,14 @@ export interface ProbeReport {
 
 /** A root directory on the server's machine, usually a git repository. */
 export interface Project {
+  /**
+   * True when a person archived the project (`project/update`): it is
+   * left out of what a person browses, with its sessions; nothing is
+   * deleted. Clients filter; `project/list` returns archived projects
+   * too. Adding its directory again (`project/add`) or creating a
+   * session in it unarchives it. Absent means not archived.
+   */
+  archived?: boolean;
   /** When it was added. */
   created_at: Timestamp;
   /**
@@ -1948,6 +1982,12 @@ export interface Project {
   local_config?: boolean;
   /** Display name; defaults to the root's last path component. */
   name: string;
+  /**
+   * The project's place among the projects, lowest first
+   * (`project/reorder`). Projects without one come after those with one,
+   * by name. Absent until the projects are arranged.
+   */
+  position?: number;
   /** Absolute path of the root directory. */
   root: string;
   /**
@@ -1967,8 +2007,11 @@ export interface ProjectAddParams {
   /** Display name. Absent for the root's last path component. */
   name?: string;
   /**
-   * Absolute path of an existing directory on the server's machine. Adding
-   * a root that is already a project returns that project.
+   * Path of an existing directory on the server's machine: absolute, or
+   * beginning with `~/` for the home directory of the server's user.
+   * Adding a root that is already a project returns that project; when
+   * that project is archived, adding it unarchives it (a
+   * `project.changed` event with reason `updated` follows).
    */
   root: string;
 }
@@ -1977,6 +2020,54 @@ export interface ProjectAddParams {
 export interface ProjectAddResult {
   /** The project. */
   project: Project;
+}
+
+/**
+ * Params of `project/browse`: suggestions for a directory being typed, for
+ * example in the field that adds a project. Reads directory names on the
+ * server's machine and changes nothing.
+ *
+ * Needs the `operate` scope, the same as `project/add`: such a client can
+ * already add any directory as a project and read it, so this shows it
+ * nothing it could not reach. Unlike `fs/*`, which stays inside project
+ * and worktree roots, it lists directory names anywhere.
+ */
+export interface ProjectBrowseParams {
+  /**
+   * The most entries to return: default 50, at most 200 (a larger value
+   * reads as 200).
+   */
+  limit?: number;
+  /**
+   * What has been typed. Must be absolute or begin with `~`, the home
+   * directory of the server's user (`~` alone reads as `~/`; another
+   * user's `~name` is not supported); anything else is `invalid_params`.
+   * Empty means `~/`.
+   *
+   * Everything up to the last `/` is the directory listed; what follows
+   * is the beginning of a name, which entries must start with. It is
+   * matched ignoring case unless it has a capital letter, then exactly.
+   * Names beginning with `.` are listed only when it begins with `.`.
+   * For example `~/code/ag` lists the directories in `~/code` whose
+   * names begin with `ag`, `Ag` or `AG`, and `/srv/` every directory in
+   * `/srv` whose name does not begin with `.`.
+   */
+  path?: string;
+}
+
+/** Result of `project/browse`. */
+export interface ProjectBrowseResult {
+  /** The directory listed: absolute, with `~` expanded, ending in `/`. */
+  directory: string;
+  /**
+   * That directory's child directories (links to directories included)
+   * whose names begin with what was typed after the last `/`, sorted by
+   * name, at most `limit` of them. Empty, not an error, when the
+   * directory does not exist or cannot be read.
+   */
+  entries: DirectoryEntry[];
+  /** True when more entries matched than `limit` allowed. */
+  truncated: boolean;
 }
 
 /**
@@ -1990,8 +2081,10 @@ export interface ProjectAddResult {
  * - `untrusted`: A person withdrew trust (`project/trust`).
  * - `suspended`: The server withdrew trust because a turn changed the project's own configuration (`.agentcode/`). Trusting it again, after reviewing it, loads the files as they are then.
  * - `suspended_unchecked`: The server withdrew trust because a turn was cut off (the server or its session stopped) before it could check whether the turn changed the project's own configuration.
+ * - `updated`: It was archived or unarchived (`project/update`, or by use: `project/add` of its directory or `session/create` in it).
+ * - `reordered`: Its position changed (`project/reorder`).
  */
-export type ProjectChangeReason = "added" | "removed" | "trusted" | "untrusted" | "suspended" | "suspended_unchecked" | (string & {});
+export type ProjectChangeReason = "added" | "removed" | "trusted" | "untrusted" | "suspended" | "suspended_unchecked" | "updated" | "reordered" | (string & {});
 
 /** Data of `project.changed`. */
 export interface ProjectChangedData {
@@ -2249,7 +2342,11 @@ export type ProjectListParams = Record<string, never>;
 
 /** Result of `project/list`. Not paged: the list is short. */
 export interface ProjectListResult {
-  /** Every project, by name. */
+  /**
+   * Every project, archived ones included (clients filter on
+   * `archived`): by `position`, lowest first, then those without a
+   * position, by name.
+   */
   projects: Project[];
 }
 
@@ -2266,6 +2363,30 @@ export interface ProjectRemoveParams {
 
 /** Result of `project/remove`: empty. */
 export type ProjectRemoveResult = Record<string, never>;
+
+/** Params of `project/reorder`. */
+export interface ProjectReorderParams {
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /**
+   * Projects in their new order. They take positions 0, 1, 2… in the
+   * order given; every project not listed follows them in the order it
+   * had (`project/list` order), and gets a position too. An unknown or
+   * repeated id is `invalid_params`, and nothing changes.
+   */
+  project_ids: ProjectId[];
+}
+
+/** Result of `project/reorder`. */
+export interface ProjectReorderResult {
+  /**
+   * Every project, archived ones included, in the new order (the order
+   * `project/list` now returns). Each project whose position changed
+   * gets a `project.changed` event with reason `reordered` on the server
+   * feed.
+   */
+  projects: Project[];
+}
 
 /**
  * Params of `project/trust`. Needs the `admin` scope: trusting lets files in
@@ -2299,6 +2420,30 @@ export interface ProjectTrustResult {
   /**
    * The project with its new `trusted` flag. When the flag changed, a
    * `project.changed` event follows on the server feed.
+   */
+  project: Project;
+}
+
+/** Params of `project/update`. Absent members are unchanged. */
+export interface ProjectUpdateParams {
+  /**
+   * New archived flag: true archives the project (it leaves what a
+   * person browses, with its sessions; nothing is deleted), false
+   * unarchives it. Setting the value the project already has succeeds
+   * and changes nothing.
+   */
+  archived?: boolean;
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /** The project. An unknown project is `not_found`. */
+  project_id: ProjectId;
+}
+
+/** Result of `project/update`. */
+export interface ProjectUpdateResult {
+  /**
+   * The project as it is now. When it changed, a `project.changed` event
+   * with reason `updated` follows on the server feed.
    */
   project: Project;
 }
@@ -2813,7 +2958,11 @@ export interface SessionCreateParams {
   config?: SessionConfig;
   /** Makes a repeat return the first result. */
   idempotency_key?: string;
-  /** The project to work in. */
+  /**
+   * The project to work in. Creating a session in an archived project
+   * unarchives it (a `project.changed` event with reason `updated`
+   * follows on the server feed).
+   */
   project_id: ProjectId;
   /** A title. Absent to generate one later. */
   title?: string;
@@ -3191,6 +3340,31 @@ export interface SessionSummary {
   updated_at: Timestamp;
   /** Where the agent works. */
   workspace: Workspace;
+}
+
+/**
+ * Data of `session_title`: the agent's name for the session.
+ *
+ * A driver sends it at most once per session, during the session's first
+ * turn (it may arrive after that turn's `turn_completed`, when the title is
+ * made alongside the turn). It never sends one for a resumed session, nor
+ * when the session was opened with `OpenParams.title`. The server uses the
+ * title when the session has none or only the provisional one it took from
+ * the first prompt, after tidying it (one line, no surrounding quotes, no
+ * final full stop, at most 80 characters); a title a person set is never
+ * replaced.
+ */
+export interface SessionTitleEvent {
+  /** The title. Must not be empty. */
+  title: string;
+  /**
+   * What making the title cost, when the driver made a model call of its
+   * own for it (for example a separate request to a small model). The
+   * server records it as a usage row with purpose `title`, whether or not
+   * it uses the title. Absent when the title cost nothing extra (the
+   * harness made it anyway, or it came with the turn's own usage).
+   */
+  usage?: Usage;
 }
 
 /** Params of `session/unsubscribe`. */

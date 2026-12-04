@@ -1,5 +1,6 @@
-//! `agent/*` and the `project/*` methods that list, add and remove projects
-//! (trust and configuration are in [`super::project`]).
+//! `agent/*` and the `project/*` methods that list, add, remove, update and
+//! reorder projects and browse for a new one's directory (trust and
+//! configuration are in [`super::project`]).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -60,15 +61,20 @@ pub struct ProjectListParams {}
 /// Result of `project/list`. Not paged: the list is short.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectListResult {
-    /// Every project, by name.
+    /// Every project, archived ones included (clients filter on
+    /// `archived`): by `position`, lowest first, then those without a
+    /// position, by name.
     pub projects: Vec<Project>,
 }
 
 /// Params of `project/add`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectAddParams {
-    /// Absolute path of an existing directory on the server's machine. Adding
-    /// a root that is already a project returns that project.
+    /// Path of an existing directory on the server's machine: absolute, or
+    /// beginning with `~/` for the home directory of the server's user.
+    /// Adding a root that is already a project returns that project; when
+    /// that project is archived, adding it unarchives it (a
+    /// `project.changed` event with reason `updated` follows).
     pub root: String,
     /// Display name. Absent for the root's last path component.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,3 +105,109 @@ pub struct ProjectRemoveParams {
 /// Result of `project/remove`: empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectRemoveResult {}
+
+/// Params of `project/update`. Absent members are unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectUpdateParams {
+    /// The project. An unknown project is `not_found`.
+    pub project_id: ProjectId,
+    /// New archived flag: true archives the project (it leaves what a
+    /// person browses, with its sessions; nothing is deleted), false
+    /// unarchives it. Setting the value the project already has succeeds
+    /// and changes nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
+    /// Makes a repeat return the first result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+}
+
+/// Result of `project/update`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectUpdateResult {
+    /// The project as it is now. When it changed, a `project.changed` event
+    /// with reason `updated` follows on the server feed.
+    pub project: Project,
+}
+
+/// Params of `project/reorder`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectReorderParams {
+    /// Projects in their new order. They take positions 0, 1, 2… in the
+    /// order given; every project not listed follows them in the order it
+    /// had (`project/list` order), and gets a position too. An unknown or
+    /// repeated id is `invalid_params`, and nothing changes.
+    pub project_ids: Vec<ProjectId>,
+    /// Makes a repeat return the first result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+}
+
+/// Result of `project/reorder`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectReorderResult {
+    /// Every project, archived ones included, in the new order (the order
+    /// `project/list` now returns). Each project whose position changed
+    /// gets a `project.changed` event with reason `reordered` on the server
+    /// feed.
+    pub projects: Vec<Project>,
+}
+
+/// Params of `project/browse`: suggestions for a directory being typed, for
+/// example in the field that adds a project. Reads directory names on the
+/// server's machine and changes nothing.
+///
+/// Needs the `operate` scope, the same as `project/add`: such a client can
+/// already add any directory as a project and read it, so this shows it
+/// nothing it could not reach. Unlike `fs/*`, which stays inside project
+/// and worktree roots, it lists directory names anywhere.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectBrowseParams {
+    /// What has been typed. Must be absolute or begin with `~`, the home
+    /// directory of the server's user (`~` alone reads as `~/`; another
+    /// user's `~name` is not supported); anything else is `invalid_params`.
+    /// Empty means `~/`.
+    ///
+    /// Everything up to the last `/` is the directory listed; what follows
+    /// is the beginning of a name, which entries must start with. It is
+    /// matched ignoring case unless it has a capital letter, then exactly.
+    /// Names beginning with `.` are listed only when it begins with `.`.
+    /// For example `~/code/ag` lists the directories in `~/code` whose
+    /// names begin with `ag`, `Ag` or `AG`, and `/srv/` every directory in
+    /// `/srv` whose name does not begin with `.`.
+    #[serde(default)]
+    pub path: String,
+    /// The most entries to return: default 50, at most 200 (a larger value
+    /// reads as 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// Result of `project/browse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectBrowseResult {
+    /// The directory listed: absolute, with `~` expanded, ending in `/`.
+    pub directory: String,
+    /// That directory's child directories (links to directories included)
+    /// whose names begin with what was typed after the last `/`, sorted by
+    /// name, at most `limit` of them. Empty, not an error, when the
+    /// directory does not exist or cannot be read.
+    pub entries: Vec<DirectoryEntry>,
+    /// True when more entries matched than `limit` allowed.
+    #[serde(default, deserialize_with = "crate::util::null_default")]
+    pub truncated: bool,
+}
+
+/// One directory `project/browse` suggests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DirectoryEntry {
+    /// The entry's name, without a trailing `/`.
+    pub name: String,
+    /// The entry's absolute path (`directory` followed by `name`), without
+    /// a trailing `/`. Compare it with a project's `root` to mark one that
+    /// is already a project.
+    pub path: String,
+    /// True when the entry has a `.git`, so it is a git repository.
+    #[serde(default, deserialize_with = "crate::util::null_default")]
+    pub git: bool,
+}

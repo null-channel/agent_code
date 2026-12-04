@@ -128,6 +128,22 @@ pub struct Project {
         skip_serializing_if = "crate::util::is_false"
     )]
     pub local_config: bool,
+    /// True when a person archived the project (`project/update`): it is
+    /// left out of what a person browses, with its sessions; nothing is
+    /// deleted. Clients filter; `project/list` returns archived projects
+    /// too. Adding its directory again (`project/add`) or creating a
+    /// session in it unarchives it. Absent means not archived.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub archived: bool,
+    /// The project's place among the projects, lowest first
+    /// (`project/reorder`). Projects without one come after those with one,
+    /// by name. Absent until the projects are arranged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u32>,
 }
 
 /// An agent as `agent/list` describes it.

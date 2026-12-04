@@ -299,6 +299,9 @@ impl Bed {
             system_prompt: None,
             mcp_servers: Vec::new(),
             project_trusted: false,
+            // P4: tests of the driver naming a session (or not, when
+            // a title is given) set this.
+            title: None,
         }
     }
 

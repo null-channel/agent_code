@@ -28,6 +28,7 @@ mod caps;
 mod rules;
 mod run;
 mod suite;
+mod title;
 mod usage;
 mod validator;
 

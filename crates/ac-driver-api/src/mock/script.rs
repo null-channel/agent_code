@@ -28,12 +28,13 @@
 //! exactly as written, with no prefixing and no checks: they exist to
 //! produce any event, including invalid sequences for testing validators.
 //!
-//! Text in `message`, `reasoning` and `stream` steps may use placeholders:
+//! Text in `message`, `reasoning` and `stream` steps, and the title in
+//! `session_title` steps, may use placeholders:
 //! `{prompt}` (the prompt without its script line), `{resolution}` (the
 //! answer to the latest request), `{history}` (earlier prompts of the
 //! conversation, numbered) and `{turn}` (the turn id).
 //!
-//! Usage in `usage` and `end` steps is trimmed to what the session's
+//! Usage in `usage`, `session_title` and `end` steps is trimmed to what the session's
 //! capabilities declare (no tokens without per-turn usage, no per-model
 //! figures without `per_model`, no cost with `cost: none`), so one script
 //! stays valid for every capability set.
@@ -193,6 +194,19 @@ pub enum Step {
         /// New complete capabilities, when they change too.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         capabilities: Option<Capabilities>,
+    },
+    /// The agent names the session: sends `session_title` with this title
+    /// (placeholders allowed) and, when given, `usage` (trimmed to the
+    /// capabilities) as what making the title cost. The mock never names a
+    /// session unless a script has this step. It goes through the emitter,
+    /// so an empty title or a second title in one session fails the turn;
+    /// use `emit` to send one regardless.
+    SessionTitle {
+        /// The title (placeholders allowed).
+        title: String,
+        /// What making the title cost; absent when it cost nothing extra.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<Usage>,
     },
     /// Ends the turn now.
     End {

@@ -116,6 +116,29 @@ out include `archived` and `error` on a session, `model` and `error` on a
 turn, `created_at` and `resolved_at` on a request, per-model figures in
 `usage.models`, and driver-defined keys under `config.options`.
 
+### Project
+
+```jsonc
+{
+  "id": "prj_...",
+  "root": "/home/me/code/app",  // absolute
+  "name": "app",
+  "git": true,
+  "created_at": "...",
+  "trusted": true,             // absent when not trusted (project/trust)
+  "local_config": true,        // absent when the root has no .agentcode/ files
+  "archived": true,            // absent when not archived
+  "position": 0                // absent until the projects are arranged
+}
+```
+
+`archived` leaves a project, with its sessions, out of what a person browses;
+nothing is deleted. Clients filter on it: `project/list` returns archived
+projects too. Adding its directory again or creating a session in it
+unarchives it. `position` is the project's place among the projects, lowest
+first; projects without one come after those with one, by name.
+`project/list` returns projects in that order.
+
 ### Session
 
 ```jsonc
@@ -293,11 +316,14 @@ with a different method or different params is `invalid_params`.
 | `server/subscribe`, `server/unsubscribe` | read | Start and stop the server-wide feed (section 7). |
 | `agent/list` | read | Agents with driver, availability, models, config options, capabilities and origin. With a `project_id`, also that project's own agents when it is trusted. |
 | `agent/probe` | read | Re-check one agent: installed, version, authenticated. |
-| `project/list`, `project/add`, `project/remove` | read / operate | Manage project roots. |
+| `project/list`, `project/add`, `project/remove` | read / operate | Manage project roots. `project/list` returns every project, archived ones included, by position, then by name. `project/add` takes an absolute path or one beginning with `~/`; adding an archived project's directory unarchives it. |
+| `project/update` | operate | `{project_id, archived?}`: archive or unarchive a project. Returns `{project}`. |
+| `project/reorder` | operate | `{project_ids}`: the listed projects take positions 0, 1, 2… in that order; the others follow in the order they had, and get positions too. An unknown or repeated id is `invalid_params`. Returns `{projects}`: every project, in the new order. |
+| `project/browse` | operate | `{path, limit?}`: directories on the server's machine for a path being typed, for adding a project. Changes nothing. `path` is absolute or begins with `~`; empty means `~/`. Up to the last `/` is the directory listed (`directory`, absolute); the rest is the beginning of a name, matched ignoring case unless it has a capital letter; names beginning with `.` only when it does. `entries: [{name, path, git}]` sorted by name, `limit` 50 by default and at most 200, `truncated` when there were more. A directory that does not exist or cannot be read gives no entries, not an error. |
 | `project/config` | read | What trusting a project would load from its `.agentcode/` files, without loading anything, with a digest of exactly that. |
 | `project/trust` | admin | Mark a project trusted or not. Its own agents, MCP servers and permission rules load only while it is trusted. With the preview's digest, the call is refused as a conflict if the files changed since. |
 | `session/list` | read | Paged; filter by project and status. |
-| `session/create` | operate | `{project_id, agent_id, workspace?, config?, title?}` |
+| `session/create` | operate | `{project_id, agent_id, workspace?, config?, title?}`. In an archived project, unarchives the project. |
 | `session/get` | read | One session without its items. |
 | `session/update` | operate | Title, archived flag. |
 | `session/delete` | operate | Removes the session and its worktree, if any. |
@@ -325,6 +351,12 @@ with a different method or different params is `invalid_params`.
 
 Exact params and results for each method are in `schema/methods.json` and the
 generated `ClientMethods` type.
+
+`fs/*` is scoped to project and worktree roots; `project/browse` is not. It
+lists directory names anywhere on the server's machine, so it needs the
+`operate` scope, not `read`: a client with `operate` can already add any
+directory as a project and then read it, so `project/browse` shows it nothing
+it could not reach. Read-only clients cannot use it.
 
 "A turn" as a position means different things by method, so each says which:
 `workspace/diff` takes `from` as the state before that turn and `to` as the
@@ -371,7 +403,7 @@ Server scope (after `server/subscribe`), all ephemeral:
 |------|------|
 | `session.created`, `session.changed`, `session.deleted` | session summary |
 | `agent.changed` | agent availability |
-| `project.changed` | project, and an optional `reason`: `added`, `removed`, `trusted`, `untrusted`, `suspended` (a turn changed the project's own configuration), `suspended_unchecked` |
+| `project.changed` | project, and an optional `reason`: `added`, `removed`, `trusted`, `untrusted`, `suspended` (a turn changed the project's own configuration), `suspended_unchecked`, `updated` (archived or unarchived), `reordered` (its position changed) |
 
 ## 8. Sync
 

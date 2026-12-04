@@ -47,7 +47,8 @@ pub trait Driver: Send + Sync {
     /// Open a new session or resume one from a token the driver issued earlier.
     async fn open(
         &self,
-        params: OpenParams,            // agent config, workspace path, resume token, MCP servers
+        params: OpenParams,            // agent config, workspace path, resume token, MCP servers,
+                                       // project trust, the session's title when it has one
         host: Arc<dyn DriverHost>,     // services the server offers the driver
         events: mpsc::Sender<DriverEvent>,
     ) -> Result<Box<dyn DriverSession>, DriverError>;
@@ -109,6 +110,7 @@ On the wire the event tag is `type` in snake_case (`ready`, `turn_started`,
 | `Usage { usage }` | Running totals for the turn. |
 | `RateLimit { info }` | Needs the `rate_limits` capability. |
 | `ConfigChanged { config, capabilities? }` | The harness changed model or mode by itself, or its options changed (for example effort choices that depend on the model). |
+| `SessionTitle { title, usage? }` | The agent named the session. `usage` is what making the title cost when the driver made a model call of its own for it; absent when it cost nothing extra. |
 | `TurnCompleted { turn_id, stop_reason, usage }` | |
 | `Fatal { error }` | The driver process died or cannot continue. |
 
@@ -132,6 +134,15 @@ What every driver must hold to:
   turn starts.
 - In a patch, `content` always replaces the whole list, so a driver resends
   every block it wants kept.
+- A driver names a session (`SessionTitle`) at most once, for the first turn
+  of a new session, never for a resumed one, and not at all when
+  `OpenParams.title` is present: that field carries the session's title when
+  it was opened with one. The title is not empty. The server uses it only
+  while the session has no title or the provisional one it took from the
+  first prompt, never over a title a person set, and records `usage`, when
+  present, as a usage row with purpose `title`. `EventEmitter::session_title`
+  refuses an empty or second title; the mock driver's `session_title` script
+  step sends one.
 
 ## 4. Capabilities
 

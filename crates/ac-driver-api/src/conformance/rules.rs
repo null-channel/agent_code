@@ -45,6 +45,8 @@ pub enum Rule {
     Capability,
     /// `turn_completed` whose `error` does not match its stop reason.
     StopReasonError,
+    /// A `session_title` with an empty title, or a second one in a session.
+    SessionTitle,
     /// An event type this version does not know.
     UnknownEvent,
 }

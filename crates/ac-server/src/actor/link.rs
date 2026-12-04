@@ -165,6 +165,9 @@ pub(crate) async fn open(
         system_prompt: agent.def.system_prompt.clone(),
         mcp_servers: agent.def.mcp_servers.clone(),
         project_trusted,
+        // P1: pass the session's title when a person gave one, so the
+        // driver does not name the session itself.
+        title: None,
     };
     let host = shared.services.workspace.driver_host(ctx);
     let opened = timed(

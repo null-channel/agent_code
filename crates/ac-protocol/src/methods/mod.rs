@@ -271,15 +271,27 @@ client_methods! {
     /// `operate` scope; without it the call is `forbidden`.
     AgentProbe = "agent/probe" as AGENT_PROBE,
         scope Read, mutating false, pre_init false, AgentProbeParams => AgentProbeResult;
-    /// List project roots.
+    /// List project roots, archived ones included: by position, then by
+    /// name.
     ProjectList = "project/list" as PROJECT_LIST,
         scope Read, mutating false, pre_init false, ProjectListParams => ProjectListResult;
-    /// Add a project root.
+    /// Add a project root (`~/` allowed). Adding an archived project's
+    /// directory unarchives it.
     ProjectAdd = "project/add" as PROJECT_ADD,
         scope Operate, mutating true, pre_init false, ProjectAddParams => ProjectAddResult;
     /// Remove a project root. Files are not touched.
     ProjectRemove = "project/remove" as PROJECT_REMOVE,
         scope Operate, mutating true, pre_init false, ProjectRemoveParams => ProjectRemoveResult;
+    /// Archive or unarchive a project.
+    ProjectUpdate = "project/update" as PROJECT_UPDATE,
+        scope Operate, mutating true, pre_init false, ProjectUpdateParams => ProjectUpdateResult;
+    /// Put projects in a new order; returns every project in it.
+    ProjectReorder = "project/reorder" as PROJECT_REORDER,
+        scope Operate, mutating true, pre_init false, ProjectReorderParams => ProjectReorderResult;
+    /// Directories on the server's machine matching a typed path, for adding
+    /// a project. Changes nothing.
+    ProjectBrowse = "project/browse" as PROJECT_BROWSE,
+        scope Operate, mutating false, pre_init false, ProjectBrowseParams => ProjectBrowseResult;
     /// Mark a project trusted, so its `.agentcode/` files are loaded, or
     /// untrusted again.
     ProjectTrust = "project/trust" as PROJECT_TRUST,
@@ -290,7 +302,7 @@ client_methods! {
     /// List sessions, paged, filtered by project and status.
     SessionList = "session/list" as SESSION_LIST,
         scope Read, mutating false, pre_init false, SessionListParams => SessionListResult;
-    /// Create a session.
+    /// Create a session. In an archived project, unarchives the project.
     SessionCreate = "session/create" as SESSION_CREATE,
         scope Operate, mutating true, pre_init false, SessionCreateParams => SessionCreateResult;
     /// One session without its items.

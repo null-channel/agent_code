@@ -33,6 +33,8 @@ use tokio::sync::Mutex;
 
 use crate::driver::EventSender;
 
+mod title;
+
 /// Why the emitter did not send an event.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EmitError {
@@ -67,6 +69,8 @@ struct State {
     /// Open requests and the turn each was opened in.
     requests: HashMap<String, Option<String>>,
     seen_requests: HashSet<String>,
+    /// True once `session_title` was sent (see [`EventEmitter::session_title`]).
+    titled: bool,
 }
 
 /// Sends one session's events and keeps the sequence valid. See the module
@@ -151,6 +155,7 @@ impl EventEmitter {
                 seen_items: HashSet::new(),
                 requests: HashMap::new(),
                 seen_requests: HashSet::new(),
+                titled: false,
             })),
             counter: Arc::new(AtomicU64::new(1)),
         }

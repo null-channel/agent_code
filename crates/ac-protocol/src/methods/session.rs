@@ -53,7 +53,9 @@ pub struct SessionListResult {
 /// Params of `session/create`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionCreateParams {
-    /// The project to work in.
+    /// The project to work in. Creating a session in an archived project
+    /// unarchives it (a `project.changed` event with reason `updated`
+    /// follows on the server feed).
     pub project_id: ProjectId,
     /// The agent to run.
     pub agent_id: AgentId,
