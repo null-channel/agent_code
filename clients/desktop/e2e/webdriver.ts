@@ -78,15 +78,32 @@ export class Session {
   }
 
   async find(xpath: string): Promise<Element | null> {
-    const found = await this.call<Record<string, string>[]>("POST", "/elements", {
-      using: "xpath",
-      value: xpath,
-    });
+    const found = await this.elements(xpath);
     for (const raw of found) {
       const el = { id: raw[ELEMENT_KEY] ?? "" };
       if (await this.displayed(el)) return el;
     }
     return null;
+  }
+
+  /**
+   * What `xpath` matches now. The driver can fail the search itself with a stale element
+   * when the page redraws while it looks: the search is made again, since neither "found"
+   * nor "not there" is known.
+   */
+  private async elements(xpath: string): Promise<Record<string, string>[]> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.call<Record<string, string>[]>("POST", "/elements", {
+          using: "xpath",
+          value: xpath,
+        });
+      } catch (error) {
+        const stale = error instanceof WebDriverError && error.code.startsWith("stale");
+        if (!stale || attempt >= 5) throw error;
+        await sleep(100);
+      }
+    }
   }
 
   async displayed(el: Element): Promise<boolean> {

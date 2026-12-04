@@ -11,19 +11,17 @@
 // that is not trusted gets a one-line banner with the trust dialog; a session refused
 // because the project is not trusted says so and offers the same.
 
-import type { AgentInfo, Project, ProjectId, SessionCreateParams } from "@agentcode/protocol";
-import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
+import type { Project, ProjectId, SessionCreateParams } from "@agentcode/protocol";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Button } from "../../common/components/Button";
-import { cx } from "../../common/components/cx";
 import { Dialog } from "../../common/components/Dialog";
 import { SelectField, TextField } from "../../common/components/Field";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
-import { own } from "../../common/lookup";
-import { Revealed } from "../../common/text/Revealed";
 import { useProjectAgents } from "../../common/trust/agents";
-import { OriginBadge, TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
+import { TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
 import { errorMessage, isTrustRefusalFor } from "../../common/trust/trust";
 import { navigate, pathOf } from "../router";
+import { AgentChoice, defaultAgent, lastAgent, selectable } from "../session/AgentChoice";
 import { AddProjectInline } from "./AddProjectInline";
 
 export interface NewSessionDialogProps {
@@ -31,24 +29,6 @@ export interface NewSessionDialogProps {
   readonly onClose: () => void;
   /** The project to preselect. */
   readonly projectId?: ProjectId | null;
-}
-
-const AVAILABILITY: Readonly<Record<string, string>> = {
-  not_installed: "not installed",
-  unauthenticated: "not signed in",
-  error: "failed its check",
-  unknown: "not checked yet",
-};
-
-/** A note shown after the agent's name, or null when it is available. */
-function availabilityNote(agent: AgentInfo): string | null {
-  if (agent.availability === "available") return null;
-  return own(AVAILABILITY, agent.availability) ?? agent.availability;
-}
-
-/** Whether the agent can be chosen: everything except a known failure to start it. */
-function selectable(agent: AgentInfo): boolean {
-  return agent.availability !== "not_installed" && agent.availability !== "unauthenticated";
 }
 
 export function NewSessionDialog({ open, onClose, projectId }: NewSessionDialogProps) {
@@ -85,9 +65,12 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
   // Until the project's own list arrives, the server-wide list.
   const agents = projectAgents.agents ?? view.agents;
   const usable = agents.filter(selectable);
-  const agent = usable.some((a) => a.id === agentChoice)
-    ? agentChoice
-    : ((usable.find((a) => a.availability === "available") ?? usable[0])?.id ?? "");
+  // Unless one is picked: the agent the chosen project's last session used.
+  const agent = defaultAgent(
+    agents,
+    agentChoice,
+    lastAgent(view.sessionsByProject[project as ProjectId]),
+  );
   const [title, setTitle] = useState("");
   const [worktree, setWorktree] = useState(false);
   const [branch, setBranch] = useState("");
@@ -262,72 +245,5 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
         ) : null}
       </form>
     </Dialog>
-  );
-}
-
-/** The agents as radio buttons: name drawn exactly, where it comes from, and availability. */
-function AgentChoice({
-  agents,
-  value,
-  onChange,
-}: {
-  readonly agents: readonly AgentInfo[];
-  readonly value: string;
-  readonly onChange: (id: string) => void;
-}) {
-  const base = useId();
-  return (
-    <fieldset className="flex flex-col gap-1">
-      <legend className="mb-1 text-sm font-medium">Agent</legend>
-      {agents.length === 0 ? <p className="text-sm text-muted">No agents configured.</p> : null}
-      <ul className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-md border border-line p-1">
-        {agents.map((a, i) => {
-          const reason = availabilityNote(a);
-          const disabled = !selectable(a);
-          // What the server's check said, for an agent that is not simply available: what
-          // is missing and what to do about it.
-          const why = reason !== null ? (a.probe?.message ?? null) : null;
-          // By place in the list, not by the agent's id: an id may hold spaces, which
-          // would make it several references.
-          const whyId = `${base}-why-${i}`;
-          return (
-            <li key={a.id}>
-              <label
-                className={cx(
-                  "flex items-center gap-2 rounded px-2 py-1 text-sm",
-                  disabled ? "opacity-60" : "cursor-pointer hover:bg-raised",
-                  a.id === value && "bg-raised",
-                )}
-                data-agent-id={a.id}
-              >
-                <input
-                  type="radio"
-                  name="agent"
-                  value={a.id}
-                  checked={a.id === value}
-                  disabled={disabled}
-                  aria-describedby={why !== null ? whyId : undefined}
-                  onChange={() => onChange(a.id)}
-                />
-                <span className="min-w-0 flex-1 break-words">
-                  <Revealed exact breaks text={a.name} />
-                  {reason !== null ? <span className="text-muted"> ({reason})</span> : null}
-                </span>
-                <OriginBadge origin={a.origin} />
-              </label>
-              {why !== null ? (
-                <p
-                  id={whyId}
-                  className="break-words px-2 pb-1 pl-8 text-xs text-muted"
-                  data-agent-why={a.id}
-                >
-                  <Revealed text={why} />
-                </p>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </fieldset>
   );
 }

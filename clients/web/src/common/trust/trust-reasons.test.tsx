@@ -41,7 +41,10 @@ describe("why trust was lost", () => {
   });
 
   it("says a turn was cut off and could not be checked", async () => {
-    const server = startTrustApp({ project: project({ trusted: true }) }, `#/p/${PROJECT_ID}`);
+    const server = startTrustApp(
+      { project: project({ trusted: true }) },
+      `#/p/${PROJECT_ID}/settings`,
+    );
     await screen.findByText(/Trusted: the server loads/);
     server.changeProject({ trusted: false }, "suspended_unchecked");
     const notice = await screen.findByTestId("project-trust-lost");
@@ -52,7 +55,10 @@ describe("why trust was lost", () => {
 
   it("says it was revoked, and on the project page offers to see it after a suspension", async () => {
     const user = userEvent.setup();
-    const server = startTrustApp({ project: project({ trusted: true }) }, `#/p/${PROJECT_ID}`);
+    const server = startTrustApp(
+      { project: project({ trusted: true }) },
+      `#/p/${PROJECT_ID}/settings`,
+    );
     await screen.findByText(/Trusted: the server loads/);
     server.changeProject({ trusted: false }, "untrusted");
     let notice = await screen.findByTestId("project-trust-lost");
@@ -122,7 +128,7 @@ describe("leftovers", () => {
           }),
         ],
       },
-      `#/p/${PROJECT_ID}`,
+      `#/p/${PROJECT_ID}/settings`,
     );
     const loaded = await screen.findByRole("region", { name: "Loaded from this project" });
     await within(loaded).findByText("/usr/bin/review-agent");

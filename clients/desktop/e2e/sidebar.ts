@@ -269,18 +269,55 @@ async function main(): Promise<void> {
         "alpha-proj",
       );
       await click("//*[@role='dialog']//label[contains(normalize-space(), 'Mock')]");
-      await click(text("Start session", "button"));
-      return session.waitFor("//textarea", "the prompt box");
+      // The project's page behind the dialog has a "Start session" of its own.
+      await click(`//*[@role='dialog']${text("Start session", "button")}`);
+      return session.waitFor("//textarea[@role='combobox']", "the session's prompt box");
     };
-    let box = await startSession();
-    await session.type(box, `Fix the flaky login test${Keys.enter}`);
+    // The first session from the project's own page: its name in the sidebar opens a prompt
+    // box, already focused; a prompt and Enter start the session and send the prompt.
+    await click(`${section("alpha-proj")}//h3//a`);
+    const START = "//form[@aria-label='New session']";
+    await session.waitFor(`${START}//textarea`, "the project page's prompt box");
+    await session.waitUntil(
+      `return document.activeElement?.closest("form")?.getAttribute("aria-label") === "New session"
+         && document.activeElement.tagName === "TEXTAREA";`,
+      "the focus in the project page's prompt box",
+    );
+    await session.run(
+      `const select = document.querySelector("form[aria-label='New session'] select");
+       const line = [...select.options].find((o) => o.textContent.startsWith("Mock"));
+       select.value = line.value;
+       select.dispatchEvent(new Event("change", { bubbles: true }));`,
+    );
+    await shot("3-project-page");
+    await session.type(
+      await session.waitFor(`${START}//textarea`),
+      `Fix the flaky login test${Keys.enter}`,
+    );
     await session.waitFor(
       sessionLink("alpha-proj", "Fix the flaky login test"),
-      "the session named by its first prompt",
+      "the session started from the project's page, named by its first prompt",
     );
-    done("a session without a title is named by its first prompt");
+    // The session opened, its first turn ran on the mock agent, and its prompt box is empty.
+    await session.waitUntil(
+      `return location.hash.startsWith("#/s/")
+         && document.querySelector("textarea[role=combobox]")?.value === ""
+         && document.querySelector('[data-slot="timeline"]')?.textContent.includes("Fix the flaky login test");`,
+      "the session open with its first prompt sent",
+    );
+    done("a project's page starts a session from a prompt, named by that prompt");
 
-    box = await startSession();
+    // Back on the project's page the agent last used there is offered first.
+    await click(`${section("alpha-proj")}//h3//a`);
+    await session.waitFor(`${START}//textarea`, "the project page again");
+    await session.waitUntil(
+      `const select = document.querySelector("form[aria-label='New session'] select");
+       return select?.selectedOptions[0]?.textContent.startsWith("Mock");`,
+      "the agent last used in the project chosen",
+    );
+    done("the project's page offers the agent its last session used");
+
+    const box = await startSession();
     await session.type(box, scriptPrompt(namedByAgent) + Keys.enter);
     await session.waitFor(
       sessionLink("alpha-proj", "Named by the agent"),
@@ -290,7 +327,7 @@ async function main(): Promise<void> {
     if (named.includes('"') || named.includes("agent.")) {
       throw new Error(`the agent's title was not tidied: ${named}`);
     }
-    await shot("3-titles");
+    await shot("4-titles");
     done("the agent's title replaces it, without its quotes and full stop");
 
     // --- Folders -------------------------------------------------------------------------
@@ -300,7 +337,7 @@ async function main(): Promise<void> {
     await session.waitGone(sessionLink("alpha-proj", "Named by the agent"), "its sessions hidden");
     const count = await session.textOf(`${section("alpha-proj")}//*[@data-testid='session-count']`);
     if (!count.includes("2")) throw new Error(`a collapsed project shows "${count}", not 2`);
-    await shot("4-collapsed");
+    await shot("5-collapsed");
     await session.run("location.reload()");
     await session.waitFor(
       `${fold}[@aria-expanded='false']`,
@@ -312,9 +349,9 @@ async function main(): Promise<void> {
     done("a project collapses, shows its count, and stays collapsed over a reload");
 
     // --- Arranging -----------------------------------------------------------------------
-    await click(labelled("More actions for alpha-proj"));
+    await click(`${section("alpha-proj")}${labelled("More actions for alpha-proj")}`);
     await session.waitFor(menuItem("Move down"), "the project's menu");
-    await shot("5-project-menu");
+    await shot("6-project-menu");
     await click(menuItem("Move down"));
     await order(["beta-proj", "alpha-proj", "walk-project"], "alpha-proj moved down");
     await session.run("location.reload()");
@@ -334,15 +371,18 @@ async function main(): Promise<void> {
     await rowMenu("Login flake");
     await click(menuItem("Archive"));
     await session.waitGone(sessionLink("alpha-proj", "Login flake"), "the archived session gone");
-    await click(`${section("alpha-proj")}//h3//a`);
+    // The project's settings, from its menu: trust, archiving and the archived sessions.
+    await click(`${section("alpha-proj")}${labelled("More actions for alpha-proj")}`);
+    await click(menuItem("Project settings"));
     await session.waitFor(labelled("Unarchive Login flake"), "the project's archived sessions");
-    await shot("7-project-page");
+    await session.waitFor(text("Archive project", "button"), "archiving in the project's settings");
+    await shot("7-project-settings");
     await click(labelled("Unarchive Login flake"));
     await session.waitFor(sessionLink("alpha-proj", "Login flake"), "the session back");
-    done("a session is archived from its menu and unarchived on its project's page");
+    done("a session is archived from its menu and unarchived in its project's settings");
 
     // --- Projects: archive, unarchive ----------------------------------------------------
-    await click(labelled("More actions for beta-proj"));
+    await click(`${section("beta-proj")}${labelled("More actions for beta-proj")}`);
     await click(menuItem("Archive project"));
     await session.waitGone(section("beta-proj"), "the archived project gone");
     await session.run("location.hash = '#/settings/projects'");
@@ -403,9 +443,10 @@ async function main(): Promise<void> {
     await session.setWindowSize(390, 844);
     await sleep(500);
     await click(labelled("Open sidebar"));
-    await session.waitFor(labelled("More actions for alpha-proj"), "the drawer's project menus");
+    const drawerMenu = `${section("alpha-proj")}${labelled("More actions for alpha-proj")}`;
+    await session.waitFor(drawerMenu, "the drawer's project menus");
     await shot("10-phone-drawer");
-    await click(labelled("More actions for alpha-proj"));
+    await click(drawerMenu);
     await session.waitFor(menuItem("Archive project"), "the menu in the drawer");
     await shot("11-phone-menu");
     await session.type(await session.waitFor(menuItem("Archive project")), Keys.escape);

@@ -97,6 +97,8 @@ export class World {
   readonly server = new FakeServer();
   projects: Project[];
   sessions: SessionSummary[];
+  /** The agents `agent/list` answers with. */
+  agents: AgentInfo[] = [AGENT];
   /** Methods that fail: answered with this error instead. */
   readonly failing = new Map<string, { code: number; message: string }>();
   /** Methods whose answers are held until `release`. */
@@ -169,7 +171,23 @@ export class World {
       case "project/list":
         return { projects: this.sorted() };
       case "agent/list":
-        return { agents: [AGENT] };
+        return { agents: this.agents };
+      case "session/create": {
+        const made = summary(
+          `ses_new${this.sessions.length + 1}`,
+          p.project_id as string,
+          "",
+          { agent_id: p.agent_id as string },
+          30 + this.sessions.length,
+        );
+        const { title: _none, ...untitled } = made;
+        const next = (
+          typeof p.title === "string" ? { ...untitled, title: p.title } : untitled
+        ) as SessionSummary;
+        this.sessions.push(next);
+        this.emit("session.changed", { session: next });
+        return { session: fullSession(next) };
+      }
       case "session/list": {
         const items = this.sessions.filter(
           (s) =>

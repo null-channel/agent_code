@@ -33,10 +33,17 @@ function useMain(path: string): { node: ReactNode; sessionId: SessionId | null }
       sessionId: id,
     };
   }
-  const project = matchPath("/p/:projectId", path);
+  const project = matchPath("/p/:projectId", path) ?? matchPath("/p/:projectId/settings", path);
   if (project !== null) {
+    const settings = path.endsWith("/settings") && matchPath("/p/:projectId", path) === null;
     return {
-      node: <ProjectRoute key={project.projectId} projectId={project.projectId as string} />,
+      node: (
+        <ProjectRoute
+          key={`${project.projectId}${settings ? "/settings" : ""}`}
+          projectId={project.projectId as string}
+          page={settings ? "settings" : undefined}
+        />
+      ),
       sessionId: null,
     };
   }

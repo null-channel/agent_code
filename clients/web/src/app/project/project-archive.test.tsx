@@ -18,7 +18,7 @@ function archivedSection() {
 }
 
 async function open(archived = false): Promise<World> {
-  window.location.hash = "#/p/prj_1";
+  window.location.hash = "#/p/prj_1/settings";
   const w = new World(
     [project("prj_1", "webapp", archived ? { archived: true } : {})],
     [
@@ -122,7 +122,7 @@ describe("a project's page", () => {
   });
 
   it("says plainly when there are none", async () => {
-    window.location.hash = "#/p/prj_1";
+    window.location.hash = "#/p/prj_1/settings";
     new World([project("prj_1", "webapp")], [summary("ses_1", "prj_1", "Live one")]).render();
     await main().findByRole("region", { name: "Archived sessions" });
     expect(await archivedSection().findByText("No archived sessions.")).toBeTruthy();

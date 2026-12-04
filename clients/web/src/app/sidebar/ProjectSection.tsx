@@ -14,7 +14,7 @@ import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustMarker } from "../../common/trust/TrustBanner";
-import { pathOf } from "../router";
+import { navigate, pathOf } from "../router";
 import { firstControl, focusWhenGone } from "./focus-after";
 import { useFold } from "./folds";
 import type { ProjectGroup } from "./ProjectTree";
@@ -198,7 +198,7 @@ export function ProjectSection({
             </span>
           ) : null}
         </h3>
-        {project !== null && canOperate && position !== null ? (
+        {project !== null ? (
           <span data-project-menu={project.id} className="shrink-0">
             <Menu
               label={<Icon name="more" />}
@@ -207,25 +207,37 @@ export function ProjectSection({
               triggerClassName="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
               items={[
                 {
-                  id: "up",
-                  label: "Move up",
-                  disabled: position.index === 0,
-                  onSelect: () => onMove(project.id, -1),
+                  id: "settings",
+                  label: "Project settings",
+                  icon: "settings",
+                  onSelect: () => navigate(pathOf("p", project.id, "settings")),
                 },
-                {
-                  id: "down",
-                  label: "Move down",
-                  disabled: position.index >= position.count - 1,
-                  onSelect: () => onMove(project.id, 1),
-                },
-                "separator",
-                {
-                  id: "archive",
-                  label: "Archive project",
-                  icon: "archive",
-                  disabled: archive.busy,
-                  onSelect: archiveProject,
-                },
+                // Arranging and archiving change the server's list: not for a read-only client.
+                ...(canOperate && position !== null
+                  ? ([
+                      "separator",
+                      {
+                        id: "up",
+                        label: "Move up",
+                        disabled: position.index === 0,
+                        onSelect: () => onMove(project.id, -1),
+                      },
+                      {
+                        id: "down",
+                        label: "Move down",
+                        disabled: position.index >= position.count - 1,
+                        onSelect: () => onMove(project.id, 1),
+                      },
+                      "separator",
+                      {
+                        id: "archive",
+                        label: "Archive project",
+                        icon: "archive",
+                        disabled: archive.busy,
+                        onSelect: archiveProject,
+                      },
+                    ] as const)
+                  : []),
               ]}
             />
           </span>

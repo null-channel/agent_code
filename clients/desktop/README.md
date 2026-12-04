@@ -310,12 +310,14 @@ system libraries the rest of the repository does not; `just check` does not buil
   to `e2e/output/small-screens/`.
 - The sidebar, the session titles and the directory field (`node e2e/sidebar.ts`, after the
   same build): the same kind of server and browser, with three directories in the sandbox's
-  home. Fifteen steps: the directory field's suggestions (the home directory at once, the
+  home. Sixteen steps: the directory field's suggestions (the home directory at once, the
   git and "already a project" marks, Escape, Tab, Down and Enter, the next level, Enter adding
-  the project with `~/`); a session named by its first prompt, then by the mock agent's
-  `session_title`; a project collapsed, counted and still collapsed after a reload; "Move
-  down" and the order kept by the server; a session renamed, archived and unarchived on its
-  project's page; a project archived and unarchived in Settings > Projects; a heading
+  the project with `~/`); a session started from a project's page by a prompt and Enter,
+  named by that prompt, and the agent it used offered there next time; a session named by
+  the mock agent's `session_title`; a project collapsed, counted and still collapsed after a
+  reload; "Move down" and the order kept by the server; a session renamed, archived and
+  unarchived in its project's settings (reached from the project's menu); a project archived
+  and unarchived in Settings > Projects; a heading
   dragged above the first project with the display's own pointer (`e2e/drag.py`, through the
   X test extension: the WebDriver's pointer starts a drag in WebKitGTK that it cannot drop);
   and at a phone's width the drawer's menus and the suggestions fitting the screen.

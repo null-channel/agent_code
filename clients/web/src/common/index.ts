@@ -36,6 +36,7 @@ export {
   type VirtualListHandle,
   type VirtualListProps,
 } from "./components/VirtualList";
+export { queueFirstPrompt, takeFirstPrompt } from "./first-prompt";
 export * from "./format";
 export {
   type Action,

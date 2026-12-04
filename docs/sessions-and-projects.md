@@ -101,8 +101,15 @@ title.
   the sidebar with its sessions; nothing is deleted. Settings > Projects
   lists archived projects with "Unarchive".
 - **Archive or rename a session.** Each session row has a menu: "Rename…"
-  and "Archive". A project's page lists its archived sessions with
+  and "Archive". A project's settings list its archived sessions with
   "Unarchive".
+- **A project's page starts a session** (asked for on 2026-12-04, after the
+  first use): clicking a project's name opens a prompt box for a new session
+  in it. A prompt and Enter create the session and send the prompt; the
+  agent offered is the one the project last used. What the page used to
+  show (trust, archiving, archived sessions) is the project's settings,
+  reached through "Project settings" in the project's menu, where settings
+  a project gets later belong too.
 - Every one of these can be done from the keyboard (docs/keyboard.md,
   round 0): the menus open with Enter, Space or the down arrow.
 

@@ -115,7 +115,10 @@ function ProjectRow({
     >
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-col">
-          <Link to={pathOf("p", project.id)} className="text-sm font-semibold hover:underline">
+          <Link
+            to={pathOf("p", project.id, "settings")}
+            className="text-sm font-semibold hover:underline"
+          >
             <Revealed exact breaks text={project.name} />
           </Link>
           <Exact text={project.root} className="text-muted" />

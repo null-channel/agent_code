@@ -73,9 +73,12 @@ describe("the sidebar menus from the keyboard, in the phone drawer", () => {
     const panel = await openDrawer(user);
     expect(order(panel)).toEqual(["alpha", "beta"]);
 
-    // A project's menu: the down arrow opens it on its first usable item ("Move up" is
-    // disabled at the top), Enter moves the project, and the focus stays on its button.
+    // A project's menu: the down arrow opens it on its first item, the next arrow passes
+    // "Move up" (disabled at the top), Enter moves the project, and the focus stays on its
+    // button.
     const alphaMenu = await tabTo(user, "More actions for alpha");
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement?.textContent).toBe("Project settings");
     await user.keyboard("{ArrowDown}");
     expect(document.activeElement?.textContent).toBe("Move down");
     await user.keyboard("{Enter}");

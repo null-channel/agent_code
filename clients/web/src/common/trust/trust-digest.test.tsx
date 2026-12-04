@@ -224,7 +224,7 @@ describe("permission rules", () => {
   it("shows them on a trusted project's page as rules in force", async () => {
     startTrustApp(
       { project: project({ trusted: true }), previews: [{ ...RULES, trusted: true }] },
-      `#/p/${PROJECT_ID}`,
+      `#/p/${PROJECT_ID}/settings`,
     );
     const trust = await screen.findByTestId("project-trust");
     const allow = await within(trust).findByTestId("trust-allow-rules");

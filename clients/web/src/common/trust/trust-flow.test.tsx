@@ -35,7 +35,7 @@ describe("a trusted project", () => {
           agent("reviewer", "Reviewer", { origin: "project" }),
         ],
       },
-      `#/p/${PROJECT_ID}`,
+      `#/p/${PROJECT_ID}/settings`,
     );
     const trust = await screen.findByTestId("project-trust");
     expect(trust.textContent).toContain("Trusted");
@@ -92,7 +92,7 @@ describe("a trusted project", () => {
     const user = userEvent.setup();
     startTrustApp(
       { project: project({ trusted: true }), scopes: ["read", "operate"] },
-      `#/p/${PROJECT_ID}`,
+      `#/p/${PROJECT_ID}/settings`,
     );
     const trust = await screen.findByTestId("project-trust");
     await user.click(within(trust).getByRole("button", { name: "Revoke trust…" }));

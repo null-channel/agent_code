@@ -344,7 +344,7 @@ describe("an agent's own permission rules", () => {
           }),
         ],
       },
-      `#/p/${PROJECT_ID}`,
+      `#/p/${PROJECT_ID}/settings`,
     );
     const trust = await screen.findByTestId("project-trust");
     const allow = await within(trust).findByTestId("agent-allow-rules");

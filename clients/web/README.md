@@ -281,7 +281,7 @@ The sidebar (`src/app/sidebar`) lists the projects in the server's order (`posit
 name; `ServerView.projects` is kept in it) with their sessions, newest first. Archived
 projects are left out with their sessions, here, in the new-session dialog and wherever a
 project is offered; Settings > Projects lists them in a section of their own with
-"Unarchive", and a project's page says it is archived, with "Unarchive".
+"Unarchive", and a project's pages say it is archived, with "Unarchive".
 
 - **Folders.** Each project heading has a fold button (`aria-expanded`). A collapsed
   project shows its name, its number of sessions and how many need an answer. Collapsed and
@@ -298,16 +298,32 @@ project is offered; Settings > Projects lists them in a section of their own wit
   sidebar jump; the client applies the answer to the store (`applyServerReply`). After a
   move the focus stays on the project's menu button.
 - **Archiving a project**: "Archive project" in the same menu (`project/update`). The focus
-  goes to the next project's heading, the one before, or the main area.
+  goes to the next project's heading, the one before, or the main area. The menu's first
+  item, "Project settings", opens the project's settings; a connection without the
+  `operate` scope gets that item alone.
 - **A session's row** is its link and, beside it, its menu ("More actions for <title>"):
   "Rename…" opens a dialog (Enter saves, Escape cancels, an empty title is refused, a
   failure keeps what was typed) and "Archive" (`session/update`) removes the row; when it
   was the open session the app goes to its project's page. The menu button shows on hover,
   on keyboard focus and always on touch screens. The link keeps `data-session-id`,
   `data-status` and `aria-current`.
-- **A project's page** archives the project and lists its archived sessions (fetched with
-  `session/list` and `include_archived`, then kept right from the server feed) with
-  "Unarchive" for each.
+- **A project's page** (`#/p/<id>`, what its name in the sidebar opens; `app/project/
+  ProjectStart.tsx`) starts a session in it: a prompt box that has the focus when the page
+  opens, the agent (the one the project's last session used, when it can still be started;
+  the new-session dialog offers the same), "New git worktree" where the server and project
+  allow it, and "Start session". Enter with a prompt creates the session (`session/create`
+  without a title, so the server names it from the prompt) and goes to it; the prompt is
+  handed to the session's own composer (`queueFirstPrompt` / `takeFirstPrompt` in
+  `common/first-prompt.ts`), which sends it as the first turn, so a failure shows there
+  with the text kept. Shift+Enter adds a line; Enter in an empty box does nothing; the
+  button with an empty box opens an empty session. What is typed is kept per project while
+  the app is open. Below are the project's sessions. Its menu ("More actions for <name>")
+  has "Project settings" and "Archive project".
+- **A project's settings** (`#/p/<id>/settings`, `ProjectSettings.tsx`), reached from that
+  menu and the sidebar's: its trust and what is loaded from its own configuration,
+  archiving, and its archived sessions (fetched with `session/list` and `include_archived`,
+  then kept right from the server feed) with "Unarchive" for each. Settings a project gets
+  later belong here.
 
 Every one of these calls can fail: the server's message shows next to the control used,
 and against a server older than these methods the message says to restart the server. Each

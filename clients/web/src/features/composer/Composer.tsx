@@ -2,7 +2,9 @@
 // when the agent accepts them, `@file` mentions completed through `fs/search` and sent as
 // file references, `/commands` the agent advertises, a history of sent prompts and a draft
 // per session. While a turn runs the send button becomes Interrupt; where the agent can be
-// steered, sending adds to the running turn. Errors show here and never lose the draft.
+// steered, sending adds to the running turn. Errors show here and never lose the draft. A
+// prompt typed on the project's page before the session existed is sent when the composer
+// first appears.
 
 import { type ClipboardEvent, type DragEvent, useEffect, useId, useRef, useState } from "react";
 import {
@@ -11,6 +13,7 @@ import {
   isTrustRefusalFor,
   needsTrust,
   TrustRefusal,
+  takeFirstPrompt,
   useProject,
 } from "../../common";
 import type { SessionFeatureProps } from "../../extensions/types";
@@ -153,13 +156,12 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
     if (added.length > 0) setDraft((d) => ({ ...d, images: [...d.images, ...added] }));
   };
 
-  const send = async () => {
+  const sendDraft = async (sent: Draft) => {
     if (sending || !canOperate) return;
     if (running && !canSteer) {
       setNotice("The agent is working. Your prompt is kept; send it when the turn ends.");
       return;
     }
-    const sent = draft;
     if (sent.images.length > 0 && !canImages) {
       setError("This agent does not accept images. Remove them to send.");
       return;
@@ -196,6 +198,18 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       setSending(false);
     }
   };
+  const send = () => sendDraft(draft);
+
+  // A prompt typed on the project's page before this session existed: it goes in the box and
+  // is sent as the session's first turn, so a failure shows here with the text kept.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the composer appears.
+  useEffect(() => {
+    const first = takeFirstPrompt(sessionId);
+    if (first === null) return;
+    const queued: Draft = { ...EMPTY_DRAFT, text: first };
+    setDraft(queued);
+    void sendDraft(queued);
+  }, []);
 
   const interrupt = async () => {
     setInterrupting(true);

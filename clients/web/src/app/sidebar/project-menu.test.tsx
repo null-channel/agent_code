@@ -238,12 +238,25 @@ describe("archiving a project", () => {
     ).toBe(false);
   });
 
-  it("offers no menu without the operate scope", async () => {
+  it("offers only the project's settings without the operate scope", async () => {
+    const user = userEvent.setup();
     new World([project("prj_a", "alpha")], [], { scopes: ["read"] }).render();
     await sidebar().findByRole("region", { name: "alpha" });
-    expect(sidebar().queryByRole("button", { name: "More actions for alpha" })).toBeNull();
+    await user.click(sidebar().getByRole("button", { name: "More actions for alpha" }));
+    const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Project settings"]);
     expect(
       sidebar().getByRole("region", { name: "alpha" }).querySelector("[draggable]"),
     ).toBeNull();
+  });
+
+  it("opens the project's settings from the menu", async () => {
+    const user = userEvent.setup();
+    new World([project("prj_a", "alpha")], []).render();
+    await sidebar().findByRole("region", { name: "alpha" });
+    await user.click(sidebar().getByRole("button", { name: "More actions for alpha" }));
+    await user.click(screen.getByRole("menuitem", { name: "Project settings" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/p/prj_a/settings"));
+    expect(await screen.findByRole("heading", { name: /Settings of alpha/ })).toBeTruthy();
   });
 });
