@@ -81,6 +81,16 @@ install: deps
     pnpm --filter @agentcode/driver-claude run build
     @echo "installed agentcode; check it with: agentcode doctor"
 
+# The window: a desktop app around the web UI, with its own copy of
+# `agentcode` beside it. Separate from `install` because building it needs the
+# WebKitGTK 4.1 development files. It goes under
+# ~/.local/share/agentcode-desktop with a launcher entry, and
+# ~/.local/share/agentcode-desktop/uninstall.sh removes it.
+[doc('Build and install the desktop app (the UI in a window) for your user')]
+install-desktop: deps
+    clients/desktop/scripts/build-app.sh
+    clients/desktop/scripts/install.sh
+
 # Build what a person runs: the `agentcode` binary (release) and the Claude
 # driver's JavaScript, which the server starts with Node.
 build: deps

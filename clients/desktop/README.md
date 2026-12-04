@@ -19,6 +19,10 @@ WebKitGTK 4.1 development files (`webkit2gtk-4.1`; on Debian and Ubuntu
 Node 18.14 or later on your `PATH`, and npm or pnpm at install time.
 
 ```sh
+just install-desktop                           # the three steps below, from anywhere in the checkout
+```
+
+```sh
 pnpm install                                   # once, in the checkout
 clients/desktop/scripts/build-app.sh           # release build: the app, agentcode, the Claude driver
 clients/desktop/scripts/install.sh             # install for your user

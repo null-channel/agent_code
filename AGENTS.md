@@ -178,6 +178,7 @@ All recipes work from any directory in the repository.
 | `just fmt` | format Rust, TypeScript/JSON and Lua |
 | `just build` | build what a person runs: `target/release/agentcode` and the Claude driver |
 | `just install` | install `agentcode` into cargo's bin directory (`cargo install --locked --path crates/ac-cli`) and build the Claude driver. The server, the CLI and the editors' bridge are this one binary |
+| `just install-desktop` | build the desktop app and install it for your user (`clients/desktop/scripts/build-app.sh`, then `install.sh`); needs the WebKitGTK 4.1 development files |
 | `just gen` / `just gen-check` | regenerate / verify `schema/`, `packages/protocol` and `fixtures/` (wired up by F2 and F5) |
 
 Run the check for your own package while you work, and `just check` before

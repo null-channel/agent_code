@@ -31,6 +31,9 @@ same as `cargo install --locked --path crates/ac-cli`, and builds the Claude
 agent's driver (`drivers/claude/dist/main.mjs`), which the installed program
 finds in this checkout. Run it again after pulling changes.
 
+That is everything the Neovim plugin and the command line need. The desktop
+app is installed separately (below), and brings its own copy of the program.
+
 To run it from the checkout instead, `just build` builds
 `target/release/agentcode`; link that into a directory on your `PATH`:
 
@@ -99,13 +102,15 @@ is not running. There is nothing else to launch.
 ## The desktop app
 
 A window like the web UI, connected to this computer's server with no port or
-token. For your user, without root:
+token. `just install` does not include it (it needs the WebKitGTK 4.1
+development files to build). For your user, without root:
 
 ```sh
-pnpm install
-clients/desktop/scripts/build-app.sh
-clients/desktop/scripts/install.sh
+just install-desktop
 ```
+
+which runs `clients/desktop/scripts/build-app.sh` and then
+`clients/desktop/scripts/install.sh`.
 
 Then start **agentcode** from your application launcher. It starts the server
 with your login shell's environment, so the server finds the same `codex`,
