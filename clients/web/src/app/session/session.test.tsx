@@ -41,6 +41,9 @@ async function sendPrompt(user: ReturnType<typeof userEvent.setup>, text: string
   await user.click(screen.getByRole("button", { name: "Send" }));
 }
 
+/** Where the usage strip keeps whether it is shown. */
+const USAGE_KEY = "agentcode.web.session.usage.v1";
+
 function finalAgentText(scenario: string): string {
   const view = loadViews(scenario)[0];
   const items = view?.final.turns.flatMap((t) => t.items) ?? [];
@@ -67,7 +70,7 @@ describe("a session", () => {
     await waitFor(() => expect(server.done).toBe(true));
     expect(server.errors).toEqual([]);
 
-    // The header shows the session's usage, formatted as every client formats it.
+    // The strip at the bottom shows the session's usage, formatted as every client formats it.
     const usage = loadViews("plain_reply")[0]?.final as unknown as { usage: object };
     const expected = formatUsage(usage.usage, 1);
     await waitFor(() =>
@@ -213,14 +216,15 @@ describe("a session on a small screen", () => {
     };
   }
 
-  it("folds the usage numbers into one closed line on a short window", async () => {
+  it("keeps the usage numbers hidden at first on a short window", async () => {
     const restore = screenMatching((q) => q.includes("max-height"));
     try {
       open("plain_reply");
       await screen.findByRole("heading", { level: 1, name: "Fixture" });
-      const usage = screen.getByTestId("session-usage") as HTMLDetailsElement;
-      expect(usage.open).toBe(false);
-      expect(within(usage).getByText("Usage").tagName).toBe("SUMMARY");
+      const usage = screen.getByTestId("session-usage");
+      const toggle = within(usage).getByRole("button", { name: "Usage" });
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByText("Tokens in / out")).toBeNull();
       // The conversation keeps a least height; the request cards give way first.
       const timeline = document.querySelector('[data-slot="timeline"]') as HTMLElement;
       expect(timeline.className).toMatch(/min-h-\[clamp\(/);
@@ -231,18 +235,109 @@ describe("a session on a small screen", () => {
     }
   });
 
-  it("shows the usage numbers as they are on a large window", async () => {
+  it("shows the usage numbers at first on a large window", async () => {
     const restore = screenMatching(() => false);
     try {
       open("plain_reply");
       await screen.findByRole("heading", { level: 1, name: "Fixture" });
-      expect(screen.queryByTestId("session-usage")).toBeNull();
-      expect(screen.getByText("Tokens in / out")).toBeTruthy();
+      const usage = screen.getByTestId("session-usage");
+      const toggle = within(usage).getByRole("button", { name: "Usage" });
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(within(usage).getByText("Tokens in / out")).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  it("a choice made on a large window holds on a short one", async () => {
+    window.localStorage.setItem(USAGE_KEY, "shown");
+    const restore = screenMatching((q) => q.includes("max-height"));
+    try {
+      open("plain_reply");
+      await screen.findByRole("heading", { level: 1, name: "Fixture" });
+      expect(within(screen.getByTestId("session-usage")).getByText("Context")).toBeTruthy();
     } finally {
       restore();
     }
   });
 });
+
+describe("the usage strip", () => {
+  it("sits under the prompt box, not in the header", async () => {
+    open("plain_reply");
+    const title = await screen.findByRole("heading", { level: 1, name: "Fixture" });
+    const box = await screen.findByLabelText("Prompt");
+    const usage = screen.getByTestId("session-usage");
+    expect(title.closest("header")?.contains(usage)).toBe(false);
+    expect(title.closest("header")?.textContent).not.toContain("Tokens in / out");
+    // After the prompt box in the page, and the last thing in the session view.
+    expect(box.compareDocumentPosition(usage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("session-view").lastElementChild).toBe(usage);
+  });
+
+  it("hides and shows on its button, and the choice is kept", async () => {
+    const first = open("plain_reply");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { level: 1, name: "Fixture" });
+    const toggle = () =>
+      within(screen.getByTestId("session-usage")).getByRole("button", { name: "Usage" });
+
+    expect(screen.getByText("Tokens in / out")).toBeTruthy();
+    // The button names the numbers it opens and closes.
+    const numbers = document.getElementById(toggle().getAttribute("aria-controls") ?? "");
+    expect(numbers?.querySelector('[data-usage="tokens"]')).toBeTruthy();
+
+    await user.click(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().hasAttribute("aria-controls")).toBe(false);
+    expect(screen.queryByText("Tokens in / out")).toBeNull();
+    expect(document.querySelector("[data-usage]")).toBeNull();
+    expect(window.localStorage.getItem(USAGE_KEY)).toBe("hidden");
+
+    // Opened again later (a reload, another session): still hidden.
+    first.app.unmount();
+    open("plain_reply");
+    await screen.findByRole("heading", { level: 1, name: "Fixture" });
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Tokens in / out")).toBeNull();
+
+    await user.click(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Tokens in / out")).toBeTruthy();
+    expect(window.localStorage.getItem(USAGE_KEY)).toBe("shown");
+  });
+
+  it("stays on the session's other tabs", async () => {
+    const registry = buildRegistry({
+      "../features/notes/index.ts": {
+        feature: defineFeature({
+          id: "notes",
+          session: { tabs: [{ id: "notes", label: "Notes", component: NotesTab }] },
+        }),
+      },
+    });
+    const server = new ScenarioServer(loadTranscript("plain_reply"));
+    window.location.hash = `#/s/${server.session.id}/notes`;
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer()], registry });
+    expect(await screen.findByText("Notes here.")).toBeTruthy();
+    expect(within(screen.getByTestId("session-usage")).getByText("Tokens in / out")).toBeTruthy();
+  });
+
+  it("gives a number cut short by its column in full when pointed at", async () => {
+    open("plain_reply");
+    await screen.findByRole("heading", { level: 1, name: "Fixture" });
+    const tokens = document.querySelector('[data-usage="tokens"]') as HTMLElement;
+    expect(tokens.parentElement?.getAttribute("title")).toBe(tokens.textContent);
+    const changes = document.querySelector('[data-usage="changes"]') as HTMLElement;
+    expect(changes.parentElement?.getAttribute("title")).toBe(
+      `${changes.textContent}. Files changed counts a file once for each turn that touched it.`,
+    );
+  });
+});
+
+function NotesTab() {
+  return <p>Notes here.</p>;
+}
 
 function BrokenTimeline(): never {
   throw new Error("timeline bug");

@@ -22,7 +22,7 @@ import { ComposerBar } from "./ComposerBar";
 import { type CompletionOption, useCompletion } from "./completion";
 import { type Draft, EMPTY_DRAFT, isEmptyDraft, loadDraft, saveDraft } from "./draft";
 import { describeError } from "./errors";
-import { type EnterMode, loadEnterMode, loadHistory, pushHistory, saveEnterMode } from "./prefs";
+import { loadHistory, pushHistory } from "./history";
 import { keyAction } from "./prompt-keys";
 import { registerPrompt } from "./request-state";
 
@@ -56,7 +56,6 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   const [caret, setCaret] = useState(draft.text.length);
   const [closedAt, setClosedAt] = useState<number | null>(null);
   const [active, setActive] = useState(0);
-  const [enterMode, setEnterModeState] = useState<EnterMode>(loadEnterMode);
   const [history, setHistory] = useState<History>({ list: [], index: null, saved: "" });
   const [sending, setSending] = useState(false);
   const [interrupting, setInterrupting] = useState(false);
@@ -240,7 +239,6 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
         composing: e.nativeEvent.isComposing,
       },
       {
-        enterMode,
         completing: completing && completion.options.length > 0,
         caretOnFirstLine: noSelection && !el.value.slice(0, el.selectionStart).includes("\n"),
         caretOnLastLine: noSelection && !el.value.slice(el.selectionEnd).includes("\n"),
@@ -397,11 +395,6 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
         sending={sending}
         interrupting={interrupting}
         hasContent={hasContent}
-        enterMode={enterMode}
-        onEnterMode={(mode) => {
-          setEnterModeState(mode);
-          saveEnterMode(mode);
-        }}
         onAttach={() => filePicker.current?.click()}
         onSend={() => void send()}
         onInterrupt={() => void interrupt()}

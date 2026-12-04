@@ -85,14 +85,18 @@ with a console warning.
 ### Session slots and their props
 
 The session route (`#/s/<session id>`) mounts, top to bottom: the header (title, agent,
-status, the six usage numbers, header actions), the tab bar when any feature adds a tab,
-and on the "Conversation" tab the **timeline** (scrolls, fills the space), the
-**requests** (above the composer) and the **composer** (at the bottom).
+status, header actions), the tab bar when any feature adds a tab, on the "Conversation"
+tab the **timeline** (scrolls, fills the space), the **requests** (above the composer)
+and the **composer**, and last, on every tab, the usage strip: the six usage numbers
+behind a "Usage" button that hides and shows them. The choice is kept in the browser
+(`agentcode.web.session.usage.v1`).
+
+In the prompt box Enter sends and Shift+Enter adds a line. That is not a setting.
 
 On small screens the session stays usable: the timeline keeps at least
 `clamp(4rem, 22dvh, 10rem)`, the request cards are at most half the window and give way
-first (their content scrolls), the usage numbers fold into one closed "Usage" line on
-phones and on windows under 700 px tall (`short:` variant, `useMediaQuery`), the
+first (their content scrolls), the usage strip starts closed on phones and on windows
+under 700 px tall unless the person chose otherwise (`short:` variant, `useMediaQuery`), the
 composer's help line is for screen readers only there, and below 28rem of height the
 whole view scrolls with the prompt box last. Checked at phone sizes and at the desktop
 app's smallest window by `clients/desktop/e2e/small-screens.ts`.

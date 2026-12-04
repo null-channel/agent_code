@@ -1,6 +1,7 @@
 // The session route: subscribes through the session store, shows the header (title, agent,
-// status, the six usage numbers) and mounts the feature areas: the timeline, the request
-// cards and the composer on the "Conversation" tab, and any feature tabs beside it.
+// status) and mounts the feature areas: the timeline, the request cards and the composer on
+// the "Conversation" tab, and any feature tabs beside it. The six usage numbers are a strip
+// along the bottom, which the person can hide.
 
 import type { SessionView } from "@agentcode/client";
 import type { SessionId } from "@agentcode/protocol";
@@ -9,14 +10,13 @@ import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { StatusBadge } from "../../common/components/StatusBadge";
 import { TabPanel, Tabs } from "../../common/components/Tabs";
 import { useApp, useConnectionInfo, useServerView, useSessionView } from "../../common/hooks/app";
-import { NARROW_SCREEN, SHORT_SCREEN, useMediaQuery } from "../../common/hooks/media";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustBanner } from "../../common/trust/TrustBanner";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
-import { UsageSummary } from "./UsageSummary";
+import { UsageStrip } from "./UsageStrip";
 
 const CONVERSATION = "conversation";
 
@@ -83,8 +83,6 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
   const Timeline = registry.slots.timeline;
   const Requests = registry.slots.requests;
   const Composer = registry.slots.composer;
-  // On a phone or a short window the usage numbers fold into one line, closed at first.
-  const compact = useMediaQuery(`${NARROW_SCREEN}, ${SHORT_SCREEN}`);
 
   useEffect(() => {
     const previous = document.title;
@@ -120,14 +118,6 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
             : ""}
           {session.workspace.mode === "worktree" ? ` · worktree ${session.workspace.branch}` : ""}
         </p>
-        {compact ? (
-          <details data-testid="session-usage">
-            <summary className="cursor-pointer text-xs text-muted">Usage</summary>
-            <UsageSummary usage={view.usage} turns={turnCount(view)} />
-          </details>
-        ) : (
-          <UsageSummary usage={view.usage} turns={turnCount(view)} />
-        )}
       </header>
       <TrustBanner projectId={session.project_id} />
       {tabs.length > 0 ? (
@@ -185,6 +175,7 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
             ))}
         </TabPanel>
       )}
+      <UsageStrip usage={view.usage} turns={turnCount(view)} />
     </div>
   );
 }

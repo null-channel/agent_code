@@ -1,12 +1,8 @@
-// Composer preferences and prompt history, kept in this browser's local storage only.
-// Storage may be unavailable (private mode, a full quota); then nothing is kept.
+// The prompt history, kept in this browser's local storage only. Storage may be
+// unavailable (private mode, a full quota); then nothing is kept.
 
-const ENTER_KEY = "agentcode.web.composer.enter.v1";
 const HISTORY_KEY = "agentcode.web.composer.history.v1";
 const HISTORY_LIMIT = 100;
-
-/** What Enter does: `send` (Shift+Enter makes a new line) or `newline` (Ctrl/Cmd+Enter sends). */
-export type EnterMode = "send" | "newline";
 
 function read(key: string): string | null {
   try {
@@ -20,16 +16,8 @@ function write(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    // Not kept; the setting still applies for this page.
+    // Not kept: the history then lasts only as long as this page.
   }
-}
-
-export function loadEnterMode(): EnterMode {
-  return read(ENTER_KEY) === "newline" ? "newline" : "send";
-}
-
-export function saveEnterMode(mode: EnterMode): void {
-  write(ENTER_KEY, mode);
 }
 
 /** Sent prompts, oldest first. */

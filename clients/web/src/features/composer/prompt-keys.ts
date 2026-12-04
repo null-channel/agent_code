@@ -2,8 +2,6 @@
 // history, or nothing special. Kept apart from the component so the rules are easy to read
 // and test.
 
-import type { EnterMode } from "./prefs";
-
 export interface KeyInput {
   readonly key: string;
   readonly shiftKey: boolean;
@@ -15,7 +13,6 @@ export interface KeyInput {
 }
 
 export interface PromptState {
-  readonly enterMode: EnterMode;
   /** The completion list is open with at least one option. */
   readonly completing: boolean;
   /** The caret is on the first line (no selection). */
@@ -48,10 +45,10 @@ export function keyAction(e: KeyInput, s: PromptState): KeyAction {
     if (e.key === "Escape") return "complete-close";
   }
   if (e.key === "Enter") {
+    // Enter sends and Shift+Enter makes a new line. That is not a setting. Ctrl or Cmd
+    // with Enter sends as well, for hands that learned it elsewhere.
     if (e.ctrlKey || e.metaKey) return "send";
-    if (e.altKey) return "none";
-    if (s.enterMode === "send") return e.shiftKey ? "none" : "send";
-    return e.shiftKey ? "send" : "none";
+    return e.shiftKey || e.altKey ? "none" : "send";
   }
   if (plain && e.key === "ArrowUp" && s.caretOnFirstLine && (s.empty || s.browsingHistory)) {
     return "history-prev";

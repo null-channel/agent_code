@@ -34,7 +34,8 @@ export function UsageSummary({
         <div
           key={key}
           className="min-w-0"
-          title={key === "changes" ? USAGE_NOTES.files : undefined}
+          // A value cut short by its column is readable in full by pointing at it.
+          title={key === "changes" ? `${view[key]}. ${USAGE_NOTES.files}` : view[key]}
         >
           <dt className="text-muted">{USAGE_LABELS[key]}</dt>
           <dd className="truncate font-medium" data-usage={key}>

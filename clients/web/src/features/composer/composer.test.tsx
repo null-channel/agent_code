@@ -52,17 +52,20 @@ describe("the composer", () => {
     expect(box.value).toBe("");
   });
 
-  it("sends with Shift+Enter when Enter is set to make a new line, and remembers that", async () => {
+  it("has no setting for what Enter does: Enter sends, Shift+Enter adds a line", async () => {
+    // An earlier version kept a choice here; one left behind in this browser changes nothing.
+    window.localStorage.setItem("agentcode.web.composer.enter.v1", "newline");
     const s = await openSession({ handler: () => ({ turn_id: "trn_0001" }) });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("checkbox", { name: "Enter sends" }));
-    expect(window.localStorage.getItem("agentcode.web.composer.enter.v1")).toBe("newline");
     const box = await prompt();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText("Enter sends")).toBeNull();
+    expect(screen.getByText("Enter sends, Shift+Enter adds a line.")).toBeTruthy();
     await user.click(box);
-    await user.keyboard("one{Enter}two");
+    await user.keyboard("one{Shift>}{Enter}{/Shift}two");
     expect(box.value).toBe("one\ntwo");
     expect(s.calls("turn/start")).toHaveLength(0);
-    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
     expect(s.calls("turn/start")[0]?.input).toEqual([{ type: "text", text: "one\ntwo" }]);
   });

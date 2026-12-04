@@ -1,11 +1,10 @@
-// The row under the prompt: the pickers, the image button, the Enter setting, a line saying
-// what sending does now, and Send, Steer or Interrupt.
+// The row under the prompt: the pickers, the image button, a line saying what sending does
+// now, and Send, Steer or Interrupt.
 
 import type { Capabilities, Session, SessionConfig } from "@agentcode/protocol";
 import { Button, IconButton } from "../../common";
 import type { Call } from "../../extensions/types";
 import { Pickers } from "./Pickers";
-import type { EnterMode } from "./prefs";
 
 export function ComposerBar({
   helpId,
@@ -19,8 +18,6 @@ export function ComposerBar({
   sending,
   interrupting,
   hasContent,
-  enterMode,
-  onEnterMode,
   onAttach,
   onSend,
   onInterrupt,
@@ -36,15 +33,11 @@ export function ComposerBar({
   readonly sending: boolean;
   readonly interrupting: boolean;
   readonly hasContent: boolean;
-  readonly enterMode: EnterMode;
-  readonly onEnterMode: (mode: EnterMode) => void;
   readonly onAttach: () => void;
   readonly onSend: () => void;
   readonly onInterrupt: () => void;
 }) {
-  const sendKey = enterMode === "send" ? "Enter" : "Shift+Enter";
-  const newlineKey = enterMode === "send" ? "Shift+Enter" : "Enter";
-  let help = `${sendKey} sends, ${newlineKey} adds a line.`;
+  let help = "Enter sends, Shift+Enter adds a line.";
   if (running && canSteer) help = `The agent is working: sending adds to the running turn. ${help}`;
   else if (running) help = "The agent is working. Interrupt it, or send when the turn ends.";
 
@@ -67,14 +60,6 @@ export function ComposerBar({
             onClick={onAttach}
           />
         ) : null}
-        <label className="inline-flex items-center gap-1 text-xs text-muted">
-          <input
-            type="checkbox"
-            checked={enterMode === "send"}
-            onChange={(e) => onEnterMode(e.target.checked ? "send" : "newline")}
-          />
-          Enter sends
-        </label>
         <div className="ml-auto flex items-center gap-2">
           {running ? (
             <Button icon="stop" disabled={interrupting} onClick={onInterrupt}>
