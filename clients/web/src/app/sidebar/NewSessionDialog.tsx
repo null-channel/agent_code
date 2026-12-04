@@ -1,6 +1,6 @@
-// Starting a session: a project, an agent and, where the server and project support it, a
-// git worktree. With no project yet, or on request, the project is added right here by its
-// directory. Agents known not to work (not installed, not signed in) are listed but
+// Starting a session: a project, an agent with the model and effort it starts on (when it
+// offers them) and, where the server and project support it, a git worktree. With no
+// project yet, or on request, the project is added right here by its directory. Agents known not to work (not installed, not signed in) are listed but
 // disabled, with the reason and what the server says to do about it. An agent not checked
 // yet, or whose check failed, can still be chosen: the server does not refuse it, and with
 // `--no-probe` (or while the first checks run) every agent is unchecked.
@@ -25,6 +25,7 @@ import { TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
 import { errorMessage, isTrustRefusalFor } from "../../common/trust/trust";
 import { navigate, pathOf } from "../router";
 import { AgentChoice, defaultAgent, lastAgent, selectable } from "../session/AgentChoice";
+import { StartPickers, useStartConfig } from "../session/StartPickers";
 import { AddProjectInline } from "./AddProjectInline";
 
 export interface NewSessionDialogProps {
@@ -74,6 +75,7 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
     agentChoice,
     lastAgent(view.sessionsByProject[project as ProjectId]),
   );
+  const startConfig = useStartConfig(agents.find((a) => a.id === agent));
   const [worktree, setWorktree] = useState(false);
   const [branch, setBranch] = useState("");
   const [error, setError] = useState<CreateError | null>(null);
@@ -113,10 +115,13 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
     if (canWorktree && worktree) {
       params.workspace = { mode: "worktree", ...(branch.trim() ? { branch: branch.trim() } : {}) };
     }
+    const config = startConfig.pickers.config;
+    if (config !== undefined) params.config = config;
     setBusy(true);
     setError(null);
     try {
       const { session } = await info.call("session/create", params);
+      startConfig.remember();
       onClose();
       navigate(pathOf("s", session.id));
     } catch (err) {
@@ -191,6 +196,11 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
         {/* Not while another project is being added: "this project" would be one not shown. */}
         <TrustBanner projectId={adding ? "" : project} className="-mx-1 rounded-md border" />
         <AgentChoice agents={agents} value={agent} onChange={setAgent} />
+        <StartPickers
+          state={startConfig}
+          disabled={!canOperate || busy}
+          className="flex flex-wrap items-center gap-x-3 gap-y-2"
+        />
         {agents.length > 0 && usable.length === 0 ? (
           <p className="text-sm text-muted" data-testid="no-usable-agent">
             None of these agents can be started on this server yet; each one says why.

@@ -2,9 +2,10 @@
 // in the project. Typing a prompt and pressing Enter creates the session and sends the prompt
 // as its first turn (the session's own prompt box sends it, so a failure shows there with the
 // text kept); "Start session" with an empty box opens an empty session. The agent is the one
-// the project's last session used, when it can still be started. Below are the project's
-// sessions. What can be set or looked up about the project (trust, archiving, archived
-// sessions) is in its settings, reached from the menu here and in the sidebar.
+// the project's last session used, when it can still be started; beside it the model and
+// effort it starts on, when the agent offers them. Below are the project's sessions. What
+// can be set or looked up about the project (trust, archiving, archived sessions) is in its
+// settings, reached from the menu here and in the sidebar.
 
 import type { Project, ProjectId, SessionCreateParams } from "@agentcode/protocol";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
@@ -32,6 +33,7 @@ import {
   lastAgent,
   selectable,
 } from "../session/AgentChoice";
+import { StartPickers, useStartConfig } from "../session/StartPickers";
 import { ProjectArchive } from "./ProjectArchive";
 
 /** The tallest the prompt grows before it scrolls, in pixels (as in a session). */
@@ -63,6 +65,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   const usable = agents.filter(selectable);
   const agent = defaultAgent(agents, agentChoice, lastAgent(sessions));
   const chosen = agents.find((a) => a.id === agent);
+  const startConfig = useStartConfig(chosen);
   const canOperate = info?.scopes.includes("operate") ?? false;
   const canWorktree =
     info?.server.capabilities.workspace.worktrees === true && project.git === true;
@@ -103,10 +106,13 @@ export function ProjectStart({ project }: { readonly project: Project }) {
       agent_id: agent,
     };
     if (canWorktree && worktree) params.workspace = { mode: "worktree" };
+    const config = startConfig.pickers.config;
+    if (config !== undefined) params.config = config;
     setBusy(true);
     setError(null);
     try {
       const { session } = await info.call("session/create", params);
+      startConfig.remember();
       // The session's prompt box sends it when it appears.
       queueFirstPrompt(session.id, text);
       drafts.delete(project.id);
@@ -199,6 +205,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
               {chosen !== undefined ? <OriginBadge origin={chosen.origin} /> : null}
             </span>
           ) : null}
+          <StartPickers state={startConfig} disabled={!canOperate || busy} />
           {canWorktree ? (
             <label className="inline-flex items-center gap-1.5 text-xs text-muted">
               <input

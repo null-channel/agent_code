@@ -323,6 +323,18 @@ project is offered; Settings > Projects lists them in a section of their own wit
   button with an empty box opens an empty session. What is typed is kept per project while
   the app is open. Below are the project's sessions. Its menu ("More actions for <name>")
   has "Project settings" and "Archive project".
+- **Model and effort of a new session**, on a project's page (beside "Agent") and in the
+  new-session dialog (under the agents; `app/session/StartPickers.tsx`, logic in
+  `start-config.ts`). The model choices are the agent's `model` option (else its `models`);
+  the efforts follow the model shown (its `ModelInfo.efforts`, labelled from the `effort`
+  option; else the `effort` option's choices), so changing the model never keeps an effort
+  it lacks. Each shows, in order, the pick, the value remembered for the agent, the agent's
+  default, or "Default". Only a pick or a remembered value goes as `session/create`'s
+  `config` (`{ model?, effort? }`; no `config` otherwise). What was sent is remembered per
+  agent under `agentcode.web.start-config.v1` (`{ "<agent id>": { "model", "effort", "t" }
+  }`, at most 50 agents, anything malformed ignored; `start-memory.ts`); a remembered value
+  the agent no longer offers is ignored. Changing the agent drops the picks. An agent
+  without models or such options shows no pickers.
 - **A project's settings** (`#/p/<id>/settings`, `ProjectSettings.tsx`), reached from that
   menu and the sidebar's: its trust and what is loaded from its own configuration,
   archiving, and its archived sessions (fetched with `session/list` and `include_archived`,
