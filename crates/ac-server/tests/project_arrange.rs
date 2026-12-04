@@ -256,6 +256,35 @@ async fn reorder_places_the_listed_then_the_rest_and_announces_only_moves() {
 }
 
 #[tokio::test]
+async fn a_repeated_reorder_key_answers_as_before_and_moves_nothing() {
+    let ts = TestServer::start().await.unwrap();
+    let mut c = subscribed(&ts).await;
+    let (ra, rb) = (Root::new(), Root::new());
+    let a = add_named(&mut c, &ra, "a").await;
+    let b = add_named(&mut c, &rb, "b").await;
+    let t = ts.project.clone();
+    changes_before_marker(&mut c, &t.id).await;
+    let keyed = || ProjectReorderParams {
+        project_ids: vec![b.id.clone(), a.id.clone()],
+        idempotency_key: Some("reorder-1".into()),
+    };
+
+    let first = c.call::<ProjectReorder>(keyed()).await.unwrap().projects;
+    assert_eq!(names(&first), ["b", "a", "test"]);
+    // Another order in between.
+    let between = reorder(&mut c, &[&a.id]).await.unwrap();
+    assert_eq!(names(&between), ["a", "b", "test"]);
+    changes_before_marker(&mut c, &t.id).await;
+
+    // The same call again, as a retry sends it: the first answer, and the
+    // order made since stays.
+    let again = c.call::<ProjectReorder>(keyed()).await.unwrap().projects;
+    assert_eq!(again, first);
+    assert_eq!(names(&list(&mut c).await), ["a", "b", "test"]);
+    assert!(changes_before_marker(&mut c, &t.id).await.is_empty());
+}
+
+#[tokio::test]
 async fn add_reads_a_leading_tilde_as_the_servers_home() {
     let home = Root::new();
     std::fs::create_dir_all(home.path().join("code/app")).unwrap();

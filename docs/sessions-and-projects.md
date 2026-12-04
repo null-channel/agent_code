@@ -1,6 +1,7 @@
 # Session titles, project folders, adding a project
 
-Status: being built (the contracts, P0, are merged). Designed on 2026-12-04 from four requests ("generate a
+Status: built and merged (P0 to P6), with the fixes from an independent
+review; not yet tried against a real Codex or Claude. Designed on 2026-12-04 from four requests ("generate a
 session name with a cheap model from the first prompt", "the folders should
 collapse", "rearrange them and archive them", "show the valid directories
 while I type") while the person who asked was away. The choices made for them
@@ -76,18 +77,23 @@ are in section 1, so they can be checked first.
 
 Not verified by the build: the titles Codex and Claude really return. Tests
 call no real agent, so the first real title is seen by the first person who
-starts a session. For Claude in particular: the bridge reads Claude Code's
-title with the SDK's `getSessionInfo` for a few seconds after the first turn
-and once more after the second, because the SDK announces no title in its
-message stream; whether Claude Code names sessions it runs for the SDK is
-not known. When it does not, a Claude session keeps the provisional title.
+starts a session. For Claude in particular: the SDK announces no title in
+its message stream, so the bridge reads `customTitle` from the SDK's
+`getSessionInfo` for a few seconds after the first turn and once more after
+the second. That `customTitle` carries Claude Code's generated title (or a
+rename made in Claude Code) is read from the SDK's code, not seen in a real
+session; whether Claude Code names sessions it runs for the SDK, and how
+soon, is not known. When it does not, a Claude session keeps the provisional
+title.
 
 ## 3. Project folders in the sidebar
 
 - **Collapse.** Each project's heading has a fold control. The state is kept
-  in the browser per server and project. A collapsed project still shows its
-  name, how many sessions it has, and its "needs answer" count. Searching
-  shows matching sessions whether or not their project is collapsed.
+  in the browser per server and project (with "Show all", under
+  `agentcode.web.sidebar.folds.v1`, at most 300 folders). A collapsed project
+  still shows its name, how many sessions it has, and its "needs answer"
+  count. Searching shows matching sessions whether or not their project is
+  collapsed.
 - **Rearrange.** Drag a project's heading with the pointer, or use "Move up"
   and "Move down" in the heading's menu. The new order goes to the server
   (`project/reorder`).
@@ -107,18 +113,22 @@ machine (`project/browse`).
 
 - An empty field suggests what is in the home directory. `~/` is understood
   everywhere a project's directory is typed, including `project/add`.
-- Up and down move through the suggestions. Enter takes the highlighted one
-  and adds a `/`, so the next level is suggested; Enter with none
-  highlighted adds the project.
-- Tab completes as a shell does: it takes the highlighted suggestion, or
-  else extends what is typed as far as all suggestions agree, and takes the
-  suggestion when only one is left. When there is nothing to complete, Tab
-  moves to the next control as usual, so the field never traps the focus.
-- Esc closes the list, not the dialog.
+- Down and Up move through the suggestions; nothing is chosen until you
+  move, so Enter keeps its meaning. Enter takes a chosen suggestion; with
+  none chosen it adds the project.
+- Tab completes as a shell does: it takes a chosen suggestion, else extends
+  what you typed as far as all suggestions agree, and takes the only one
+  left. With nothing to complete, Tab moves on as usual, so the field never
+  traps the focus; Shift+Tab always goes back.
+- Taking a suggestion adds a `/` and the next level is suggested at once.
+- Esc closes the list; a second Esc closes the dialog. Typing opens the list
+  again.
 - A suggestion that is a git repository is marked, and so is one that is
-  already a project.
-- Against a server that does not know `project/browse` (an older one), the
-  field works as before, without suggestions.
+  already a project. When there are more than the list shows, it says to
+  keep typing.
+- Against a server that does not know `project/browse` (an older one), or
+  from a read-only connection, the field works as before, without
+  suggestions.
 
 ## 5. Protocol (client side)
 

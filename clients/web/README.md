@@ -185,6 +185,11 @@ Import from `src/common/index.ts`:
 - Components: `Button`, `IconButton`, `Dialog`, `Menu`, `Tabs`/`TabPanel`, `Tooltip`,
   `VirtualList`, `TextField`, `SelectField`, `StatusBadge`/`StatusDot`, `Link`,
   `RelativeTime` (updates itself; `useNow` for the shared clock), `ErrorBoundary`, `cx`.
+- `PathField`: a directory field for a path on the server's machine, with shell-style
+  suggestions from `project/browse` (Down and Up choose, Enter or Tab takes, Tab alone
+  completes as far as the suggestions agree, Esc closes the list). Both add-project forms
+  use it. Against a server without `project/browse`, or without the `operate` scope, it is
+  a plain text field.
 - `VirtualList`: measured, variable row heights; `follow` keeps the end in view while it
   is there; `onAtEndChange(atEnd)`; `handleRef` gives `scrollToEnd()`, `isAtEnd()` and the
   scroll `element`; rows added or removed above keep the reader's place (anchored on a

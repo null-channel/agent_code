@@ -356,7 +356,10 @@ generated `ClientMethods` type.
 lists directory names anywhere on the server's machine, so it needs the
 `operate` scope, not `read`: a client with `operate` can already add any
 directory as a project and then read it, so `project/browse` shows it nothing
-it could not reach. Read-only clients cannot use it.
+it could not reach. Read-only clients cannot use it. While a read of a
+directory has outlived its call (a network mount that does not answer), a
+call for the same directory answers at once with no entries and `truncated`,
+and starts no read.
 
 "A turn" as a position means different things by method, so each says which:
 `workspace/diff` takes `from` as the state before that turn and `to` as the

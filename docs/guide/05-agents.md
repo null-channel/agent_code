@@ -25,6 +25,36 @@ An agent that is offered is not necessarily ready. `agentcode agents` shows
 each agent's state, and `agentcode agents --probe` checks again, for example
 after you install an agent or sign in.
 
+## Session titles
+
+A session you start without a title names itself. At once it takes the first
+line of your first prompt, up to 60 characters. Then the agent's own title
+replaces that when one arrives, usually within seconds of the first turn. A
+title you gave, when starting the session or by renaming it, is never
+replaced.
+
+| Agent | Where its title comes from | What it costs |
+|-------|----------------------------|---------------|
+| Codex | The name Codex gives its thread, when it gives one; otherwise one small request of its own on your Codex account, on the cheapest model the account lists | That request, shown in the usage numbers as a row of its own (a session title, not a turn) |
+| Claude | The title Claude Code gives the session | Nothing extra |
+| Native | One small request of its own to the session's model, or to `title_model` | That request, as a usage row of its own |
+| ACP agents | The title the agent sends, when it sends one | Nothing extra |
+
+When an agent sends no title, the session keeps the one taken from your
+prompt.
+
+Where an agent makes a request of its own (Codex and native), two settings
+of the agent control it: `titles = false` turns the request off, and
+`title_model` names the model. An `[agents.codex]` table replaces the
+built-in agent, so it needs `driver` and `name` as well:
+
+```toml
+[agents.codex]
+driver = "codex"
+name = "Codex"
+titles = false
+```
+
 ## Where an agent comes from
 
 `agentcode agents` says where each agent comes from in its `ORIGIN` column:
@@ -68,7 +98,7 @@ Settings, all optional, in an `[agents.<id>]` table with `driver = "codex"`:
 | `codex_home` | Codex's own default | Sets `CODEX_HOME` for Codex, so this agent uses another Codex configuration and sign-in. |
 | `env` | none | Extra environment variables, as a table. |
 | `request_timeout_secs` | 120 | How long to wait for any answer from Codex. |
-| `titles` | `true` | Whether to ask Codex for a title for each new session. |
+| `titles` | `true` | Whether to ask Codex for a title for each new session ([Session titles](#session-titles)). |
 | `title_model` | the cheapest model your account lists | The model that makes the title. |
 
 For example, a second Codex agent with a separate configuration directory:
@@ -243,6 +273,8 @@ native driver these are:
 | `permissions` | A list of permission rules ([below](#permission-rules)). |
 | `mode` | Whether the `task` tool of other native agents may run this agent as a subagent: `subagent` or `all` (yes), `primary` (no, the default). The agent is listed for you to start either way. |
 | `limits` | A table: `max_model_calls` (per turn, default 100; the turn then ends with stop reason `max_turns`), `max_output_tokens` (per model request), `context_tokens` (the context budget before older turns are summarised; default about 90% of the model's window), `keep_recent_turns` (turns kept word for word when summarising, default 2). |
+| `titles` | Whether to ask the model for a title for each new session ([Session titles](#session-titles)). Default `true`. |
+| `title_model` | The model that makes the title, written `provider/model`. Default: the session's model. |
 
 The native driver rejects a setting it does not know, naming it, when a
 session opens.

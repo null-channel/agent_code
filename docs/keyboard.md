@@ -196,13 +196,16 @@ The model, the effort and the mode are changed with `:model`, `:effort` and
 ### 3.6 Sidebar
 
 Rows are projects and their sessions, then what is under them (Add project,
-Usage, Settings).
+Usage, Settings). A project's heading has a fold button and a menu (Move up,
+Move down, Archive project); a session's row has a menu beside its link
+(Rename…, Archive). With the Vim keys off they are reached with Tab and
+opened with Enter, Space or the down arrow (round 0, built).
 
 | Key | Does |
 |-----|------|
 | `Enter` or `l` | Open the session; on a project, its page |
 | `/` | Filter the sessions (the search box) |
-| `zo` `zc` | Show all of a project's sessions, show fewer |
+| `zo` `zc` | Unfold, fold a project (today: the fold button) |
 
 ### 3.7 Changes
 

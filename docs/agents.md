@@ -261,7 +261,7 @@ when the Claude agent is used; `agentcode doctor` checks for it.
 | usage and cost | `usage`, `modelUsage`, `total_cost_usd` on the `result` message (the SDK documents the cost as an estimate) |
 | rate limits | `SDKRateLimitEvent` |
 | MCP, subagents, prompt | `mcpServers`, `agents`, `systemPrompt` preset with `append` |
-| session title | the `title` option for a session opened with one (no `session_title` then); otherwise the session's title in Claude Code (`customTitle` from `getSessionInfo`: its generated title, or a rename made there), looked for after the first turn's result, a few more times over the next seconds and once after the second turn, and sent once as `session_title` without `usage`. The bridge makes no request of its own for a title |
+| session title | the `title` option for a session opened with one (no `session_title` then); otherwise the session's title in Claude Code (`customTitle` from `getSessionInfo`, which the SDK fills with a custom title or else Claude Code's generated title, so a rename made in Claude Code counts too; `summary` is not used: before a title exists it is the last prompt), looked for after the first turn's result, a few more times over the next seconds and once after the second turn, and sent once as `session_title` without `usage`. The bridge makes no request of its own for a title |
 
 Authentication follows the rules in [architecture.md](architecture.md),
 section 11, O1. In practice:
