@@ -11,7 +11,7 @@
 //   question never comes back. Closing the dialog is No.
 
 import type { TelemetryStatusResult } from "@agentcode/protocol";
-import type { GlobalProps } from "@agentcode/web";
+import { type GlobalProps, ScrollArea, useFocusTrap } from "@agentcode/web";
 import { useEffect, useId, useRef, useState } from "react";
 import type { DesktopContext } from "./context";
 import { errorText } from "./host";
@@ -99,11 +99,17 @@ export function TelemetryQuestion({
   const [preview, setPreview] = useState<{ text: string } | { error: string } | null>(null);
   const titleId = useId();
   const textId = useId();
+  const panel = useRef<HTMLDivElement>(null);
   const no = useRef<HTMLButtonElement>(null);
-  const asking = phase.kind === "asking";
-  useEffect(() => {
-    if (asking) no.current?.focus();
-  }, [asking]);
+  const shown = phase.kind === "asking" && connection !== null;
+  // As the app's own dialogs: No has the focus, Tab stays inside, Escape (from wherever the
+  // focus is) answers No, and the focus goes back where it was.
+  useFocusTrap(shown, panel, {
+    onEscape: () => {
+      if (phase.kind === "asking" && !phase.busy) answer(false);
+    },
+    initialFocus: () => no.current,
+  });
   if (phase.kind !== "asking" || connection === null) return null;
 
   const showPreview = () => {
@@ -116,15 +122,14 @@ export function TelemetryQuestion({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
+        ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={textId}
+        tabIndex={-1}
         data-desktop-telemetry-question=""
-        className="flex max-h-full w-full max-w-lg flex-col gap-3 overflow-auto rounded-lg border border-line bg-surface p-5 text-fg shadow-xl"
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && !phase.busy) answer(false);
-        }}
+        className="flex max-h-full w-full max-w-lg flex-col gap-3 overflow-auto rounded-lg border border-line bg-surface p-5 text-fg shadow-xl outline-none"
       >
         <h2 id={titleId} className="text-base font-semibold">
           Send anonymous usage counts?
@@ -143,9 +148,14 @@ export function TelemetryQuestion({
           </div>
         ) : "text" in preview ? (
           <section aria-label="The next report">
-            <pre className="max-h-64 overflow-auto rounded-md border border-line bg-raised p-2 font-mono text-xs">
+            {/* A Tab stop while it scrolls, so the arrow keys and Page Up and Down move it. */}
+            <ScrollArea
+              as="pre"
+              label="Report text"
+              className="max-h-64 overflow-auto rounded-md border border-line bg-raised p-2 font-mono text-xs"
+            >
               {preview.text}
-            </pre>
+            </ScrollArea>
           </section>
         ) : (
           <p role="alert" className="text-sm text-danger">

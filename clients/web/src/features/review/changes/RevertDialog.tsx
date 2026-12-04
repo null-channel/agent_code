@@ -12,7 +12,7 @@ import type {
   WorkspaceRevertResult,
 } from "@agentcode/protocol";
 import { useState } from "react";
-import { Button, Dialog, hasCapability } from "../../../common";
+import { Button, Dialog, hasCapability, ScrollArea } from "../../../common";
 import type { Call } from "../../../extensions/types";
 import { ChangeBadge, LineCounts } from "../diff/DiffView";
 import { useLoad } from "../shared/load";
@@ -133,19 +133,21 @@ export function RevertDialog({
             <p className="text-muted">No files differ from before this turn.</p>
           ) : null}
           {files !== null && files.length > 0 ? (
-            <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto">
-              {files.map((f) => (
-                <li key={`${f.old_path ?? ""}>${f.path}`} className="flex items-center gap-2">
-                  <ChangeBadge change={f.change} />
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
-                  {f.binary ? (
-                    <span className="text-xs text-muted">binary</span>
-                  ) : (
-                    <LineCounts added={f.added} removed={f.removed} />
-                  )}
-                </li>
-              ))}
-            </ul>
+            <ScrollArea label="Files that will change" className="max-h-48 overflow-y-auto">
+              <ul className="flex flex-col gap-1">
+                {files.map((f) => (
+                  <li key={`${f.old_path ?? ""}>${f.path}`} className="flex items-center gap-2">
+                    <ChangeBadge change={f.change} />
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
+                    {f.binary ? (
+                      <span className="text-xs text-muted">binary</span>
+                    ) : (
+                      <LineCounts added={f.added} removed={f.removed} />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </ScrollArea>
           ) : null}
         </section>
         <section aria-label="Conversation" className="flex flex-col gap-1">

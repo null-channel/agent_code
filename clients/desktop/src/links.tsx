@@ -8,7 +8,7 @@
 // if it is still the address it asked to show.
 
 import { type ReadableStore, ValueStore } from "@agentcode/client";
-import type { ExternalLink } from "@agentcode/web";
+import { type ExternalLink, useFocusTrap } from "@agentcode/web";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { errorText, type Host } from "./host";
 
@@ -106,15 +106,21 @@ export const ARM_DELAY_MS = 500;
 const button =
   "rounded-md border border-line bg-surface px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
 
-/** The dialog: the full address to open, or why a link was not opened. */
+/**
+ * The dialog: the full address to open, or why a link was not opened. From the keyboard it
+ * behaves as the app's own dialogs: the safe button has the focus, Tab stays inside, Escape
+ * (from wherever the focus is) closes it, and the focus goes back where it was.
+ */
 export function LinkConfirm({ opener }: { readonly opener: LinkOpener }) {
   const prompt = useSyncExternalStore(opener.subscribe, opener.getSnapshot);
   const titleId = useId();
+  const panel = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const shown = prompt.kind !== "none";
-  useEffect(() => {
-    if (shown) cancel.current?.focus();
-  }, [shown]);
+  useFocusTrap(shown, panel, {
+    onEscape: () => opener.dismiss(),
+    initialFocus: () => cancel.current,
+  });
   // Armed again for every address shown.
   const showing = prompt.kind === "confirm" ? prompt.url : null;
   const [armed, setArmed] = useState<string | null>(null);
@@ -127,14 +133,13 @@ export function LinkConfirm({ opener }: { readonly opener: LinkOpener }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
+        ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
         data-desktop-link-dialog={prompt.kind}
-        className="flex max-h-full w-full max-w-lg flex-col gap-3 overflow-auto rounded-lg border border-line bg-surface p-5 text-fg shadow-xl"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") opener.dismiss();
-        }}
+        className="flex max-h-full w-full max-w-lg flex-col gap-3 overflow-auto rounded-lg border border-line bg-surface p-5 text-fg shadow-xl outline-none"
       >
         {prompt.kind === "confirm" ? (
           <>

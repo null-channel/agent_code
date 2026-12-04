@@ -2,9 +2,10 @@
 // now, and Send, Steer or Interrupt.
 
 import type { Capabilities, Session, SessionConfig } from "@agentcode/protocol";
-import { Button, IconButton } from "../../common";
+import { Button, IconButton, Tooltip, useFocusRescue } from "../../common";
 import type { Call } from "../../extensions/types";
 import { Pickers } from "./Pickers";
+import { focusPrompt } from "./request-state";
 
 export function ComposerBar({
   helpId,
@@ -40,6 +41,9 @@ export function ComposerBar({
   let help = "Enter sends, Shift+Enter adds a line.";
   if (running && canSteer) help = `The agent is working: sending adds to the running turn. ${help}`;
   else if (running) help = "The agent is working. Interrupt it, or send when the turn ends.";
+  // Send becomes Interrupt and Steer as a turn starts, and back as it ends: the focus on the
+  // button that went goes to the prompt, not to the page.
+  const actions = useFocusRescue<HTMLDivElement>(() => focusPrompt(session.id));
 
   return (
     <div className="flex flex-col gap-1">
@@ -60,22 +64,23 @@ export function ComposerBar({
             onClick={onAttach}
           />
         ) : null}
-        <div className="ml-auto flex items-center gap-2">
+        <div ref={actions} className="ml-auto flex items-center gap-2">
           {running ? (
             <Button icon="stop" disabled={interrupting} onClick={onInterrupt}>
               Interrupt
             </Button>
           ) : null}
           {running && canSteer ? (
-            <Button
-              variant="primary"
-              icon="send"
-              title="Add this to the running turn"
-              disabled={sending || !hasContent}
-              onClick={onSend}
-            >
-              Steer
-            </Button>
+            <Tooltip text="Add this to the running turn">
+              <Button
+                variant="primary"
+                icon="send"
+                disabled={sending || !hasContent}
+                onClick={onSend}
+              >
+                Steer
+              </Button>
+            </Tooltip>
           ) : null}
           {running ? null : (
             <Button

@@ -11,6 +11,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from "rea
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "../code/CodeBlock";
+import { ScrollArea } from "../components/ScrollArea";
 import { safeUrl } from "./safe-url";
 import { UntrustedLink } from "./UntrustedLink";
 
@@ -41,6 +42,12 @@ const components: Components = {
     const code = textOf(props.children).replace(/\n$/, "");
     return <CodeBlock code={code} {...(language !== undefined ? { language } : {})} />;
   },
+  // A wide table scrolls sideways in a box of its own, which the keyboard can scroll.
+  table: ({ children }) => (
+    <ScrollArea label="Table" className="ac-table-scroll">
+      <table>{children}</table>
+    </ScrollArea>
+  ),
 };
 
 function urlTransform(url: string): string {

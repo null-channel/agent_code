@@ -11,6 +11,8 @@ import { cx } from "../../common/components/cx";
 import { Link } from "../../common/components/Link";
 import { RelativeTime } from "../../common/components/RelativeTime";
 import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
+import { Tooltip } from "../../common/components/Tooltip";
+import { formatDateTime } from "../../common/format";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
@@ -131,14 +133,23 @@ function ProjectSection({
       >
         <Icon name="folder" size={12} />
         {group.project !== null ? (
-          <Link
-            to={pathOf("p", group.project.id)}
-            onClick={onNavigate}
-            className="min-w-0 truncate hover:underline"
+          // The directory, which the heading's `title` gives on hover, on keyboard focus too.
+          <Tooltip
+            text={group.project.root}
+            focusOnly
+            side="bottom"
+            align="start"
+            className="flex min-w-0 normal-case"
           >
-            {/* A project's name is its directory's: drawn with hidden characters marked. */}
-            <Revealed exact breaks text={name} />
-          </Link>
+            <Link
+              to={pathOf("p", group.project.id)}
+              onClick={onNavigate}
+              className="min-w-0 truncate uppercase hover:underline"
+            >
+              {/* A project's name is its directory's: drawn with hidden characters marked. */}
+              <Revealed exact breaks text={name} />
+            </Link>
+          </Tooltip>
         ) : (
           <span className="truncate">{name}</span>
         )}
@@ -191,7 +202,11 @@ function SessionLink({
 }) {
   const waiting = session.status === "waiting";
   const title = session.title ?? "Untitled session";
-  return (
+  const updated =
+    session.updated_at !== undefined && session.updated_at !== null
+      ? `Updated ${formatDateTime(session.updated_at)}`
+      : null;
+  const link = (
     <Link
       to={pathOf("s", session.id)}
       aria-current={active ? "page" : undefined}
@@ -221,5 +236,13 @@ function SessionLink({
         </span>
       ) : null}
     </Link>
+  );
+  // The full date behind the relative time (its `title` on hover), on keyboard focus too.
+  return updated !== null ? (
+    <Tooltip text={updated} focusOnly side="bottom" align="start" className="block">
+      {link}
+    </Tooltip>
+  ) : (
+    link
   );
 }

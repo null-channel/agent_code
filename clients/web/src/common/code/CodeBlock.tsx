@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { IconButton } from "../components/Button";
 import { cx } from "../components/cx";
+import { ScrollArea } from "../components/ScrollArea";
 import { loadHighlighter, type Root, renderHast } from "./highlight";
 
 export interface CodeBlockProps {
@@ -46,12 +47,14 @@ export function CodeBlock({ code, language, className, noCopy }: CodeBlockProps)
 
   return (
     <div className={cx("ac-code group relative", className)}>
-      <pre
+      <ScrollArea
+        as="pre"
+        label={language !== undefined && language !== "" ? `Code (${language})` : "Code"}
         className="overflow-x-auto rounded-md border border-line bg-raised p-3 font-mono text-[13px] leading-relaxed"
         data-language={language}
       >
         <code>{highlighted ?? code}</code>
-      </pre>
+      </ScrollArea>
       {noCopy === true ? null : (
         <IconButton
           icon="copy"

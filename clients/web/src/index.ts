@@ -14,6 +14,9 @@ export {
 export type { AppServices } from "./app/context";
 export { mount } from "./app/mount";
 export type { ThemePreference } from "./app/theme";
+// For the host's own dialogs, so they behave as the app's do from the keyboard.
+export { ScrollArea, type ScrollAreaProps } from "./common/components/ScrollArea";
+export { type FocusTrapOptions, useFocusTrap } from "./common/hooks/focus-trap";
 export {
   DEFAULT_WORDING,
   type ExternalLink,

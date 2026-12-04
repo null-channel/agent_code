@@ -24,6 +24,7 @@ export {
 export { Link } from "./components/Link";
 export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
 export { RelativeTime } from "./components/RelativeTime";
+export { SCROLL_FOCUS, ScrollArea, type ScrollAreaProps } from "./components/ScrollArea";
 export { StatusBadge, StatusDot, statusLabel } from "./components/StatusBadge";
 export { type TabItem, TabPanel, Tabs, type TabsProps } from "./components/Tabs";
 export { Tooltip, type TooltipProps } from "./components/Tooltip";
@@ -52,7 +53,10 @@ export {
   supportsPermissionMode,
   useCapability,
 } from "./hooks/capabilities";
+export { focusMainArea, isTextField, useFocusRescue } from "./hooks/focus";
+export { type FocusTrapOptions, useFocusTrap } from "./hooks/focus-trap";
 export { NOW_TICK, useNow } from "./hooks/now";
+export { type ScrollAreaProps as ScrollAreaAttributes, useScrollArea } from "./hooks/scroll-area";
 export { useHost, useWording } from "./host";
 export {
   Icon,

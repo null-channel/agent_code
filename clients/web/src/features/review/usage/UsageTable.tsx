@@ -2,7 +2,7 @@
 // columns. Each group's name is a button that opens the turns behind it.
 
 import type { UsageGroup } from "@agentcode/protocol";
-import { cx, formatUsage, USAGE_LABELS } from "../../../common";
+import { cx, formatUsage, ScrollArea, USAGE_LABELS } from "../../../common";
 import { USAGE_ORDER, UsageCell } from "../shared/ui";
 
 export function UsageTable({
@@ -25,7 +25,10 @@ export function UsageTable({
   readonly onOpen: ((g: UsageGroup) => void) | null;
 }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-line">
+    <ScrollArea
+      label={`Usage by ${heading.toLowerCase()}`}
+      className="overflow-x-auto rounded-md border border-line"
+    >
       <table className="w-full text-left text-sm" aria-label={`Usage by ${heading.toLowerCase()}`}>
         <thead className="bg-raised text-xs text-muted">
           <tr>
@@ -84,7 +87,7 @@ export function UsageTable({
           <TotalRow total={total} />
         </tfoot>
       </table>
-    </div>
+    </ScrollArea>
   );
 }
 

@@ -160,7 +160,8 @@ Everything else is the web app, mounted with the desktop's options:
   count), the first-launch telemetry question (`src/telemetry.tsx`) and Settings > Desktop.
 
 The first launch asks once whether to send anonymous usage counts, with No as the default
-(Escape is No) and a button that shows exactly the report the server would send. The answer
+(Escape is No, from wherever the focus is in it) and a button that shows exactly the report
+the server would send, in a box the keyboard can scroll. The answer
 is applied through the local server's `telemetry/set` (which records on the server that it
 was asked) and kept in `settings.json`, so it is never asked again. It is not asked when the
 server already has it as asked (`agentcode setup` asked) or when it is forced off there.
@@ -193,7 +194,8 @@ invisible or direction-changing characters, or a user name or password in it; a 
 nothing but `subject`, `body`, `cc`, `bcc` and `to`. It opens the canonical form of the address
 (a non-ASCII host in punycode, other non-ASCII percent-encoded). When the link's visible text
 is not that address, or the host is not plain ASCII, the window first shows that exact address
-(and its host) with the reason, Cancel focused; Open sends exactly the shown address back, and
+(and its host) with the reason, Cancel focused (Tab stays in the dialog, Escape cancels, and
+the focus goes back where it was); Open sends exactly the shown address back, and
 the shell opens it only if it is still the canonical form, so the address shown is the address
 opened. A link whose text is its own address opens at once.
 

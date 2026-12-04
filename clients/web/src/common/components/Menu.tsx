@@ -1,5 +1,7 @@
-// A dropdown menu: a button that opens a list of actions. Arrow keys move between items,
-// Escape or a click outside closes it.
+// A dropdown menu: a button that opens a list of actions. The down (or up) arrow on the
+// button opens it too; arrow keys move between items. Escape, Tab or a click outside closes
+// it. Choosing an item puts the focus back on the button first, so a dialog the item opens
+// returns the focus there when it closes.
 
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Icon, type IconName } from "../icons/icons";
@@ -28,6 +30,8 @@ export interface MenuProps {
 
 export function Menu({ label, ariaLabel, items, align = "start", triggerClassName }: MenuProps) {
   const [open, setOpen] = useState(false);
+  // Which item takes the focus when the list opens: the first, or the last (up arrow).
+  const [start, setStart] = useState<"first" | "last">("first");
   const menuId = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -39,9 +43,10 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
       if (root.current !== null && !root.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
-    list.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
+    const els = list.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])');
+    (start === "last" ? els?.[els.length - 1] : els?.[0])?.focus();
     return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
+  }, [open, start]);
 
   const close = () => {
     setOpen(false);
@@ -56,6 +61,10 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
     if (e.key === "Escape") {
       e.preventDefault();
       close();
+    } else if (e.key === "Tab") {
+      // The focus moves on from the button, as if the menu had not been opened.
+      trigger.current?.focus();
+      setOpen(false);
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       els[(i + 1) % els.length]?.focus();
@@ -81,7 +90,16 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
         aria-controls={open ? menuId : undefined}
         aria-label={ariaLabel}
         className={triggerClassName}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setStart("first");
+          setOpen((v) => !v);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          e.preventDefault();
+          setStart(e.key === "ArrowUp" ? "last" : "first");
+          setOpen(true);
+        }}
       >
         {label}
       </button>
@@ -102,7 +120,7 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
               // biome-ignore lint/suspicious/noArrayIndexKey: separators have no identity.
               <hr key={`sep-${index}`} className="my-1 border-line" />
             ) : (
-              <MenuEntry key={item.id} item={item} onDone={() => setOpen(false)} />
+              <MenuEntry key={item.id} item={item} onDone={close} />
             ),
           )}
         </div>

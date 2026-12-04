@@ -4,7 +4,7 @@
 // with a button for the rest. Binary files and changes without text say so.
 
 import type { FileDiff } from "@agentcode/protocol";
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   cx,
@@ -12,6 +12,9 @@ import {
   HIGHLIGHT_LIMIT,
   loadHighlighter,
   renderHast,
+  SCROLL_FOCUS,
+  useFocusRescue,
+  useScrollArea,
 } from "../../../common";
 import { own } from "../../../common/lookup";
 import { languageOf } from "./language";
@@ -209,8 +212,25 @@ function DiffTable({
   // shown would highlight every line again (and re-render every chunk) at each chunk.
   const highlighted = useHighlighted(all ? lines : shown, languageOf(file.path));
   const numberWidth = useMemo(() => numberWidthOf(lines), [lines]);
+  // Scrolled sideways from the keyboard while the lines are wider than the box. "Show the
+  // other N lines" goes once pressed: the focus stays on this diff, not on the page.
+  const box = useRef<HTMLDivElement | null>(null);
+  const scrollArea = useScrollArea(box, `Diff of ${file.path}`, true);
+  const rescue = useFocusRescue<HTMLDivElement>(() => box.current?.focus());
+  const boxRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      box.current = el;
+      rescue(el);
+    },
+    [rescue],
+  );
   return (
-    <div className="overflow-x-auto rounded-md border border-line bg-surface" data-diff-rows="">
+    <div
+      ref={boxRef}
+      className={cx("overflow-x-auto rounded-md border border-line bg-surface", SCROLL_FOCUS)}
+      data-diff-rows=""
+      {...scrollArea}
+    >
       {chunkStarts(shown.length).map((start) => {
         const end = Math.min(shown.length, start + DIFF_CHUNK);
         return (

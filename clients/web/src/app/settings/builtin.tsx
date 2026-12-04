@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { Button } from "../../common/components/Button";
+import { Dialog } from "../../common/components/Dialog";
 import { useApp, useStore } from "../../common/hooks/app";
 import { useWording } from "../../common/host";
 import type { SettingsPage } from "../../extensions/types";
@@ -14,6 +15,8 @@ function ServersPage() {
   const { servers } = useApp();
   const state = useStore(servers);
   const [editing, setEditing] = useState<SavedServer | null | "new">(null);
+  // The server whose removal (or token's removal) is being confirmed.
+  const [removing, setRemoving] = useState<SavedServer | null>(null);
   const wording = useWording();
   return (
     <div className="flex flex-col gap-4">
@@ -53,7 +56,7 @@ function ServersPage() {
                 {s.token !== undefined ? "Change token" : "Sign in"}
               </Button>
             ) : null}
-            <Button size="sm" variant="ghost" onClick={() => servers.remove(s.id)}>
+            <Button size="sm" variant="ghost" onClick={() => setRemoving(s)}>
               {s.id === PAGE_SERVER_ID ? "Forget token" : "Remove"}
             </Button>
           </li>
@@ -67,12 +70,70 @@ function ServersPage() {
           Add server
         </Button>
       </div>
+      <RemoveServerDialog
+        server={removing}
+        onCancel={() => setRemoving(null)}
+        onConfirm={(s) => {
+          setRemoving(null);
+          servers.remove(s.id);
+        }}
+      />
       <ServerDialog
         open={editing !== null}
         onClose={() => setEditing(null)}
         server={editing === "new" ? null : editing}
       />
     </div>
+  );
+}
+
+/**
+ * Asks before a saved server is removed, or the page's own server's token forgotten: neither
+ * can be undone here (the token would have to be entered again). Cancel has the focus.
+ */
+function RemoveServerDialog({
+  server,
+  onCancel,
+  onConfirm,
+}: {
+  readonly server: SavedServer | null;
+  readonly onCancel: () => void;
+  readonly onConfirm: (server: SavedServer) => void;
+}) {
+  const forget = server?.id === PAGE_SERVER_ID;
+  return (
+    <Dialog
+      open={server !== null}
+      onClose={onCancel}
+      title={forget ? "Forget the token?" : "Remove this server?"}
+      footer={
+        <>
+          <Button data-autofocus="" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => server !== null && onConfirm(server)}>
+            {forget ? "Forget token" : "Remove"}
+          </Button>
+        </>
+      }
+    >
+      {server !== null ? (
+        <p className="text-sm">
+          {forget ? (
+            <>
+              This browser forgets the token for <strong>{server.name}</strong> (
+              <span className="font-mono">{server.url}</span>). You will need to enter it again.
+            </>
+          ) : (
+            <>
+              This browser forgets <strong>{server.name}</strong> (
+              <span className="font-mono">{server.url}</span>) and its token. The token keeps
+              working on the server until it is revoked there.
+            </>
+          )}
+        </p>
+      ) : null}
+    </Dialog>
   );
 }
 

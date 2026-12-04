@@ -2,14 +2,16 @@
 // call), newest first, paged, with an export of the rows loaded.
 
 import type { UsageRow } from "@agentcode/protocol";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   DASH,
   formatDateTime,
   formatUsage,
   IconButton,
+  ScrollArea,
   USAGE_LABELS,
+  useFocusRescue,
 } from "../../../common";
 import { own } from "../../../common/lookup";
 import type { Call } from "../../../extensions/types";
@@ -45,6 +47,7 @@ export function TurnsPanel({
   sessionName,
   agentName,
   onClose,
+  returnFocus,
 }: {
   readonly call: Call;
   /** What the rows are behind, for the heading: `Turns behind Mock Agent`. */
@@ -53,6 +56,11 @@ export function TurnsPanel({
   readonly sessionName: (id: string) => string;
   readonly agentName: (id: string) => string;
   readonly onClose: () => void;
+  /**
+   * Where the focus goes when the panel closes with the focus in it. Default: what had the
+   * focus when the panel opened (the row that opened it).
+   */
+  readonly returnFocus?: () => HTMLElement | null;
 }) {
   const key = JSON.stringify(drill);
   // The key shown now: an answer for another key (a page asked for before the drill-down
@@ -130,12 +138,44 @@ export function TurnsPanel({
     };
   }, [key]);
 
+  // Opening the panel (or showing other turns in it) moves the focus into it; closing it with
+  // the focus inside hands the focus back to what opened it. A button in it that goes away
+  // ("Load older turns" once there are no more) leaves the focus on the panel.
+  const section = useRef<HTMLElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const back = useRef(returnFocus);
+  back.current = returnFocus;
+  const rescue = useFocusRescue<HTMLElement>((unmounting) => {
+    if (!unmounting) section.current?.focus();
+    else (back.current?.() ?? opener.current)?.focus();
+  });
+  const sectionRef = useCallback(
+    (el: HTMLElement | null) => {
+      section.current = el;
+      rescue(el);
+    },
+    [rescue],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: moves the focus when `key` changes.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && section.current?.contains(active) !== true) {
+      opener.current = active;
+    }
+    section.current?.focus();
+  }, [key]);
+
   const rows = page?.key === key ? page.rows : [];
   const more = page?.key === key ? page.cursor : undefined;
   const stamp = new Date().toISOString().slice(0, 10);
 
   return (
-    <section aria-label={title} className="flex flex-col gap-2 rounded-md border border-line p-3">
+    <section
+      ref={sectionRef}
+      aria-label={title}
+      tabIndex={-1}
+      className="flex flex-col gap-2 rounded-md border border-line p-3 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="flex-1 text-sm font-semibold">{title}</h2>
         <Button
@@ -155,7 +195,7 @@ export function TurnsPanel({
         <IconButton icon="close" label="Close the turns" size="sm" onClick={onClose} />
       </div>
       {error !== null ? <ErrorLine error={error} /> : null}
-      <div className="overflow-x-auto">
+      <ScrollArea label="Turns" className="overflow-x-auto">
         <table className="w-full text-left text-xs" aria-label="Turns">
           <thead className="text-muted">
             <tr>
@@ -206,7 +246,7 @@ export function TurnsPanel({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       {busy ? (
         <p role="status" className="text-xs text-muted">
           Loading turns…
@@ -215,9 +255,16 @@ export function TurnsPanel({
       {!busy && page?.key === key && rows.length === 0 ? (
         <p className="text-xs text-muted">No turns.</p>
       ) : null}
-      {more !== undefined && !busy ? (
+      {/* Kept while the next page loads, so the focus stays on it. */}
+      {more !== undefined ? (
         <div>
-          <Button size="sm" onClick={() => fetchPage(more, rows)}>
+          <Button
+            size="sm"
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) fetchPage(more, rows);
+            }}
+          >
             Load older turns
           </Button>
         </div>

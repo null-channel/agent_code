@@ -1,0 +1,162 @@
+// The composer and the request cards from the keyboard alone (docs/keyboard.md, round 0):
+// the focus goes to the prompt when Send, Steer or Interrupt goes away, the completion list
+// keeps its current entry in view, a request takes the focus only when nobody is typing, and
+// what the option buttons and hints mean shows on focus.
+
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CAPS,
+  openSession,
+  permissionRequest,
+  resetComposerState,
+  runningTurn,
+  TURN_ID,
+  toolCall,
+} from "./test-session";
+
+beforeEach(resetComposerState);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** Presses Tab until `el` has the focus. */
+async function tabTo(user: ReturnType<typeof userEvent.setup>, el: HTMLElement): Promise<void> {
+  for (let i = 0; i < 60 && document.activeElement !== el; i++) await user.tab();
+  expect(document.activeElement).toBe(el);
+}
+
+async function prompt(): Promise<HTMLTextAreaElement> {
+  return (await screen.findByLabelText("Prompt")) as HTMLTextAreaElement;
+}
+
+describe("the composer's buttons", () => {
+  it("hands the focus to the prompt when Send becomes Interrupt, and back", async () => {
+    const s = await openSession({ handler: () => ({ turn_id: TURN_ID }) });
+    const user = userEvent.setup();
+    const box = await prompt();
+    box.focus();
+    await user.keyboard("hello");
+    screen.getByRole("button", { name: "Send" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
+    s.event("turn.started", { turn: runningTurn() });
+    const interrupt = await screen.findByRole("button", { name: "Interrupt" });
+    expect(document.activeElement).toBe(box);
+
+    interrupt.focus();
+    s.event("turn.completed", {
+      turn: { ...runningTurn(), status: "completed", stop_reason: "end_turn", completed_at: "x" },
+    });
+    await screen.findByRole("button", { name: "Send" });
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("shows what Steer does on focus", async () => {
+    await openSession({ turns: [runningTurn()] });
+    const user = userEvent.setup();
+    const box = await prompt();
+    box.focus();
+    await user.keyboard("more");
+    const steer = screen.getByRole("button", { name: "Steer" });
+    await tabTo(user, steer);
+    const tip = document.getElementById(steer.getAttribute("aria-describedby") ?? "");
+    expect(tip?.hidden).toBe(false);
+    expect(tip?.textContent).toBe("Add this to the running turn");
+    await user.tab();
+    expect(tip?.hidden).toBe(true);
+  });
+});
+
+describe("the completion list", () => {
+  it("scrolls the current entry into view as the arrows move it", async () => {
+    const scrolled: Element[] = [];
+    // jsdom draws nothing and has no `scrollIntoView`: record the calls instead.
+    const proto = Element.prototype;
+    const had = Object.getOwnPropertyDescriptor(proto, "scrollIntoView");
+    Object.defineProperty(proto, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value(this: Element) {
+        scrolled.push(this);
+      },
+    });
+    try {
+      await openSession({
+        caps: {
+          ...CAPS,
+          commands: [
+            { name: "compact", description: "a" },
+            { name: "commit", description: "b" },
+            { name: "config", description: "c" },
+          ],
+        },
+      });
+      const user = userEvent.setup();
+      (await prompt()).focus();
+      await user.keyboard("/co");
+      const list = await screen.findByRole("listbox", { name: "Commands" });
+      const options = within(list).getAllByRole("option");
+      expect(options.length).toBe(3);
+      await user.keyboard("{ArrowDown}{ArrowDown}");
+      expect(options[2]?.getAttribute("aria-selected")).toBe("true");
+      expect(scrolled.at(-1)).toBe(options[2]);
+      await user.keyboard("{ArrowUp}");
+      expect(scrolled.at(-1)).toBe(options[1]);
+    } finally {
+      if (had !== undefined) Object.defineProperty(proto, "scrollIntoView", had);
+      else Reflect.deleteProperty(proto, "scrollIntoView");
+    }
+  });
+});
+
+describe("a request that opens", () => {
+  it("leaves the focus in the prompt while someone types, and is announced", async () => {
+    const s = await openSession({ turns: [runningTurn()], inFlight: [toolCall()] });
+    const user = userEvent.setup();
+    const box = await prompt();
+    box.focus();
+    await user.keyboard("half a sentence");
+    s.event("request.opened", { request: permissionRequest({ turn_id: TURN_ID }) });
+    await screen.findByRole("region", { name: "Permission request" });
+    await waitFor(() =>
+      expect(screen.getByTestId("request-announcement").textContent).toBe(
+        "Permission request waiting for your answer, above the prompt.",
+      ),
+    );
+    expect(document.activeElement).toBe(box);
+    // Typing goes on into the prompt, not into the card.
+    await user.keyboard(" more");
+    expect(box.value).toBe("half a sentence more");
+  });
+
+  it("takes the focus when the focus is not in a text field", async () => {
+    const s = await openSession({ turns: [runningTurn()], inFlight: [toolCall()] });
+    screen.getByRole("button", { name: "Interrupt" }).focus();
+    s.event("request.opened", { request: permissionRequest({ turn_id: TURN_ID }) });
+    const card = await screen.findByRole("region", { name: "Permission request" });
+    await waitFor(() => expect(document.activeElement).toBe(card));
+  });
+
+  it("says what each option means on focus, and what Dismiss does", async () => {
+    await openSession({ turns: [runningTurn()], requests: [permissionRequest()] });
+    const user = userEvent.setup();
+    const card = await screen.findByRole("region", { name: "Permission request" });
+    await waitFor(() => expect(document.activeElement).toBe(card));
+    const always = within(card).getByRole("button", { name: /Always allow/ });
+    await tabTo(user, always);
+    const tip = document.getElementById(always.getAttribute("aria-describedby") ?? "");
+    expect(tip?.hidden).toBe(false);
+    expect(tip?.textContent).toBe("From now on, saved as a rule");
+    const dismiss = within(card).getByRole("button", { name: "Dismiss" });
+    await tabTo(user, dismiss);
+    expect(tip?.hidden).toBe(true);
+    const hint = document.getElementById(dismiss.getAttribute("aria-describedby") ?? "");
+    expect(hint?.hidden).toBe(false);
+    expect(hint?.textContent).toBe("Decline without answering");
+    await user.tab({ shift: true });
+    expect(hint?.hidden).toBe(true);
+  });
+});

@@ -5,7 +5,14 @@
 
 import type { AnyItem, PermissionOption, PermissionPrompt } from "@agentcode/protocol";
 import { useId, useRef, useState } from "react";
-import { Button, type ButtonProps, inputClass, Revealed, useOverflows } from "../../common";
+import {
+  Button,
+  type ButtonProps,
+  inputClass,
+  Revealed,
+  Tooltip,
+  useOverflows,
+} from "../../common";
 import { own } from "../../common/lookup";
 import { ToolCallDetail } from "./ToolCallDetail";
 
@@ -127,13 +134,12 @@ export function PermissionBody({
         <legend className="sr-only">Options</legend>
         {options.map((o) => {
           const style = optionStyle(o.kind);
-          return (
+          const button = (
             <Button
               key={o.id}
               size="sm"
               variant={style.variant}
               className={style.className}
-              title={style.hint}
               data-option-kind={o.kind}
               disabled={disabled}
               onClick={() => onChoose(o)}
@@ -141,6 +147,14 @@ export function PermissionBody({
               <Revealed text={o.label} exact />
               <OptionDoes option={o} />
             </Button>
+          );
+          // What the option means, on hover and on keyboard focus alike.
+          return style.hint !== undefined ? (
+            <Tooltip key={o.id} text={style.hint}>
+              {button}
+            </Tooltip>
+          ) : (
+            button
           );
         })}
         {options.length === 0 ? (

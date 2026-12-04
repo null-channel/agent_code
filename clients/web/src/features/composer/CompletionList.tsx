@@ -1,6 +1,8 @@
 // The list under the prompt while completing a `/command` or an `@file`. The prompt keeps
-// the focus; it points at the active option with `aria-activedescendant`.
+// the focus; it points at the active option with `aria-activedescendant`, and the list
+// scrolls to keep that option in view as the arrow keys move it.
 
+import { useEffect, useRef } from "react";
 import { cx } from "../../common";
 import type { CompletionOption, CompletionState } from "./completion";
 
@@ -23,10 +25,25 @@ export function CompletionList({
   readonly onPick: (option: CompletionOption) => void;
   readonly onHover: (index: number) => void;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  const count = state.options.length;
+  useEffect(() => {
+    if (count === 0) return;
+    const option = list.current?.querySelector<HTMLElement>(
+      `#${CSS.escape(optionDomId(id, active))}`,
+    );
+    option?.scrollIntoView?.({ block: "nearest" });
+  }, [active, id, count]);
   return (
     <div className="absolute bottom-full left-0 z-20 mb-1 w-full max-w-xl rounded-md border border-line bg-surface shadow-lg">
       {state.options.length > 0 ? (
-        <div id={id} role="listbox" aria-label={label} className="max-h-64 overflow-y-auto py-1">
+        <div
+          ref={list}
+          id={id}
+          role="listbox"
+          aria-label={label}
+          className="max-h-64 overflow-y-auto py-1"
+        >
           {state.options.map((o, i) => (
             <div
               key={o.id}

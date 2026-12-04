@@ -6,7 +6,7 @@
 import type { AnyItem, Request, Resolution } from "@agentcode/protocol";
 import { isKnownRequest } from "@agentcode/protocol";
 import { forwardRef, type ReactNode, useState } from "react";
-import { Button, cx, IconButton, Revealed } from "../../common";
+import { Button, cx, IconButton, Revealed, Tooltip } from "../../common";
 import { describeError } from "./errors";
 import { PermissionBody } from "./PermissionBody";
 import { QuestionForm } from "./QuestionForm";
@@ -159,16 +159,16 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
           </p>
         ) : null}
         {!canAnswer ? <p className="text-xs text-muted">This connection can only read.</p> : null}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="ml-auto"
-          disabled={disabled}
-          title="Decline without answering"
-          onClick={() => void send(withNote({ type: "declined" as const }))}
-        >
-          Dismiss
-        </Button>
+        <Tooltip text="Decline without answering" className="ml-auto inline-flex">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => void send(withNote({ type: "declined" as const }))}
+          >
+            Dismiss
+          </Button>
+        </Tooltip>
       </div>
     </section>
   );

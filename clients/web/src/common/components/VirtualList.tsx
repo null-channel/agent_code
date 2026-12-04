@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 import { cx } from "./cx";
+import { SCROLL_FOCUS } from "./ScrollArea";
 
 /** How close to the end still counts as at the end, in px. */
 export const AT_END_SLACK = 48;
@@ -328,9 +329,13 @@ export function VirtualList<T>({
     <section
       ref={scroller}
       aria-label={label}
-      className={cx("relative overflow-y-auto", className)}
+      className={cx("relative overflow-y-auto", SCROLL_FOCUS, className)}
       data-virtual={hasHeight ? "" : undefined}
       onScroll={onScroll}
+      // The keyboard scrolls the list from here (arrows, Page Up and Down, Home, End): rows
+      // of plain text have nothing else to focus.
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable.
+      tabIndex={0}
     >
       {body}
     </section>

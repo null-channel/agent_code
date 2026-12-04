@@ -237,6 +237,34 @@ Import from `src/common/index.ts`:
 Nothing in the app checks an agent's or a driver's name: controls appear or hide from
 capabilities (`scripts/lint-driver-names.sh` enforces it).
 
+### The keyboard
+
+Everything works with Tab, Shift+Tab, Enter, Space, the arrow keys, Page Up and Down, Home,
+End and Escape (docs/keyboard.md, round 0). The pieces that keep it so:
+
+- The focus never falls to the page body. After a route change it goes to the main area
+  (`<main data-main-area>`), unless it is already in the new page or in a text field
+  (`useRouteFocus`). A dialog gives it back to what opened it, or to the main area when
+  that is gone. `useFocusRescue(onLost)` on an element hands the focus on when the focused
+  control inside goes away (Send becoming Interrupt, "Show the other N lines", the turns
+  panel closing).
+- `useFocusTrap(open, ref, { onEscape, initialFocus })` is the keyboard side of anything
+  modal: `Dialog`, the phone's sidebar drawer and the desktop shell's own dialogs. Tab and
+  Shift+Tab stay inside from wherever the focus is (elements under `hidden` or `inert` are
+  skipped), Escape closes the top one only and never while an input method is composing.
+  A `Dialog` starts on a button marked `data-autofocus` (the safe answer of a
+  confirmation), else its first field, else its body.
+- A box that scrolls is a Tab stop while its content does not fit, named for what it holds:
+  `ScrollArea` (a `div` or `pre`), or `useScrollArea(ref, label)` on an element of your own.
+  A dialog's body is one; the conversation itself always is.
+- `Menu`: the down or up arrow on its button opens it; Tab closes it and moves on; choosing
+  an item returns the focus to the button.
+- What a `title` shows on hover is shown on focus too: `Tooltip` (hover and focus) or
+  `Tooltip focusOnly` next to a `title` the element keeps.
+- A request that opens takes the focus only when the focus is not in a text field; from
+  a text field it is announced in a polite live region instead.
+- Removing a saved server, or forgetting the page server's token, asks first.
+
 ## Connections
 
 Servers (name, WebSocket URL, token) are kept in `localStorage` under

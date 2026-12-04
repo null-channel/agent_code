@@ -6,7 +6,7 @@
 import type { Item, ToolContent, UnknownVariant } from "@agentcode/protocol";
 import { isKnownToolContent } from "@agentcode/protocol";
 import type { ReactNode } from "react";
-import { CodeBlock, cx, Revealed, ToolKindIcon, toolKindLabel } from "../../common";
+import { CodeBlock, cx, Revealed, ScrollArea, ToolKindIcon, toolKindLabel } from "../../common";
 import { Chevron, CopyButton, ItemStatusText, Shortened } from "./parts";
 import { useToggle } from "./state";
 
@@ -158,9 +158,13 @@ export function ToolBlock({ block }: { readonly block: ToolContent | UnknownVari
     case "text":
       return (
         <div data-tool-text="">
-          <pre className="max-h-96 overflow-auto rounded-md bg-raised p-2 font-mono text-xs whitespace-pre-wrap">
+          <ScrollArea
+            as="pre"
+            label="Tool text"
+            className="max-h-96 overflow-auto rounded-md bg-raised p-2 font-mono text-xs whitespace-pre-wrap"
+          >
             {block.text}
-          </pre>
+          </ScrollArea>
           {block.truncated ? <Shortened what="text" /> : null}
         </div>
       );
@@ -177,12 +181,14 @@ export function ToolBlock({ block }: { readonly block: ToolContent | UnknownVari
           {block.cwd !== undefined && block.cwd !== null ? (
             <p className="font-mono text-xs text-muted">in {block.cwd}</p>
           ) : null}
-          <pre
+          <ScrollArea
+            as="pre"
+            label="Terminal output"
             className="mt-1 max-h-96 overflow-auto rounded-md bg-raised p-2 font-mono text-xs whitespace-pre-wrap"
             data-terminal-output=""
           >
             {block.output}
-          </pre>
+          </ScrollArea>
           {block.truncated ? <Shortened what="output" /> : null}
           {typeof block.exit_code === "number" ? (
             <p

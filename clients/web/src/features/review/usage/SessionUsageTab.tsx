@@ -3,8 +3,15 @@
 // the session (background calls included) on request.
 
 import type { SessionView } from "@agentcode/client";
-import { useState } from "react";
-import { Button, formatUsage, Link, USAGE_LABELS, useServerView } from "../../../common";
+import { useRef, useState } from "react";
+import {
+  Button,
+  formatUsage,
+  Link,
+  ScrollArea,
+  USAGE_LABELS,
+  useServerView,
+} from "../../../common";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { turnName } from "../changes/turns";
 import { TotalNotes, USAGE_ORDER, UsageCell, UsageList } from "../shared/ui";
@@ -20,6 +27,9 @@ export function turnCount(view: SessionView): number {
 export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
   const server = useServerView();
   const [rows, setRows] = useState(false);
+  // The button that shows the rows is gone while they are shown; closing them returns the
+  // focus to it.
+  const actions = useRef<HTMLDivElement>(null);
   const usage = view.usage ?? {};
   const agentName = (id: string) => server.agents.find((a) => a.id === id)?.name ?? id;
 
@@ -36,7 +46,7 @@ export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
         {view.turns.length === 0 ? (
           <p className="text-sm text-muted">No turns yet.</p>
         ) : (
-          <div className="overflow-x-auto rounded-md border border-line">
+          <ScrollArea label="Turns" className="overflow-x-auto rounded-md border border-line">
             <table className="w-full text-left text-xs" aria-label="Turns">
               <thead className="bg-raised text-muted">
                 <tr>
@@ -78,12 +88,12 @@ export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollArea>
         )}
         {view.hasOlder ? (
           <p className="text-xs text-muted">Older turns are not loaded here.</p>
         ) : null}
-        <div className="flex flex-wrap gap-2">
+        <div ref={actions} className="flex flex-wrap gap-2">
           {!rows ? (
             <Button size="sm" onClick={() => setRows(true)}>
               Show the server's rows for this session
@@ -101,6 +111,7 @@ export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
             sessionName={() => session.title ?? "Untitled session"}
             agentName={agentName}
             onClose={() => setRows(false)}
+            returnFocus={() => actions.current?.querySelector("button") ?? null}
           />
         ) : null}
       </section>

@@ -1,13 +1,15 @@
 // The request cards above the composer: one per open request, and in place, a short line
 // for a request another client answered (or that expired) while it was shown here. When a
-// request opens in the session being viewed, the focus moves to its card.
+// request opens in the session being viewed, the focus moves to its card, except from a
+// text field: someone typing keeps the caret (a key meant for the prompt must not land on
+// the card), and the request is announced instead.
 
 import { getItem } from "@agentcode/client";
 import type { Request, RequestId, Resolution } from "@agentcode/protocol";
-import { useCallback, useEffect, useReducer, useRef } from "react";
-import { hasScope } from "../../common";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { hasScope, isTextField } from "../../common";
 import type { SessionFeatureProps } from "../../extensions/types";
-import { RequestCard } from "./RequestCard";
+import { RequestCard, requestLabel } from "./RequestCard";
 import {
   focusPrompt,
   markAnswered,
@@ -41,7 +43,11 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
     }
   }, []);
 
-  // A request that opened since the last render takes the focus.
+  // What the live region says: a request that opened without taking the focus.
+  const [announcement, setAnnouncement] = useState("");
+
+  // A request that opened since the last render takes the focus, unless the person is
+  // typing in a text field; then it is announced.
   const openIds = view.openRequests.map((r) => r.id);
   const openKey = openIds.join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the open set changes.
@@ -50,7 +56,18 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
     const fresh = openIds.filter((id) => before === null || !before.has(id));
     shownOpen.current = new Set(openIds);
     if (takeCardFocus(session.id)) focusFirstOpen(openIds);
-    else if (fresh.length > 0) focusFirstOpen(fresh);
+    else if (fresh.length === 0) return;
+    else if (!isTextField(document.activeElement)) focusFirstOpen(fresh);
+    else {
+      const first = view.openRequests.find((r) => r.id === fresh[0]);
+      const what =
+        fresh.length === 1 && first !== undefined
+          ? `${requestLabel(first)} waiting for your answer, above the prompt.`
+          : `${fresh.length} requests waiting for your answer, above the prompt.`;
+      // The text changes each time (a trailing no-break space or not), so the same words
+      // are announced again.
+      setAnnouncement((before) => (before === what ? `${what} ` : what));
+    }
   }, [openKey, session.id, focusFirstOpen]);
 
   // The waiting indicator asks for the focus while this is mounted.
@@ -101,7 +118,13 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
     };
   }, [hasOpen, session.id, visible.length > 0]);
 
-  if (visible.length === 0) return null;
+  // Always in the page, so assistive technology hears it change.
+  const live = (
+    <p className="sr-only" role="status" data-testid="request-announcement">
+      {announcement}
+    </p>
+  );
+  if (visible.length === 0) return live;
 
   const respond = async (request: Request, resolution: Resolution) => {
     markAnswered(request.id);
@@ -119,42 +142,45 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
   };
 
   return (
-    <section
-      // Never taller than about half the window, so the conversation above and the prompt
-      // below stay in view; a long request scrolls here.
-      className="mx-auto flex max-h-[50dvh] w-full max-w-3xl flex-col gap-2 overflow-y-auto px-4 py-2"
-      aria-label="Open requests"
-      data-testid="request-cards"
-      ref={region}
-      onFocus={(e) => {
-        const card = e.target.closest<HTMLElement>("[data-request-id]");
-        const id = card?.dataset.requestId;
-        focusedCard.current = visible.find((r) => r.id === id)?.id ?? null;
-      }}
-      onBlur={(e) => {
-        // A focused element that is removed may report a blur with nowhere to go: keep the
-        // card then, so the effect above can hand the focus on.
-        const next = e.relatedTarget;
-        if (next instanceof Node && !e.currentTarget.contains(next)) focusedCard.current = null;
-      }}
-    >
-      {visible.map((r) => (
-        <RequestCard
-          key={r.id}
-          ref={(el) => {
-            if (el === null) cards.current.delete(r.id);
-            else cards.current.set(r.id, el);
-          }}
-          request={r}
-          item={r.item_id !== undefined ? getItem(view, r.item_id) : undefined}
-          canAnswer={canAnswer}
-          respond={(resolution) => respond(r, resolution)}
-          onClose={() => {
-            markClosed(r.id);
-            rerender();
-          }}
-        />
-      ))}
-    </section>
+    <>
+      {live}
+      <section
+        // Never taller than about half the window, so the conversation above and the prompt
+        // below stay in view; a long request scrolls here.
+        className="mx-auto flex max-h-[50dvh] w-full max-w-3xl flex-col gap-2 overflow-y-auto px-4 py-2"
+        aria-label="Open requests"
+        data-testid="request-cards"
+        ref={region}
+        onFocus={(e) => {
+          const card = e.target.closest<HTMLElement>("[data-request-id]");
+          const id = card?.dataset.requestId;
+          focusedCard.current = visible.find((r) => r.id === id)?.id ?? null;
+        }}
+        onBlur={(e) => {
+          // A focused element that is removed may report a blur with nowhere to go: keep the
+          // card then, so the effect above can hand the focus on.
+          const next = e.relatedTarget;
+          if (next instanceof Node && !e.currentTarget.contains(next)) focusedCard.current = null;
+        }}
+      >
+        {visible.map((r) => (
+          <RequestCard
+            key={r.id}
+            ref={(el) => {
+              if (el === null) cards.current.delete(r.id);
+              else cards.current.set(r.id, el);
+            }}
+            request={r}
+            item={r.item_id !== undefined ? getItem(view, r.item_id) : undefined}
+            canAnswer={canAnswer}
+            respond={(resolution) => respond(r, resolution)}
+            onClose={() => {
+              markClosed(r.id);
+              rerender();
+            }}
+          />
+        ))}
+      </section>
+    </>
   );
 }

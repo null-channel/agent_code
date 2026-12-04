@@ -2,11 +2,13 @@
 // screens the sidebar is a drawer opened from the top bar; from `md` up it is a column.
 
 import type { SessionId } from "@agentcode/protocol";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconButton } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { useRouteFocus } from "../../common/hooks/focus";
+import { useFocusTrap } from "../../common/hooks/focus-trap";
 import { ConnectionBanner, ConnectionIndicator } from "../connection/ConnectionStatus";
 import { ProjectRoute } from "../project/ProjectRoute";
 import { matchPath, usePath } from "../router";
@@ -66,6 +68,15 @@ export function Frame() {
   const connection = useConnectionInfo();
   const serverView = useServerView();
   const [drawer, setDrawer] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const drawerPanel = useRef<HTMLElement>(null);
+  useRouteFocus(path, main, content);
+  // Focus moves into the open drawer and stays there; Escape closes it, back to its button.
+  useFocusTrap(drawer, drawerPanel, {
+    onEscape: () => setDrawer(false),
+    initialFocus: () => drawerPanel.current,
+  });
 
   // Close the drawer on navigation.
   useEffect(() => {
@@ -93,8 +104,10 @@ export function Frame() {
           onClick={() => setDrawer(false)}
         />
         <aside
+          ref={drawerPanel}
+          tabIndex={-1}
           aria-label="Sidebar"
-          className="relative h-full w-[85vw] max-w-80 border-r border-line shadow-xl"
+          className="relative h-full w-[85vw] max-w-80 border-r border-line shadow-xl outline-none"
         >
           {drawer ? (
             <Sidebar
@@ -113,7 +126,12 @@ export function Frame() {
       >
         <Sidebar activeSessionId={sessionId} />
       </aside>
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main
+        ref={main}
+        tabIndex={-1}
+        data-main-area=""
+        className="flex min-w-0 flex-1 flex-col outline-none"
+      >
         <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 md:hidden">
           <IconButton icon="menu" label="Open sidebar" onClick={() => setDrawer(true)} />
           <span className="text-sm font-semibold">agentcode</span>
@@ -121,7 +139,7 @@ export function Frame() {
         </div>
         <ConnectionBanner />
         <WaitingBar openSessionId={sessionId} />
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={content} className="min-h-0 flex-1 overflow-y-auto">
           <ErrorBoundary label="This page" resetKeys={[path]}>
             {node}
           </ErrorBoundary>

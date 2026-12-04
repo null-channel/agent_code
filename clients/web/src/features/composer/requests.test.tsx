@@ -69,8 +69,15 @@ describe("recorded requests", () => {
       ["Always allow", "allow_always"],
       ["Deny", "deny"],
     ]);
-    // The card takes the focus when it opens.
-    await waitFor(() => expect(document.activeElement).toBe(card));
+    // Send became Interrupt and handed the focus to the prompt; the card that opened does
+    // not take it out of the prompt (a key meant for the text must not answer it). It is
+    // announced instead.
+    expect(document.activeElement).toBe(screen.getByLabelText("Prompt"));
+    await waitFor(() =>
+      expect(screen.getByTestId("request-announcement").textContent).toContain(
+        "Permission request waiting for your answer",
+      ),
+    );
 
     await user.click(within(card).getByRole("button", { name: "Allow once" }));
     await waitFor(() =>
@@ -318,7 +325,7 @@ describe("request cards", () => {
     expect(within(card).getByText("This connection can only read.")).toBeTruthy();
   });
 
-  it("show a waiting notice that leads to the card, and focus the card when it opens", async () => {
+  it("show a waiting notice that leads to the card, and focus the card when it is asked for", async () => {
     const s = await openSession({ turns: [runningTurn()], inFlight: [toolCall()] });
     const user = userEvent.setup();
     const box = await screen.findByLabelText("Prompt");
@@ -326,7 +333,13 @@ describe("request cards", () => {
     expect(screen.queryByTestId("waiting-indicator")).toBeNull();
     s.event("request.opened", { request: permissionRequest({ turn_id: TURN_ID }) });
     let card = await screen.findByRole("region", { name: "Permission request" });
-    await waitFor(() => expect(document.activeElement).toBe(card));
+    // Typing in the prompt: the card does not take the focus, it is announced.
+    await waitFor(() =>
+      expect(screen.getByTestId("request-announcement").textContent).toContain(
+        "waiting for your answer",
+      ),
+    );
+    expect(document.activeElement).toBe(box);
     // The card is on screen: no notice on top of it.
     expect(screen.queryByTestId("waiting-indicator")).toBeNull();
 

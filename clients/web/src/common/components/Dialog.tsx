@@ -1,21 +1,23 @@
 // A modal dialog: rendered over the page, closed by Escape, the close button or a click on
-// the backdrop. Focus moves into it on open (to the first field, or the dialog itself) and
-// back to where it was on close; Tab stays inside. Dialogs stack: one opened from another
-// (the trust dialog from the new-session dialog) takes the keys until it closes. A body
-// taller than the dialog scrolls, and says so while more of it is below: platforms that hide
-// scrollbars (phones, overlay scrollbars) would not.
+// the backdrop. Focus moves into it on open (to a button marked `data-autofocus`, the first
+// field, or the body) and back to where it was on close, or to the main area when that is
+// gone; Tab stays inside (`useFocusTrap`). Dialogs stack: one opened from another (the trust
+// dialog from the new-session dialog) takes the keys until it closes. A body taller than the
+// dialog scrolls, from the keyboard too, and says so while more of it is below: platforms
+// that hide scrollbars (phones, overlay scrollbars) would not.
 
 import {
   type ReactNode,
   type RefObject,
   useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useFocusTrap } from "../hooks/focus-trap";
+import { useScrollArea } from "../hooks/scroll-area";
 import { IconButton } from "./Button";
 import { cx } from "./cx";
 
@@ -32,6 +34,8 @@ export interface DialogProps {
   /** A wider panel from `sm` up, for long content such as a configuration to review. */
   readonly wide?: boolean;
 }
+
+const FIELDS = "input:not([disabled]), select:not([disabled]), textarea:not([disabled])";
 
 /**
  * Whether the scrolling element has content below what it shows, measured on scroll and
@@ -60,12 +64,6 @@ function useMoreBelow(
   return { more, check };
 }
 
-/** Open dialogs, oldest first; only the last one answers keys. */
-const stack: object[] = [];
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 export function Dialog({
   open,
   onClose,
@@ -84,45 +82,18 @@ export function Dialog({
   const body = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const { more, check } = useMoreBelow(body, inner, open);
+  // The body is a Tab stop while it scrolls, and can always take the focus from code.
+  const scrollArea = useScrollArea(body, `${title}: contents`, true);
 
-  useEffect(() => {
-    if (!open) return;
-    const before = document.activeElement as HTMLElement | null;
-    const el = panel.current;
-    const self = {};
-    stack.push(self);
-    const first = el?.querySelector<HTMLElement>(
-      "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
-    );
-    (first ?? el)?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (stack[stack.length - 1] !== self) return;
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (e.key !== "Tab" || el === null) return;
-      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE));
-      if (items.length === 0) return;
-      const firstItem = items[0] as HTMLElement;
-      const lastItem = items[items.length - 1] as HTMLElement;
-      if (e.shiftKey && document.activeElement === firstItem) {
-        e.preventDefault();
-        lastItem.focus();
-      } else if (!e.shiftKey && document.activeElement === lastItem) {
-        e.preventDefault();
-        firstItem.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      const at = stack.indexOf(self);
-      if (at >= 0) stack.splice(at, 1);
-      before?.focus?.();
-    };
-  }, [open]);
+  useFocusTrap(open, panel, {
+    onEscape: () => onCloseRef.current(),
+    // A button marked `data-autofocus` (the safe answer of a confirmation), else the first
+    // field, else the body, so the arrow keys scroll it at once.
+    initialFocus: () =>
+      panel.current?.querySelector<HTMLElement>("[data-autofocus]") ??
+      panel.current?.querySelector<HTMLElement>(FIELDS) ??
+      body.current,
+  });
 
   if (!open) return null;
   return createPortal(
@@ -160,9 +131,10 @@ export function Dialog({
         </div>
         <div
           ref={body}
-          className="min-h-0 overflow-y-auto px-4 py-3"
+          className="min-h-0 overflow-y-auto px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
           onScroll={check}
           data-dialog-body=""
+          {...scrollArea}
         >
           <div ref={inner}>{children}</div>
         </div>
@@ -172,7 +144,12 @@ export function Dialog({
             className="flex items-center justify-center gap-1 border-t border-line bg-raised px-4 py-1 text-xs text-muted hover:text-fg"
             onClick={() => {
               const el = body.current;
-              if (el !== null) el.scrollTop += Math.max(40, el.clientHeight - 40);
+              if (el !== null) {
+                // The body takes the focus: this button goes once the end is shown, and from
+                // the body the arrow keys and Page Up and Down go on scrolling either way.
+                el.focus({ preventScroll: true });
+                el.scrollTop += Math.max(40, el.clientHeight - 40);
+              }
               check();
             }}
             data-testid="dialog-more-below"

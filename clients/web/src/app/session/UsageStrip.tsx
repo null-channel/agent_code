@@ -5,6 +5,7 @@
 
 import type { Usage } from "@agentcode/protocol";
 import { useId, useState } from "react";
+import { Tooltip } from "../../common/components/Tooltip";
 import { NARROW_SCREEN, SHORT_SCREEN, useMediaQuery } from "../../common/hooks/media";
 import { Icon } from "../../common/icons/icons";
 import { UsageSummary } from "./UsageSummary";
@@ -55,17 +56,22 @@ export function UsageStrip({
       className="flex shrink-0 items-start gap-x-4 border-t border-line bg-surface px-4 py-1"
       data-testid="session-usage"
     >
-      <button
-        type="button"
-        className="inline-flex shrink-0 items-center gap-1 rounded py-0.5 text-xs text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        aria-expanded={open}
-        aria-controls={open ? numbersId : undefined}
-        title={open ? "Hide the usage numbers" : "Show the usage numbers"}
-        onClick={toggle}
+      <Tooltip
+        text={open ? "Hide the usage numbers" : "Show the usage numbers"}
+        className="inline-flex shrink-0"
+        align="start"
       >
-        <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
-        Usage
-      </button>
+        <button
+          type="button"
+          className="inline-flex shrink-0 items-center gap-1 rounded py-0.5 text-xs text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          aria-expanded={open}
+          aria-controls={open ? numbersId : undefined}
+          onClick={toggle}
+        >
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
+          Usage
+        </button>
+      </Tooltip>
       {open ? (
         <div id={numbersId} className="min-w-0 flex-1 py-0.5">
           <UsageSummary usage={usage} turns={turns} />
