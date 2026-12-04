@@ -17,13 +17,13 @@ documents, which describe intent.
 | Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 20-step automated walk (connect, the started server's environment, a first project added from the new-session dialog, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Installed and opened once on a real desktop session. |
 | User guide | `docs/guide/` | Written against the code and the real binary. |
 
-About 136,000 lines of Rust, 43,000 of TypeScript and 19,000 of Lua, tests
+About 143,000 lines of Rust, 52,000 of TypeScript and 19,000 of Lua, tests
 included.
 
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,216 Rust tests, 676 TypeScript tests, and the Neovim plugin's 194
+  denied, 1,321 Rust tests, 845 TypeScript tests, and the Neovim plugin's 195
   unit tests and 34 end-to-end tests. The desktop app's own Rust tests and its
   walk-through on a virtual display run separately.
 - Two tests failed once each during the build and were fixed at the cause,
@@ -56,6 +56,16 @@ included.
   real plugin, real bridge, real server, with a scripted mock agent.
 - The web UI was walked through in headless Chrome against a real server at
   desktop and phone widths.
+- Session titles, the sidebar's folders and menus and the directory field
+  (docs/sessions-and-projects.md) have a walk of their own in the desktop
+  app's browser engine against a real server with the mock agent
+  (`clients/desktop/e2e/sidebar.ts`, 15 steps): suggestions and completion
+  while typing a directory, a session named by its first prompt and then by
+  the agent, folding, reordering by menu and by a real pointer drag,
+  renaming, archiving and unarchiving, and the same at a phone's width. An
+  independent review of the server and driver side found six problems, among
+  them that the Claude bridge read the SDK's session title from the wrong
+  field; five were fixed and one cosmetic note was left.
 - Every package was reviewed by an agent that did not write it and was told to
   break it, and review findings were fixed and re-checked.
 - Three security reviews of the merged tree found 17 problems, six of them
@@ -75,7 +85,12 @@ included.
   as installed and ready, but their drivers were tested only on hand-written
   transcripts of what those harnesses send. Expect mapping bugs on first use.
   The same holds for real ACP agents and for the native loop against a real
-  model provider.
+  model provider. Session titles are part of this: whether Codex accepts the
+  driver's title request, whether Claude Code names the sessions it runs for
+  the SDK, and whether the native agent's title request fits its output
+  limit on a model that thinks first, are all unknown until a real session
+  is started. A session keeps the title taken from its first prompt when the
+  agent sends none.
 - Linux only. Nothing has been built or run on macOS or Windows.
 - The network listener's TLS path and a real ssh hop were not exercised end to
   end; only loopback WebSocket and a stand-in ssh were.
