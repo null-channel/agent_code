@@ -15,6 +15,7 @@ use crate::bridge::{LinkEvent, LinkId, Links};
 use crate::external;
 use crate::local::LocalServer;
 use crate::notify::{self, Note};
+use crate::older::Outdated;
 use crate::server_check::{CHECK_LIFETIME, CheckLinks};
 use crate::store::{SecretStoreKind, ServerStore, ServersState, Settings};
 use crate::target::{self, Target};
@@ -182,6 +183,21 @@ pub async fn link_close(state: State<'_, AppState>, id: LinkId) -> Result<bool, 
 #[tauri::command]
 pub fn open_link(url: String, text: String, confirmed: bool) -> Result<external::Outcome, String> {
     external::open_link(&external::SystemOpener, &url, &text, confirmed).map_err(|e| e.to_string())
+}
+
+/// The local server an older version of the program left running because
+/// something was going on in it, when there is one (see `older.rs`).
+#[tauri::command]
+pub fn local_server_outdated(state: State<'_, AppState>) -> Option<Outdated> {
+    state.local.older.outdated()
+}
+
+/// Stops that server whatever is going on in it; the page's next connect
+/// starts the new one.
+#[tauri::command]
+pub async fn local_server_restart(state: State<'_, AppState>) -> Result<Option<Outdated>, String> {
+    let older = Arc::clone(&state.local.older);
+    older.restart().await
 }
 
 #[tauri::command]

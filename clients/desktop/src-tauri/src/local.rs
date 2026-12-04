@@ -13,6 +13,10 @@
 //!    socket to accept. A server that exits during start is reported with the
 //!    end of its log.
 //!
+//! Before the first connect of a run, a server that an older version of the
+//! program left running with nothing going on in it is stopped, so step 3
+//! starts the new one (see `older.rs`).
+//!
 //! The started server leaves the app's session (`--detached`) and keeps running
 //! after the app quits, as it does when the bridge starts it. It is given the
 //! environment of the person's login shell (see `shell_env.rs`), so it finds
@@ -30,6 +34,7 @@ use ac_net::{ConnectError, Connection, connect_unix};
 use nix::fcntl::{Flock, FlockArg};
 use tokio::time::Instant;
 
+use crate::older::{BinaryStopper, OlderServer};
 use crate::shell_env::{Resolved, ShellEnv};
 
 /// Overrides the socket path, as for the command-line program.
@@ -81,6 +86,8 @@ pub struct LocalServer {
     pub env: ShellEnv,
     pub start_timeout: Duration,
     pub poll: Duration,
+    /// A server an older version of the program left running.
+    pub older: Arc<OlderServer>,
 }
 
 impl std::fmt::Debug for LocalServer {
@@ -101,6 +108,10 @@ impl LocalServer {
             .unwrap_or_else(ac_net::default_socket_path);
         let log = data_dir().join("server.log");
         Self {
+            older: Arc::new(OlderServer::new(Arc::new(BinaryStopper {
+                binary: binary.clone(),
+                socket: socket.clone(),
+            }))),
             starter: Arc::new(BinaryStarter {
                 binary,
                 socket: socket.clone(),
@@ -123,6 +134,7 @@ impl LocalServer {
 
     /// Connects to the socket, starting a server first when none is running.
     pub async fn connect(&self) -> Result<Connection, LocalError> {
+        self.older.replace_once().await;
         match connect_unix(&self.socket).await {
             Ok(c) => return Ok(c),
             Err(ConnectError::NotRunning { .. }) => {}

@@ -106,6 +106,13 @@ title.
 - **No title field when starting a session** (asked for on 2026-12-04): the
   web app's new-session dialog and project page send no title. The session
   is named automatically (section 2) and renamed from its menu.
+- **The model and effort of a new session** (asked for on 2026-12-04): the
+  project's page and the new-session dialog show the agent's models and the
+  efforts of the model shown, beside the agent. A pick goes with
+  `session/create` as `config`, and is remembered per agent in the browser,
+  so the next session starts on it. They come from `agent/list` (`models`
+  and the `model` and `effort` options), which an agent has once the server
+  has checked it.
 - **A project's page starts a session** (asked for on 2026-12-04, after the
   first use): clicking a project's name opens a prompt box for a new session
   in it. A prompt and Enter create the session and send the prompt; the

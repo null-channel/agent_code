@@ -27,6 +27,7 @@ pub mod external;
 pub mod local;
 pub mod navigation;
 pub mod notify;
+pub mod older;
 pub mod server_check;
 pub mod shell_env;
 pub mod store;
@@ -63,6 +64,8 @@ pub const COMMANDS: &[&str] = &[
     "notify",
     "set_attention",
     "open_link",
+    "local_server_outdated",
+    "local_server_restart",
 ];
 
 /// Makes `dir` (the app's data directory, where the web view also keeps its
@@ -148,6 +151,8 @@ pub fn run() {
             commands::notify,
             commands::set_attention,
             commands::open_link,
+            commands::local_server_outdated,
+            commands::local_server_restart,
         ])
         .build(context);
     match result {

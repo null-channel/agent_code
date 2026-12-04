@@ -29,6 +29,17 @@ export function AboutPage({ connection }: SettingsPageProps) {
             <dd data-about="server-version">
               {server.server.name} · agentcode {server.server.version}
             </dd>
+            {server.server.built_at !== undefined ? (
+              <>
+                {/* Two builds of one version differ in this: it says which one is running. */}
+                <dt className="text-muted">Server built</dt>
+                <dd data-about="server-built">
+                  <time dateTime={server.server.built_at}>
+                    {formatDateTime(server.server.built_at)}
+                  </time>
+                </dd>
+              </>
+            ) : null}
             <dt className="text-muted">Server id</dt>
             <dd className="font-mono">{server.server.id}</dd>
             <dt className="text-muted">Protocol (this connection)</dt>

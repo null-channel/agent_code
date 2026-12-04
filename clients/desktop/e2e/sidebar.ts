@@ -273,6 +273,16 @@ async function main(): Promise<void> {
       await click(`//*[@role='dialog']${text("Start session", "button")}`);
       return session.waitFor("//textarea[@role='combobox']", "the session's prompt box");
     };
+    // The mock agent is checked (the walk's server checks none at start), so the server
+    // knows its models before a session exists.
+    await session.run(`location.hash = "#/settings/agents";`);
+    const mockCard = "//li[@aria-label='Mock']";
+    await click(`${mockCard}${text("Check again", "button")}`);
+    await session.waitFor(
+      `${mockCard}//*[@data-availability='available']`,
+      "the mock agent checked",
+    );
+
     // The first session from the project's own page: its name in the sidebar opens a prompt
     // box, already focused; a prompt and Enter start the session and send the prompt.
     await click(`${section("alpha-proj")}//h3//a`);
@@ -288,6 +298,31 @@ async function main(): Promise<void> {
        const line = [...select.options].find((o) => o.textContent.startsWith("Mock"));
        select.value = line.value;
        select.dispatchEvent(new Event("change", { bubbles: true }));`,
+    );
+    // The model and effort the session starts on are chosen beside the agent: the agent's
+    // default model is shown, another is picked, and the efforts are that model's.
+    const pick = (kind: string, label: string) =>
+      session.run(
+        `const select = document.querySelector(
+           "form[aria-label='New session'] [data-start-picker='" + arguments[0] + "'] select");
+         const line = [...select.options].find((o) => o.textContent === arguments[1]);
+         select.value = line.value;
+         select.dispatchEvent(new Event("change", { bubbles: true }));`,
+        kind,
+        label,
+      );
+    const picked = (kind: string) =>
+      `document.querySelector("form[aria-label='New session'] [data-start-picker='${kind}'] select")
+         ?.selectedOptions[0]?.textContent`;
+    await session.waitUntil(
+      `return ${picked("model")} === "Mock Small";`,
+      "the mock agent's default model shown",
+    );
+    await pick("model", "Mock Large");
+    await pick("effort", "High");
+    await session.waitUntil(
+      `return ${picked("model")} === "Mock Large" && ${picked("effort")} === "High";`,
+      "the model and effort picked",
     );
     await shot("3-project-page");
     await session.type(
@@ -305,17 +340,26 @@ async function main(): Promise<void> {
          && document.querySelector('[data-slot="timeline"]')?.textContent.includes("Fix the flaky login test");`,
       "the session open with its first prompt sent",
     );
-    done("a project's page starts a session from a prompt, named by that prompt");
+    // The session runs on what was picked: its own pickers show it.
+    const inSession = (key: string) =>
+      `document.querySelector("[data-picker='${key}'] select")?.selectedOptions[0]?.textContent`;
+    await session.waitUntil(
+      `return ${inSession("model")} === "Mock Large" && ${inSession("effort")} === "High";`,
+      "the session on the model and effort picked",
+    );
+    done("a project's page starts a session from a prompt, on the model and effort picked");
 
-    // Back on the project's page the agent last used there is offered first.
+    // Back on the project's page the agent last used there is offered first, with the model
+    // and effort it was started on.
     await click(`${section("alpha-proj")}//h3//a`);
     await session.waitFor(`${START}//textarea`, "the project page again");
     await session.waitUntil(
       `const select = document.querySelector("form[aria-label='New session'] select");
-       return select?.selectedOptions[0]?.textContent.startsWith("Mock");`,
-      "the agent last used in the project chosen",
+       return select?.selectedOptions[0]?.textContent.startsWith("Mock")
+         && ${picked("model")} === "Mock Large" && ${picked("effort")} === "High";`,
+      "the agent last used in the project chosen, with its model and effort",
     );
-    done("the project's page offers the agent its last session used");
+    done("the project's page offers the agent, model and effort last used");
 
     const box = await startSession();
     await session.type(box, scriptPrompt(namedByAgent) + Keys.enter);

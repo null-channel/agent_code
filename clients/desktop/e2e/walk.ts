@@ -10,6 +10,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import {
   dataDirIsPrivate,
@@ -20,7 +21,7 @@ import {
   wordingIsTheApps,
 } from "./host-steps.ts";
 import { makeProject, PROJECT_AGENT } from "./project.ts";
-import { type Sandbox, startSandbox } from "./sandbox.ts";
+import { type Sandbox, serverEnvironments, startSandbox } from "./sandbox.ts";
 import {
   COMMAND_LINES,
   editWithPause,
@@ -114,6 +115,39 @@ const step = (name: string, run: () => Promise<void>) => steps.push([name, run])
 let projectRoot = "";
 let sessionHash = "";
 
+/** The build time a program reports instead of its own (see crates/ac-cli/src/build_time.rs). */
+const BUILT_AT = "AGENTCODE_TEST_BUILT_AT";
+
+/** How the server started before the app, as an older version would have left it, ended. */
+let olderServer: Promise<number | null> = Promise.resolve(null);
+
+/**
+ * Starts a server on the sandbox's socket that says it was built long ago, as the server an
+ * older version of the app left running does, and waits until it accepts connections.
+ */
+async function startOlderServer(): Promise<void> {
+  const program = binDir !== undefined ? join(binDir, "agentcode") : "agentcode";
+  const child = spawn(program, ["serve", "--detached", "--no-probe"], {
+    env: { ...sb.env, [BUILT_AT]: "1000" },
+    stdio: "ignore",
+  });
+  olderServer = new Promise((done) => child.on("exit", (code) => done(code)));
+  const socket = join(sb.env.XDG_RUNTIME_DIR ?? "", "agentcode", "agentcode.sock");
+  for (let i = 0; i < 300; i++) {
+    const accepted = await new Promise<boolean>((done) => {
+      const c = createConnection(socket);
+      c.on("connect", () => {
+        c.destroy();
+        done(true);
+      });
+      c.on("error", () => done(false));
+    });
+    if (accepted) return;
+    await sleep(100);
+  }
+  throw new Error("the older server did not start");
+}
+
 step("the window opens and connects to this computer without a token", async () => {
   await s.waitFor(text("Connected to agentcode"), "the connection line", 30_000);
   const list = await invoke<{ servers: { url: string; token?: string }[] }>("servers_load");
@@ -121,6 +155,21 @@ step("the window opens and connects to this computer without a token", async () 
   check(list.servers[0]?.url === "local://this-computer", "it is this computer");
   check(list.servers[0]?.token === undefined, "with no token");
   await shot("connected");
+});
+
+step("a server an older version left running was replaced by the app's own", async () => {
+  // The app was connected in the step before: by then it had stopped the older server (it
+  // was idle) and started its own program.
+  const code = await Promise.race([olderServer, sleep(15_000).then(() => "running" as const)]);
+  check(code === 0, `the older server stopped in order (${code})`);
+  const servers = serverEnvironments(sb.root);
+  check(servers.length === 1, `one server runs (${servers.length})`);
+  check(
+    !(servers[0] ?? []).some((v) => v.startsWith(`${BUILT_AT}=`)),
+    "and it is not the older one",
+  );
+  check((await invoke<unknown>("local_server_outdated")) === null, "nothing is left to say");
+  check((await s.find("//*[@data-desktop-outdated-server]")) === null, "and no notice is shown");
 });
 
 step("the app's data directory is private", () => dataDirIsPrivate(walk));
@@ -422,6 +471,7 @@ async function main(): Promise<void> {
   let failed = false;
   try {
     console.log(`walk: app ${app}, display ${sb.display}, output ${out}`);
+    await startOlderServer();
     s = await Session.start(sb.driver, app);
     for (const [name, run] of steps) {
       console.log(`- ${name}`);

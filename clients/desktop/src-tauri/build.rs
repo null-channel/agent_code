@@ -14,6 +14,8 @@ const COMMANDS: &[&str] = &[
     "notify",
     "set_attention",
     "open_link",
+    "local_server_outdated",
+    "local_server_restart",
 ];
 
 fn main() {

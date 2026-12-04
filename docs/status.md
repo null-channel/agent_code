@@ -23,7 +23,7 @@ included.
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,321 Rust tests, 845 TypeScript tests, and the Neovim plugin's 195
+  denied, 1,335 Rust tests, 880 TypeScript tests, and the Neovim plugin's 195
   unit tests and 34 end-to-end tests. The desktop app's own Rust tests and its
   walk-through on a virtual display run separately.
 - Two tests failed once each during the build and were fixed at the cause,
@@ -59,13 +59,19 @@ included.
 - Session titles, the sidebar's folders and menus and the directory field
   (docs/sessions-and-projects.md) have a walk of their own in the desktop
   app's browser engine against a real server with the mock agent
-  (`clients/desktop/e2e/sidebar.ts`, 15 steps): suggestions and completion
-  while typing a directory, a session named by its first prompt and then by
-  the agent, folding, reordering by menu and by a real pointer drag,
+  (`clients/desktop/e2e/sidebar.ts`, 16 steps): suggestions and completion
+  while typing a directory, a session started from its project's page on a
+  model and effort picked there, named by its first prompt and then by the
+  agent, folding, reordering by menu and by a real pointer drag,
   renaming, archiving and unarchiving, and the same at a phone's width. An
   independent review of the server and driver side found six problems, among
   them that the Claude bridge read the SDK's session title from the wrong
   field; five were fixed and one cosmetic note was left.
+- A server left running by an older version is replaced by the desktop app
+  when it starts: its walk begins with such a server on the socket (one that
+  says it was built long ago) and checks that the app stopped it in order
+  and started its own. The case where that server is busy (the notice and
+  "Restart server") is tested in each layer, not end to end.
 - Every package was reviewed by an agent that did not write it and was told to
   break it, and review findings were fixed and re-checked.
 - Three security reviews of the merged tree found 17 problems, six of them

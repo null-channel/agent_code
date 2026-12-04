@@ -16,6 +16,8 @@
     "allow-link-close",
     "allow-notify",
     "allow-set-attention",
-    "allow-open-link"
+    "allow-open-link",
+    "allow-local-server-outdated",
+    "allow-local-server-restart"
   ]
 }

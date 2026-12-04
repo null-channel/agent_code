@@ -9,11 +9,13 @@ use std::time::Duration;
 use ac_net::{Connection, UnixListener};
 use ac_protocol::jsonrpc::{Message, RpcResponse};
 use futures::StreamExt;
+use futures::future::BoxFuture;
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::bridge::LinkEvent;
 use crate::local::{LocalError, LocalServer, Started, Starter};
+use crate::older::{OlderServer, StopOutcome, Stopper};
 use crate::shell_env::{Resolved, ShellEnv};
 
 /// What one fake server saw and how to stop it.
@@ -213,5 +215,21 @@ pub fn local_with(socket: PathBuf, log: PathBuf, starter: Arc<dyn Starter>) -> L
         env: ShellEnv::own(),
         start_timeout: Duration::from_secs(5),
         poll: Duration::from_millis(10),
+        older: Arc::new(OlderServer::new(Arc::new(NoOlderServer))),
+    }
+}
+
+/// Finds no older server: the tests of connecting and starting are not
+/// about replacing one (see `older/tests.rs`).
+pub struct NoOlderServer;
+
+impl Stopper for NoOlderServer {
+    fn stop_older(&self, _only_idle: bool) -> BoxFuture<'static, Result<StopOutcome, String>> {
+        Box::pin(async {
+            Ok(StopOutcome {
+                state: "current".to_owned(),
+                busy: 0,
+            })
+        })
     }
 }

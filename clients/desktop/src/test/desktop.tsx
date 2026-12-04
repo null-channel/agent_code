@@ -53,6 +53,10 @@ export function desktop(
     settings?: Record<string, string>;
     /** Methods whose replies wait for `release()`. */
     hold?: readonly string[];
+    /** What the shell says of an older local server left running (default: none). */
+    outdated?: { busy: number } | null;
+    /** Why `local_server_restart` fails, when it does. */
+    restartFails?: string;
   } = {},
 ) {
   const host = new FakeHost();
@@ -68,6 +72,13 @@ export function desktop(
   });
   host.on("settings_set", (a) => {
     saved.settings[a.key as string] = a.value as string;
+  });
+  let outdated = options.outdated ?? null;
+  host.on("local_server_outdated", () => outdated);
+  host.on("local_server_restart", () => {
+    if (options.restartFails !== undefined) throw options.restartFails;
+    outdated = null;
+    return outdated;
   });
   host.on("notify", () => true);
   host.on("set_attention", () => {});

@@ -6,7 +6,7 @@ import type { AgentInfo, TokenInfo } from "@agentcode/protocol";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { Received } from "../../../test/fake-server";
+import { INIT_RESULT, type Received } from "../../../test/fake-server";
 import { renderApp, savedServer } from "../../../test/render";
 import { WHAT_IS_SENT } from "../settings/TelemetryPage";
 import { recordedSession, type SessionServerOptions, sessionServer } from "./helpers";
@@ -339,5 +339,24 @@ describe("the About page", () => {
     );
     expect(document.querySelector('[data-about="protocol"]')?.textContent).toBe("1");
     expect(document.querySelector('[data-about="licence"]')?.textContent).toContain("Apache-2.0");
+    // A server that does not say when it was built gets no such line.
+    expect(document.querySelector('[data-about="server-built"]')).toBeNull();
+  });
+
+  it("says when the server's program was built, when the server says", async () => {
+    const { server } = sessionServer({});
+    server.handshake = () => ({
+      ...INIT_RESULT,
+      server: { ...INIT_RESULT.server, built_at: "2026-12-04T23:10:00.000Z" },
+    });
+    window.location.hash = "#/settings/about";
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
+    const built = await waitFor(() => {
+      const el = document.querySelector('[data-about="server-built"] time');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(built.getAttribute("datetime")).toBe("2026-12-04T23:10:00.000Z");
+    expect(built.textContent).toContain("2026");
   });
 });
