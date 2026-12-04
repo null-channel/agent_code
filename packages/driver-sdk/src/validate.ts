@@ -16,6 +16,7 @@ export function checkEventSequence(events: readonly DriverEvent[]): string[] {
   const openRequests = new Set<string>();
   let turn: string | undefined;
   let dead = false;
+  let titled = false;
 
   events.forEach((event, index) => {
     const at = `event ${index} (${event.type})`;
@@ -89,6 +90,14 @@ export function checkEventSequence(events: readonly DriverEvent[]): string[] {
         if (event.usage.duration_ms !== undefined || event.usage.changes !== undefined) {
           problems.push(`${at}: usage carries server-measured fields`);
         }
+        break;
+      case "session_title":
+        if (event.title.trim() === "") problems.push(`${at}: empty title`);
+        if (titled) problems.push(`${at}: session named twice`);
+        if (event.usage?.duration_ms !== undefined || event.usage?.changes !== undefined) {
+          problems.push(`${at}: usage carries server-measured fields`);
+        }
+        titled = true;
         break;
       case "fatal":
         dead = true;

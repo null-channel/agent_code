@@ -7,6 +7,7 @@ import type {
   ModelUsage,
   Options,
   SDKMessage,
+  SDKSessionInfo,
   SDKUserMessage,
   SessionMessage,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -122,6 +123,12 @@ export class FakeSdk implements ClaudeSdk {
   init: Promise<Init> = Promise.resolve(fakeInit());
   sessions = new Map<string, SessionMessage[]>();
   forks: { id: string; options: unknown }[] = [];
+  /** What `getSessionInfo` answers per session (hand-written), ahead of `sessions`. */
+  info = new Map<string, Partial<SDKSessionInfo>>();
+  /** Every `getSessionInfo` call: the session id and the options. */
+  infoCalls: { id: string; options: unknown }[] = [];
+  /** `getSessionInfo` rejects this many more times. */
+  infoFailures = 0;
 
   get last(): FakeQuery {
     const q = this.queries.at(-1);
@@ -144,7 +151,14 @@ export class FakeSdk implements ClaudeSdk {
     return this.sessions.get(id) ?? [];
   }
 
-  async getSessionInfo(id: string) {
+  async getSessionInfo(id: string, options?: unknown): Promise<SDKSessionInfo | undefined> {
+    this.infoCalls.push({ id, options });
+    if (this.infoFailures > 0) {
+      this.infoFailures--;
+      throw new Error("the transcript could not be read");
+    }
+    const info = this.info.get(id);
+    if (info !== undefined) return { sessionId: id, summary: "", lastModified: 0, ...info };
     return this.sessions.has(id) ? { sessionId: id, summary: "", lastModified: 0 } : undefined;
   }
 }

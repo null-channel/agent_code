@@ -22,13 +22,11 @@ import type {
   ConfigValue,
   ContentBlock,
   DriverOpenParams,
-  McpServer,
   Resolution,
   SessionConfig,
 } from "@agentcode/protocol";
 import type {
   EffortLevel,
-  McpServerConfig,
   Options,
   SDKMessage,
   SDKResultMessage,
@@ -46,12 +44,14 @@ import {
 } from "./config.js";
 import { forkPoint, rewindPoint, steerId } from "./history.js";
 import { toUserMessage } from "./input.js";
+import { mcpServers } from "./mcp.js";
 import { AsyncQueue } from "./queue.js";
 import { RequestBroker } from "./requests.js";
 import { accountState, rateLimitInfo, stopReasonOf } from "./results.js";
 import type { ClaudeQuery, ClaudeSdk } from "./sdk.js";
 import { allowedSources, type ClaudeSettings } from "./settings.js";
 import { StreamMapper } from "./stream.js";
+import { openTitle, promptText, TitleWatch } from "./title.js";
 import { encodeToken } from "./token.js";
 import { UsageTracker } from "./usage.js";
 import { messageOf, withTimeout } from "./util.js";
@@ -69,6 +69,8 @@ export interface SessionDeps {
   interruptGraceMs?: number;
   /** New uuids (turn ids, Claude session ids). Default `randomUUID`. */
   newId?: () => string;
+  /** Pauses between looks for Claude Code's title (see ./title.ts). */
+  titleDelaysMs?: readonly number[];
 }
 
 interface Turn {
@@ -102,6 +104,8 @@ export class ClaudeSession implements DriverSessionHandler {
   private readonly mapper: StreamMapper;
   private readonly broker: RequestBroker;
   private readonly newId: () => string;
+  /** Passes Claude Code's title on: only for a new session opened without a title. */
+  private readonly title: TitleWatch | undefined;
 
   private constructor(
     private readonly params: DriverOpenParams,
@@ -120,6 +124,16 @@ export class ClaudeSession implements DriverSessionHandler {
     });
     this.usage = new UsageTracker(true);
     this.caps = this.capabilities();
+    if (params.resume === undefined && openTitle(params.title) === undefined) {
+      this.title = new TitleWatch({
+        sdk: deps.sdk,
+        sessionId: claudeSessionId,
+        dir: params.cwd,
+        send: (title) => events.sessionTitle(title),
+        log: deps.log,
+        ...(deps.titleDelaysMs === undefined ? {} : { delaysMs: deps.titleDelaysMs }),
+      });
+    }
   }
 
   /** Starts Claude for a new or resumed session and waits until it answers. */
@@ -185,6 +199,9 @@ export class ClaudeSession implements DriverSessionHandler {
       if (start.at !== undefined) options.resumeSessionAt = start.at;
     } else {
       options.sessionId = this.claudeSessionId;
+      // A person named the session: Claude Code need not spend a request naming it.
+      const title = openTitle(this.params.title);
+      if (title !== undefined) options.title = title;
     }
     return options;
   }
@@ -226,6 +243,7 @@ export class ClaudeSession implements DriverSessionHandler {
   private crash(message: string): void {
     if (this.dead || this.closing) return;
     this.dead = true;
+    this.title?.stop();
     if (this.turn?.timer !== undefined) clearTimeout(this.turn.timer);
     this.turn = undefined;
     this.broker.abandon();
@@ -323,6 +341,7 @@ export class ClaudeSession implements DriverSessionHandler {
     };
     if (error !== undefined) options.error = error;
     this.events.completeTurn(stop, options);
+    this.title?.turnEnded();
   }
 
   private alive(): void {
@@ -338,6 +357,7 @@ export class ClaudeSession implements DriverSessionHandler {
     this.turn = { id, pending: new Set([id]), steers: 0, interrupted: false, timer: undefined };
     this.usage.startTurn();
     this.events.startTurn(id);
+    this.title?.promptSent(promptText(message));
     this.input.push(message);
   }
 
@@ -446,6 +466,8 @@ export class ClaudeSession implements DriverSessionHandler {
 
   async close(): Promise<void> {
     if (this.closing) return;
+    // First, so the turn ended below starts no look for a title.
+    this.title?.stop();
     if (this.turn !== undefined && !this.dead) {
       this.broker.withdrawAll();
       this.endTurn("interrupted");
@@ -464,19 +486,4 @@ export class ClaudeSession implements DriverSessionHandler {
     }
     this.abort.abort();
   }
-}
-
-/** MCP servers in the SDK's shape; transports it does not know are skipped. */
-export function mcpServers(servers: readonly McpServer[]): Record<string, McpServerConfig> {
-  const out: Record<string, McpServerConfig> = {};
-  for (const s of servers) {
-    if (s.transport === "stdio") {
-      const [command, ...args] = s.command;
-      if (command === undefined) continue;
-      out[s.name] = { type: "stdio", command, args, env: s.env };
-    } else if (s.transport === "http" || s.transport === "sse") {
-      out[s.name] = { type: s.transport, url: s.url, headers: s.headers };
-    }
-  }
-  return out;
 }

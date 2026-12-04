@@ -17,6 +17,7 @@
 // Agent settings under `fixture` (per session):
 //   ready: false        do not send a `ready` event; the host synthesises it
 //   open_delay_ms: N    answer session/open after N ms (events come first)
+//   usage: DETAIL       report this `usage` capability instead of `none`
 //
 // Turn triggers (the text of the first text block):
 //   long        runs until interrupted (steer appends text)
@@ -31,6 +32,11 @@
 //   fatal       answers, then sends `fatal` for this session
 //   unknown     sends an event of a type no host knows, then runs a plain
 //               turn
+//   title       a plain turn, then `session_title` without usage after
+//               `turn_completed`
+//   title usage a plain turn, then `session_title` with usage
+//   open title  a plain turn whose message is the session's `title` from
+//               session/open (or "no title")
 //   anything else: a plain turn that writes one message and ends.
 
 import { spawn } from "node:child_process";
@@ -128,6 +134,11 @@ const CAPABILITIES = {
   ],
   commands: [],
 };
+
+function capsOf(s) {
+  const usage = s.settings.fixture?.usage;
+  return usage === undefined ? CAPABILITIES : { ...CAPABILITIES, usage };
+}
 
 function configOf(s) {
   const c = { ...s.config, options: { ...s.config.options } };
@@ -256,11 +267,20 @@ function startTurn(id, sid, s, input) {
     default:
       break;
   }
-  const item = startMessage(sid, s, "hello");
-  completeMessage(sid, item, "hello");
+  const text = trigger === "open title" ? (s.title ?? "no title") : "hello";
+  const item = startMessage(sid, s, text);
+  completeMessage(sid, item, text);
   emit(sid, { type: "turn_completed", turn_id: turn.id, stop_reason: "end_turn" });
   s.turn = null;
   reply(id, {});
+  if (trigger === "title") emit(sid, { type: "session_title", title: "Fixture title" });
+  if (trigger === "title usage") {
+    emit(sid, {
+      type: "session_title",
+      title: "Fixture title",
+      usage: { tokens: { input: 40, output: 6 } },
+    });
+  }
 }
 
 function session(id, p) {
@@ -303,6 +323,7 @@ function handle(msg) {
         counter: 0,
         config: p.config ?? {},
         settings: p.agent_settings ?? {},
+        title: p.title,
       };
       sessions.set(p.session_id, s);
       const token = `fx-${p.session_id}`;
@@ -311,10 +332,10 @@ function handle(msg) {
           type: "ready",
           resume_token: token,
           config: configOf(s),
-          capabilities: CAPABILITIES,
+          capabilities: capsOf(s),
         });
       }
-      const result = { capabilities: CAPABILITIES, config: configOf(s), resume_token: token };
+      const result = { capabilities: capsOf(s), config: configOf(s), resume_token: token };
       const delay = Number(s.settings.fixture?.open_delay_ms ?? 0);
       if (delay > 0) return setTimeout(() => reply(id, result), delay);
       return reply(id, result);

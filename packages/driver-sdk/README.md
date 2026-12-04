@@ -68,6 +68,23 @@ accumulated; `completeTurn(stopReason)` withdraws open requests, completes
 `usage` strips the server-measured `duration_ms` and `changes`; after `fatal`
 or `close` nothing more is sent.
 
+### Naming the session
+
+`sessionTitle(title, usage?)` sends `session_title`, the agent's name for the
+session. It mirrors the Rust `EventEmitter::session_title`: an empty title
+(after trimming) or a second title for the session throws `SequenceError`;
+`isTitled` says whether one was sent. Pass `usage` only when the driver made a
+model call of its own for the title (the server records it as a usage row with
+purpose `title`); leave it out when the harness named the session itself at no
+extra cost. Server-measured fields are stripped, as in `usage`.
+
+When to call it is the driver's decision, by the rule in `docs/agents.md`: at
+most once, for the first turn of a new session (it may arrive after that
+turn's `turn_completed`), never for a resumed session, and not at all when
+`DriverOpenParams.title` is present. A title the driver cannot get is not an
+error: log it and send nothing. `checkEventSequence` flags an empty or second
+title.
+
 ## A driver in a few lines
 
 ```ts

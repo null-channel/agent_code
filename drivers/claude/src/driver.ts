@@ -44,6 +44,8 @@ export interface ClaudeDriverOptions {
   interruptGraceMs?: number;
   /** How long a probe's startup handshake may take, in ms. */
   probeTimeoutMs?: number;
+  /** Pauses between looks for Claude Code's session title, in ms (see ./title.ts). */
+  titleDelaysMs?: readonly number[];
 }
 
 /** Creates the Claude driver. */
@@ -99,6 +101,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions = {}): Driver {
           newId,
           ...optional("startTimeoutMs", options.startTimeoutMs),
           ...optional("interruptGraceMs", options.interruptGraceMs),
+          ...(options.titleDelaysMs === undefined ? {} : { titleDelaysMs: options.titleDelaysMs }),
         },
         { sessionId, resume },
       );

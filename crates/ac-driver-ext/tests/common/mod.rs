@@ -89,8 +89,7 @@ pub fn open_params(settings: Map<String, Value>) -> OpenParams {
         system_prompt: None,
         mcp_servers: vec![],
         project_trusted: false,
-        // P3: tests of the driver naming a session (or not, when
-        // a title is given) set this.
+        // `tests/title.rs` sets it (through `open_with`).
         title: None,
     }
 }
@@ -108,9 +107,14 @@ pub struct Session {
 }
 
 pub async fn open(driver: &ExtDriver, settings: Map<String, Value>) -> Session {
+    open_with(driver, open_params(settings)).await
+}
+
+/// Opens a session with these parameters.
+pub async fn open_with(driver: &ExtDriver, params: OpenParams) -> Session {
     let (tx, rx) = mpsc::channel(1024);
     let session = driver
-        .open(open_params(settings), Arc::new(NullHost), tx)
+        .open(params, Arc::new(NullHost), tx)
         .await
         .expect("open");
     let caps = session.capabilities();

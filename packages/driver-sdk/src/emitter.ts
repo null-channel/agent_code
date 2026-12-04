@@ -65,6 +65,7 @@ export class SessionEmitter {
   private readonly seenItems = new Set<string>();
   private readonly requests = new Map<string, DriverRequest>();
   private readonly seenRequests = new Set<string>();
+  private titled = false;
 
   /**
    * `sink` receives the events. Until `activate` is called they are held back (the dispatcher
@@ -272,6 +273,32 @@ export class SessionEmitter {
       event.capabilities = capabilities;
       this.capabilities = capabilities;
     }
+    this.send(event);
+  }
+
+  /** True once the session was named (`sessionTitle`). */
+  get isTitled(): boolean {
+    return this.titled;
+  }
+
+  /**
+   * The agent named the session: sends `session_title`. `usage` is what making the title cost
+   * when the driver made a model call of its own for it; leave it out when it cost nothing extra
+   * (the harness named the session itself). The server-measured `duration_ms` and `changes`
+   * are stripped. Mirrors the Rust `EventEmitter::session_title`: an empty title (after
+   * trimming) or a second title for the session throws `SequenceError`. When to name a session
+   * (the first turn of a new session, never a resumed one, not when `OpenParams.title` is
+   * present) is the driver's to decide. Dropped after `fatal` or `close`.
+   */
+  sessionTitle(title: string, usage?: Usage): void {
+    if (this.ended) return;
+    if (title.trim() === "") {
+      throw new SequenceError("`session_title` needs a title that is not empty");
+    }
+    if (this.titled) throw new SequenceError("the session was already named");
+    const event: DriverEvent = { type: "session_title", title };
+    if (usage !== undefined) event.usage = stripServerFields(usage);
+    this.titled = true;
     this.send(event);
   }
 
