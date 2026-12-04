@@ -54,6 +54,24 @@ describe("the composer's buttons", () => {
     expect(document.activeElement).toBe(box);
   });
 
+  it("hands the focus to the prompt when the focused Send is disabled by its own request", async () => {
+    // The answer to `turn/start` never comes, so Send stays disabled and is never replaced.
+    const s = await openSession({ handler: () => new Promise(() => {}) });
+    const user = userEvent.setup();
+    const box = await prompt();
+    box.focus();
+    await user.keyboard("hello");
+    const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    send.focus();
+    fireEvent.click(send);
+    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
+    expect(send.disabled).toBe(true);
+    // What a browser does with a focused control that becomes disabled: the focus falls to
+    // the page. jsdom leaves it there until asked.
+    if (document.activeElement === send) send.blur();
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
   it("shows what Steer does on focus", async () => {
     await openSession({ turns: [runningTurn()] });
     const user = userEvent.setup();

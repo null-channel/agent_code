@@ -44,6 +44,14 @@ export function isRendered(el: Element): boolean {
   return el.checkVisibility({ visibilityProperty: true });
 }
 
+/** Whether `node` could have the focus now: an element that is drawn and not disabled. */
+function canHoldFocus(node: Node): boolean {
+  if (!(node instanceof HTMLElement)) return false;
+  return (
+    !node.matches(":disabled") && node.closest("[hidden], [inert]") === null && isRendered(node)
+  );
+}
+
 /** The elements inside `root` that Tab reaches, in document order. */
 export function tabbables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE)).filter((el) => {
@@ -65,9 +73,10 @@ export function tabbables(root: HTMLElement): HTMLElement[] {
 
 /**
  * Hands the focus on when the focused control inside an element goes away (a button
- * replaced by another, a list that empties, the whole element unmounting): `onLost` runs
- * when the focus was inside and has fallen to the body. It gets `true` when the element
- * itself is unmounting. Returns the ref to put on the element.
+ * replaced by another, a list that empties, the whole element unmounting) or can no longer
+ * hold it (a button disabled while its request is out): `onLost` runs when the focus was
+ * inside and has fallen to the body. It gets `true` when the element itself is unmounting.
+ * Returns the ref to put on the element.
  */
 export function useFocusRescue<T extends HTMLElement>(
   onLost: (unmounting: boolean) => void,
@@ -94,7 +103,12 @@ export function useFocusRescue<T extends HTMLElement>(
       queueMicrotask(() => {
         if (!target.isConnected) return;
         const now = document.activeElement;
-        if (now === null || !el.contains(now)) inside.current = false;
+        if (now !== null && el.contains(now)) return;
+        inside.current = false;
+        // The control is still there but was disabled or hidden while it had the focus, and
+        // the browser dropped the focus to the page (Send, the moment its request goes out).
+        // Nobody moved it, so it is handed on now: the control may never be removed.
+        if (focusIsLost() && !canHoldFocus(target)) lost.current(false);
       });
     };
     el.addEventListener("focusin", onIn);
