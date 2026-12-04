@@ -6464,6 +6464,17 @@
     "ServerIdentity": {
       "description": "A server's identity.",
       "properties": {
+        "built_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the server's program was built. Two builds of one version\ndiffer in this, so a client that can start a server itself can tell\nthat the one running is older than the program it would start.\nAbsent when the build does not say, and on servers from before this\nmember; such a client treats absent as older."
+        },
         "id": {
           "$ref": "#/$defs/ServerId",
           "description": "Stable id of this server installation."

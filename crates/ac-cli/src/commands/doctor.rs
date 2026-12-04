@@ -287,16 +287,37 @@ pub async fn doctor(ctx: &Ctx) -> CliResult {
     let target = remote::target::resolve(&ctx.global, &ctx.dirs, true)?;
     match remote::client(&target, &ctx.dirs).await {
         Ok(client) => {
-            let version = client
-                .handshake()
-                .map(|h| h.initialize.server.version.clone())
+            let identity = client.handshake().map(|h| h.initialize.server.clone());
+            let version = identity
+                .as_ref()
+                .map(|s| s.version.clone())
                 .unwrap_or_default();
+            let built = identity.as_ref().and_then(|s| s.built_at);
+            let built_text = built.map(|t| format!(", built {t}")).unwrap_or_default();
             check(
                 &mut list,
                 "server",
                 Level::Ok,
-                format!("{} is reachable (version {version})", target.describe()),
+                format!(
+                    "{} is reachable (version {version}{built_text})",
+                    target.describe()
+                ),
             );
+            // A server keeps running across an update: what the new program's
+            // server can do is not there until the old one is replaced.
+            let local = matches!(target, remote::Target::Local { .. });
+            let mine = crate::build_time::built_at();
+            if local && super::stop::is_older(built, mine) == Some(true) {
+                check(
+                    &mut list,
+                    "server build",
+                    Level::Warn,
+                    "the server was built before this program (or does not say when), so it is \
+                     from an older version; `agentcode stop --if-older` stops it, and the next \
+                     command starts the new one"
+                        .to_owned(),
+                );
+            }
             let project = current_project(&client, &target).await;
             if let Some(CurrentProject {
                 root,

@@ -81,6 +81,7 @@ install: deps
     cargo install --locked --path crates/ac-cli
     pnpm --filter @agentcode/driver-claude run build
     @echo "installed agentcode; check it with: agentcode doctor"
+    @echo "a server started by the version before keeps running until it is stopped: agentcode stop --if-older"
 
 # The window: a desktop app around the web UI, with its own copy of
 # `agentcode` beside it. Separate from `install` because building it needs the

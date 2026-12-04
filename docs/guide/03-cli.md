@@ -383,6 +383,27 @@ standard error.
 
 [Chapter 7](07-remote.md) explains the network options.
 
+## `agentcode stop`
+
+```sh
+agentcode stop [--if-older] [--if-idle]
+```
+
+Stops the local server in order, as SIGTERM does: sessions are kept, a turn
+that was running is recorded as interrupted, and the next command, editor or
+app that needs a server starts one. It waits until the server is gone. With no
+server running it says so and starts none. It works on the local server only.
+
+| Option | Meaning |
+|--------|---------|
+| `--if-older` | Only when the server was built before this program, or does not say when it was built (a server from before servers said). What to run after an update. |
+| `--if-idle` | Only when no session has a turn running or a request waiting. |
+
+With `--json` it prints what it found: `state` (`stopped`, `not_running`,
+`current`, `unknown` when this program does not know its own build time, or
+`busy`), `stopped`, `older`, `busy` (the number of such sessions), and the two
+build times when known.
+
 ## `agentcode connect --stdio`
 
 The bridge an editor runs. It speaks line-delimited JSON-RPC on standard input

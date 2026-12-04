@@ -13,6 +13,7 @@ One binary, `agentcode`.
 | Command | Purpose |
 |---------|---------|
 | `serve` | Run the server. `--listen`, `--tls-cert`, `--tls-key`, `--allow-plaintext`, `--web` |
+| `stop` | Stop the local server in order (sessions are kept). `--if-older`: only one built before this program; `--if-idle`: only when no turn runs and no request waits |
 | `service install`, `start`, `stop`, `status` | Manage the systemd user unit or launchd agent |
 | `connect --stdio` | The bridge: stdio on one side, a server on the other |
 | `run "prompt"` | One turn without a UI; `--agent`, `--json` for scripts and CI |
@@ -201,7 +202,11 @@ session's capabilities.
 
 A thin shell around the web UI, built with Tauri v2.
 
-- Ships the `agentcode` binary and makes sure the local server is running.
+- Ships the `agentcode` binary and makes sure the local server is running,
+  and that it is not one an older version left behind: on its first connect
+  it runs `agentcode stop --if-older --if-idle`, so an older server with
+  nothing going on is replaced without a word; a busy one is left, with a
+  notice and a "Restart server" button.
 - Keeps the list of servers (local, WebSocket, SSH) and opens the UI against
   the chosen one.
 - Native notifications when a session finishes or needs an answer.

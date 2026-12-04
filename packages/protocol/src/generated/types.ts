@@ -2836,6 +2836,14 @@ export type ServerId = `srv_${string}`;
 
 /** A server's identity. */
 export interface ServerIdentity {
+  /**
+   * When the server's program was built. Two builds of one version
+   * differ in this, so a client that can start a server itself can tell
+   * that the one running is older than the program it would start.
+   * Absent when the build does not say, and on servers from before this
+   * member; such a client treats absent as older.
+   */
+  built_at?: Timestamp;
   /** Stable id of this server installation. */
   id: ServerId;
   /** A human-readable name, by default the host name. */

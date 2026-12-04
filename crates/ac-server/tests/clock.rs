@@ -32,6 +32,7 @@ fn identity() -> ServerIdentity {
         id: ServerId::parse("srv_fixed").unwrap_or_else(|_| ServerId::generate()),
         name: "fixed".into(),
         version: "0.0.0".into(),
+        built_at: None,
     }
 }
 

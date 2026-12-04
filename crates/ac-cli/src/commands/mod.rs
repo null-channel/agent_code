@@ -10,6 +10,7 @@ pub mod projects;
 pub mod run;
 pub mod service;
 pub mod setup;
+pub mod stop;
 pub mod telemetry;
 pub mod usage;
 mod when;

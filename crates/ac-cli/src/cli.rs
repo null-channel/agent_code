@@ -50,6 +50,10 @@ pub struct Global {
 pub enum Command {
     /// Run the server.
     Serve(ServeArgs),
+    /// Stop the local server. Sessions are kept; a turn that is running is
+    /// interrupted. The next command, editor or app that needs a server
+    /// starts one.
+    Stop(StopArgs),
     /// The bridge an editor runs: JSON-RPC on stdin and stdout, a server on
     /// the other side.
     Connect(ConnectArgs),
@@ -117,6 +121,20 @@ pub struct ServeArgs {
     /// Started in the background by a bridge: leave the terminal's session.
     #[arg(long, hide = true)]
     pub detached: bool,
+}
+
+/// `stop`.
+#[derive(Debug, Clone, Args)]
+pub struct StopArgs {
+    /// Only when the server was built before this program (or does not say
+    /// when it was built): what a newly installed program runs to replace
+    /// the server an older one left running.
+    #[arg(long)]
+    pub if_older: bool,
+    /// Only when no turn is running and no request is waiting for an
+    /// answer.
+    #[arg(long)]
+    pub if_idle: bool,
 }
 
 /// `connect`.

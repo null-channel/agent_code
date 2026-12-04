@@ -141,6 +141,16 @@ impl Env {
 
     /// [`Env::serve`] with the server's working directory `dir`.
     pub fn serve_from(&mut self, dir: &Path, extra: &[&str]) -> usize {
+        self.serve_with(dir, extra, &[])
+    }
+
+    /// [`Env::serve`] with extra environment variables for the server.
+    pub fn serve_env(&mut self, extra: &[&str], envs: &[(&str, &str)]) -> usize {
+        let dir = self.project.clone();
+        self.serve_with(&dir, extra, envs)
+    }
+
+    fn serve_with(&mut self, dir: &Path, extra: &[&str], envs: &[(&str, &str)]) -> usize {
         let log =
             std::fs::File::create(self.root.join(format!("serve-{}.log", self.children.len())))
                 .unwrap();
@@ -148,6 +158,7 @@ impl Env {
         args.extend_from_slice(extra);
         let child = self
             .cmd(&args)
+            .envs(envs.iter().copied())
             .current_dir(dir)
             .stdout(Stdio::from(log.try_clone().unwrap()))
             .stderr(Stdio::from(log))
@@ -168,6 +179,22 @@ impl Env {
         let child = &mut self.children[index];
         kill(Pid::from_raw(child.id() as i32), Signal::SIGTERM).unwrap();
         wait_child(child).expect("the server did not stop on SIGTERM")
+    }
+
+    /// Waits for a server started with [`Env::serve`] that something else
+    /// stopped, and returns its exit status.
+    pub fn exited(&mut self, index: usize) -> std::process::ExitStatus {
+        wait_child(&mut self.children[index]).expect("the server did not exit")
+    }
+
+    /// The process id of a server started with [`Env::serve`].
+    pub fn child_pid(&self, index: usize) -> i32 {
+        self.children[index].id() as i32
+    }
+
+    /// True when something accepts connections on the socket.
+    pub fn accepting(&self) -> bool {
+        std::os::unix::net::UnixStream::connect(self.socket()).is_ok()
     }
 
     /// Starts the bridge.

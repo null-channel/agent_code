@@ -33,7 +33,7 @@ use std::sync::Arc;
 use ac_driver_api::DriverRegistry;
 use ac_llm::Catalog;
 use ac_protocol::methods::{ServerIdentity, TransportInfo};
-use ac_protocol::{DriverKind, ServerId};
+use ac_protocol::{DriverKind, ServerId, Timestamp};
 use ac_store::settings::USAGE_KEEP_AFTER_DELETE;
 use ac_store::{SettingKey, Store};
 use ac_telemetry::{EnvOverride, Telemetry, TelemetryConfig};
@@ -92,6 +92,10 @@ pub struct ServerSetup {
     /// `$HOME` when it is an absolute path, read like the configuration
     /// and data directories; `None` refuses such paths).
     pub home_dir: Option<PathBuf>,
+    /// When the program running the server was built, for
+    /// `ServerIdentity.built_at` (default: none, since a library cannot
+    /// know; the program that serves sets it).
+    pub built_at: Option<Timestamp>,
 }
 
 impl std::fmt::Debug for ServerSetup {
@@ -134,6 +138,7 @@ impl ServerSetup {
             background_repair: true,
             project_drivers: None,
             home_dir: home_from_env(),
+            built_at: None,
         }
     }
 
@@ -153,6 +158,7 @@ impl ServerSetup {
             background_repair,
             project_drivers,
             home_dir,
+            built_at,
         } = self;
         let id = server_id(&store).await?;
         if let Some(keep) = config.server.usage_keep_after_delete {
@@ -207,6 +213,7 @@ impl ServerSetup {
                     .clone()
                     .unwrap_or_else(|| "agentcode".to_owned()),
                 version: env!("CARGO_PKG_VERSION").to_owned(),
+                built_at,
             },
             data_dir: data_dir.to_string_lossy().into_owned(),
             config_dir: config.paths.config_dir.to_string_lossy().into_owned(),

@@ -76,6 +76,13 @@ pub struct ServerIdentity {
     pub name: String,
     /// The server's software version.
     pub version: String,
+    /// When the server's program was built. Two builds of one version
+    /// differ in this, so a client that can start a server itself can tell
+    /// that the one running is older than the program it would start.
+    /// Absent when the build does not say, and on servers from before this
+    /// member; such a client treats absent as older.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_at: Option<Timestamp>,
 }
 
 /// Optional server features, advertised so clients never infer them from a

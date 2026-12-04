@@ -263,6 +263,7 @@ impl Default for ServerConfig {
                 id: ServerId::generate(),
                 name: "agentcode".to_owned(),
                 version: env!("CARGO_PKG_VERSION").to_owned(),
+                built_at: None,
             },
             data_dir: String::new(),
             config_dir: String::new(),

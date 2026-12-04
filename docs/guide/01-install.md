@@ -168,14 +168,29 @@ start:
 agentcode: another server is already listening on /run/user/1000/agentcode/agentcode.sock
 ```
 
-To stop a server that runs in the background, send it SIGTERM. Its process id
-is in a file next to the socket:
+To stop a server that runs in the background:
 
 ```sh
-kill "$(cat "$XDG_RUNTIME_DIR/agentcode/agentcode.sock.pid")"
+agentcode stop
 ```
 
-or, more bluntly, `pkill -f "agentcode serve"`.
+It stops in order: sessions are kept, and a turn that was running is recorded
+as interrupted. The next command, editor or app that needs a server starts
+one. (`stop` sends the server SIGTERM; its process id is also in a file next
+to the socket, `agentcode.sock.pid`.)
+
+### After an update
+
+The server outlives whatever started it, so after you install a new version
+the old server is still the one running, and what the new version's server
+can do is not there until it is replaced.
+
+- The desktop app replaces it by itself when it starts, if nothing is going
+  on in it. If a turn is running or a request is waiting, the app leaves it
+  and shows a notice with "Restart server".
+- Otherwise run `agentcode stop --if-older`: it stops the server only when it
+  was built before the program you run, and says so when it was not. Add
+  `--if-idle` to leave a server that is busy.
 
 ### Running it as a user service
 

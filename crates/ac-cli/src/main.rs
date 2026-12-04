@@ -12,7 +12,8 @@
 //! - [`bridge`]: `connect --stdio`.
 //! - [`remote`]: reaching a server (local socket with autostart, WebSocket,
 //!   SSH) and a typed client.
-//! - [`commands`]: `run` and the management commands.
+//! - [`commands`]: `run`, `stop` and the management commands.
+//! - [`build_time`]: when the program was built.
 //! - [`output`], [`error`], [`paths`], [`claude`]: support.
 //!
 //! Output is a table or a sentence by default, JSON with `--json`. Errors go
@@ -20,6 +21,7 @@
 //! command that shows them, and never logged.
 
 mod bridge;
+mod build_time;
 mod claude;
 mod cli;
 mod commands;
@@ -125,6 +127,7 @@ async fn client_command(ctx: &Ctx, command: Command) -> CliResult {
         Command::Models(cmd) => models::models(ctx, cmd).await,
         Command::Doctor => doctor::doctor(ctx).await,
         Command::Setup(args) => setup::setup(ctx, args).await,
+        Command::Stop(args) => stop::stop(ctx, args).await,
         Command::Serve(_) | Command::Connect(_) | Command::Service(_) => {
             Err(CliError::new("internal: command dispatched twice"))
         }

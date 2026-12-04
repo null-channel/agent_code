@@ -57,10 +57,17 @@ error `-32001` and the connection is closed. The one exception is
 
 {"jsonrpc":"2.0","id":1,"result":{
   "protocol":1,
-  "server":{"id":"srv_...","name":"devbox","version":"0.1.0"},
+  "server":{"id":"srv_...","name":"devbox","version":"0.1.0",
+            "built_at":"2026-12-04T23:10:00.000Z"},
   "scopes":["read","operate"],
   "capabilities":{"workspace":{"checkpoints":true,"worktrees":true}}}}
 ```
+
+`server.built_at` is when the server's program was built. Two builds of one
+version differ in it, so a client that can start a server itself (the desktop
+app, `agentcode stop --if-older`) can tell that the one running is older than
+the program it would start. It is absent when the build does not say and on
+servers from before the member; such a client treats absent as older.
 
 `token` is omitted on a Unix socket. `client.kind` is one of `editor`, `web`,
 `desktop`, `cli`, `other`. On WebSocket the server also checks the `Origin`

@@ -111,6 +111,23 @@ If Claude Code authenticates through an environment variable (an
 variable must be in the server's environment: restart the server from a
 shell where it is set.
 
+## Something new does not work after an update
+
+The server keeps running across an update, so the one answering may be the
+old version's: sessions are not named, a new button answers "method not
+found", a setting is not there. `agentcode doctor` and Settings > About show
+the server's version; two builds of one version differ in when they were
+built.
+
+```sh
+agentcode stop --if-older
+```
+
+stops the server only when it was built before the program you just
+installed, and the next command or app starts the new one. The desktop app
+does this by itself when it starts, unless a turn is running; then it shows a
+notice with "Restart server". See [chapter 1](01-install.md#after-an-update).
+
 ## The server cannot be reached, or will not start
 
 **A socket left behind by a crashed server** needs no action: the next server

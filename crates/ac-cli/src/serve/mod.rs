@@ -158,6 +158,7 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
     // Accept connections at once; interrupted sessions are repaired in the
     // background and wait until they are.
     setup.background_repair = true;
+    setup.built_at = crate::build_time::built_at();
     let started = setup
         .start()
         .await
