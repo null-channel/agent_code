@@ -38,9 +38,11 @@ A cost figure always carries one of three labels:
 | estimated | Tokens multiplied by the list price in the bundled model catalog. |
 | not available | The agent reports neither cost nor enough tokens to estimate. Shown as a dash, never as zero. |
 
-When the agent runs on a subscription (`billing: subscription`), the UI says
-"included in subscription" and shows the estimate as "about $X at API prices".
-An estimate is never displayed as an exact charge.
+When the agent runs on a subscription (`billing: subscription`), the cost is
+still estimated from the catalog's list prices and shown as "about $X at API
+prices (included in subscription)". The figure comes first, so it stays
+readable where the space is narrow. An estimate is never displayed as an
+exact charge.
 
 A number an agent does not report is shown as a dash. The agent list tells you
 up front how much each agent reports (`usage` and `cost` capabilities in

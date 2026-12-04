@@ -55,7 +55,7 @@ export function LoadState<T>({
 
 /**
  * A cost with its label (docs/metrics.md 1.2): `$0.04 reported`, `about $0.04 estimated`,
- * `— not available`, or `included in subscription (about $0.04 at API prices)`.
+ * `— not available`, or `about $0.04 at API prices (included in subscription)`.
  */
 export function CostText({ usage }: { readonly usage: Usage }) {
   const c = formatCost(usage.cost, usage.billing);

@@ -170,7 +170,8 @@ function M.cost(cost, billing)
       return {
         amount = "about " .. money,
         label = L.subscription,
-        text = L.subscription .. " (about " .. money .. " at API prices)",
+        -- The figure first: a narrow window then cuts the words, not the figure.
+        text = "about " .. money .. " at API prices (" .. L.subscription .. ")",
       }
     end
     return { amount = M.DASH, label = L.subscription, text = L.subscription }

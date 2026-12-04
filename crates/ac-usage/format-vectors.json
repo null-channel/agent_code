@@ -8,7 +8,7 @@
     "money": "Not finite: dash. Negative: '-' then the rule for the absolute value. cents = floor(a*100 + 0.5) computed in IEEE double; if cents >= 100 show '$' + count(floor(cents/100)) + '.' + two-digit cents mod 100. Otherwise t = floor(a*10000 + 0.5); if t == 0 show '$0.00' when a is 0 and '<$0.0001' otherwise; else '$0.' + t padded to four digits with trailing zeros dropped down to two digits.",
     "percent": "size 0: dash. pct = floor((200*used + size) / (2*size)) with integers. pct 0 with used > 0: '<1%'. Otherwise pct + '%'.",
     "duration": "Milliseconds. 0: '0s'. Below 1000: '<1s'. Below 60 s: '<s>s'. Below 60 min: '<m>m <s>s', or '<m>m' when s is 0. Otherwise '<h>h <m>m', or '<h>h' when m is 0. Smaller units are dropped, not rounded.",
-    "cost": "Given cost (or null) and billing (or null). subscription with a cost: amount 'about <money>', label 'included in subscription', text 'included in subscription (about <money> at API prices)'. subscription without: amount dash, label 'included in subscription', text 'included in subscription'. No cost otherwise: amount dash, label 'not available', text dash. mixed with a cost: amount 'about <money>', label 'mixed billing', text 'about <money> (mixed billing)'. Source reported: amount and text '<money>', label 'reported'. Any other source: amount 'about <money>', label 'estimated', text 'about <money> (estimated)'. A currency other than USD replaces '$' with the code and a space: 'EUR 3.00'.",
+    "cost": "Given cost (or null) and billing (or null). subscription with a cost: amount 'about <money>', label 'included in subscription', text 'about <money> at API prices (included in subscription)'. subscription without: amount dash, label 'included in subscription', text 'included in subscription'. No cost otherwise: amount dash, label 'not available', text dash. mixed with a cost: amount 'about <money>', label 'mixed billing', text 'about <money> (mixed billing)'. Source reported: amount and text '<money>', label 'reported'. Any other source: amount 'about <money>', label 'estimated', text 'about <money> (estimated)'. A currency other than USD replaces '$' with the code and a space: 'EUR 3.00'.",
     "tokens": "Dash when tokens is null. Else '<compact input> in / <compact output> out', then ', <compact cache_read> cache read' when cache_read is present and ', <compact cache_write> cache write' when cache_write is present. A missing input or output is a dash in its place.",
     "time": "Dash when duration_ms is null. Else '<duration total> (<duration working> working, <duration waiting> waiting)'.",
     "turns": "turns is null for a single turn. Both known: '<n> turn(s), <n> tool call(s)'. Turns only: '<n> turn(s), — tool calls'. Tool calls only: '<n> tool call(s)'. Neither: dash. Singular for exactly 1; numbers use count.",
@@ -135,7 +135,7 @@
       "out": {
         "amount": "about $1.50",
         "label": "included in subscription",
-        "text": "included in subscription (about $1.50 at API prices)"
+        "text": "about $1.50 at API prices (included in subscription)"
       }
     },
     {
@@ -144,7 +144,7 @@
       "out": {
         "amount": "about $0.25",
         "label": "included in subscription",
-        "text": "included in subscription (about $0.25 at API prices)"
+        "text": "about $0.25 at API prices (included in subscription)"
       }
     },
     {
@@ -211,7 +211,7 @@
       },
       "out": {
         "tokens": "1k in / 1 out",
-        "cost": "included in subscription (about $1.50 at API prices)",
+        "cost": "about $1.50 at API prices (included in subscription)",
         "time": "—",
         "turns": "3 turns, 1 tool call",
         "changes": "1 file, +1,200 -0",

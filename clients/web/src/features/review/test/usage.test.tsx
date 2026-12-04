@@ -120,7 +120,7 @@ describe("the usage page", () => {
     // Every cost label.
     expect(cell(row("mock"), "cost")).toBe("$0.0421 reported");
     expect(cell(row("est"), "cost")).toBe("about $0.0421 estimated");
-    expect(cell(row("sub"), "cost")).toBe("included in subscription (about $0.0421 at API prices)");
+    expect(cell(row("sub"), "cost")).toBe("about $0.0421 at API prices (included in subscription)");
     expect(cell(row("bare"), "cost")).toBe("— not available");
     expect(cell(row("total"), "cost")).toBe("about $0.1263 mixed billing");
     // A number an agent does not report is a dash, never zero.

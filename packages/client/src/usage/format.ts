@@ -161,7 +161,8 @@ export function formatCost(
       ? {
           amount: about(cost),
           label: COST_LABELS.subscription,
-          text: `included in subscription (${about(cost)} at API prices)`,
+          // The figure first: a narrow column then cuts the words, not the figure.
+          text: `${about(cost)} at API prices (included in subscription)`,
         }
       : { amount: DASH, label: COST_LABELS.subscription, text: COST_LABELS.subscription };
   }

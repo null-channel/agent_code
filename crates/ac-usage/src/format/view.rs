@@ -53,7 +53,8 @@ pub struct CostView {
     /// Where it came from: one of [`cost_labels`].
     pub label: String,
     /// The full wording: `$0.0421`, `about $0.0421 (estimated)`,
-    /// `included in subscription (about $0.0421 at API prices)`, a dash.
+    /// `about $0.0421 at API prices (included in subscription)`, a dash.
+    /// The figure comes first, so a narrow column cuts the words, not it.
     pub text: String,
 }
 
@@ -79,7 +80,7 @@ pub fn cost_view(cost: Option<&Cost>, billing: Option<&Billing>) -> CostView {
         (Some(Billing::Subscription), Some(c)) => view(
             about(c),
             cost_labels::SUBSCRIPTION,
-            format!("included in subscription ({} at API prices)", about(c)),
+            format!("{} at API prices (included in subscription)", about(c)),
         ),
         (Some(Billing::Subscription), None) => view(
             DASH.to_owned(),

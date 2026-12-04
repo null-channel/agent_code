@@ -51,7 +51,7 @@ hidden.
 |-------|---------|----------|
 | reported | The agent or the provider gave the figure. | `$0.0421` |
 | estimated | Tokens multiplied by the list prices in the model catalog. Not an exact charge. | `about $0.0421` |
-| included in subscription | The agent runs on a subscription; the figure is what the tokens would cost at API prices. | `about $0.0421`, with a note |
+| included in subscription | The agent runs on a subscription; the figure is what the tokens would cost at API prices. | `about $0.0421`, with a note; in full, `about $0.0421 at API prices (included in subscription)` |
 | not available | No cost and not enough tokens to estimate one. | `—` |
 
 Tables end with notes that explain the wording used in them, for example:
