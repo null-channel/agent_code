@@ -45,3 +45,13 @@ t.test("format: usage", function()
     t.eq(format.usage(case["in"].usage, case["in"].turns), case.out, case.name)
   end
 end)
+
+t.test("usage window: a row that is not a turn says what it is", function()
+  local usage = require("agentcode.ui.usage")
+  t.eq(usage.model_cell({ model = "gpt-x", purpose = "turn" }), "gpt-x")
+  t.eq(usage.model_cell({ model = "gpt-x" }), "gpt-x")
+  t.eq(usage.model_cell({ model = "gpt-mini", purpose = "title" }), "gpt-mini (session title)")
+  t.eq(usage.model_cell({ model = "gpt-x", purpose = "compaction" }), "gpt-x (compaction)")
+  -- A purpose this client does not know is shown as it is.
+  t.eq(usage.model_cell({ purpose = "review" }), format.DASH .. " (review)")
+end)

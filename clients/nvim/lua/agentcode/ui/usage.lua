@@ -118,12 +118,28 @@ local function group_row(name, g)
   return { text.one_line(name), f.tokens, f.cost, f.time, f.turns, f.changes, f.context }
 end
 
+-- Why a row's model calls were made, when it is not a turn: such a row has tokens and cost
+-- but no time, and would otherwise read as a turn that took none.
+local PURPOSES = { title = "session title", compaction = "compaction" }
+
+--- The model cell of one usage row, with the row's purpose when it is not a turn.
+---@param r table a `usage/turns` row
+---@return string
+function M.model_cell(r)
+  local model = r.model and text.one_line(r.model) or format.DASH
+  local purpose = r.purpose
+  if type(purpose) ~= "string" or purpose == "" or purpose == "turn" then
+    return model
+  end
+  return model .. " (" .. text.one_line(PURPOSES[purpose] or purpose) .. ")"
+end
+
 local function turn_row(r)
   local f = format.usage(r.usage, nil)
   local when = text.one_line((tostring(r.started_at or ""):gsub("T", " "):gsub("%.%d+Z$", "Z")))
   return {
     when,
-    r.model and text.one_line(r.model) or format.DASH,
+    M.model_cell(r),
     f.tokens,
     f.cost,
     f.time,
