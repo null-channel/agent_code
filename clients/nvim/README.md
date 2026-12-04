@@ -13,11 +13,11 @@ snacks.nvim are used for pickers when installed. The full manual is
 Build first, in the repository root:
 
 ```sh
-just build      # target/release/agentcode and the Claude driver
+just install    # agentcode into ~/.cargo/bin (server, CLI and bridge are one program), and the Claude driver
 ```
 
-Put `target/release/agentcode` on your `PATH` (or name it in `bridge.cmd`
-below). The plugin runs `agentcode connect --stdio`, which talks to the local
+Or `just build` and put `target/release/agentcode` on your `PATH` (or name it
+in `bridge.cmd` below). The plugin runs `agentcode connect --stdio`, which talks to the local
 server and starts it when none runs.
 
 With [lazy.nvim](https://github.com/folke/lazy.nvim), pointing at this

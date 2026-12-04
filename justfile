@@ -26,14 +26,14 @@ check-rust:
     cargo test --workspace --locked
 
 # TypeScript: install from the lockfile, then typecheck, lint and test every package.
-check-ts: install
+check-ts: deps
     pnpm exec biome check package.json tsconfig.base.json biome.json
     pnpm -r run typecheck
     pnpm -r run lint
     pnpm -r run test
 
 # Neovim plugin: StyLua format check, a headless load, and the plugin's own test suite.
-check-nvim: install
+check-nvim: deps
     pnpm exec stylua --config-path clients/nvim/stylua.toml --check clients/nvim scripts/nvim-smoke.lua
     nvim --headless -u NONE -l scripts/nvim-smoke.lua clients/nvim
     clients/nvim/scripts/test
@@ -46,7 +46,7 @@ check-crate name:
     scripts/lint-driver-names.sh
 
 # One pnpm package, for example `just check-pkg client` or `just check-pkg @agentcode/client`.
-check-pkg name: install
+check-pkg name: deps
     #!/usr/bin/env bash
     set -euo pipefail
     pkg="{{name}}"
@@ -62,24 +62,34 @@ lint-driver-names:
     scripts/lint-driver-names.sh
 
 # Format Rust, TypeScript/JSON and Lua in place.
-fmt: install
+fmt: deps
     cargo fmt --all
     pnpm exec biome format --write .
     pnpm exec stylua --config-path clients/nvim/stylua.toml clients/nvim scripts/nvim-smoke.lua
 
 # Install JavaScript dependencies exactly as locked.
-install:
+deps:
     pnpm install --frozen-lockfile --silent
+
+# `agentcode` is one program: the server (`agentcode serve`), the command-line
+# client and the bridge that editors start. The crate that builds it is
+# `ac-cli`; there is no separate server to install. This also builds the
+# Claude driver, which the installed program finds in this checkout.
+[doc('Install agentcode (server, CLI and editor bridge: one program) into ~/.cargo/bin')]
+install: deps
+    cargo install --locked --path crates/ac-cli
+    pnpm --filter @agentcode/driver-claude run build
+    @echo "installed agentcode; check it with: agentcode doctor"
 
 # Build what a person runs: the `agentcode` binary (release) and the Claude
 # driver's JavaScript, which the server starts with Node.
-build: install
+build: deps
     cargo build --release --locked -p ac-cli
     pnpm --filter @agentcode/driver-claude run build
     @echo "built target/release/agentcode and drivers/claude/dist/main.mjs"
 
 # The same, unoptimised, for development and the end-to-end tests.
-build-dev: install
+build-dev: deps
     cargo build --locked -p ac-cli -p ac-fixtures
     pnpm --filter @agentcode/driver-claude run build
 

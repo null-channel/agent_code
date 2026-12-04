@@ -176,6 +176,8 @@ All recipes work from any directory in the repository.
 | `just check-nvim` | StyLua check and a headless load of `clients/nvim` |
 | `just check` | everything, exactly as CI runs it |
 | `just fmt` | format Rust, TypeScript/JSON and Lua |
+| `just build` | build what a person runs: `target/release/agentcode` and the Claude driver |
+| `just install` | install `agentcode` into cargo's bin directory (`cargo install --locked --path crates/ac-cli`) and build the Claude driver. The server, the CLI and the editors' bridge are this one binary |
 | `just gen` / `just gen-check` | regenerate / verify `schema/`, `packages/protocol` and `fixtures/` (wired up by F2 and F5) |
 
 Run the check for your own package while you work, and `just check` before

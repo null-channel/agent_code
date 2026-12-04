@@ -15,15 +15,24 @@ yet, so expect rough edges on the first one. The fuller guide is in
 - For the agents you want to use: Codex CLI and/or Claude Code, installed and
   signed in the way you normally use them
 
-## Build
+## Install
+
+`agentcode` is one program: the server (`agentcode serve`), the command-line
+client and the bridge that editors start. There is no separate server to
+install. (The crate that builds it is named `ac-cli`.)
 
 ```sh
 cd ~/code/agentcode
-just build
+just install
 ```
 
-This builds `target/release/agentcode` and the Claude agent's driver
-(`drivers/claude/dist/main.mjs`). Put the binary on your `PATH`, for example:
+This installs `agentcode` into cargo's bin directory (`~/.cargo/bin`), the
+same as `cargo install --locked --path crates/ac-cli`, and builds the Claude
+agent's driver (`drivers/claude/dist/main.mjs`), which the installed program
+finds in this checkout. Run it again after pulling changes.
+
+To run it from the checkout instead, `just build` builds
+`target/release/agentcode`; link that into a directory on your `PATH`:
 
 ```sh
 ln -s ~/code/agentcode/target/release/agentcode ~/.local/bin/agentcode

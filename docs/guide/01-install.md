@@ -4,6 +4,11 @@ agentcode is built from source. The result is one program, `agentcode`, plus
 a small JavaScript program (the Claude driver) that the server runs with Node
 when you use the Claude agent.
 
+One program means just that: the server is `agentcode serve`, and the
+command-line client and the bridge that editors start are the same binary.
+There is no separate server to build or install. In the source tree the crate
+that builds it is `crates/ac-cli`, whatever its name suggests.
+
 ## What you need
 
 To build:
@@ -48,17 +53,28 @@ built target/release/agentcode and drivers/claude/dist/main.mjs
 
 ## Putting it on your PATH
 
-Link the binary into a directory on your `PATH`, for example:
+Either install it with cargo:
+
+```sh
+just install
+```
+
+which is `cargo install --locked --path crates/ac-cli` followed by the Claude
+driver's build. The program lands in cargo's bin directory (`~/.cargo/bin`).
+It is a copy, so run `just install` again after pulling changes.
+
+Or link the binary `just build` made into a directory on your `PATH`:
 
 ```sh
 ln -s ~/code/agentcode/target/release/agentcode ~/.local/bin/agentcode
 ```
 
-Use a link rather than a copy. The program finds the Claude driver by
+Do not copy it anywhere by hand. The program finds the Claude driver by
 looking for `drivers/claude/dist/main.mjs` in the directories above its own
 location (a link is followed to the real file), and in the checkout it was
-built from. If you move things around, point it at the driver explicitly
-with `bridge` in `[drivers.claude]` ([chapter 4](04-configuration.md)) or the
+built from, which is how an installed copy finds it. If you move the
+checkout, point it at the driver explicitly with `bridge` in
+`[drivers.claude]` ([chapter 4](04-configuration.md)) or the
 `AGENTCODE_CLAUDE_BRIDGE` environment variable.
 
 Check that it runs:
