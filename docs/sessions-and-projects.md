@@ -97,9 +97,14 @@ machine (`project/browse`).
 
 - An empty field suggests what is in the home directory. `~/` is understood
   everywhere a project's directory is typed, including `project/add`.
-- Up and down move through the suggestions; Tab or Enter takes one and adds a
-  `/`, so the next level is suggested; Enter with no suggestion chosen adds
-  the project; Esc closes the list.
+- Up and down move through the suggestions. Enter takes the highlighted one
+  and adds a `/`, so the next level is suggested; Enter with none
+  highlighted adds the project.
+- Tab completes as a shell does: it takes the highlighted suggestion, or
+  else extends what is typed as far as all suggestions agree, and takes the
+  suggestion when only one is left. When there is nothing to complete, Tab
+  moves to the next control as usual, so the field never traps the focus.
+- Esc closes the list, not the dialog.
 - A suggestion that is a git repository is marked, and so is one that is
   already a project.
 - Against a server that does not know `project/browse` (an older one), the
