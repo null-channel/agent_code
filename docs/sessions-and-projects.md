@@ -45,11 +45,12 @@ are in section 1, so they can be checked first.
 
 - `session/create` with a `title`, and `session/update`, set a person's
   title. Nothing automatic ever changes one.
-- **Provisional title.** When the first turn of a session without a title
-  starts, the server sets the title from the prompt: the first line that has
-  text, whitespace collapsed, cut at a word to at most 60 characters, with
-  `…` when cut. A prompt with no text gets none. The server remembers (in
-  memory, not in the store) that this title is provisional.
+- **Provisional title.** When a turn starts in a session that has no title,
+  the server sets the title from that prompt: the first line that has text,
+  whitespace collapsed, cut at a word to at most 60 characters, with `…`
+  when cut. A prompt with no text gets none. So a session made before this
+  existed is named by its next prompt. The server remembers (in memory, not
+  in the store) that this title is provisional.
 - **The agent's title.** A driver session may send one `session_title` event
   (section 6). The server uses it when the session's title is absent or
   still the provisional one, after tidying it: one line, no surrounding
