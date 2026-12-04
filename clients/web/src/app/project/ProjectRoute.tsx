@@ -1,7 +1,8 @@
 // A project's page (`#/p/<project id>`): its trust, what is loaded from its own
 // configuration when it is trusted (the files as they are now, read again whenever the
 // project changes, and the agents this project sees), revoking trust after asking, and its
-// sessions. When trust is lost while the page is open, it says why.
+// sessions. When trust is lost while the page is open, it says why. It archives the project
+// or, for an archived one, says so with "Unarchive", and lists the archived sessions.
 
 import type { Project, ProjectConfigResult, ProjectId } from "@agentcode/protocol";
 import { useEffect, useState } from "react";
@@ -21,6 +22,7 @@ import {
 } from "../../common/trust/TrustBanner";
 import { errorMessage, needsTrust } from "../../common/trust/trust";
 import { pathOf } from "../router";
+import { ArchivedSessions, ProjectArchive } from "./ProjectArchive";
 
 export function ProjectRoute({ projectId }: { readonly projectId: string }) {
   const view = useServerView();
@@ -62,6 +64,7 @@ function ProjectPage({ project }: { readonly project: Project }) {
           </h1>
           <Exact text={project.root} className="text-muted" />
         </header>
+        <ProjectArchive projectId={project.id} archived={project.archived === true} />
         <ProjectTrust project={project} />
         <section aria-label="Sessions" className="flex flex-col gap-2">
           <h2 className="text-sm font-semibold">Sessions ({sessions.length})</h2>
@@ -79,6 +82,7 @@ function ProjectPage({ project }: { readonly project: Project }) {
             </ul>
           )}
         </section>
+        <ArchivedSessions projectId={project.id} />
       </div>
     </div>
   );

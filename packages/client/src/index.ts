@@ -23,7 +23,10 @@ export type { Handshake } from "./handshake.js";
 export type { CallArgs, ClientOptions, ConnectionStatus } from "./options.js";
 export {
   applyServerEvent,
+  applyServerReply,
+  compareCodePoints,
   emptyServerView,
+  projectOrder,
   ServerStore,
   type ServerView,
 } from "./store/server-store.js";

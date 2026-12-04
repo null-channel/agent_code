@@ -38,6 +38,12 @@ export {
 } from "./components/VirtualList";
 export * from "./format";
 export {
+  type Action,
+  actionErrorMessage,
+  OLDER_SERVER,
+  useAction,
+} from "./hooks/action";
+export {
   useApp,
   useClient,
   useConnectionInfo,

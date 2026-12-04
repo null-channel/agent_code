@@ -85,7 +85,8 @@ with a console warning.
 ### Session slots and their props
 
 The session route (`#/s/<session id>`) mounts, top to bottom: the header (title, agent,
-status, header actions), the tab bar when any feature adds a tab, on the "Conversation"
+status, header actions, and the session's own menu: "Rename…" and "Archive", or for an
+archived session an "Archived" marker with "Unarchive"), the tab bar when any feature adds a tab, on the "Conversation"
 tab the **timeline** (scrolls, fills the space), the **requests** (above the composer)
 and the **composer**, and last, on every tab, the usage strip: the six usage numbers
 behind a "Usage" button that hides and shows them. The choice is kept in the browser
@@ -233,6 +234,10 @@ Import from `src/common/index.ts`:
 - Capabilities: `hasCapability(caps, name)` / `useCapability(caps, name)` (a boolean is
   itself, a level is on unless `none`, a list is on unless empty), `supportsPermissionMode`,
   `hasScope`.
+- Actions: `useAction()` runs one control's call (`busy`, `error`, `run`, `clear`); the
+  failure is shown next to that control, and nothing stays busy after it.
+  `actionErrorMessage(err)` is the server's message, or `OLDER_SERVER` ("This server is
+  older than the app. Restart the server to use this.") for `method_not_found`.
 
 Nothing in the app checks an agent's or a driver's name: controls appear or hide from
 capabilities (`scripts/lint-driver-names.sh` enforces it).
@@ -264,6 +269,45 @@ End and Escape (docs/keyboard.md, round 0). The pieces that keep it so:
 - A request that opens takes the focus only when the focus is not in a text field; from
   a text field it is announced in a polite live region instead.
 - Removing a saved server, or forgetting the page server's token, asks first.
+
+## Sidebar, sessions and projects
+
+The sidebar (`src/app/sidebar`) lists the projects in the server's order (`position`, then
+name; `ServerView.projects` is kept in it) with their sessions, newest first. Archived
+projects are left out with their sessions, here, in the new-session dialog and wherever a
+project is offered; Settings > Projects lists them in a section of their own with
+"Unarchive", and a project's page says it is archived, with "Unarchive".
+
+- **Folders.** Each project heading has a fold button (`aria-expanded`). A collapsed
+  project shows its name, its number of sessions and how many need an answer. Collapsed and
+  "Show all N" are kept in this browser, per server and project, under
+  `agentcode.web.sidebar.folds.v1` (`{ "<server id>": { "<project id>": { "c": 1, "a": 1,
+  "t": <ms> } } }`, only folders that differ from the default, at most 300, the oldest
+  dropped first; anything malformed is ignored). While a search is typed every match shows,
+  collapsed or not, and nothing stored changes. "Other sessions" (an unknown project's)
+  folds too.
+- **Arranging.** Drag a heading to a new place (a line marks where it lands), or use "Move
+  up" and "Move down" in its menu ("More actions for <name>"). Either calls
+  `project/reorder` with the projects shown, in their new order. The order asked for is
+  shown until the call settles, so the server's one-by-one `reordered` events cannot make the
+  sidebar jump; the client applies the answer to the store (`applyServerReply`). After a
+  move the focus stays on the project's menu button.
+- **Archiving a project**: "Archive project" in the same menu (`project/update`). The focus
+  goes to the next project's heading, the one before, or the main area.
+- **A session's row** is its link and, beside it, its menu ("More actions for <title>"):
+  "Rename…" opens a dialog (Enter saves, Escape cancels, an empty title is refused, a
+  failure keeps what was typed) and "Archive" (`session/update`) removes the row; when it
+  was the open session the app goes to its project's page. The menu button shows on hover,
+  on keyboard focus and always on touch screens. The link keeps `data-session-id`,
+  `data-status` and `aria-current`.
+- **A project's page** archives the project and lists its archived sessions (fetched with
+  `session/list` and `include_archived`, then kept right from the server feed) with
+  "Unarchive" for each.
+
+Every one of these calls can fail: the server's message shows next to the control used,
+and against a server older than these methods the message says to restart the server. Each
+works from the keyboard (menus open with Enter, Space or the down arrow), in the phone's
+drawer too, where Escape closes an open menu or dialog before the drawer.
 
 ## Connections
 

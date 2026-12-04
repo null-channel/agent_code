@@ -33,7 +33,8 @@ export function EmptyState() {
     );
   } else if (info === null) {
     body = <p className="text-sm text-muted">Waiting for the server…</p>;
-  } else if (view.projects.length === 0 && view.sync === "synced") {
+  } else if (view.projects.every((p) => p.archived === true) && view.sync === "synced") {
+    // No projects, or only archived ones: adding a directory again brings one back.
     body = (
       <>
         <p className="text-sm text-muted">Add a project: a directory on the server's machine.</p>

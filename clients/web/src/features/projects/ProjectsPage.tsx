@@ -1,8 +1,11 @@
 // Settings, Projects: every project with its trust. A project with configuration of its own
 // that is not trusted offers the trust dialog; a trusted one shows the agents loaded from it
 // and offers revoking trust, after asking. Each links to its page for the full picture.
+// Projects are archived here too, and the archived ones are listed in a section of their
+// own with "Unarchive": this is where an archived project is found again.
 
 import type { Project } from "@agentcode/protocol";
+import { useRef } from "react";
 import {
   Button,
   Exact,
@@ -13,6 +16,9 @@ import {
   pathOf,
   Revealed,
   RevokeTrustButton,
+  useAction,
+  useConnectionInfo,
+  useFocusRescue,
   useProjectAgents,
   useServerView,
   useTrust,
@@ -21,21 +27,56 @@ import type { SettingsPageProps } from "../../extensions/types";
 
 export function ProjectsPage({ connection }: SettingsPageProps) {
   const view = useServerView();
+  const page = useRef<HTMLDivElement | null>(null);
+  // A project archived or unarchived moves to the other list: its new button takes the focus.
+  const moved = useRef<string | null>(null);
+  const rescue = useFocusRescue<HTMLDivElement>(() => {
+    const id = moved.current;
+    const rows = Array.from(page.current?.querySelectorAll<HTMLElement>("[data-project-id]") ?? []);
+    const row = rows.find((r) => r.dataset.projectId === id) ?? rows[0];
+    row?.querySelector<HTMLElement>("[data-archive-toggle]")?.focus();
+  });
   if (connection === null) return <p className="text-sm text-muted">Not connected.</p>;
+  const active = view.projects.filter((p) => p.archived !== true);
+  const archived = view.projects.filter((p) => p.archived === true);
+  const onToggled = (id: string) => {
+    moved.current = id;
+  };
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      ref={(el) => {
+        page.current = el;
+        rescue(el);
+      }}
+      className="flex flex-col gap-3"
+    >
       <p className="text-sm text-muted">
         A project's own configuration (<code>.agentcode/config.toml</code> and{" "}
         <code>.agentcode/agents/*.md</code> at its root) can define agents, the commands the server
         runs for them and MCP servers. The server ignores it until you trust the project after
         reviewing what it would load.
       </p>
-      {view.projects.length === 0 ? <p className="text-sm text-muted">No projects.</p> : null}
+      {active.length === 0 ? <p className="text-sm text-muted">No projects.</p> : null}
       <ul className="flex flex-col gap-3">
-        {view.projects.map((p) => (
-          <ProjectRow key={p.id} project={p} />
+        {active.map((p) => (
+          <ProjectRow key={p.id} project={p} onToggled={onToggled} />
         ))}
       </ul>
+      {archived.length > 0 ? (
+        <section aria-label="Archived projects" className="mt-3 flex flex-col gap-3">
+          <h2 className="text-sm font-semibold">Archived projects ({archived.length})</h2>
+          <p className="text-sm text-muted">
+            Left out of the sidebar, with their sessions, and out of the projects to start a session
+            in. Nothing is deleted. Adding the same directory again, or starting a session in it,
+            unarchives a project too.
+          </p>
+          <ul className="flex flex-col gap-3">
+            {archived.map((p) => (
+              <ProjectRow key={p.id} project={p} onToggled={onToggled} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -46,9 +87,27 @@ function status(project: Project): string {
   return "Nothing to trust";
 }
 
-function ProjectRow({ project }: { readonly project: Project }) {
+function ProjectRow({
+  project,
+  onToggled,
+}: {
+  readonly project: Project;
+  readonly onToggled: (id: string) => void;
+}) {
   const { openTrust, lost } = useTrust();
+  const info = useConnectionInfo();
+  const action = useAction();
   const how = lost.get(project.id);
+  const archived = project.archived === true;
+  const canOperate = info?.scopes.includes("operate") ?? false;
+  const toggle = () => {
+    // Not disabled while the call is out (a disabled button drops the focus).
+    if (info === null || action.busy) return;
+    onToggled(project.id);
+    void action.run(() =>
+      info.call("project/update", { project_id: project.id, archived: !archived }),
+    );
+  };
   return (
     <li
       className="flex flex-col gap-2 rounded-md border border-line p-3"
@@ -70,7 +129,29 @@ function ProjectRow({ project }: { readonly project: Project }) {
           </Button>
         ) : null}
         {project.trusted === true ? <RevokeTrustButton project={project} /> : null}
+        {canOperate ? (
+          <Button
+            size="sm"
+            icon="archive"
+            data-archive-toggle=""
+            aria-disabled={action.busy || undefined}
+            onClick={toggle}
+          >
+            {archived
+              ? action.busy
+                ? "Unarchiving…"
+                : "Unarchive"
+              : action.busy
+                ? "Archiving…"
+                : "Archive"}
+          </Button>
+        ) : null}
       </div>
+      {action.error !== null ? (
+        <p role="alert" className="text-xs text-danger">
+          {action.error}
+        </p>
+      ) : null}
       {how !== undefined && project.trusted !== true ? (
         <p role="status" className="text-xs text-warn">
           {lostText(how)}

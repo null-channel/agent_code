@@ -138,6 +138,7 @@ export class AgentClient {
       if (typeof sessionId === "string") {
         this.sessions.store(sessionId as SessionId)?.applyReply(method, result);
       }
+      this.feed.applyReply(method, result);
       return result;
     });
   }

@@ -36,7 +36,7 @@ const status = useSyncExternalStore(client.status.subscribe, client.status.getSn
 - `calls.ts`: Calls in flight. Every mutating call carries an idempotency key; an unanswered call is sent again on the next connection with the same id and key.
 - `subscriptions.ts`: Session subscriptions (resubscribe with the last `seq`, hold durable events while subscribing, resubscribe on a gap or `sync.lost`, snapshot when a replay has a gap) and the server feed (`server/subscribe`, then the lists; relisted after reconnects).
 - `store/session-*.ts`: The session reducer (pure functions) and `SessionStore`. Follows `ac_client::SessionMirror`; tested against every scenario in `fixtures/`.
-- `store/server-store.ts`: `ServerStore`: projects, sessions by project with status, agents with availability.
+- `store/server-store.ts`: `ServerStore`: projects (always in the server's order, `projectOrder`: by `position`, then by name compared by code point as the server does, then id; archived ones included), sessions by project with status, agents with availability. `AgentClient.call` applies the answers to `project/reorder`, `project/update` and `session/update` to it (`applyServerReply`), so a change shows at once and in one piece; the server's events for it then change nothing.
 - `usage/format.ts`: The six usage numbers as text; tested against `crates/ac-usage/format-vectors.json`.
 
 Views are immutable and structurally shared: each part keeps its identity until

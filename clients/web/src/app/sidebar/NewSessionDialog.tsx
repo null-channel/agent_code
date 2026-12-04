@@ -12,7 +12,7 @@
 // because the project is not trusted says so and offers the same.
 
 import type { AgentInfo, Project, ProjectId, SessionCreateParams } from "@agentcode/protocol";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { Dialog } from "../../common/components/Dialog";
@@ -70,11 +70,14 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
   // the answer. Once the server's list has it, the list alone is followed again.
   const [added, setAdded] = useState<Project | null>(null);
   const [adding, setAdding] = useState(false);
-  const listed = added !== null && view.projects.some((p) => p.id === added.id);
+  // Archived projects are not offered. Adding the directory of an archived project brings it
+  // back: it counts as added until the server's list has it unarchived.
+  const offered = useMemo(() => view.projects.filter((p) => p.archived !== true), [view.projects]);
+  const listed = added !== null && offered.some((p) => p.id === added.id);
   useEffect(() => {
     if (listed) setAdded(null);
   }, [listed]);
-  const projects = added !== null && !listed ? [...view.projects, added] : view.projects;
+  const projects = added !== null && !listed ? [...offered, added] : offered;
   const project = projects.some((p) => p.id === projectChoice)
     ? projectChoice
     : (projects[0]?.id ?? "");

@@ -8,6 +8,7 @@ import type {
   Event,
   Project,
   ProjectId,
+  Session,
   SessionId,
   SessionSummary,
 } from "@agentcode/protocol";
@@ -22,7 +23,11 @@ export interface ServerView {
    * may be stale), `synced` once the lists arrived and the feed is live.
    */
   readonly sync: "empty" | "loading" | "synced";
-  /** Projects in the order the server lists them; new ones last. */
+  /**
+   * Projects in the server's order (`projectOrder`): by `position`, lowest first, then those
+   * without a position by name, ties by id. Re-sorted on every load and every change, so a
+   * project's new position moves it. Archived projects are included: consumers filter.
+   */
   readonly projects: readonly Project[];
   /** Every held session summary, newest first (by `created_at`, then id). */
   readonly sessions: readonly SessionSummary[];
@@ -66,6 +71,60 @@ function withSessions(view: ServerView, sessions: readonly SessionSummary[]): Se
   };
 }
 
+/**
+ * Orders two strings as the server does (Rust's `str` ordering): by Unicode code point, so
+ * by UTF-8 bytes. Not a locale comparison, and not UTF-16 code units either, which put
+ * characters outside the Basic Multilingual Plane before U+E000 to U+FFFF.
+ */
+export function compareCodePoints(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const ca = a.codePointAt(i) ?? 0;
+    const cb = b.codePointAt(j) ?? 0;
+    if (ca !== cb) return ca < cb ? -1 : 1;
+    i += ca > 0xffff ? 2 : 1;
+    j += cb > 0xffff ? 2 : 1;
+  }
+  const restA = a.length - i;
+  const restB = b.length - j;
+  return restA === restB ? 0 : restA < restB ? -1 : 1;
+}
+
+/**
+ * The server's project order (`project/list`): by `position`, lowest first; projects
+ * without one after those with one, by name; ties by id.
+ */
+export function projectOrder(a: Project, b: Project): number {
+  const pa = typeof a.position === "number" ? a.position : null;
+  const pb = typeof b.position === "number" ? b.position : null;
+  if (pa !== null && pb !== null && pa !== pb) return pa < pb ? -1 : 1;
+  if (pa !== null && pb === null) return -1;
+  if (pa === null && pb !== null) return 1;
+  return compareCodePoints(a.name, b.name) || compareCodePoints(a.id, b.id);
+}
+
+/** `list` in the server's order; the same array when it already is. */
+function sortProjects(list: readonly Project[]): readonly Project[] {
+  return sameElements(list, [...list].sort(projectOrder));
+}
+
+/** The fields of a `Session` that a summary holds. */
+function summaryOf(s: Session): SessionSummary {
+  const out: SessionSummary = {
+    id: s.id,
+    project_id: s.project_id,
+    agent_id: s.agent_id,
+    archived: s.archived,
+    status: s.status,
+    created_at: s.created_at,
+    updated_at: s.updated_at,
+    workspace: s.workspace,
+  };
+  if (s.title !== undefined) out.title = s.title;
+  return out;
+}
+
 function upsertBy<T extends { id: string }>(list: readonly T[], value: T): readonly T[] {
   const i = list.findIndex((x) => x.id === value.id);
   if (i < 0) return [...list, value];
@@ -107,10 +166,46 @@ function applyKnown(view: ServerView, ev: Event): ServerView {
       const projects = removed
         ? removeBy(view.projects, project.id)
         : upsertBy(view.projects, project);
-      return projects === view.projects ? view : { ...view, projects };
+      const sorted = projects === view.projects ? projects : sortProjects(projects);
+      return sorted === view.projects ? view : { ...view, projects: sorted };
     }
     default:
       return view;
+  }
+}
+
+/**
+ * Applies the answer to a call that changes what the view holds, so the change shows at
+ * once and all together: `project/reorder` (every project, in the new order; its events
+ * arrive one project at a time), `project/update` (one project) and `session/update` (one
+ * session). The server's events for the same change follow and then change nothing. Any
+ * other method changes nothing.
+ */
+export function applyServerReply(view: ServerView, method: string, result: unknown): ServerView {
+  if (result === null || typeof result !== "object") return view;
+  const r = result as { projects?: unknown; project?: unknown; session?: unknown };
+  try {
+    switch (method) {
+      case "project/reorder": {
+        if (!Array.isArray(r.projects)) return view;
+        const projects = sortProjects(share(view.projects, r.projects as Project[]));
+        return projects === view.projects ? view : { ...view, projects };
+      }
+      case "project/update": {
+        if (r.project === null || typeof r.project !== "object") return view;
+        const projects = upsertBy(view.projects, r.project as Project);
+        const sorted = projects === view.projects ? projects : sortProjects(projects);
+        return sorted === view.projects ? view : { ...view, projects: sorted };
+      }
+      case "session/update": {
+        if (r.session === null || typeof r.session !== "object") return view;
+        return withSessions(view, upsertBy(view.sessions, summaryOf(r.session as Session)));
+      }
+      default:
+        return view;
+    }
+  } catch {
+    return view;
   }
 }
 
@@ -129,6 +224,11 @@ export class ServerStore implements ReadableStore<ServerView> {
   /** Applies one `event` notification's params. */
   applyEvent(event: AnyEvent): void {
     this.update((v) => applyServerEvent(v, event));
+  }
+
+  /** Applies a call's answer (`applyServerReply`). */
+  applyReply(method: string, result: unknown): void {
+    this.update((v) => applyServerReply(v, method, result));
   }
 
   /** Marks the view as being (re)loaded. */
@@ -156,7 +256,7 @@ export class ServerStore implements ReadableStore<ServerView> {
         return h === undefined ? s : share(h, s);
       });
       let next = withSessions(v, sessions);
-      const projects = share(v.projects, lists.projects);
+      const projects = sortProjects(share(v.projects, lists.projects));
       const agents = share(v.agents, lists.agents);
       if (projects !== v.projects || agents !== v.agents) next = { ...next, projects, agents };
       for (const ev of after) next = applyServerEvent(next, ev);

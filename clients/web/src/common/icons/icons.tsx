@@ -46,6 +46,8 @@ const PATHS = {
   mcp: "M8 3v4M16 3v4M6 7h12v4a6 6 0 0 1-12 0zM12 17v4",
   tool: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z",
   shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
 } as const;
 
 /** The name of an icon. */

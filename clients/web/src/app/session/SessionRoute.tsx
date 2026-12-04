@@ -1,7 +1,8 @@
 // The session route: subscribes through the session store, shows the header (title, agent,
 // status) and mounts the feature areas: the timeline, the request cards and the composer on
 // the "Conversation" tab, and any feature tabs beside it. The six usage numbers are a strip
-// along the bottom, which the person can hide.
+// along the bottom, which the person can hide. The header has the session's own actions
+// (rename, archive, and unarchive for an archived one).
 
 import type { SessionView } from "@agentcode/client";
 import type { SessionId } from "@agentcode/protocol";
@@ -16,6 +17,7 @@ import { useAgentNames } from "../../common/trust/agents";
 import { TrustBanner } from "../../common/trust/TrustBanner";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
+import { SessionActions } from "./SessionActions";
 import { UsageStrip } from "./UsageStrip";
 
 const CONVERSATION = "conversation";
@@ -107,6 +109,7 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
               <a.component {...props} />
             </ErrorBoundary>
           ))}
+          <SessionActions session={session} />
         </div>
         <p className="text-xs text-muted">
           <span data-testid="session-agent">

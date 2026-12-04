@@ -159,3 +159,166 @@ describe("server store", () => {
     client.close();
   });
 });
+
+const placed = (id: string, name: string, position?: number, archived?: boolean): Project => ({
+  ...project(id, name),
+  ...(position !== undefined ? { position } : {}),
+  ...(archived !== undefined ? { archived } : {}),
+});
+
+const ids = (store: ServerStore) => store.getSnapshot().projects.map((p) => p.id);
+
+describe("the project order", () => {
+  it("is the server's: by position, then by name without one, ties by id", () => {
+    const store = new ServerStore();
+    store.load({
+      projects: [
+        placed("prj_a", "zeta"),
+        placed("prj_b", "alpha"),
+        placed("prj_c", "mid", 1),
+        placed("prj_d", "first", 0),
+        placed("prj_f", "alpha"),
+        placed("prj_e", "alpha"),
+      ],
+      sessions: [],
+      agents: [],
+    });
+    expect(ids(store)).toEqual(["prj_d", "prj_c", "prj_b", "prj_e", "prj_f", "prj_a"]);
+  });
+
+  it("compares names by code point, as the server does, not by locale", () => {
+    // By code point: "B" (U+0042) < "a" (U+0061) < "é" (U+00E9) < "ﬁ" < an emoji
+    // (U+1F600). UTF-16 code units would put the emoji (D83D...) before U+FB01.
+    const store = new ServerStore();
+    store.load({
+      projects: [
+        placed("prj_1", "😀"),
+        placed("prj_2", "ﬁ"),
+        placed("prj_3", "é"),
+        placed("prj_4", "a"),
+        placed("prj_5", "B"),
+      ],
+      sessions: [],
+      agents: [],
+    });
+    expect(ids(store)).toEqual(["prj_5", "prj_4", "prj_3", "prj_2", "prj_1"]);
+  });
+
+  it("is kept on every project.changed, archived projects included", () => {
+    const store = new ServerStore();
+    store.load({
+      projects: [placed("prj_1", "app"), placed("prj_2", "lib"), placed("prj_3", "web")],
+      sessions: [],
+      agents: [],
+    });
+    expect(ids(store)).toEqual(["prj_1", "prj_2", "prj_3"]);
+    // `reordered`: positions come one project at a time.
+    store.applyEvent(
+      serverEvent("project.changed", {
+        project: placed("prj_3", "web", 0),
+        removed: false,
+        reason: "reordered",
+      }),
+    );
+    expect(ids(store)).toEqual(["prj_3", "prj_1", "prj_2"]);
+    // A new project without a position goes by name among those without one.
+    store.applyEvent(
+      serverEvent("project.changed", { project: placed("prj_4", "aaa"), removed: false }),
+    );
+    expect(ids(store)).toEqual(["prj_3", "prj_4", "prj_1", "prj_2"]);
+    // `updated`: an archived project stays in the view, in its place.
+    store.applyEvent(
+      serverEvent("project.changed", {
+        project: placed("prj_1", "app", undefined, true),
+        removed: false,
+        reason: "updated",
+      }),
+    );
+    expect(ids(store)).toEqual(["prj_3", "prj_4", "prj_1", "prj_2"]);
+    expect(store.getSnapshot().projects[2]?.archived).toBe(true);
+  });
+
+  it("applies a reorder's answer all at once; its events then change nothing", () => {
+    const store = new ServerStore();
+    store.load({
+      projects: [placed("prj_1", "app", 0), placed("prj_2", "lib", 1), placed("prj_3", "web", 2)],
+      sessions: [],
+      agents: [],
+    });
+    const answer = [
+      placed("prj_3", "web", 0),
+      placed("prj_1", "app", 1),
+      placed("prj_2", "lib", 2),
+    ];
+    store.applyReply("project/reorder", { projects: answer });
+    const after = store.getSnapshot();
+    expect(ids(store)).toEqual(["prj_3", "prj_1", "prj_2"]);
+    for (const p of answer) {
+      store.applyEvent(
+        serverEvent("project.changed", { project: p, removed: false, reason: "reordered" }),
+      );
+      expect(store.getSnapshot()).toBe(after);
+    }
+    // Other answers are applied too; unknown methods and shapes change nothing.
+    store.applyReply("project/update", { project: placed("prj_1", "app", 1, true) });
+    expect(store.getSnapshot().projects[1]?.archived).toBe(true);
+    const held = store.getSnapshot();
+    store.applyReply("project/list", { projects: [] });
+    store.applyReply("project/reorder", { projects: "nope" });
+    store.applyReply("project/update", null);
+    expect(store.getSnapshot()).toBe(held);
+  });
+
+  it("applies session/update's answer as a summary", () => {
+    const store = new ServerStore();
+    store.load({
+      projects: [project("prj_1", "app")],
+      sessions: [summary("ses_1", "prj_1", TS)],
+      agents: [],
+    });
+    const session = {
+      ...summary("ses_1", "prj_1", TS),
+      title: "Renamed",
+      archived: true,
+      capabilities: {},
+      config: {},
+      usage: {},
+      last_seq: 3,
+    };
+    store.applyReply("session/update", { session });
+    const held = store.getSnapshot().sessions[0];
+    expect(held).toEqual({ ...summary("ses_1", "prj_1", TS), title: "Renamed", archived: true });
+  });
+
+  it("is applied by the client from the call's answer", async () => {
+    const server = new FakeServer();
+    server.handler = (req) => {
+      switch (req.method) {
+        case "project/list":
+          return { projects: [placed("prj_1", "app"), placed("prj_2", "lib")] };
+        case "agent/list":
+          return { agents: [] };
+        case "session/list":
+          return { items: [] };
+        case "project/reorder":
+          // No events at all: the answer alone moves the projects.
+          return { projects: [placed("prj_2", "lib", 0), placed("prj_1", "app", 1)] };
+        default:
+          return {};
+      }
+    };
+    const client = new AgentClient({
+      connect: server.connector,
+      client: CLIENT_INFO,
+      backoff: { initialMs: 1, jitter: false },
+    });
+    client.start();
+    const store = client.server();
+    await waitFor(() => store.getSnapshot().sync === "synced");
+    expect(ids(store)).toEqual(["prj_1", "prj_2"]);
+    await client.call("project/reorder", { project_ids: ["prj_2" as Project["id"]] });
+    expect(ids(store)).toEqual(["prj_2", "prj_1"]);
+    client.releaseServer();
+    client.close();
+  });
+});

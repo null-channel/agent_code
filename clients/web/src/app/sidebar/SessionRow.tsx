@@ -1,0 +1,166 @@
+// One session in the sidebar: the link that opens it and, beside it (a menu button cannot
+// live inside a link), its menu: "Rename…" and "Archive". The menu button shows while the
+// row is hovered or holds the keyboard focus, and always on touch screens, which cannot
+// hover. The link keeps the attributes other code finds sessions by (`data-session-id`,
+// `data-status`, `aria-current`, the waiting marker's test id).
+
+import type { SessionId, SessionSummary } from "@agentcode/protocol";
+import { useRef, useState } from "react";
+import { cx } from "../../common/components/cx";
+import { Link } from "../../common/components/Link";
+import { Menu } from "../../common/components/Menu";
+import { RelativeTime } from "../../common/components/RelativeTime";
+import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
+import { Tooltip } from "../../common/components/Tooltip";
+import { formatDateTime } from "../../common/format";
+import { useAction } from "../../common/hooks/action";
+import { useConnectionInfo } from "../../common/hooks/app";
+import { Icon } from "../../common/icons/icons";
+import { Revealed } from "../../common/text/Revealed";
+import { navigate, pathOf } from "../router";
+import { RenameSessionDialog } from "../session/RenameSessionDialog";
+import { firstControl, focusWhenGone } from "./focus-after";
+
+export interface SessionRowProps {
+  readonly session: SessionSummary;
+  readonly agentName: string;
+  readonly active: boolean;
+  readonly canOperate: boolean;
+  readonly onNavigate?: () => void;
+}
+
+export function SessionRow({
+  session,
+  agentName,
+  active,
+  canOperate,
+  onNavigate,
+}: SessionRowProps) {
+  const info = useConnectionInfo();
+  const [renaming, setRenaming] = useState(false);
+  const archive = useAction();
+  const row = useRef<HTMLLIElement>(null);
+  const waiting = session.status === "waiting";
+  const title = session.title ?? "Untitled session";
+  const updated =
+    session.updated_at !== undefined && session.updated_at !== null
+      ? `Updated ${formatDateTime(session.updated_at)}`
+      : null;
+
+  const archiveSession = () => {
+    const el = row.current;
+    if (info === null || el === null) return;
+    // The focus goes to the next session, or the one before, or the project's heading.
+    const next = el.nextElementSibling;
+    const prev = el.previousElementSibling;
+    const section = el.closest("[data-project-section]");
+    const stop = focusWhenGone(
+      el,
+      () => firstControl(next) ?? firstControl(prev) ?? firstControl(section),
+    );
+    // Archiving the open session leaves it: its project's page is what is left of it.
+    const wasOpen = active;
+    void archive
+      .run(() =>
+        info.call("session/update", { session_id: session.id as SessionId, archived: true }),
+      )
+      .then((ok) => {
+        if (!ok) stop();
+        else if (wasOpen) navigate(pathOf("p", session.project_id));
+      });
+  };
+
+  const link = (
+    <Link
+      to={pathOf("s", session.id)}
+      aria-current={active ? "page" : undefined}
+      data-session-id={session.id}
+      data-status={session.status}
+      onClick={onNavigate}
+      className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-3 text-sm"
+    >
+      <StatusDot status={session.status} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{title}</span>
+        <span className="block truncate text-xs text-muted">
+          <Revealed exact breaks text={agentName} /> · <RelativeTime ts={session.updated_at} />
+        </span>
+      </span>
+      <span className="sr-only">{statusLabel(session.status)}</span>
+      {waiting ? (
+        <span
+          className="shrink-0 rounded-full bg-warn px-1.5 py-0.5 text-[10px] font-semibold text-bg"
+          title="Waiting for your answer"
+          data-testid="waiting-marker"
+        >
+          Needs answer
+        </span>
+      ) : null}
+    </Link>
+  );
+
+  return (
+    <li ref={row}>
+      <div
+        className={cx(
+          "group/row flex items-center gap-1 rounded-md pr-1 hover:bg-raised",
+          active && "bg-raised font-medium",
+        )}
+      >
+        {/* The full date behind the relative time (its `title` on hover), on keyboard focus too. */}
+        {updated !== null ? (
+          <Tooltip
+            text={updated}
+            focusOnly
+            floating
+            side="bottom"
+            align="start"
+            className="flex min-w-0 flex-1"
+          >
+            {link}
+          </Tooltip>
+        ) : (
+          link
+        )}
+        {canOperate ? (
+          <span className="shrink-0 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+            <Menu
+              label={<Icon name="more" />}
+              ariaLabel={`More actions for ${title}`}
+              align="end"
+              triggerClassName="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              items={[
+                { id: "rename", label: "Rename…", icon: "edit", onSelect: () => setRenaming(true) },
+                {
+                  id: "archive",
+                  label: "Archive",
+                  icon: "archive",
+                  disabled: archive.busy,
+                  onSelect: archiveSession,
+                },
+              ]}
+            />
+          </span>
+        ) : null}
+      </div>
+      {archive.error !== null ? (
+        <p role="alert" className="flex items-start gap-2 px-3 pb-1 text-xs text-danger">
+          <span className="min-w-0 flex-1 break-words">{archive.error}</span>
+          <button
+            type="button"
+            className="shrink-0 underline hover:text-fg"
+            onClick={archive.clear}
+          >
+            Dismiss
+          </button>
+        </p>
+      ) : null}
+      <RenameSessionDialog
+        open={renaming}
+        onClose={() => setRenaming(false)}
+        sessionId={session.id}
+        title={session.title}
+      />
+    </li>
+  );
+}

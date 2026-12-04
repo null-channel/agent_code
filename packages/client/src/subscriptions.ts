@@ -259,6 +259,11 @@ export class ServerFeed {
     this.store.applyEvent(ev);
   }
 
+  /** Applies a call's answer to the store while the feed runs (`applyServerReply`). */
+  applyReply(method: string, result: unknown): void {
+    if (this.refs > 0) this.store.applyReply(method, result);
+  }
+
   connected(): void {
     if (this.refs > 0) this.start();
   }
