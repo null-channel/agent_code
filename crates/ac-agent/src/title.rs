@@ -35,8 +35,13 @@ use crate::usage::TurnUsage;
 pub(crate) const SYSTEM: &str = "Write a short title, at most six words, for a coding session \
 that starts with the message below. Answer with the title only: no quotes, no final full stop.";
 
-/// The title request's output limit, in tokens.
-pub(crate) const MAX_OUTPUT: u32 = 40;
+/// The title request's output limit, in tokens. A title needs about a
+/// dozen. The rest is room for a model that thinks before it answers: a
+/// request cannot turn thinking off (`ModelRequest` has no such switch, and
+/// the Anthropic provider always asks for adaptive thinking, whose tokens
+/// count against this limit), and a limit the thinking alone can use up
+/// would leave every title empty.
+pub(crate) const MAX_OUTPUT: u32 = 400;
 
 /// The most characters of the first prompt sent.
 pub(crate) const PROMPT_CHARS: usize = 2000;

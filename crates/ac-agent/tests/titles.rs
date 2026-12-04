@@ -98,7 +98,7 @@ async fn a_new_session_is_named_once_with_the_requests_own_usage() {
     assert_eq!(req.model, "claude-opus-5-5");
     assert!(req.tools.is_empty());
     assert_eq!(req.effort, None);
-    assert_eq!(req.max_output_tokens, Some(40));
+    assert_eq!(req.max_output_tokens, Some(400));
     assert_eq!(req.messages.len(), 1);
     assert_eq!(common::last_user_text(req), "Please fix the parser");
 
