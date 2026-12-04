@@ -110,7 +110,7 @@ On the wire the event tag is `type` in snake_case (`ready`, `turn_started`,
 | `Usage { usage }` | Running totals for the turn. |
 | `RateLimit { info }` | Needs the `rate_limits` capability. |
 | `ConfigChanged { config, capabilities? }` | The harness changed model or mode by itself, or its options changed (for example effort choices that depend on the model). |
-| `SessionTitle { title, usage? }` | The agent named the session. `usage` is what making the title cost when the driver made a model call of its own for it; absent when it cost nothing extra. |
+| `SessionTitle { title, usage? }` | The agent named the session. `usage` is what making the title cost when the driver made a model call of its own for it; absent when it cost nothing extra. It may name the model that made the title in one `models` entry, whatever the `usage` capability. |
 | `TurnCompleted { turn_id, stop_reason, usage }` | |
 | `Fatal { error }` | The driver process died or cannot continue. |
 
@@ -140,9 +140,18 @@ What every driver must hold to:
   it was opened with one. The title is not empty. The server uses it only
   while the session has no title or the provisional one it took from the
   first prompt, never over a title a person set, and records `usage`, when
-  present, as a usage row with purpose `title`. `EventEmitter::session_title`
+  present, as a usage row with purpose `title`, under the model the usage
+  names (the session's model when it names none). `EventEmitter::session_title`
   refuses an empty or second title; the mock driver's `session_title` script
-  step sends one.
+  step sends one. A driver that makes a request of its own for the title
+  runs it beside the first turn, never delays or fails the turn for it,
+  gives up after a time limit, stops it when the session closes, and
+  honours two agent settings: `titles = false` turns the request off and
+  `title_model` names its model. Every such request uses the same
+  instructions: "Write a short title, at most six words, for a coding
+  session that starts with the message below. Answer with the title only:
+  no quotes, no final full stop.", and sends only the text the person typed
+  in the first prompt, cut to 2,000 characters.
 
 ## 4. Capabilities
 
@@ -211,10 +220,26 @@ with unknown fields and variants tolerated.
 | usage | `thread/tokenUsage/updated`; cost is estimated from the model catalog |
 | rate limits | `account/rateLimits/updated` |
 | models | `model/list` with supported reasoning efforts |
+| session title | `thread/name/updated` when Codex names the thread; otherwise a request of the driver's own (below) |
 
 Authentication is Codex's own: an existing `codex login` (ChatGPT sign-in or
 API key) under `CODEX_HOME`. `probe` reports the account state through
 `account/*`. ChatGPT sign-in sets `billing: subscription`.
+
+Session titles. A new session opened without a title is named once. When
+Codex names the session's thread (`thread/name/updated`), that name is used,
+at no extra cost. Otherwise the driver asks for a title beside the first
+turn: one extra request per new session, on the Codex account, in a separate
+thread on the same app-server, started with `ephemeral: true` (not saved in
+the Codex history), a read-only sandbox and approval policy `never`,
+constrained by an `outputSchema` to `{"title": string}`. Nothing of that
+thread reaches the session: its notifications are routed away by thread id
+and its requests are declined. Its token usage travels with the title,
+naming the model that made it. It gives up after 30 seconds. The model is
+`title_model` when set; otherwise the cheapest model the account lists
+(`model/list`) by the catalog's list prices, or the session's model when
+none has a price; always at the model's lowest reasoning effort. With
+`titles = false` no request is made; a name Codex gives is still used.
 
 ### 5.2 Claude (`ac-driver-ext` host + `drivers/claude` bridge, TypeScript)
 
@@ -236,6 +261,7 @@ when the Claude agent is used; `agentcode doctor` checks for it.
 | usage and cost | `usage`, `modelUsage`, `total_cost_usd` on the `result` message (the SDK documents the cost as an estimate) |
 | rate limits | `SDKRateLimitEvent` |
 | MCP, subagents, prompt | `mcpServers`, `agents`, `systemPrompt` preset with `append` |
+| session title | the `title` option for a session opened with one (no `session_title` then); otherwise the session's title in Claude Code (`customTitle` from `getSessionInfo`: its generated title, or a rename made there), looked for after the first turn's result, a few more times over the next seconds and once after the second turn, and sent once as `session_title` without `usage`. The bridge makes no request of its own for a title |
 
 Authentication follows the rules in [architecture.md](architecture.md),
 section 11, O1. In practice:
@@ -271,6 +297,11 @@ Standard ACP reports context fill and cumulative cost through `usage_update`
 but not per-turn token counts, so most ACP agents show `usage: ContextOnly`.
 An agent may send per-turn tokens in `_meta.agentcode.usage`; the field is
 documented in the driver crate so agent authors can opt in.
+
+When the agent sends `session_info_update` with a title, the driver passes
+the first title that is not empty on as `session_title` (without usage), for
+a new session that was not opened with a title, whenever it arrives. Later,
+repeated or cleared titles are ignored, as is the `updatedAt` timestamp.
 
 ```toml
 # ~/.config/agentcode/config.toml
@@ -440,6 +471,20 @@ transcript stays in the database.
 
 Subagents are agent files with `mode: subagent`. The `task` tool runs one in a
 child loop; its items carry `parent_id`.
+
+Titles. The native loop has no harness to name a session, so when the first
+turn of a new session starts (not a resumed one, not one opened with a
+title), it asks the model for a title in a request of its own, beside the
+turn: the shared title instructions as the system text, one user message
+with the typed text of the first prompt, no tools, no effort, and an output
+limit of 400 tokens (a title needs a dozen; the rest is room for a model
+that thinks first, because a request cannot turn thinking off). The model is
+`title_model` (`provider/model`) when set, otherwise the session's own. The
+answer is sent as `session_title` with that request's own usage, per model
+with its estimated cost; it is never added to the turn's usage. The request
+gives up after 20 seconds. A model no configured provider serves is not an
+error: the request fails quietly and the session keeps the title the server
+took from the first prompt.
 
 Capabilities the native driver declares: resume, steer, fork, rewind
 (conversation and files), images, reasoning summary, plan, questions,

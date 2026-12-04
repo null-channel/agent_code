@@ -56,7 +56,13 @@ are in section 1, so they can be checked first.
   still the provisional one, after tidying it: one line, no surrounding
   quotes, no final full stop, at most 80 characters. After that the title is
   no longer provisional. When the event carries `usage`, the server writes a
-  usage row with purpose `title`, whether or not it used the title.
+  usage row with purpose `title`, whether or not it used the title. Only the
+  first such event of a session counts, for the title and for the row.
+- **What a title may contain.** A prompt can be pasted and an agent's title
+  is model output, which a repository's files can steer. Neither kind of
+  title carries control characters (so no terminal escape sequence) or the
+  characters that reorder text, a title of only invisible characters counts
+  as none, and only the first 1,024 characters of the line are looked at.
 - A driver names a session at most once, on the first turn, never for a
   resumed session, and not at all when the session was opened with a title
   (`OpenParams.title`).

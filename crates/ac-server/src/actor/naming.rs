@@ -66,8 +66,11 @@ impl Actor {
     }
 
     /// The driver's `session_title`: uses the tidied title when the session
-    /// has none or only the provisional one (the first such event only),
-    /// and records what making it cost as a `title` usage row either way.
+    /// has none or only the provisional one, and records what making it
+    /// cost as a `title` usage row whether or not the title was used. Only
+    /// the first such event counts, for the title and for the row: a driver
+    /// names a session once, so a second event is a fault of the driver's,
+    /// and it must not be able to add rows without end.
     pub(super) async fn on_session_title(&mut self, ev: SessionTitleEvent) {
         let first = !self.naming.agent_titled;
         self.naming.agent_titled = true;
@@ -89,7 +92,7 @@ impl Actor {
             title,
             ..SessionPatch::default()
         };
-        if let Some(usage) = ev.usage {
+        if let Some(usage) = ev.usage.filter(|_| first) {
             let started_at = self.shared.now();
             // The model the usage names; else, as for a turn, the session's.
             let model = if usage.models.is_empty() {

@@ -1,6 +1,12 @@
 //! The rules for automatic session titles (sessions-and-projects.md
 //! section 2), as pure functions: the provisional title taken from a
 //! prompt, and the tidying of a title an agent sends.
+//!
+//! Both kinds of text come from outside: a prompt may be pasted, and an
+//! agent's title is model output that a repository's files can steer. So a
+//! title never carries control characters or characters that reorder text,
+//! is never only invisible characters, and the work to make one does not
+//! grow with what was sent: only the beginning of the line is looked at.
 
 use ac_protocol::model::ContentBlock;
 
@@ -9,14 +15,18 @@ pub(crate) const PROVISIONAL_MAX: usize = 60;
 /// The longest title taken from an agent, in characters (`…` included).
 pub(crate) const AGENT_MAX: usize = 80;
 
+/// How many characters of a line are looked at. A title keeps at most
+/// [`AGENT_MAX`] of them; the rest is room for a label and quotes in front.
+const LINE_MAX: usize = 1024;
+
 /// The mark a shortened title ends with.
 const ELLIPSIS: char = '…';
 
 /// The provisional title for a prompt: the first line of the person's
 /// typed text (text blocks only; files, selections, images and diagnostics
-/// are context, not what they typed) that has non-whitespace characters,
-/// with whitespace runs collapsed to one space, at most
-/// [`PROVISIONAL_MAX`] characters. `None` when the prompt has no text.
+/// are context, not what they typed) that has visible characters, cleaned
+/// (see [`clean`]), at most [`PROVISIONAL_MAX`] characters. `None` when the
+/// prompt has no text.
 pub(crate) fn provisional_title(input: &[ContentBlock]) -> Option<String> {
     let line = input
         .iter()
@@ -25,40 +35,97 @@ pub(crate) fn provisional_title(input: &[ContentBlock]) -> Option<String> {
             _ => None,
         })
         .flat_map(str::lines)
-        .find(|l| !l.trim().is_empty())?;
-    Some(shorten(&collapse(line), PROVISIONAL_MAX))
+        .find(|l| has_visible(l))?;
+    let line = clean(line);
+    has_visible(&line).then(|| shorten(&line, PROVISIONAL_MAX))
 }
 
-/// Tidies a title an agent sent: its first non-empty line, a leading
-/// `Title:` label (any case) and surrounding quotes or backticks (straight
-/// or curly, repeatedly) removed, whitespace collapsed, one final full stop
-/// removed (an ellipsis, `…` or `...`, is kept), at most [`AGENT_MAX`]
-/// characters. `None` when nothing is left.
+/// Tidies a title an agent sent: its first line with visible characters,
+/// cleaned (see [`clean`]), a leading `Title:` label (any case) and
+/// surrounding quotes or backticks (straight or curly, repeatedly) removed,
+/// one final full stop removed (an ellipsis, `…` or `...`, is kept), at
+/// most [`AGENT_MAX`] characters. `None` when nothing visible is left.
 pub(crate) fn tidy_agent_title(raw: &str) -> Option<String> {
-    let line = raw.lines().find(|l| !l.trim().is_empty())?;
-    let mut t = collapse(line);
+    let line = raw.lines().find(|l| has_visible(l))?;
+    let line = clean(line);
+    // Slices of `line` from here on: nothing is copied per label or quote
+    // removed, so a title made of a million quotes costs no more than a
+    // short one.
+    let mut t = line.as_str();
     loop {
-        let before = t.len();
-        t = strip_label(&t).to_owned();
-        t = strip_quotes(&t).to_owned();
-        if t.len() == before {
+        let next = strip_quotes(strip_label(t));
+        if next.len() == t.len() {
             break;
         }
+        t = next;
     }
-    if t.ends_with('.') && !t.ends_with("...") {
-        t.pop();
-        t = strip_quotes(t.trim_end()).to_owned();
+    if let Some(rest) = t.strip_suffix('.')
+        && !t.ends_with("...")
+    {
+        t = strip_quotes(rest.trim_end());
     }
     let t = t.trim();
-    if t.is_empty() {
-        return None;
-    }
-    Some(shorten(t, AGENT_MAX))
+    has_visible(t).then(|| shorten(t, AGENT_MAX))
 }
 
-/// Whitespace runs collapsed to one space; trimmed.
-fn collapse(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The beginning of `line` (at most [`LINE_MAX`] characters) as a title may
+/// carry it: whitespace runs collapsed to one space and trimmed; control
+/// characters (an escape sequence's among them) and the characters that
+/// embed, override or isolate text direction removed. Marks that scripts
+/// need (joiners, direction marks) stay.
+fn clean(line: &str) -> String {
+    let mut out = String::new();
+    let mut gap = false;
+    for c in line.chars().take(LINE_MAX) {
+        if c.is_whitespace() {
+            gap = true;
+        } else if !(c.is_control() || reorders_text(c)) {
+            if gap && !out.is_empty() {
+                out.push(' ');
+            }
+            gap = false;
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The bidirectional embedding, override and isolate controls: they change
+/// the order text is shown in, which can make a title read as something
+/// else than it is.
+fn reorders_text(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Whether `s` has a character a person would see: not whitespace, not a
+/// control character, and not one of the characters that are drawn as
+/// nothing (zero-width and format characters, variation selectors, fillers,
+/// tags).
+fn has_visible(s: &str) -> bool {
+    s.chars().any(|c| {
+        !(c.is_whitespace()
+            || c.is_control()
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{034F}'
+                    | '\u{061C}'
+                    | '\u{115F}'
+                    | '\u{1160}'
+                    | '\u{17B4}'
+                    | '\u{17B5}'
+                    | '\u{180B}'..='\u{180F}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{206F}'
+                    | '\u{3164}'
+                    | '\u{FE00}'..='\u{FE0F}'
+                    | '\u{FEFF}'
+                    | '\u{FFA0}'
+                    | '\u{1D173}'..='\u{1D17A}'
+                    | '\u{E0000}'..='\u{E0FFF}'
+            ))
+    })
 }
 
 /// A leading `Title:` label removed, any case, and the space after it.
@@ -95,7 +162,7 @@ fn strip_quotes(s: &str) -> &str {
     s
 }
 
-/// `s` (already collapsed and trimmed) cut to at most `max` characters:
+/// `s` (already cleaned and trimmed) cut to at most `max` characters:
 /// unchanged when it fits; otherwise cut at the last word boundary when
 /// that keeps at least half of the room, else at a character, and ended
 /// with `…` (which counts toward `max`). Never splits a `char`.
@@ -275,5 +342,75 @@ mod tests {
         let t = tidy_agent_title(&s).unwrap();
         assert!(t.chars().count() <= AGENT_MAX);
         assert!(t.ends_with("word…"));
+    }
+
+    #[test]
+    fn a_title_carries_no_control_or_reordering_characters() {
+        // A terminal's title and clear-screen sequences: the escape and
+        // bell characters go, so nothing is left for a terminal to obey.
+        assert_eq!(
+            tidy_agent_title("\u{1b}]0;x\u{7}\u{1b}[2Jhi"),
+            Some("]0;x[2Jhi".into())
+        );
+        // A right-to-left override that would show `gnp.exe` as `exe.png`.
+        assert_eq!(tidy_agent_title("\u{202e}gnp.exe"), Some("gnp.exe".into()));
+        assert_eq!(
+            tidy_agent_title("a\u{2066}b\u{2069}c\u{0}d\u{9b}e"),
+            Some("abcde".into())
+        );
+        // The same for a pasted prompt.
+        assert_eq!(
+            provisional_title(&text("Fix \u{1b}[31mthe\u{202e} bug")),
+            Some("Fix [31mthe bug".into())
+        );
+        // Marks that scripts and emoji need are kept.
+        assert_eq!(
+            tidy_agent_title("می\u{200c}خواهم 👨\u{200d}👩"),
+            Some("می\u{200c}خواهم 👨\u{200d}👩".into())
+        );
+    }
+
+    #[test]
+    fn a_title_of_only_invisible_characters_is_none() {
+        for s in [
+            "\u{200b}",
+            "\u{200b}\u{feff} \u{2060}",
+            "\u{202e}\u{202c}",
+            "\u{1b}\u{7}",
+        ] {
+            assert_eq!(tidy_agent_title(s), None, "{s:?}");
+            assert_eq!(provisional_title(&text(s)), None, "{s:?}");
+        }
+        // Nothing visible is left once the quotes or the label are gone.
+        assert_eq!(tidy_agent_title("\"\u{200b}\""), None);
+        assert_eq!(tidy_agent_title("Title: \u{00ad}"), None);
+        // A line of invisible characters is passed over for the next one.
+        assert_eq!(
+            provisional_title(&text("\u{200b}\n\u{feff}\nReal text")),
+            Some("Real text".into())
+        );
+        assert_eq!(
+            tidy_agent_title("\u{200b}\nReal title"),
+            Some("Real title".into())
+        );
+    }
+
+    #[test]
+    fn only_the_beginning_of_a_line_is_looked_at() {
+        // A megabyte of quotes or labels costs what a short title costs
+        // (this ran for seconds when every pass copied the string).
+        let started = std::time::Instant::now();
+        assert_eq!(tidy_agent_title(&"\"".repeat(4_000_000)), None);
+        // What is left of such a line is whatever the cut left; it is short.
+        let labels = tidy_agent_title(&"title:".repeat(1_000_000));
+        assert!(labels.is_none_or(|t| t.chars().count() <= AGENT_MAX));
+        let nested = format!("{}Deep{}", "\"".repeat(100), "\"".repeat(100));
+        assert_eq!(tidy_agent_title(&nested), Some("Deep".into()));
+        let long = "x".repeat(8_000_000);
+        assert_eq!(
+            provisional_title(&text(&long)).map(|t| t.chars().count()),
+            Some(PROVISIONAL_MAX)
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }

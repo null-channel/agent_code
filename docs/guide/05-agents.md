@@ -68,6 +68,8 @@ Settings, all optional, in an `[agents.<id>]` table with `driver = "codex"`:
 | `codex_home` | Codex's own default | Sets `CODEX_HOME` for Codex, so this agent uses another Codex configuration and sign-in. |
 | `env` | none | Extra environment variables, as a table. |
 | `request_timeout_secs` | 120 | How long to wait for any answer from Codex. |
+| `titles` | `true` | Whether to ask Codex for a title for each new session. |
+| `title_model` | the cheapest model your account lists | The model that makes the title. |
 
 For example, a second Codex agent with a separate configuration directory:
 

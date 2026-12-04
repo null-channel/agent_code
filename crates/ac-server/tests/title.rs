@@ -420,8 +420,8 @@ async fn only_the_first_agent_title_counts() {
         vec!["Hello there".to_owned(), "First".to_owned()]
     );
     assert_eq!(session(&mut c, &s.id).await.title.as_deref(), Some("First"));
-    // Both calls were spent.
-    assert_eq!(title_rows(&ts).await.len(), 2);
+    // A driver names a session once: the second event adds no row either.
+    assert_eq!(title_rows(&ts).await.len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
