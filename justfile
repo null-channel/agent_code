@@ -64,7 +64,8 @@ lint-driver-names:
 # Format Rust, TypeScript/JSON and Lua in place.
 fmt: deps
     cargo fmt --all
-    pnpm exec biome format --write .
+    pnpm exec biome format --write package.json tsconfig.base.json biome.json
+    pnpm -r exec biome format --write .
     pnpm exec stylua --config-path clients/nvim/stylua.toml clients/nvim scripts/nvim-smoke.lua
 
 # Install JavaScript dependencies exactly as locked.
