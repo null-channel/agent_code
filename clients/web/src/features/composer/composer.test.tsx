@@ -59,8 +59,9 @@ describe("the composer", () => {
     const user = userEvent.setup();
     const box = await prompt();
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.queryByText("Enter sends")).toBeNull();
-    expect(screen.getByText("Enter sends, Shift+Enter adds a line.")).toBeTruthy();
+    // And no line of help about the keys either.
+    expect(screen.queryByText(/Enter sends/)).toBeNull();
+    expect(screen.queryByText(/Shift\+Enter/)).toBeNull();
     await user.click(box);
     await user.keyboard("one{Shift>}{Enter}{/Shift}two");
     expect(box.value).toBe("one\ntwo");
@@ -218,7 +219,8 @@ describe("the composer", () => {
     const user = userEvent.setup();
     expect(await screen.findByRole("button", { name: "Interrupt" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
-    expect(screen.getByText(/sending adds to the running turn/)).toBeTruthy();
+    // The box itself says what sending does now; no line under it does.
+    expect((await prompt()).placeholder).toBe("Add to the running turn");
     await user.click(await prompt());
     await user.keyboard("also update the docs");
     await user.click(screen.getByRole("button", { name: "Steer" }));

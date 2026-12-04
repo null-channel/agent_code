@@ -163,7 +163,6 @@ export function ProjectStart({ project }: { readonly project: Project }) {
           placeholder="What should the agent do in this project?"
           value={text}
           disabled={!canOperate}
-          aria-describedby={`${boxId}-help`}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
         />
@@ -222,9 +221,6 @@ export function ProjectStart({ project }: { readonly project: Project }) {
             </Button>
           </div>
         </div>
-        <p id={`${boxId}-help`} className="text-xs text-muted">
-          Enter starts the session with this prompt, Shift+Enter adds a line.
-        </p>
         {/* No agent can be started: each one says why and what to do about it. */}
         {agents.length > 0 && usable.length === 0 ? (
           <>

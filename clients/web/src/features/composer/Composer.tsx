@@ -389,7 +389,6 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
               ? optionDomId(listId, activeIndex)
               : undefined
           }
-          aria-describedby={`${boxId}-help`}
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart);
@@ -402,7 +401,6 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
         />
       </div>
       <ComposerBar
-        helpId={`${boxId}-help`}
         session={session}
         capabilities={capabilities}
         config={view.config ?? session.config}

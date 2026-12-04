@@ -92,14 +92,15 @@ and the **composer**, and last, on every tab, the usage strip: the six usage num
 behind a "Usage" button that hides and shows them. The choice is kept in the browser
 (`agentcode.web.session.usage.v1`).
 
-In the prompt box Enter sends and Shift+Enter adds a line. That is not a setting.
+In the prompt box Enter sends and Shift+Enter adds a line. That is not a setting, and
+nothing on the screen says it: there is no line of help under a prompt box, in a session
+or on a project's page.
 
 On small screens the session stays usable: the timeline keeps at least
 `clamp(4rem, 22dvh, 10rem)`, the request cards are at most half the window and give way
 first (their content scrolls), the usage strip starts closed on phones and on windows
-under 700 px tall unless the person chose otherwise (`short:` variant, `useMediaQuery`), the
-composer's help line is for screen readers only there, and below 28rem of height the
-whole view scrolls with the prompt box last. Checked at phone sizes and at the desktop
+under 700 px tall unless the person chose otherwise (`short:` variant, `useMediaQuery`),
+and below 28rem of height the whole view scrolls with the prompt box last. Checked at phone sizes and at the desktop
 app's smallest window by `clients/desktop/e2e/small-screens.ts`.
 
 Every session component receives `SessionFeatureProps`:
