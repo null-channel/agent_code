@@ -1,0 +1,453 @@
+// The sidebar's folders and menus, the automatic session titles and the directory field, in a
+// browser against a real server: what the unit tests of those parts only see through fakes.
+// The browser is WebKit's MiniBrowser (the engine the desktop app uses), driven through
+// WebKitWebDriver on a virtual display, in the walk's sandbox, against
+// `agentcode serve --listen 127.0.0.1:<port> --web <clients/web/dist>` with the mock agent.
+//
+//   node e2e/sidebar.ts            (needs clients/web/dist: pnpm --filter @agentcode/web build)
+//
+// Environment: AGENTCODE_BIN_DIR (the directory holding `agentcode`), AGENTCODE_E2E_OUT
+// (screenshots; default e2e/output/sidebar), MINIBROWSER (default
+// /usr/lib/webkit2gtk-4.1/MiniBrowser).
+
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join, resolve } from "node:path";
+import { makeProject } from "./project.ts";
+import { type Sandbox, startSandbox } from "./sandbox.ts";
+import { scriptPrompt } from "./scripts.ts";
+import { type Element, Keys, Session, WebDriverError, xpathLiteral } from "./webdriver.ts";
+
+const here = new URL(".", import.meta.url).pathname;
+const webDist = resolve(here, "../../web/dist");
+const binDir = process.env.AGENTCODE_BIN_DIR;
+const out = resolve(process.env.AGENTCODE_E2E_OUT ?? join(here, "output", "sidebar"));
+const browser = process.env.MINIBROWSER ?? "/usr/lib/webkit2gtk-4.1/MiniBrowser";
+
+/** WebDriver's code points for the keys `Keys` does not name. */
+const TAB = "";
+const DOWN = "";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const text = (t: string, tag = "*") => `//${tag}[normalize-space()=${xpathLiteral(t)}]`;
+const inDialog = (title: string, rest: string) =>
+  `//*[@role='dialog'][.//*[normalize-space()=${xpathLiteral(title)}]]${rest}`;
+const section = (project: string) => `//section[@aria-label=${xpathLiteral(project)}]`;
+const sessionLink = (project: string, title: string) =>
+  `${section(project)}//a[@data-session-id][contains(normalize-space(), ${xpathLiteral(title)})]`;
+const labelled = (label: string) => `//button[@aria-label=${xpathLiteral(label)}]`;
+const menuItem = (label: string) =>
+  `//*[@role='menu']//*[@role='menuitem'][normalize-space()=${xpathLiteral(label)}]`;
+const option = (name: string) =>
+  `//*[@role='listbox']//*[@role='option'][contains(normalize-space(), ${xpathLiteral(name)})]`;
+const PATH_FIELD = inDialog("Add a project", "//input[@role='combobox']");
+
+const ORDER = `return [...document.querySelectorAll("[data-project-section]")]
+  .map((e) => e.getAttribute("aria-label"));`;
+const FIELD_VALUE = `return document.querySelector("[role=dialog] input[role=combobox]")?.value;`;
+
+/** The session's title a script prompt gives through the mock agent's `session_title` step. */
+const namedByAgent = {
+  steps: [
+    { op: "session_title", title: '"Named by the agent."' },
+    { op: "message", text: "ok" },
+  ],
+};
+
+function freePort(): Promise<number> {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.on("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const a = server.address();
+      server.close(() => done(typeof a === "object" && a !== null ? a.port : 0));
+    });
+  });
+}
+
+async function main(): Promise<void> {
+  if (!existsSync(join(webDist, "index.html"))) {
+    console.error(`sidebar: no ${webDist}; run pnpm --filter @agentcode/web build`);
+    process.exitCode = 2;
+    return;
+  }
+  const sb: Sandbox = await startSandbox({
+    pathPrepend: binDir !== undefined ? [binDir] : [],
+    out,
+  });
+  let server: ChildProcess | null = null;
+  let s: Session | null = null;
+  let failed = 0;
+  let unverified = 0;
+  let step = 0;
+  let hoverNoted = false;
+  const done = (what: string) => console.log(`${String(++step).padStart(2)}. ${what}`);
+  try {
+    const port = await freePort();
+    server = spawn(
+      "agentcode",
+      ["serve", "--listen", `127.0.0.1:${port}`, "--web", webDist, "--no-probe"],
+      { env: sb.env, stdio: "ignore" },
+    );
+    const url = `http://127.0.0.1:${port}/`;
+    for (let i = 0; ; i++) {
+      try {
+        if ((await fetch(`${url}healthz`)).ok) break;
+      } catch (error) {
+        if (i > 100) throw error;
+      }
+      await sleep(100);
+    }
+    console.log(`sidebar: server ${url}, display ${sb.display}, output ${out}`);
+    s = await Session.start(sb.driver, browser, ["--automation"]);
+    const session = s;
+    const shot = async (name: string) => {
+      await sleep(400);
+      const file = join(out, `${name}.png`);
+      execFileSync("import", ["-window", "root", file], { env: sb.env });
+      console.log(`    screenshot ${file}`);
+    };
+    /** Clicks what `xpath` finds; the page may redraw it between finding and clicking. */
+    const click = async (xpath: string, what = xpath) => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await session.click(await session.waitFor(xpath, what));
+          return;
+        } catch (error) {
+          const stale = error instanceof WebDriverError && error.code.startsWith("stale");
+          if (!stale || attempt >= 4) throw error;
+          await sleep(200);
+        }
+      }
+    };
+    const order = (want: readonly string[], what: string) =>
+      session.waitUntil(
+        `${ORDER.replace("return ", "const got = ")}
+         return JSON.stringify(got) === ${JSON.stringify(JSON.stringify(want))};`,
+        what,
+      );
+    const connected = () => session.waitFor(text("Connected to agentcode"), "connected", 30_000);
+    const raw = session as unknown as {
+      call(method: string, path: string, body?: unknown): Promise<unknown>;
+    };
+    const pointer = (actions: readonly object[]) =>
+      raw.call("POST", "/actions", {
+        actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }],
+      });
+    const move = (x: number, y: number) => ({ type: "pointerMove", duration: 120, x, y });
+    const centre = (xpath: string) =>
+      session.run<{ x: number; y: number }>(
+        `const el = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue;
+         el.scrollIntoView({ block: "nearest" });
+         const r = el.getBoundingClientRect();
+         return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };`,
+        xpath,
+      );
+    /** Opens a session row's menu: the button shows while the row is hovered or focused. */
+    const rowMenu = async (title: string) => {
+      const button = labelled(`More actions for ${title}`);
+      const at = await centre(sessionLink("alpha-proj", title));
+      await pointer([move(at.x, at.y)]);
+      await sleep(300);
+      if ((await session.find(button)) === null) {
+        // The driver's pointer did not count as hovering: reach the button as the keyboard does.
+        if (!hoverNoted) {
+          hoverNoted = true;
+          unverified += 1;
+          console.log("    NOT VERIFIED: the row's menu button showing on hover");
+        }
+        await session.run(
+          "document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.focus();",
+          button,
+        );
+      }
+      await click(button);
+    };
+
+    await session.setWindowSize(1200, 800);
+    await session.go(url);
+    const tokenFile = join(sb.root, "token");
+    sb.exec("agentcode", [
+      "token",
+      "create",
+      "--no-start",
+      ...["--scope", "read", "--scope", "operate", "--scope", "admin"],
+      ...["--save", tokenFile],
+      "sidebar",
+    ]);
+    await click(text("Change token", "button"));
+    const token = await session.waitFor("//*[@role='dialog']//input[@type='password']", "token");
+    await session.type(token, readFileSync(tokenFile, "utf8").trim());
+    await click(`//*[@role='dialog']${text("Connect", "button")}`);
+    await connected();
+
+    // Three directories in the sandbox's home: a git repository, a plain directory, and the
+    // walk's project.
+    const home = sb.env.HOME ?? "";
+    mkdirSync(join(home, "alpha-proj"));
+    execFileSync("git", ["init", "-q"], { cwd: join(home, "alpha-proj"), env: sb.env });
+    mkdirSync(join(home, "beta-proj", "inner"), { recursive: true });
+    const walkRoot = makeProject(home, sb.env);
+
+    // --- The directory field -------------------------------------------------------------
+    await click(text("Add project", "button"));
+    let field: Element = await session.waitFor(PATH_FIELD, "the path field");
+    await session.click(field);
+    const alpha = await session.textOf(option("alpha-proj/"), "the home directory's suggestions");
+    await session.waitFor(option("beta-proj/"), "beta-proj suggested");
+    if (!/\bgit\b/.test(alpha)) throw new Error(`alpha-proj is not marked git: ${alpha}`);
+    const beta = await session.textOf(option("beta-proj/"));
+    if (/\bgit\b/.test(beta)) throw new Error(`beta-proj is marked git: ${beta}`);
+    await shot("1-suggestions");
+    done("an empty field suggests the home directory's directories; a repository is marked");
+
+    await session.type(field, Keys.escape);
+    await session.waitGone("//*[@role='listbox']", "the list closed by Escape");
+    await session.waitFor(PATH_FIELD, "the dialog still open after Escape");
+    done("Escape closes the list and leaves the dialog open");
+
+    await session.type(field, "~/al");
+    await session.waitUntil(
+      `return document.querySelectorAll("[role=listbox] [role=option]").length === 1;`,
+      "one suggestion for ~/al",
+    );
+    await session.type(field, TAB);
+    await session.waitUntil(
+      `${FIELD_VALUE.replace("return ", "const v = ")}
+       return v === "~/alpha-proj/" && document.activeElement?.getAttribute("role") === "combobox";`,
+      "Tab completing ~/al to ~/alpha-proj/ with the focus kept",
+    );
+    done("Tab completes the only suggestion and keeps the focus in the field");
+
+    await session.type(field, Keys.enter);
+    await session.waitFor(section("alpha-proj"), "alpha-proj in the sidebar after Enter");
+    done("Enter in the field adds the project (~/ is understood by the server)");
+
+    await click(text("Add project", "button"));
+    field = await session.waitFor(PATH_FIELD, "the path field again");
+    await session.click(field);
+    const again = await session.textOf(option("alpha-proj/"), "the suggestions again");
+    if (!again.includes("already a project")) {
+      throw new Error(`alpha-proj is not marked as a project: ${again}`);
+    }
+    await shot("2-already-a-project");
+    await session.type(field, "~/be");
+    await session.waitUntil(
+      `return document.querySelectorAll("[role=listbox] [role=option]").length === 1;`,
+      "one suggestion for ~/be",
+    );
+    await session.type(field, DOWN);
+    await session.type(field, Keys.enter);
+    await session.waitUntil(
+      `${FIELD_VALUE.replace("return ", "const v = ")} return v === "~/beta-proj/";`,
+      "Enter taking the chosen suggestion",
+    );
+    await session.waitFor(option("inner/"), "the next level suggested at once");
+    await click(inDialog("Add a project", text("Add project", "button")));
+    await session.waitFor(section("beta-proj"), "beta-proj in the sidebar");
+    done("Down and Enter take a suggestion, the next level is suggested, the button adds it");
+
+    await click(text("Add project", "button"));
+    field = await session.waitFor(PATH_FIELD, "the path field a third time");
+    await session.type(field, walkRoot);
+    await click(inDialog("Add a project", text("Add project", "button")));
+    await session.waitFor(section("walk-project"), "walk-project in the sidebar");
+    await order(["alpha-proj", "beta-proj", "walk-project"], "the projects by name");
+    done("a full path typed and the button still add a project; projects are listed by name");
+
+    // --- Session titles ------------------------------------------------------------------
+    const startSession = async () => {
+      await click(text("New session", "button"));
+      // The project chooser is the platform's own list; choose as picking a line there does.
+      await session.waitFor("//*[@role='dialog']//select", "the project chooser");
+      await session.run(
+        `const select = document.querySelector("[role=dialog] select");
+         const line = [...select.options].find((o) => o.textContent.startsWith(arguments[0] + " ("));
+         select.value = line.value;
+         select.dispatchEvent(new Event("change", { bubbles: true }));`,
+        "alpha-proj",
+      );
+      await click("//*[@role='dialog']//label[contains(normalize-space(), 'Mock')]");
+      await click(text("Start session", "button"));
+      return session.waitFor("//textarea", "the prompt box");
+    };
+    let box = await startSession();
+    await session.type(box, `Fix the flaky login test${Keys.enter}`);
+    await session.waitFor(
+      sessionLink("alpha-proj", "Fix the flaky login test"),
+      "the session named by its first prompt",
+    );
+    done("a session without a title is named by its first prompt");
+
+    box = await startSession();
+    await session.type(box, scriptPrompt(namedByAgent) + Keys.enter);
+    await session.waitFor(
+      sessionLink("alpha-proj", "Named by the agent"),
+      "the session named by the agent",
+    );
+    const named = await session.textOf(sessionLink("alpha-proj", "Named by the agent"));
+    if (named.includes('"') || named.includes("agent.")) {
+      throw new Error(`the agent's title was not tidied: ${named}`);
+    }
+    await shot("3-titles");
+    done("the agent's title replaces it, without its quotes and full stop");
+
+    // --- Folders -------------------------------------------------------------------------
+    const fold = labelled("Sessions in alpha-proj");
+    await click(fold);
+    await session.waitFor(`${fold}[@aria-expanded='false']`, "alpha-proj collapsed");
+    await session.waitGone(sessionLink("alpha-proj", "Named by the agent"), "its sessions hidden");
+    const count = await session.textOf(`${section("alpha-proj")}//*[@data-testid='session-count']`);
+    if (!count.includes("2")) throw new Error(`a collapsed project shows "${count}", not 2`);
+    await shot("4-collapsed");
+    await session.run("location.reload()");
+    await session.waitFor(
+      `${fold}[@aria-expanded='false']`,
+      "still collapsed after a reload",
+      30_000,
+    );
+    await click(fold);
+    await session.waitFor(sessionLink("alpha-proj", "Named by the agent"), "its sessions back");
+    done("a project collapses, shows its count, and stays collapsed over a reload");
+
+    // --- Arranging -----------------------------------------------------------------------
+    await click(labelled("More actions for alpha-proj"));
+    await session.waitFor(menuItem("Move down"), "the project's menu");
+    await shot("5-project-menu");
+    await click(menuItem("Move down"));
+    await order(["beta-proj", "alpha-proj", "walk-project"], "alpha-proj moved down");
+    await session.run("location.reload()");
+    await session.waitFor(section("walk-project"), "the sidebar after a reload", 30_000);
+    await order(["beta-proj", "alpha-proj", "walk-project"], "the order kept by the server");
+    done("Move down reorders, and the order survives a reload (it is the server's)");
+
+    // --- Sessions: rename, archive, unarchive --------------------------------------------
+    await rowMenu("Fix the flaky login test");
+    await click(menuItem("Rename…"));
+    const title = await session.waitFor(inDialog("Rename session", "//input"), "the title field");
+    await session.clear(title);
+    await session.type(title, `Login flake${Keys.enter}`);
+    await session.waitFor(sessionLink("alpha-proj", "Login flake"), "the renamed session");
+    done("a session is renamed from its menu");
+
+    await rowMenu("Login flake");
+    await click(menuItem("Archive"));
+    await session.waitGone(sessionLink("alpha-proj", "Login flake"), "the archived session gone");
+    await click(`${section("alpha-proj")}//h3//a`);
+    await session.waitFor(labelled("Unarchive Login flake"), "the project's archived sessions");
+    await shot("7-project-page");
+    await click(labelled("Unarchive Login flake"));
+    await session.waitFor(sessionLink("alpha-proj", "Login flake"), "the session back");
+    done("a session is archived from its menu and unarchived on its project's page");
+
+    // --- Projects: archive, unarchive ----------------------------------------------------
+    await click(labelled("More actions for beta-proj"));
+    await click(menuItem("Archive project"));
+    await session.waitGone(section("beta-proj"), "the archived project gone");
+    await session.run("location.hash = '#/settings/projects'");
+    const archived = "//section[@aria-label='Archived projects']";
+    await session.waitFor(
+      `${archived}//*[contains(normalize-space(), 'beta-proj')]`,
+      "it in Settings",
+    );
+    await shot("8-settings-projects");
+    await click(`${archived}//button[normalize-space()='Unarchive']`);
+    await session.waitFor(section("beta-proj"), "the project back in the sidebar");
+    done("a project is archived from its menu and unarchived in Settings > Projects");
+
+    // --- Dragging a heading --------------------------------------------------------------
+    // With the display's own pointer (e2e/drag.py): the driver's pointer starts a drag that it
+    // cannot drop. Page coordinates become screen coordinates by the window's place and the
+    // height of the browser's toolbar.
+    const origin = await session.run<{ x: number; y: number }>(
+      `return {
+         x: window.screenX + Math.round((window.outerWidth - window.innerWidth) / 2),
+         y: window.screenY + (window.outerHeight - window.innerHeight),
+       };`,
+    );
+    const from = await centre(`${section("walk-project")}//h3`);
+    const to = await centre(`${section("beta-proj")}//h3`);
+    const before = await session.run<string[]>(ORDER);
+    execFileSync(
+      "python3",
+      [
+        join(here, "drag.py"),
+        sb.display,
+        ...[from.x + origin.x, from.y + origin.y],
+        ...[from.x + origin.x, from.y + origin.y - 10],
+        ...[to.x + origin.x, to.y + origin.y + 4],
+        ...[to.x + origin.x, to.y + origin.y - 8],
+      ].map(String),
+      { env: sb.env, stdio: "inherit" },
+    );
+    try {
+      await session.waitUntil(
+        `${ORDER.replace("return ", "const got = ")} return got[0] === "walk-project";`,
+        "walk-project dragged to the top",
+        5000,
+      );
+      await shot("9-dragged");
+      await session.run("location.reload()");
+      await session.waitFor(section("walk-project"), "the sidebar after a reload", 30_000);
+      await order(["walk-project", ...before.filter((p) => p !== "walk-project")], "kept");
+      done("dragging a heading above the first project reorders, and the server keeps it");
+    } catch (error) {
+      await shot("9-drag-failed");
+      throw new Error(
+        `dragging a heading: ${error instanceof Error ? error.message : error} (window origin ${JSON.stringify(origin)}, from ${JSON.stringify(from)}, to ${JSON.stringify(to)})`,
+      );
+    }
+
+    // --- The same on a phone -------------------------------------------------------------
+    await session.setWindowSize(390, 844);
+    await sleep(500);
+    await click(labelled("Open sidebar"));
+    await session.waitFor(labelled("More actions for alpha-proj"), "the drawer's project menus");
+    await shot("10-phone-drawer");
+    await click(labelled("More actions for alpha-proj"));
+    await session.waitFor(menuItem("Archive project"), "the menu in the drawer");
+    await shot("11-phone-menu");
+    await session.type(await session.waitFor(menuItem("Archive project")), Keys.escape);
+    await click(text("Add project", "button"));
+    field = await session.waitFor(PATH_FIELD, "the path field on a phone");
+    await session.click(field);
+    await session.waitFor(option("beta-proj/"), "suggestions on a phone");
+    const fits = await session.run<{ over: number; list: number; height: number }>(
+      `const list = document.querySelector("[role=listbox]").getBoundingClientRect();
+       return {
+         over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+         list: Math.round(list.bottom),
+         height: window.innerHeight,
+       };`,
+    );
+    await shot("12-phone-suggestions");
+    if (fits.over > 0) throw new Error(`the page is ${fits.over}px wider than the phone`);
+    if (fits.list > fits.height) {
+      throw new Error(`the suggestions end at ${fits.list}px of ${fits.height}px`);
+    }
+    done("on a phone: the drawer's menus open, and the suggestions fit the screen");
+  } catch (error) {
+    failed += 1;
+    console.error(`  FAILED: ${error instanceof Error ? error.message : String(error)}`);
+    if (error instanceof Error && error.stack !== undefined) {
+      console.error(error.stack.split("\n").slice(1, 5).join("\n"));
+    }
+    try {
+      execFileSync("import", ["-window", "root", join(out, "failure.png")], { env: sb.env });
+      console.error(`    screenshot ${join(out, "failure.png")}`);
+    } catch {
+      // No picture; the text below still says where it stopped.
+    }
+    console.error(await s?.bodyText().catch(() => ""));
+  } finally {
+    await s?.end().catch(() => {});
+    server?.kill("SIGTERM");
+    await sb.stop();
+  }
+  const note = unverified > 0 ? ` (${unverified} not verified)` : "";
+  console.log(failed === 0 ? `sidebar: all ${step} steps passed${note}` : "sidebar: FAILED");
+  process.exitCode = failed === 0 ? 0 : 1;
+}
+
+if (process.argv[1] === new URL(import.meta.url).pathname) await main();

@@ -245,6 +245,8 @@ scripts/build-app.sh         release build: agentcode, the Claude driver, the ap
 scripts/install.sh           per-user install; scripts/uninstall.sh removes it
 scripts/e2e.sh               builds (debug) and runs the end-to-end walk on a virtual display
 e2e/small-screens.ts         the web UI in a browser at phone sizes (see Checks and tests)
+e2e/sidebar.ts               the sidebar, session titles and the directory field in a browser
+e2e/drag.py                  a drag with the virtual display's own pointer, for sidebar.ts
 ```
 
 ## Checks and tests
@@ -306,6 +308,18 @@ system libraries the rest of the repository does not; `just check` does not buil
   height (60 to 120 px), the request at least 60 px, nothing is wider than the screen, and the
   prompt box is on screen (below 480 px of height, after scrolling the view). Screenshots go
   to `e2e/output/small-screens/`.
+- The sidebar, the session titles and the directory field (`node e2e/sidebar.ts`, after the
+  same build): the same kind of server and browser, with three directories in the sandbox's
+  home. Fifteen steps: the directory field's suggestions (the home directory at once, the
+  git and "already a project" marks, Escape, Tab, Down and Enter, the next level, Enter adding
+  the project with `~/`); a session named by its first prompt, then by the mock agent's
+  `session_title`; a project collapsed, counted and still collapsed after a reload; "Move
+  down" and the order kept by the server; a session renamed, archived and unarchived on its
+  project's page; a project archived and unarchived in Settings > Projects; a heading
+  dragged above the first project with the display's own pointer (`e2e/drag.py`, through the
+  X test extension: the WebDriver's pointer starts a drag in WebKitGTK that it cannot drop);
+  and at a phone's width the drawer's menus and the suggestions fitting the screen.
+  Screenshots go to `e2e/output/sidebar/`. Needs python3 with libX11 and libXtst as well.
 
 ## Known limits
 
