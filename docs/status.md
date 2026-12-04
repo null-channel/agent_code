@@ -41,6 +41,12 @@ included.
   login shell's environment, and the walk checks that. And the new-session
   dialog said to add a project first with no way to do it there; it now takes
   the project's directory in place and shows why an agent cannot be started.
+- Installing the program on the build machine showed that the plugin's unit
+  suite ran `agentcode` from `PATH` (a test left the bridge command at its
+  default), which started a real server in the person's own directories.
+  The suite now has directories of its own and a stand-in that only fails,
+  and the full check was run with a recording stand-in first on `PATH`:
+  nothing else calls the installed program.
 - The trust preview is the same in all three places it can be answered (the
   command line, Neovim, the web UI and so the desktop app): the project's
   rules and each agent's own, those that allow without asking first, a
