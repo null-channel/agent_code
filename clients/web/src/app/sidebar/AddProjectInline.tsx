@@ -1,11 +1,12 @@
 // Adding a project from inside another form (the new-session dialog): a path and a button,
 // with no dialog of its own. It is not a <form>, because it sits inside one: Enter in the
-// path adds the project instead of submitting the form around it.
+// path adds the project instead of submitting the form around it (Enter on a highlighted
+// suggestion takes the suggestion instead: the field handles that before it gets here).
 
 import type { Project } from "@agentcode/protocol";
 import { type KeyboardEvent, useState } from "react";
 import { Button } from "../../common/components/Button";
-import { TextField } from "../../common/components/Field";
+import { PathField } from "../../common/components/PathField";
 import { useConnectionInfo } from "../../common/hooks/app";
 
 export interface AddProjectInlineProps {
@@ -50,7 +51,7 @@ export function AddProjectInline({ first, onAdded, onBack }: AddProjectInlinePro
 
   return (
     <div className="flex flex-col gap-2" data-testid="add-project-inline">
-      <TextField
+      <PathField
         label={first ? "Project directory" : "New project's directory"}
         hint={
           first
@@ -59,13 +60,11 @@ export function AddProjectInline({ first, onAdded, onBack }: AddProjectInlinePro
         }
         placeholder="/home/me/code/app"
         value={root}
-        onChange={(e) => {
-          setRoot(e.target.value);
+        onValueChange={(next) => {
+          setRoot(next);
           setError(null);
         }}
         onKeyDown={onKeyDown}
-        spellCheck={false}
-        autoComplete="off"
         error={error}
       />
       <div className="flex gap-2">

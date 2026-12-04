@@ -23,6 +23,7 @@ export {
 } from "./components/Field";
 export { Link } from "./components/Link";
 export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
+export { PathField, type PathFieldProps } from "./components/PathField";
 export { RelativeTime } from "./components/RelativeTime";
 export { SCROLL_FOCUS, ScrollArea, type ScrollAreaProps } from "./components/ScrollArea";
 export { StatusBadge, StatusDot, statusLabel } from "./components/StatusBadge";

@@ -1,9 +1,11 @@
-// Adding a project: the absolute path of a directory on the server's machine.
+// Adding a project: the path of a directory on the server's machine, absolute or from `~/`,
+// with the directories there suggested while it is typed.
 
 import { type FormEvent, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { Dialog } from "../../common/components/Dialog";
 import { TextField } from "../../common/components/Field";
+import { PathField } from "../../common/components/PathField";
 import { useConnectionInfo } from "../../common/hooks/app";
 
 export function AddProjectDialog({
@@ -61,13 +63,11 @@ function AddProjectForm({ onClose }: { onClose: () => void }) {
       }
     >
       <form id={formId} className="flex flex-col gap-3" onSubmit={onSubmit}>
-        <TextField
+        <PathField
           label="Path"
           placeholder="/home/me/code/app"
           value={root}
-          onChange={(e) => setRoot(e.target.value)}
-          spellCheck={false}
-          autoComplete="off"
+          onValueChange={setRoot}
           error={error}
           required
         />
