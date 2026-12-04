@@ -39,6 +39,16 @@ Leave out `cmd = "AgentCode"` to load it at startup. With
 `startup = { reopen = "ask" }` it then offers to reopen the project's last
 session when a server is already running; that is off by default.
 
+Without lazy.nvim (for example with Neovim 0.12's built-in `vim.pack`, which
+only takes git addresses), add this directory to the runtime path yourself:
+
+```lua
+vim.opt.rtp:prepend(vim.fn.expand("~/code/agentcode/clients/nvim"))
+require("agentcode").setup({ default_agent = "codex" })
+```
+
+and run `:helptags ~/code/agentcode/clients/nvim/doc` once for `:help agentcode`.
+
 The statusline component:
 
 ```lua

@@ -54,6 +54,20 @@ With lazy.nvim:
 }
 ```
 
+Without a plugin manager, or with one that only takes git addresses (such as
+Neovim 0.12's built-in `vim.pack`), add the directory to the runtime path
+yourself, anywhere in your configuration:
+
+```lua
+vim.opt.rtp:prepend(vim.fn.expand("~/code/agentcode/clients/nvim"))
+require("agentcode").setup({
+  default_agent = "codex", -- or "claude"
+})
+```
+
+and make the manual reachable once with
+`:helptags ~/code/agentcode/clients/nvim/doc`.
+
 The plugin starts `agentcode connect --stdio`, which starts the server if it
 is not running. There is nothing else to launch.
 

@@ -34,6 +34,9 @@ src-tauri/gen/
 .DS_Store
 Thumbs.db
 
+# Neovim help tags, written by `:helptags` and by plugin managers
+clients/nvim/doc/tags
+
 # Claude Code local settings
 .claude/settings.local.json
 
