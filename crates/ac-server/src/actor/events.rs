@@ -1,5 +1,6 @@
 //! Driver events other than items: turn lifecycle, requests, usage, rate
-//! limits, configuration, and the driver dying.
+//! limits, configuration, and the driver dying. (The session's title is in
+//! [`super::naming`].)
 
 use ac_driver_api::protocol::{DriverError, DriverEvent, DriverRequest, ReadyEvent};
 use ac_protocol::events::{
@@ -106,11 +107,7 @@ impl Actor {
                 self.finish_turn(t.stop_reason, t.usage, t.error, false)
                     .await;
             }
-            DriverEvent::SessionTitle(_) => {
-                // P1: use the agent's title when the session's title is absent
-                // or still provisional (tidied), and write a `title` usage row
-                // when the event carries usage. Ignored for now.
-            }
+            DriverEvent::SessionTitle(t) => self.on_session_title(t).await,
             DriverEvent::Fatal(f) => self.on_fatal(f.error).await,
             DriverEvent::Unknown(u) => {
                 tracing::debug!(event = %u.tag, "unknown driver event; ignored");

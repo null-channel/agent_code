@@ -106,6 +106,10 @@ pub struct TurnUsageInput {
 /// - Durations and changes are the server's measurements only; tool calls
 ///   are the server's count, else the driver's.
 /// - The row's model is `model`, else the only per-model entry's.
+/// - A row that is not a turn (a background call: a title, compaction)
+///   carries no context, durations, tool calls or changes, whatever the
+///   driver reported: it is not the session's latest context and took no
+///   time of the session's, so only its tokens and cost add to totals.
 pub fn finalize_turn(estimator: &CostEstimator, input: TurnUsageInput) -> UsageRow {
     let TurnUsageInput {
         context,
@@ -115,6 +119,7 @@ pub fn finalize_turn(estimator: &CostEstimator, input: TurnUsageInput) -> UsageR
         measured,
     } = input;
     let reported = reported.unwrap_or_default();
+    let turn = context.purpose == UsagePurpose::Turn;
     let model =
         model
             .filter(|m| !m.trim().is_empty())
@@ -126,10 +131,10 @@ pub fn finalize_turn(estimator: &CostEstimator, input: TurnUsageInput) -> UsageR
         tokens: reported.tokens.filter(|t| *t != TokenUsage::default()),
         cost: reported.cost,
         billing: pick_billing(billing, reported.billing),
-        context: reported.context.filter(valid_context),
-        duration_ms: measured.timing.map(Timing::durations),
-        tool_calls: measured.tool_calls.or(reported.tool_calls),
-        changes: measured.changes,
+        context: reported.context.filter(valid_context).filter(|_| turn),
+        duration_ms: measured.timing.map(Timing::durations).filter(|_| turn),
+        tool_calls: measured.tool_calls.or(reported.tool_calls).filter(|_| turn),
+        changes: measured.changes.filter(|_| turn),
         models: reported.models,
     };
     let usage = estimator.complete(usage, model.as_deref());

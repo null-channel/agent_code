@@ -197,8 +197,18 @@ impl Actor {
                 }),
             );
         }
-        self.add_status(&mut batch);
+        // A session without a title takes one from this prompt, in the
+        // same `session.updated` as the status.
+        let title = self.provisional_for(&input);
+        self.add_status_with(
+            &mut batch,
+            SessionPatch {
+                title: title.clone(),
+                ..SessionPatch::default()
+            },
+        );
         self.commit(batch).await?;
+        self.provisional_committed(title);
         // Items a driver emitted while no turn existed belong to this one.
         for e in std::mem::take(&mut self.held) {
             self.on_driver_event(e).await;

@@ -111,19 +111,21 @@ impl Actor {
 
     /// Adds a status change to a batch when the status should change.
     pub(super) fn add_status(&self, batch: &mut SessionBatch) {
+        self.add_status_with(batch, SessionPatch::default());
+    }
+
+    /// Adds `patch` with the status change, if any, as one patch (one
+    /// `session.updated`); adds nothing when both are empty.
+    pub(super) fn add_status_with(&self, batch: &mut SessionBatch, mut patch: SessionPatch) {
         let status = self.desired_status();
         if status != self.session.status {
-            let error = (status == SessionStatus::Error)
+            patch.error = (status == SessionStatus::Error)
                 .then(|| self.error.clone())
                 .flatten();
-            self.add_patch(
-                batch,
-                SessionPatch {
-                    status: Some(status),
-                    error,
-                    ..SessionPatch::default()
-                },
-            );
+            patch.status = Some(status);
+        }
+        if patch != SessionPatch::default() {
+            self.add_patch(batch, patch);
         }
     }
 

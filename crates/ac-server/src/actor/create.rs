@@ -145,7 +145,9 @@ async fn start(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObje
         session_id: Some(session.id.clone()),
         path: session.workspace.path().unwrap_or(&project.root).to_owned(),
     };
-    let opened = match link::open(shared, &agent, &ctx, session.config.clone(), resume).await {
+    let title = session.title.clone();
+    let opened = match link::open(shared, &agent, &ctx, session.config.clone(), resume, title).await
+    {
         Ok(o) => o,
         Err(e) => {
             cleanup(shared, &project, &session.workspace).await;

@@ -5,6 +5,7 @@ mod common;
 use std::sync::Arc;
 
 use ac_llm::Catalog;
+use ac_protocol::methods::usage::UsagePurpose;
 use ac_protocol::model::{Billing, Changes, Cost, CostSource, Durations, TokenUsage};
 use ac_usage::{
     CostEstimator, Measured, Timing, TurnUsageInput, finalize_turn, live_usage, resolve_model,
@@ -330,6 +331,39 @@ fn measured_members_come_from_the_server() {
     );
     assert_eq!(row.usage.tool_calls, Some(14));
     assert_eq!(row.usage.changes.unwrap().files, 3);
+}
+
+#[test]
+fn a_background_row_counts_only_tokens_and_cost() {
+    let mut i = input(
+        Some("claude-test-1"),
+        Some(Billing::Metered),
+        json!({
+            "tokens": {"input": 1000, "output": 500},
+            "tool_calls": 2,
+            "context": {"used": 5, "size": 100}
+        }),
+    );
+    i.context.turn_id = None;
+    i.context.purpose = UsagePurpose::Title;
+    // Even if a caller passed measurements, a title call is no turn.
+    i.measured = Measured {
+        timing: Some(Timing {
+            total_ms: 10,
+            waiting_ms: 0,
+        }),
+        tool_calls: Some(1),
+        changes: Some(Changes::default()),
+    };
+    let row = finalize_turn(&estimator(), i);
+    assert_eq!(row.purpose, UsagePurpose::Title);
+    assert_eq!(row.usage.context, None, "not the session's latest context");
+    assert_eq!(row.usage.duration_ms, None);
+    assert_eq!(row.usage.tool_calls, None);
+    assert_eq!(row.usage.changes, None);
+    assert_eq!(row.usage.tokens.unwrap().input, Some(1000));
+    assert_eq!(row.usage.cost.unwrap().source, CostSource::Estimated);
+    assert_eq!(row.usage.billing, Some(Billing::Metered));
 }
 
 #[test]

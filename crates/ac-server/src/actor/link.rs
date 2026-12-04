@@ -120,12 +120,15 @@ pub(crate) async fn timed<T>(
 }
 
 /// Opens (or resumes) a driver session for an agent in a workspace.
+/// `title` is the session's title when a person gave it (see
+/// `OpenParams::title`); `None` while it has none or only a provisional one.
 pub(crate) async fn open(
     shared: &Arc<Shared>,
     agent: &AgentEntry,
     ctx: &WorkspaceCtx,
     config: SessionConfig,
     resume: Option<ResumeToken>,
+    title: Option<String>,
 ) -> Result<Opened, DriverError> {
     let limits = &shared.config.limits;
     let (tx, mut rx) = mpsc::channel(limits.driver_event_buffer.max(1));
@@ -165,9 +168,9 @@ pub(crate) async fn open(
         system_prompt: agent.def.system_prompt.clone(),
         mcp_servers: agent.def.mcp_servers.clone(),
         project_trusted,
-        // P1: pass the session's title when a person gave one, so the
-        // driver does not name the session itself.
-        title: None,
+        // A person's title (not a provisional one): the driver then does
+        // not name the session itself.
+        title,
     };
     let host = shared.services.workspace.driver_host(ctx);
     let opened = timed(

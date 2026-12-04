@@ -11,7 +11,7 @@
 //! events it caused), [`turns`], [`items`] and [`events`] (driver
 //! events), [`watch`] (a turn changing its project's own configuration),
 //! [`requests`], [`manage`] (config, update, delete, reopening the
-//! driver), [`subscribe`] (sync), [`revert`], [`create`] (new sessions),
+//! driver), [`naming`] and [`title`] (automatic session titles), [`subscribe`] (sync), [`revert`], [`create`] (new sessions),
 //! [`fork`] (forks, with shared checkpoints), [`recovery`] (repair after a
 //! crash) and [`reload`] (after a failed commit).
 
@@ -22,12 +22,14 @@ mod fork;
 mod items;
 pub(crate) mod link;
 mod manage;
+mod naming;
 mod publish;
 pub(crate) mod recovery;
 mod reload;
 mod requests;
 mod revert;
 mod subscribe;
+mod title;
 mod trust;
 mod turns;
 mod watch;
@@ -186,6 +188,8 @@ pub(crate) struct Actor {
     orphan: Option<Turn>,
     /// Events held while a command runs, published once it is answered.
     deferred: Option<Vec<Deferred>>,
+    /// Automatic titles: whether the title is provisional (memory only).
+    naming: naming::Naming,
 }
 
 impl Actor {
@@ -300,6 +304,7 @@ impl Actor {
             shutdown: Vec::new(),
             orphan,
             deferred: None,
+            naming: naming::Naming::default(),
         };
         Ok((actor, tx))
     }
@@ -342,6 +347,7 @@ impl Actor {
             shutdown: Vec::new(),
             orphan: None,
             deferred: None,
+            naming: naming::Naming::default(),
         };
         (actor, tx)
     }

@@ -56,6 +56,7 @@ impl Actor {
             &ctx,
             self.session.config.clone(),
             resume,
+            self.title_for_driver(),
         )
         .await
         .map_err(|e| driver_error(&e))?;
@@ -141,6 +142,9 @@ impl Actor {
         title: Option<String>,
         archived: Option<bool>,
     ) -> Result<SessionUpdateResult, ErrorObject> {
+        if title.is_some() {
+            self.title_set_by_person();
+        }
         if title.is_some() || archived.is_some() {
             let mut batch = self.batch();
             self.add_patch(
