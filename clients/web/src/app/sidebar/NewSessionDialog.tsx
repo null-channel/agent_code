@@ -5,6 +5,9 @@
 // yet, or whose check failed, can still be chosen: the server does not refuse it, and with
 // `--no-probe` (or while the first checks run) every agent is unchecked.
 //
+// No title is asked for: the server names the session from its first prompt, the agent's
+// title follows, and "Rename…" in the session's menu changes it afterwards.
+//
 // The agents are listed as the chosen project sees them (`agent/list` with its id): a
 // trusted project's own agents are included, in place of agents with the same id, and every
 // agent carries a badge saying where it comes from. A project with configuration of its own
@@ -71,7 +74,6 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
     agentChoice,
     lastAgent(view.sessionsByProject[project as ProjectId]),
   );
-  const [title, setTitle] = useState("");
   const [worktree, setWorktree] = useState(false);
   const [branch, setBranch] = useState("");
   const [error, setError] = useState<CreateError | null>(null);
@@ -108,7 +110,6 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
       project_id: project as ProjectId,
       agent_id: agent,
     };
-    if (title.trim() !== "") params.title = title.trim();
     if (canWorktree && worktree) {
       params.workspace = { mode: "worktree", ...(branch.trim() ? { branch: branch.trim() } : {}) };
     }
@@ -200,12 +201,6 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
             This project's agents could not be listed ({projectAgents.error}); showing the server's.
           </p>
         ) : null}
-        <TextField
-          label="Title"
-          placeholder="Optional"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
         {canWorktree ? (
           <div className="flex flex-col gap-2">
             <label className="inline-flex items-center gap-2 text-sm">

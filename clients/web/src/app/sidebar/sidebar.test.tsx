@@ -216,7 +216,6 @@ describe("sidebar", () => {
     expect((broken as HTMLInputElement).disabled).toBe(true);
     await user.click(within(dialog).getByLabelText("Work in a new git worktree"));
     await user.type(within(dialog).getByLabelText("Branch"), "feature/x");
-    await user.type(within(dialog).getByLabelText("Title"), "Try it");
     await user.click(within(dialog).getByRole("button", { name: "Start session" }));
 
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_9"));
@@ -225,7 +224,6 @@ describe("sidebar", () => {
       expect.objectContaining({
         project_id: "prj_0001",
         agent_id: "helper",
-        title: "Try it",
         workspace: { mode: "worktree", branch: "feature/x" },
       }),
     );

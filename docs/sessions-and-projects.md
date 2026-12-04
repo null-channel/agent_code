@@ -103,6 +103,9 @@ title.
 - **Archive or rename a session.** Each session row has a menu: "Rename…"
   and "Archive". A project's settings list its archived sessions with
   "Unarchive".
+- **No title field when starting a session** (asked for on 2026-12-04): the
+  web app's new-session dialog and project page send no title. The session
+  is named automatically (section 2) and renamed from its menu.
 - **A project's page starts a session** (asked for on 2026-12-04, after the
   first use): clicking a project's name opens a prompt box for a new session
   in it. A prompt and Enter create the session and send the prompt; the

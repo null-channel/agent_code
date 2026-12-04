@@ -308,6 +308,9 @@ project is offered; Settings > Projects lists them in a section of their own wit
   was the open session the app goes to its project's page. The menu button shows on hover,
   on keyboard focus and always on touch screens. The link keeps `data-session-id`,
   `data-status` and `aria-current`.
+- **No title is asked for** when a session is started, in the new-session dialog or on a
+  project's page: `session/create` goes without one, the server names the session from its
+  first prompt and the agent's title follows. "Rename…" changes it afterwards.
 - **A project's page** (`#/p/<id>`, what its name in the sidebar opens; `app/project/
   ProjectStart.tsx`) starts a session in it: a prompt box that has the focus when the page
   opens, the agent (the one the project's last session used, when it can still be started;

@@ -27,11 +27,11 @@ after you install an agent or sign in.
 
 ## Session titles
 
-A session you start without a title names itself. At once it takes the first
-line of your first prompt, up to 60 characters. Then the agent's own title
-replaces that when one arrives, usually within seconds of the first turn. A
-title you gave, when starting the session or by renaming it, is never
-replaced.
+A session names itself. At once it takes the first line of your first
+prompt, up to 60 characters. Then the agent's own title replaces that when
+one arrives, usually within seconds of the first turn. The web and desktop
+apps do not ask for a title when you start a session; to change one, use
+"Rename…" in the session's menu. A title you gave is never replaced.
 
 | Agent | Where its title comes from | What it costs |
 |-------|----------------------------|---------------|

@@ -135,11 +135,14 @@ describe("new session without a project", () => {
     expect(dialog.queryByTestId("add-project-inline")).toBeNull();
     await waitFor(() => expect(start(dialog).disabled).toBe(false));
 
+    // No title is asked for or sent: the server names the session from its first prompt.
+    expect(dialog.queryByLabelText("Title")).toBeNull();
     await user.click(start(dialog));
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_1"));
     expect(server.requests("session/create")[0]?.params).toEqual(
       expect.objectContaining({ project_id: "prj_0001", agent_id: "helper" }),
     );
+    expect(server.requests("session/create")[0]?.params).not.toHaveProperty("title");
   });
 
   it("shows the server's reason when the directory cannot be added, and lets it be corrected", async () => {
@@ -177,7 +180,8 @@ describe("new session without a project", () => {
     // it, by the button or by Enter in another field, while a directory is being typed.
     expect(start(dialog).disabled).toBe(true);
     await user.type(dialog.getByLabelText("New project's directory"), "/home/me/docs");
-    await user.type(dialog.getByLabelText("Title"), "Docs{Enter}");
+    await user.click(dialog.getAllByRole("radio")[0] as HTMLElement);
+    await user.keyboard("{Enter}");
     expect(server.requests("session/create")).toHaveLength(0);
     await user.click(dialog.getByRole("button", { name: "Use an existing project" }));
     expect((dialog.getByLabelText("Project") as HTMLSelectElement).value).toBe("prj_0001");
