@@ -1,0 +1,3 @@
+{"comment": "HAND-WRITTEN, NOT recorded. An answer whose title is empty."}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 2, "item": {"type": "agentMessage", "id": "title-msg", "text": "{\"title\": \"   \"}"}}}}
+{"usage": {"input": 300, "cached": 0, "output": 8, "reasoning": 0}}

@@ -18,6 +18,7 @@ use tokio::sync::Mutex;
 use crate::config::{PERMISSION_MODES, config_options, find_model};
 use crate::requests::Answerer;
 use crate::rpc::{Rpc, RpcError};
+use crate::title::{TitleLink, Titling};
 use crate::usage::UsageTracker;
 use crate::wire::RequestId;
 use crate::wire::client::Model;
@@ -68,6 +69,8 @@ pub struct State {
     pub models: Vec<Model>,
     /// How the account pays.
     pub billing: Option<Billing>,
+    /// Naming the session.
+    pub titling: Titling,
 }
 
 impl State {
@@ -92,6 +95,7 @@ impl State {
             caps,
             models,
             billing: None,
+            titling: Titling::default(),
         }
     }
 
@@ -172,6 +176,8 @@ pub struct Shared {
     pub guard: StdMutex<Option<Box<dyn Send + Sync>>>,
     /// The capabilities as last announced, readable without the state lock.
     pub caps: StdMutex<Capabilities>,
+    /// The title request's thread and task.
+    pub title: StdMutex<TitleLink>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -199,8 +205,17 @@ impl Shared {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = caps;
     }
 
-    /// Stops the app-server now.
+    /// The title request's link.
+    pub fn title_link(&self) -> std::sync::MutexGuard<'_, TitleLink> {
+        self.title
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Stops the app-server now, and the title request with it.
     pub fn kill(&self) {
+        let task = self.title_link().task.take();
+        drop(task);
         let guard = self
             .guard
             .lock()

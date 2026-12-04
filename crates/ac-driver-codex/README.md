@@ -46,6 +46,7 @@ The driver does not opt into `experimentalApi`.
 | models, efforts | `model/list` (all pages, hidden models left out) |
 | account | `account/read`, `account/updated` (ChatGPT sign-in is `subscription`, an API key `metered`) |
 | notices | `error` with `willRetry` (retry), `model/rerouted`, `contextCompaction` items |
+| session title | `thread/name/updated` for the session's thread; otherwise a title request in its own thread (below) |
 
 Item, request and permission-mode details are in the module docs of
 `src/items.rs`, `src/requests.rs` and `src/config.rs`.
@@ -79,7 +80,38 @@ args = ["app-server"]        # default
 codex_home = "~/.codex-work" # sets CODEX_HOME
 env = { RUST_LOG = "warn" }
 request_timeout_secs = 120
+titles = true                # ask for a title for each new session
+title_model = "gpt-5.4-mini" # default: the cheapest listed model
+title_timeout_secs = 30
 ```
+
+## Session titles
+
+A new session opened without a title is named once (`session_title`):
+
+- When Codex names the session's thread (`thread/name/updated`), that name
+  is passed on, without usage. Whether Codex does this by itself is not
+  known; nothing in its interface says it does.
+- Otherwise, unless `titles = false`, the driver asks for a title beside the
+  first turn, after `turn_started`, on the same app-server: `thread/start`
+  with `ephemeral: true` (not saved in the Codex history), `sandbox:
+  "read-only"`, `approvalPolicy: "never"`, the title instructions as
+  `developerInstructions` and the chosen `model`; then one `turn/start`
+  whose input is the text the person typed in the first prompt (at most
+  2,000 characters) with an `outputSchema` asking for `{"title": string}`,
+  and `effort` at the model's lowest. Afterwards `thread/unsubscribe`.
+  This is one extra request per new session on the Codex account. Its
+  usage (that thread's `thread/tokenUsage/updated`) travels with the title.
+- The model is `title_model`, else the cheapest listed model by the list
+  prices the server hands the driver (`CodexDriver::with_title_prices`),
+  else the session's model.
+- The title thread's notifications go to the request, never to the session;
+  its server requests are declined. A request that fails, is refused or
+  takes longer than `title_timeout_secs` (then `turn/interrupt`) gives up
+  with a log line and never touches the turn. Closing the session stops it.
+
+The first title sent wins; a resumed session or one opened with
+`OpenParams.title` is never named.
 
 Authentication is Codex's own (`codex login`). The driver never reads, copies
 or forwards Codex credentials; it asks `account/read` (never with

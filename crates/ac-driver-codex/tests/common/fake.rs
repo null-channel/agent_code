@@ -23,6 +23,10 @@
 //! A turn without `complete` ends `completed`. `turn/interrupt` at any wait
 //! clears a pending request (`serverRequest/resolved`) and ends the turn
 //! `interrupted`.
+//!
+//! A thread started with `ephemeral: true` is a title thread: its turns
+//! play [`World::title_script`] whatever the input, and
+//! [`World::refuse_title_thread`] makes starting one fail.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
 use std::collections::HashMap;
@@ -56,6 +60,12 @@ pub struct World {
     pub not_installed: Mutex<bool>,
     /// Every response the driver sent to a server request, whole.
     pub replies: Mutex<Vec<Value>>,
+    /// Threads started with `ephemeral: true` (title threads).
+    pub title_threads: Mutex<Vec<String>>,
+    /// The transcript a title thread's turn plays (default `title`).
+    pub title_script: Mutex<String>,
+    /// When set, `thread/start` with `ephemeral: true` is refused.
+    pub refuse_title_thread: Mutex<bool>,
     /// The stdout of the latest fake process, for [`World::inject`].
     latest: Mutex<Option<mpsc::UnboundedSender<Option<String>>>>,
     counter: AtomicU64,
@@ -66,6 +76,7 @@ impl World {
         let w = Self::default();
         *w.account.lock().unwrap() = json!({"account": {"type": "chatgpt", "email": null, "planType": "plus"},
                    "requiresOpenaiAuth": true});
+        *w.title_script.lock().unwrap() = "title".into();
         Arc::new(w)
     }
 
@@ -81,13 +92,33 @@ impl World {
         }
     }
 
-    /// The params of every received call of `method`.
+    /// The params of every received call of `method` for a session's own
+    /// thread (title threads left out).
     pub fn calls(&self, method: &str) -> Vec<Value> {
+        self.calls_where(method, false)
+    }
+
+    /// The params of every received call of `method` that starts or uses a
+    /// title thread.
+    pub fn title_calls(&self, method: &str) -> Vec<Value> {
+        self.calls_where(method, true)
+    }
+
+    fn calls_where(&self, method: &str, title: bool) -> Vec<Value> {
+        let titles = self.title_threads.lock().unwrap().clone();
         self.received
             .lock()
             .unwrap()
             .iter()
             .filter(|(m, _)| m == method)
+            .filter(|(_, p)| {
+                let ephemeral = p.get("ephemeral") == Some(&json!(true));
+                let on_title_thread = p
+                    .get("threadId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| titles.iter().any(|x| x == t));
+                (ephemeral || on_title_thread) == title
+            })
             .map(|(_, p)| p.clone())
             .collect()
     }
@@ -160,8 +191,8 @@ struct Server {
     world: Arc<World>,
     out: mpsc::UnboundedSender<Option<String>>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Value>>>,
-    /// The running turn's interrupt signal.
-    interrupt: Mutex<Option<Arc<Notify>>>,
+    /// The running turn's interrupt signal, by thread.
+    interrupt: Mutex<HashMap<String, Arc<Notify>>>,
     next_id: AtomicU64,
 }
 
@@ -253,8 +284,15 @@ impl Server {
             "account/read" => self.reply(&id, w.account.lock().unwrap().clone()),
             "model/list" => self.reply(&id, models(p.get("cursor"))),
             "thread/start" => {
+                let ephemeral = p.get("ephemeral") == Some(&json!(true));
+                if ephemeral && *w.refuse_title_thread.lock().unwrap() {
+                    return self.error(&id, -32600, "ephemeral threads are not allowed");
+                }
                 let t = format!("thr-{}", w.next());
                 w.threads.lock().unwrap().insert(t.clone(), vec![]);
+                if ephemeral {
+                    w.title_threads.lock().unwrap().push(t.clone());
+                }
                 self.reply(&id, self.thread_response(&t));
             }
             "thread/resume" => {
@@ -314,12 +352,18 @@ impl Server {
                     .pointer("/input/0/text")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                let name = text
-                    .strip_prefix("transcript: ")
-                    .map(|s| s.split_whitespace().next().unwrap_or("plain").to_owned())
-                    .unwrap_or_else(|| "plain".to_owned());
+                let name = if w.title_threads.lock().unwrap().contains(&thread) {
+                    w.title_script.lock().unwrap().clone()
+                } else {
+                    text.strip_prefix("transcript: ")
+                        .map(|s| s.split_whitespace().next().unwrap_or("plain").to_owned())
+                        .unwrap_or_else(|| "plain".to_owned())
+                };
                 let notify = Arc::new(Notify::new());
-                *self.interrupt.lock().unwrap() = Some(notify.clone());
+                self.interrupt
+                    .lock()
+                    .unwrap()
+                    .insert(thread.clone(), notify.clone());
                 self.reply(
                     &id,
                     json!({"turn": {"id": turn, "items": [], "status": "inProgress"}}),
@@ -329,7 +373,7 @@ impl Server {
             "turn/steer" => self.reply(&id, json!({"turnId": p.get("expectedTurnId")})),
             "turn/interrupt" => {
                 self.reply(&id, json!({}));
-                if let Some(n) = self.interrupt.lock().unwrap().as_ref() {
+                if let Some(n) = self.interrupt.lock().unwrap().get(&thread) {
                     n.notify_one();
                 }
             }
@@ -373,8 +417,13 @@ impl Server {
                     "params": {"threadId": thread, "requestId": rid}});
                 tokio::select! {
                     answer = rx => {
+                        let label = if self.world.title_threads.lock().unwrap().contains(&thread) {
+                            "<title-response>"
+                        } else {
+                            "<response>"
+                        };
                         self.world.received.lock().unwrap()
-                            .push(("<response>".into(), answer.unwrap_or(Value::Null)));
+                            .push((label.into(), answer.unwrap_or(Value::Null)));
                         self.send(resolved);
                     }
                     () = interrupt.notified() => {

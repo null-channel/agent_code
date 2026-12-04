@@ -79,6 +79,9 @@ pub struct ThreadStartParams {
     /// Config overrides (`mcp_servers`, `model_reasoning_effort`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config: Option<Map<String, Value>>,
+    /// A thread that is not saved (the title request's).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ephemeral: Option<bool>,
 }
 
 /// `thread/resume` params.
@@ -192,6 +195,9 @@ pub struct TurnStartParams {
     /// Sandbox policy for this and later turns.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox_policy: Option<Value>,
+    /// A JSON Schema the turn's final assistant message must follow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_schema: Option<Value>,
 }
 
 /// `Turn` (only what the driver reads).

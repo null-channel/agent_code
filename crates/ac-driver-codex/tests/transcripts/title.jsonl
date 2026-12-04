@@ -1,0 +1,6 @@
+{"comment": "HAND-WRITTEN from the Codex CLI 0.173.0 app-server schema; NOT recorded from a real Codex. The title thread's turn: one message that follows the outputSchema, and its usage."}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 1, "item": {"type": "agentMessage", "id": "title-msg", "text": "", "phase": null}}}}
+{"send": {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "title-msg", "delta": "{\"title\": \"Fix the flaky"}}}
+{"send": {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "title-msg", "delta": " retry test\"}"}}}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 2, "item": {"type": "agentMessage", "id": "title-msg", "text": "{\"title\": \"Fix the flaky retry test\"}"}}}}
+{"usage": {"input": 300, "cached": 100, "output": 12, "reasoning": 0}}

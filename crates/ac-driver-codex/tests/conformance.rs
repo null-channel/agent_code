@@ -1,5 +1,7 @@
 //! The ac-driver-api conformance suite and validator against the Codex
-//! driver on the fake app-server and the hand-written transcripts.
+//! driver on the fake app-server and the hand-written transcripts. Title
+//! requests are on (the default), so every new session also sends its
+//! `session_title`, which the validator checks.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -40,6 +42,7 @@ async fn every_transcript_validates() {
         "tools",
         "unknown",
         "failed",
+        "named",
     ] {
         let (d, _world) = driver();
         let mut s = open_with(&d, open_params()).await;

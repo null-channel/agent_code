@@ -121,6 +121,7 @@ impl DriverSession for CodexSession {
             effort: st.config.effort.clone(),
             approval_policy: policy.map(|p| p.approval.to_owned()),
             sandbox_policy: policy.map(|p| p.sandbox_policy()),
+            output_schema: None,
         };
         let resp: TurnStartResponse = match sh.rpc.call("turn/start", &params).await {
             Ok(r) => r,
@@ -138,6 +139,9 @@ impl DriverSession for CodexSession {
         st.turns.push(turn_id);
         st.turn_error = None;
         st.usage.turn_started();
+        if let Some(prompt) = st.titling.first_turn(&input) {
+            crate::title::start(sh, &st, prompt);
+        }
         Ok(())
     }
 

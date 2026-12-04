@@ -1,0 +1,7 @@
+{"comment": "HAND-WRITTEN, NOT recorded. Codex names the session thread by itself during the turn (thread/name/updated); whether a real Codex ever does this is not known. A name for another thread and an empty name come first and are ignored."}
+{"send": {"method": "thread/name/updated", "params": {"threadId": "thr-elsewhere", "threadName": "Not this session"}}}
+{"send": {"method": "thread/name/updated", "params": {"threadId": "$THREAD", "threadName": "  "}}}
+{"send": {"method": "thread/name/updated", "params": {"threadId": "$THREAD", "threadName": "Codex named it"}}}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 2, "item": {"type": "agentMessage", "id": "msg-1", "text": "Done."}}}}
+{"send": {"method": "thread/name/updated", "params": {"threadId": "$THREAD", "threadName": "Renamed again"}}}
+{"usage": {"input": 100, "cached": 0, "output": 5, "reasoning": 0}}

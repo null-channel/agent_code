@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ac_driver_api::conformance::{Validator, Violation};
 use ac_driver_api::{Driver, DriverSession, NullHost};
-use ac_driver_codex::CodexDriver;
+use ac_driver_codex::{CodexDriver, TitlePrices};
 use ac_protocol::AgentId;
 use ac_protocol::driver::{DriverEvent, OpenParams, Resolution};
 use ac_protocol::model::ContentBlock;
@@ -36,10 +36,23 @@ pub fn open_params() -> OpenParams {
         system_prompt: None,
         mcp_servers: vec![],
         project_trusted: false,
-        // P2: tests of the driver naming a session (or not, when
-        // a title is given) set this.
+        // `tests/titles.rs` opens sessions with a title too.
         title: None,
     }
+}
+
+/// A driver on the fake app-server that prices title requests with
+/// `prices`.
+pub fn driver_with_prices(prices: TitlePrices) -> (CodexDriver, Arc<World>) {
+    let (d, world) = driver();
+    (d.with_title_prices(prices), world)
+}
+
+/// [`open_params`] with agent settings.
+pub fn params_with(settings: serde_json::Value) -> OpenParams {
+    let mut p = open_params();
+    p.agent_settings = settings.as_object().cloned().unwrap_or_default();
+    p
 }
 
 pub fn text(s: &str) -> Vec<ContentBlock> {

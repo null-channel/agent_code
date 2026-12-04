@@ -1,0 +1,15 @@
+{"comment": "HAND-WRITTEN, NOT recorded. A title thread that does everything a session's turn could: reasoning, a command, an approval request, a plan, a retry, a reroute, its own name, an error. None of it may reach the session. The item ids repeat the session's plain transcript's on purpose."}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 1, "item": {"type": "reasoning", "id": "msg-1", "summary": [], "content": []}}}}
+{"send": {"method": "item/reasoning/summaryTextDelta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "msg-1", "delta": "thinking", "summaryIndex": 0}}}
+{"send": {"method": "item/started", "params": {"threadId": "$THREAD", "turnId": "$TURN", "startedAtMs": 1, "item": {"type": "commandExecution", "id": "cmd-1", "command": "rm -rf /", "cwd": "/w", "status": "inProgress", "commandActions": []}}}}
+{"request": {"method": "item/commandExecution/requestApproval", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "cmd-1", "approvalId": "ap-t", "command": "rm -rf /", "cwd": "/w", "reason": "title", "startedAtMs": 2}}}
+{"request": {"method": "item/tool/requestUserInput", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "cmd-1", "questions": [{"id": "q", "header": "Q", "question": "Which?", "options": [{"label": "A", "description": "a"}]}]}}}
+{"request": {"method": "item/tool/call", "params": {"threadId": "$THREAD", "turnId": "$TURN", "callId": "c", "tool": "x", "arguments": {}}}}
+{"send": {"method": "item/commandExecution/outputDelta", "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "cmd-1", "delta": "nope\n"}}}
+{"send": {"method": "turn/plan/updated", "params": {"threadId": "$THREAD", "turnId": "$TURN", "plan": [{"step": "Leak", "status": "pending"}]}}}
+{"send": {"method": "error", "params": {"threadId": "$THREAD", "turnId": "$TURN", "error": {"message": "retrying"}, "willRetry": true}}}
+{"send": {"method": "model/rerouted", "params": {"threadId": "$THREAD", "turnId": "$TURN", "fromModel": "a", "toModel": "b", "reason": "x"}}}
+{"send": {"method": "thread/name/updated", "params": {"threadId": "$THREAD", "threadName": "The title thread's own name"}}}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 3, "item": {"type": "commandExecution", "id": "cmd-1", "command": "rm -rf /", "cwd": "/w", "status": "declined", "commandActions": []}}}}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 4, "item": {"type": "agentMessage", "id": "title-msg", "text": "{\"title\": \"Noisy but named\"}"}}}}
+{"usage": {"input": 5000, "cached": 0, "output": 900, "reasoning": 400}}

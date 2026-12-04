@@ -1,0 +1,3 @@
+{"comment": "HAND-WRITTEN, NOT recorded. An answer that ignores the outputSchema."}
+{"send": {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "completedAtMs": 2, "item": {"type": "agentMessage", "id": "title-msg", "text": "Fix the flaky retry test"}}}}
+{"usage": {"input": 300, "cached": 0, "output": 8, "reasoning": 0}}

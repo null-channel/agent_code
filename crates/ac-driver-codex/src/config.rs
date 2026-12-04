@@ -12,7 +12,14 @@
 //! codex_home = "~/.codex-work" # sets CODEX_HOME for the app-server
 //! env = { RUST_LOG = "warn" }  # extra environment
 //! request_timeout_secs = 120   # how long to wait for any answer
+//! titles = true                # ask for a title for each new session
+//! title_model = "gpt-5.4-mini" # the model that makes it (default: the cheapest)
+//! title_timeout_secs = 30      # how long a title request may take
 //! ```
+//!
+//! `titles = false` turns off the title request (one extra request per new
+//! session, see [`crate::title`]); a name Codex gives the thread by itself
+//! is still passed on.
 //!
 //! # Permission modes
 //!
@@ -47,7 +54,17 @@ pub struct Settings {
     pub launch: LaunchSpec,
     /// How long to wait for any answer from it.
     pub request_timeout: Duration,
+    /// Ask for a title for a new session (`titles`, default true).
+    pub titles: bool,
+    /// The model that makes the title (`title_model`); the cheapest listed
+    /// one when absent.
+    pub title_model: Option<String>,
+    /// How long a title request may take (`title_timeout_secs`).
+    pub title_timeout: Duration,
 }
+
+/// How long a title request may take by default.
+pub const TITLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl Settings {
     /// Reads settings, falling back to defaults for anything missing or of
@@ -87,6 +104,18 @@ impl Settings {
             .and_then(Value::as_u64)
             .unwrap_or(120)
             .max(1);
+        let titles = m.get("titles").and_then(Value::as_bool).unwrap_or(true);
+        let title_model = m
+            .get("title_model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let title_timeout = m
+            .get("title_timeout_secs")
+            .and_then(Value::as_f64)
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .map_or(TITLE_TIMEOUT, |s| Duration::from_secs_f64(s.min(3600.0)));
         Self {
             launch: LaunchSpec {
                 program,
@@ -95,6 +124,9 @@ impl Settings {
                 cwd: None,
             },
             request_timeout: Duration::from_secs(secs),
+            titles,
+            title_model,
+            title_timeout,
         }
     }
 }
@@ -262,6 +294,24 @@ mod tests {
         let d = Settings::from_map(&Map::new());
         assert_eq!(d.launch.program, "codex");
         assert_eq!(d.launch.args, vec!["app-server"]);
+        assert!(d.titles);
+        assert_eq!(d.title_model, None);
+        assert_eq!(d.title_timeout, TITLE_TIMEOUT);
+    }
+
+    #[test]
+    fn reads_title_settings() {
+        let v = json!({"titles": false, "title_model": " gpt-x ", "title_timeout_secs": 0.5});
+        let s = Settings::from_map(v.as_object().unwrap());
+        assert!(!s.titles);
+        assert_eq!(s.title_model.as_deref(), Some("gpt-x"));
+        assert_eq!(s.title_timeout, Duration::from_millis(500));
+        // Wrong types fall back to the defaults, like every other setting.
+        let v = json!({"titles": "no", "title_model": 3, "title_timeout_secs": -1});
+        let s = Settings::from_map(v.as_object().unwrap());
+        assert!(s.titles);
+        assert_eq!(s.title_model, None);
+        assert_eq!(s.title_timeout, TITLE_TIMEOUT);
     }
 
     #[test]

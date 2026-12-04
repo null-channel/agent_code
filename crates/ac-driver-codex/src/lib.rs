@@ -23,6 +23,8 @@
 //! - [`items`], [`requests`], [`usage`], [`ratelimit`]: the mappings from
 //!   Codex's shapes to ours.
 //! - [`config`]: agent settings, permission modes, config options.
+//! - [`title`]: naming a new session (Codex's own thread name, or a title
+//!   request in a separate thread).
 
 #![warn(missing_docs)]
 
@@ -36,6 +38,7 @@ pub mod ratelimit;
 pub mod requests;
 pub mod rpc;
 pub mod session;
+pub mod title;
 pub mod token;
 pub mod transport;
 pub mod usage;
@@ -43,6 +46,7 @@ pub mod wire;
 
 pub use driver::{CODEX_KIND, CodexDriver};
 pub use session::CodexSession;
+pub use title::TitlePrices;
 pub use transport::{LaunchError, LaunchSpec, Launcher, Pipes, ProcessLauncher};
 
 /// The Codex CLI version the vendored schema and the [`wire`] types were

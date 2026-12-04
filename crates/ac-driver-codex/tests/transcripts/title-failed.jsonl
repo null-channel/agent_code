@@ -1,0 +1,3 @@
+{"comment": "HAND-WRITTEN, NOT recorded. The title model is not available: the turn fails."}
+{"send": {"method": "error", "params": {"threadId": "$THREAD", "turnId": "$TURN", "error": {"message": "The model is not available for this account."}, "willRetry": false}}}
+{"complete": {"status": "failed", "error": {"message": "The model is not available for this account."}}}

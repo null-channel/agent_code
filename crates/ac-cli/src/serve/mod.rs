@@ -6,6 +6,7 @@ pub mod built;
 pub mod listen;
 pub mod project_native;
 pub mod registry;
+pub mod title_prices;
 mod web;
 
 use std::path::Path;

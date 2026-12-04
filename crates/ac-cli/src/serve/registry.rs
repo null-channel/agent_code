@@ -21,6 +21,7 @@ use serde_json::{Map, Value};
 
 use super::built::NeedsBuild;
 use super::project_native::NativeForProjects;
+use super::title_prices::codex_title_prices;
 use crate::claude::{self, ClaudeBridge};
 use crate::error::{CliError, CliResult};
 
@@ -64,7 +65,8 @@ pub fn assemble(
     // `ext` need a command, so they get none.
     let mut defaults = Vec::new();
 
-    let codex: Arc<dyn ac_driver_api::Driver> = Arc::new(CodexDriver::new());
+    let codex: Arc<dyn ac_driver_api::Driver> =
+        Arc::new(CodexDriver::new().with_title_prices(codex_title_prices(catalog)));
     defaults.push(DefaultAgent::new(codex.descriptor().kind.0));
     reg(&mut registry, codex)?;
     reg(&mut registry, Arc::new(AcpDriver::new()))?;

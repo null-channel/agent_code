@@ -96,6 +96,13 @@ pub enum Notification {
         /// Served model.
         to: String,
     },
+    /// `thread/name/updated`.
+    ThreadNameUpdated {
+        /// Thread.
+        thread_id: String,
+        /// The new name; absent when it was cleared.
+        name: Option<String>,
+    },
     /// Anything else: ignored.
     Other(String),
 }
@@ -247,6 +254,14 @@ struct ResolvedEnvelope {
     request_id: RequestId,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NameEnvelope {
+    thread_id: String,
+    #[serde(default)]
+    thread_name: Option<String>,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct ReroutedEnvelope {
@@ -347,6 +362,12 @@ impl Notification {
                     to: r.to_model,
                 })
             }
+            "thread/name/updated" => {
+                from_value::<NameEnvelope>(params).map(|n| Self::ThreadNameUpdated {
+                    thread_id: n.thread_id,
+                    name: n.thread_name,
+                })
+            }
             _ => None,
         };
         parsed.unwrap_or_else(other)
@@ -369,6 +390,26 @@ mod tests {
             Notification::parse("turn/plan/updated", json!("nonsense")),
             Notification::Other(_)
         ));
+    }
+
+    #[test]
+    fn reads_thread_names() {
+        let n = Notification::parse(
+            "thread/name/updated",
+            json!({"threadId": "t", "threadName": "Fix the build"}),
+        );
+        assert!(
+            matches!(n, Notification::ThreadNameUpdated { ref thread_id, name: Some(ref s) }
+            if thread_id == "t" && s == "Fix the build")
+        );
+        let n = Notification::parse("thread/name/updated", json!({"threadId": "t"}));
+        assert!(matches!(
+            n,
+            Notification::ThreadNameUpdated { name: None, .. }
+        ));
+        // `threadId` is required.
+        let n = Notification::parse("thread/name/updated", json!({"threadName": "x"}));
+        assert!(matches!(n, Notification::Other(_)));
     }
 
     #[test]

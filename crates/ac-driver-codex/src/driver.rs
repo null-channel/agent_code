@@ -15,6 +15,7 @@ use crate::config::{Settings, mode_from_codex, policy_for};
 use crate::probe::{self, LOGIN_HINT};
 use crate::session::state::capabilities;
 use crate::session::{CodexSession, Shared, State};
+use crate::title::{Running, TitlePrices, Titling};
 use crate::token::SessionToken;
 use crate::transport::{Launcher, ProcessLauncher};
 use crate::usage::UsageTracker;
@@ -27,6 +28,8 @@ pub const CODEX_KIND: &str = "codex";
 #[derive(Clone)]
 pub struct CodexDriver {
     launcher: Arc<dyn Launcher>,
+    title_prices: Option<TitlePrices>,
+    title_requests: Running,
 }
 
 impl std::fmt::Debug for CodexDriver {
@@ -50,7 +53,25 @@ impl CodexDriver {
     /// The driver with another way to start the app-server (tests use a
     /// scripted fake).
     pub fn with_launcher(launcher: Arc<dyn Launcher>) -> Self {
-        Self { launcher }
+        Self {
+            launcher,
+            title_prices: None,
+            title_requests: Running::default(),
+        }
+    }
+
+    /// How many title requests of this driver's sessions are running. For
+    /// tests: closing a session leaves none of its own.
+    #[doc(hidden)]
+    pub fn running_title_requests(&self) -> usize {
+        self.title_requests.get()
+    }
+
+    /// Prices for choosing the cheapest model for title requests. Without
+    /// them, a title is made by the session's own model.
+    pub fn with_title_prices(mut self, prices: TitlePrices) -> Self {
+        self.title_prices = Some(prices);
+        self
     }
 }
 
@@ -119,6 +140,7 @@ impl Driver for CodexDriver {
                     sandbox: policy.map(|p| p.sandbox_mode.to_owned()),
                     developer_instructions: instructions,
                     config: mcp,
+                    ephemeral: None,
                 };
                 (
                     "thread/start",
@@ -170,6 +192,18 @@ impl Driver for CodexDriver {
         usage.set_billing(billing.clone());
         let mut state = State::new(config.clone(), models, usage);
         state.billing = billing;
+        // Named by the driver only when new and opened without a title.
+        let given = params
+            .title
+            .as_deref()
+            .is_some_and(|t| !t.trim().is_empty());
+        state.titling = Titling::new(
+            resume.is_none() && !given,
+            &settings,
+            params.cwd.clone(),
+            self.title_prices.clone(),
+            self.title_requests.clone(),
+        );
         let caps = capabilities(&state.models, config.model.as_deref());
         state.caps = caps.clone();
 
@@ -181,6 +215,7 @@ impl Driver for CodexDriver {
             state: Mutex::new(state),
             guard: StdMutex::new(Some(conn.guard)),
             caps: StdMutex::new(caps),
+            title: StdMutex::default(),
         });
         let ready = ReadyEvent {
             resume_token: Some(SessionToken::new(&opened.thread.id).encode()),

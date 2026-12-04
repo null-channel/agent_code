@@ -28,6 +28,10 @@ type R = Result<(), EmitError>;
 /// server drops the event channel.
 pub async fn run(shared: Arc<Shared>, mut inbound: mpsc::UnboundedReceiver<Inbound>) {
     while let Some(msg) = inbound.recv().await {
+        // The title thread's messages never reach the session.
+        let Some(msg) = crate::title::route(&shared, msg) else {
+            continue;
+        };
         let mut st = shared.state.lock().await;
         if st.closed || st.dead {
             break;
@@ -251,6 +255,9 @@ async fn notification(shared: &Shared, st: &mut State, n: Notification) -> R {
             }
             st.end_turn();
             r
+        }
+        Notification::ThreadNameUpdated { thread_id, name } => {
+            crate::title::codex_named(shared, st, &thread_id, name).await
         }
         Notification::TurnStarted { .. } | Notification::Other(_) => Ok(()),
     }
