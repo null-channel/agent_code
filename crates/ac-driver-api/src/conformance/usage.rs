@@ -52,7 +52,7 @@ impl UsageCheck {
         } else {
             "usage"
         };
-        let mut out = usage_shape(u, caps, what);
+        let mut out = usage_shape(u, caps, what, false);
         if let Some(prev) = &self.last {
             if let (Some(a), Some(b)) = (&prev.tokens, &u.tokens) {
                 for ((name, before), (_, now)) in token_fields(a).into_iter().zip(token_fields(b)) {
@@ -85,11 +85,14 @@ impl UsageCheck {
 
 /// The usage rules that hold for any one report, whatever came before:
 /// nothing the server measures, nothing the capabilities forbid. `what`
-/// names the report in messages.
+/// names the report in messages. `names_its_model` is for a report made by
+/// one model call of the driver's own (a title): it may name that model in
+/// a single `models` entry whatever the `usage` capability says.
 pub(super) fn usage_shape(
     u: &Usage,
     caps: Option<&Capabilities>,
     what: &str,
+    names_its_model: bool,
 ) -> Vec<(Rule, String)> {
     let mut out = Vec::new();
     if u.duration_ms.is_some() || u.changes.is_some() {
@@ -112,7 +115,8 @@ pub(super) fn usage_shape(
                 format!("`{what}` reports tokens with `usage: {}`", caps.usage),
             ));
         }
-        if !u.models.is_empty() && caps.usage != UsageDetail::PerModel {
+        let one_named = names_its_model && u.models.len() == 1 && u.tokens.is_some();
+        if !u.models.is_empty() && caps.usage != UsageDetail::PerModel && !one_named {
             out.push((
                 Rule::Capability,
                 format!("`{what}` reports per-model usage without `usage: per_model`"),

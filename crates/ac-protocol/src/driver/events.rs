@@ -211,6 +211,12 @@ pub struct SessionTitleEvent {
     /// server records it as a usage row with purpose `title`, whether or not
     /// it uses the title. Absent when the title cost nothing extra (the
     /// harness made it anyway, or it came with the turn's own usage).
+    ///
+    /// The model that made the title, when it is not the session's, is
+    /// named in a single `models` entry (with the same tokens), whatever
+    /// the session's `usage` capability: the server records and prices the
+    /// row under that model. Without one the row goes under the session's
+    /// model.
     #[serde(
         default,
         deserialize_with = "crate::util::opt_object",

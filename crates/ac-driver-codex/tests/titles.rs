@@ -121,6 +121,12 @@ async fn a_new_session_gets_one_title_with_usage() {
     );
     assert_eq!(usage.billing, Some(Billing::Subscription));
     assert_eq!(usage.context, None);
+    // The model that made the title is named, with the same tokens, so the
+    // server prices the row under it and not under the session's model.
+    assert_eq!(usage.models.len(), 1, "{:?}", usage.models);
+    assert!(!usage.models[0].model.is_empty());
+    assert_eq!(usage.models[0].tokens, usage.tokens);
+    assert_eq!(usage.models[0].cost, None);
     // The turn's own usage is untouched.
     assert_eq!(turn_usage(&events).unwrap().tokens, Some(plain_tokens()));
 

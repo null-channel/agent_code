@@ -322,7 +322,9 @@ impl Runner {
             }
             Step::RateLimit { info } => self.emitter.rate_limit(info.clone()).await?,
             Step::SessionTitle { title, usage } => {
-                let usage = usage.clone().and_then(|u| trim_usage(u, &self.caps()));
+                let usage = usage
+                    .clone()
+                    .and_then(|u| trim_title_usage(u, &self.caps()));
                 self.emitter.session_title(self.fill(title), usage).await?;
             }
             Step::SetConfig {
@@ -422,6 +424,27 @@ fn describe(r: &Resolution) -> String {
 
 /// Trims usage to what the capabilities declare; `None` when nothing is
 /// left.
+/// A title's usage trimmed like any other, except that the one model that
+/// made the title stays named when tokens are reported at all: the server
+/// prices the title's row by it, whatever the `usage` capability says.
+fn trim_title_usage(u: Usage, caps: &Capabilities) -> Option<Usage> {
+    let named = match u.models.as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    };
+    let mut out = trim_usage(u, caps)?;
+    if out.models.is_empty()
+        && out.tokens.is_some()
+        && let Some(mut model) = named
+    {
+        if caps.cost == CostDetail::None {
+            model.cost = None;
+        }
+        out.models.push(model);
+    }
+    Some(out)
+}
+
 pub(super) fn trim_usage(mut u: Usage, caps: &Capabilities) -> Option<Usage> {
     match caps.usage {
         UsageDetail::None => {

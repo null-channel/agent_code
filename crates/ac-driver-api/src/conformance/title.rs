@@ -36,7 +36,10 @@ impl TitleCheck {
             ));
         }
         if let Some(u) = &e.usage {
-            out.extend(usage_shape(u, caps, "session_title.usage"));
+            // A title is usually made by another model than the session's,
+            // and the server prices its row by that model: one `models`
+            // entry naming it is allowed whatever the `usage` capability.
+            out.extend(usage_shape(u, caps, "session_title.usage", true));
         }
         out
     }

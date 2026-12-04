@@ -7533,7 +7533,7 @@
               "type": "null"
             }
           ],
-          "description": "What making the title cost, when the driver made a model call of its\nown for it (for example a separate request to a small model). The\nserver records it as a usage row with purpose `title`, whether or not\nit uses the title. Absent when the title cost nothing extra (the\nharness made it anyway, or it came with the turn's own usage)."
+          "description": "What making the title cost, when the driver made a model call of its\nown for it (for example a separate request to a small model). The\nserver records it as a usage row with purpose `title`, whether or not\nit uses the title. Absent when the title cost nothing extra (the\nharness made it anyway, or it came with the turn's own usage).\n\nThe model that made the title, when it is not the session's, is\nnamed in a single `models` entry (with the same tokens), whatever\nthe session's `usage` capability: the server records and prices the\nrow under that model. Without one the row goes under the session's\nmodel."
         }
       },
       "required": [

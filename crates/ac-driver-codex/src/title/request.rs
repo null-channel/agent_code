@@ -20,7 +20,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ac_protocol::model::{Billing, Usage};
+use ac_protocol::model::{Billing, ModelUsage, Usage};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -208,7 +208,7 @@ async fn ask(shared: &Shared, job: &Job, progress: &mut Progress) -> Result<Made
                 tracing::debug!(?model, "codex driver: made a session title");
                 return Ok(Made {
                     title,
-                    usage: usage.map(title_usage),
+                    usage: usage.map(|u| title_usage(u, model.clone())),
                 });
             }
             _ => {}
@@ -217,17 +217,23 @@ async fn ask(shared: &Shared, job: &Job, progress: &mut Progress) -> Result<Made
     Err("the app-server stopped sending".into())
 }
 
-/// The title thread's usage as the title's: its tokens and billing. Its
-/// context is the title thread's, not the session's, so it is left out.
-///
-/// CONTRACT: `Usage.models` is where the model that made the title would be
-/// named (one entry), so the server records and prices the row under that
-/// model instead of the session's. The conformance kit refuses per-model
-/// usage from a driver without `usage: per_model` (Codex reports
-/// `per_turn`), also on `session_title.usage`; until that rule allows it
-/// there, the model is not named.
-fn title_usage(mut u: Usage) -> Usage {
+/// The title thread's usage as the title's: its tokens and billing, and the
+/// model that made it in the one `models` entry a title may carry, so the
+/// server records and prices the row under that model and not the
+/// session's. Its context is the title thread's, not the session's, so it
+/// is left out.
+fn title_usage(mut u: Usage, model: Option<String>) -> Usage {
     u.context = None;
+    u.models.clear();
+    if let Some(model) = model.filter(|m| !m.trim().is_empty())
+        && u.tokens.is_some()
+    {
+        u.models.push(ModelUsage {
+            model,
+            tokens: u.tokens.clone(),
+            cost: None,
+        });
+    }
     u
 }
 
