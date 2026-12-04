@@ -1,6 +1,6 @@
 # Session titles, project folders, adding a project
 
-Status: being built. Designed on 2026-12-04 from four requests ("generate a
+Status: being built (the contracts, P0, are merged). Designed on 2026-12-04 from four requests ("generate a
 session name with a cheap model from the first prompt", "the folders should
 collapse", "rearrange them and archive them", "show the valid directories
 while I type") while the person who asked was away. The choices made for them
@@ -21,9 +21,12 @@ are in section 1, so they can be checked first.
      a title in a separate, unsaved thread on the cheapest model the account
      offers. That is one small extra request per new session, on the Codex
      account, recorded as its own usage row ("title") so the numbers stay
-     honest. `titles = false` under the agent's config entry turns it off.
+     honest.
    - An ACP agent's title is used when the agent sends one.
-   - The native agent asks its provider, on `title_model` when that is set.
+   - The native agent asks its provider, in a request of its own.
+   - Where an agent makes a request of its own (Codex, native), two settings
+     under the agent's config entry control it: `titles = false` turns it
+     off, and `title_model` names the model instead of the cheapest one.
 3. **"Rearrange them and archive them" is read as the project folders.**
    Sessions could already be archived by the server, but the app had no
    control for it, so it gets one, and a rename with it: a generated title
@@ -58,7 +61,11 @@ are in section 1, so they can be checked first.
   (`OpenParams.title`).
 - Both steps travel as the existing `session.updated` and `session.changed`
   events, so every client shows the title without a change of its own.
-- `auto_title = false` in the server's configuration turns both steps off.
+- There is no server-wide switch. The provisional title costs nothing, and
+  an agent's own title request is turned off per agent (`titles = false`).
+- A title request never delays or fails a turn: it runs beside the first
+  turn, gives up quietly after a time limit, and stops when the session
+  closes.
 
 Not verified by the build: the titles Codex and Claude really return. Tests
 call no real agent, so the first real title is seen by the first person who
@@ -155,11 +162,14 @@ Migration 4: `project.archived` (integer, not null, default 0) and
 | Package | What | Paths |
 |---------|------|-------|
 | P0 | The contracts of sections 5 to 7, the mock driver's `session_title`, the generated files | `crates/ac-protocol`, `schema`, `packages/protocol`, `crates/ac-store`, `crates/ac-driver-api`, `fixtures`, `crates/ac-fixtures`, `docs/protocol.md`, `docs/agents.md` |
-| P1 | Server: titles, `project/update`, `reorder`, `browse`, `~`, unarchiving on use; the CLI's project list | `crates/ac-server`, `crates/ac-workspace`, `crates/ac-cli/src/commands`, `crates/ac-cli/src/cli.rs` |
+| P1a | Server: the provisional title, the agent's title, the `title` usage row | `crates/ac-server/src/actor`, `crates/ac-usage` |
+| P1b | Server: `project/update`, `reorder`, `browse`, `~`, unarchiving on use; the CLI's project list | `crates/ac-server` (not `src/actor`), `crates/ac-workspace`, `crates/ac-cli/src/commands`, `crates/ac-cli/src/cli.rs` |
 | P2 | Codex: the title thread, `thread/name/updated` | `crates/ac-driver-codex`, `crates/ac-cli/src/serve` |
 | P3 | Claude: pass the harness's title on; the driver SDK's helper; the driver host | `drivers/claude`, `packages/driver-sdk`, `crates/ac-driver-ext` |
 | P4 | ACP's title; the native agent's title | `crates/ac-driver-acp`, `crates/ac-agent` |
 | P5 | Web: folders, menus, reorder, archive, rename, archived lists; the client store | `clients/web/src/app` (not the add-project files), `clients/web/src/features/projects`, `packages/client` |
 | P6 | Web: the directory field | `clients/web/src/app/sidebar/AddProject*.tsx`, `clients/web/src/common/components/PathField*` |
 
-P0 is reviewed before the others start. P1 to P6 run in parallel on it.
+P0 is reviewed before the others start. P1a to P4 run in parallel on it. P5
+and P6 start once the fixes to the keyboard baseline are merged, because the
+menus and the suggestion list depend on them.
