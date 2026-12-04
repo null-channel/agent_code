@@ -6,6 +6,8 @@
 //! - keeps the server list and settings in the app's data directory and
 //!   tokens in the credential store ([`store`]);
 //! - finds the `agentcode` binary ([`binary`]);
+//! - starts the server and `ssh` with the environment of the person's login
+//!   shell, not the bare one a launcher gives an app ([`shell_env`]);
 //! - reaches WebSocket servers for the page, which has no network access of
 //!   its own, and only servers in the saved list for more than a check
 //!   ([`target`], [`server_check`]);
@@ -26,6 +28,7 @@ pub mod local;
 pub mod navigation;
 pub mod notify;
 pub mod server_check;
+pub mod shell_env;
 pub mod store;
 pub mod target;
 #[cfg(test)]

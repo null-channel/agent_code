@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import {
   dataDirIsPrivate,
   linksOpenInTheBrowser,
+  serverHasTheShellsEnvironment,
   type Walk,
   webSocketThroughTheShell,
   wordingIsTheApps,
@@ -78,17 +79,25 @@ function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise
 }
 
 /**
- * Clicks what `xpath` finds. WebKitWebDriver may report a stale element when the click
- * itself removed it (a dialog's last button): then, if nothing matches any more, the click
- * happened; if something still does, it is clicked again. Each step checks the outcome.
+ * Clicks what `xpath` finds. WebKitWebDriver may report a stale element when the page
+ * redrew the element between finding and clicking it, or when the click itself removed it
+ * (a dialog's last button). So it is found again: if nothing matches any more, the click
+ * happened; if something still does, that is clicked, and so on. Each step checks the
+ * outcome.
  */
 async function click(xpath: string, what = xpath): Promise<void> {
-  try {
-    await s.click(await s.waitFor(xpath, what));
-  } catch (error) {
-    if (!(error instanceof WebDriverError) || error.code !== "stale element reference") throw error;
-    const again = await s.find(xpath);
-    if (again !== null) await s.click(again);
+  let el = await s.waitFor(xpath, what);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await s.click(el);
+      return;
+    } catch (error) {
+      const stale = error instanceof WebDriverError && error.code === "stale element reference";
+      if (!stale || attempt >= 5) throw error;
+      const again = await s.find(xpath);
+      if (again === null) return;
+      el = again;
+    }
   }
 }
 
@@ -116,12 +125,16 @@ step("the window opens and connects to this computer without a token", async () 
 
 step("the app's data directory is private", () => dataDirIsPrivate(walk));
 
+step("the server it started has the login shell's environment", () =>
+  serverHasTheShellsEnvironment(walk),
+);
+
 step("the first launch asks about telemetry once, No by default", async () => {
   const dialog = "//*[@data-desktop-telemetry-question]";
   await s.waitFor(dialog, "the telemetry question");
   check(await s.run("return document.activeElement?.textContent === 'No'"), "No has the focus");
   await click(text("Show exactly what a report would contain", "button"));
-  const report = await s.text(await s.waitFor("//section[@aria-label='The next report']/pre"));
+  const report = await s.textOf("//section[@aria-label='The next report']/pre");
   check(report.includes("install_id"), "the report is shown");
   await shot("telemetry-question");
   await click(text("No", "button"));
@@ -135,21 +148,37 @@ step("the first launch asks about telemetry once, No by default", async () => {
   check(!status.enabled && status.detail?.prompted === true, "the server has it as asked, off");
 });
 
-step("adding a project", async () => {
+step("a new session with no project yet takes the project's directory right there", async () => {
   projectRoot = makeProject(sb.env.HOME ?? "", sb.env);
-  await click(text("Add project", "button"));
-  const path = await s.waitFor(inDialog("Add a project", "//input[@required]"), "the path field");
+  await click(text("New session", "button"));
+  const path = await s.waitFor(
+    inDialog("New session", "//input[@placeholder='/home/me/code/app']"),
+    "the project directory field",
+  );
+  const startDisabled = () =>
+    s.run<boolean>(
+      `return [...document.querySelectorAll("[role=dialog] button")]
+         .find((b) => b.textContent.trim() === "Start session").disabled`,
+    );
+  check(await startDisabled(), "nothing to start in yet");
+  await shot("new-session-no-project");
   await s.type(path, projectRoot);
-  await click(inDialog("Add a project", text("Add project", "button")));
+  await click(inDialog("New session", text("Add project", "button")));
+  await s.waitFor(inDialog("New session", "//select"), "the project chosen in the dialog");
   await s.waitFor(containing("walk-project"), "the project in the sidebar");
   await s.waitFor(text("Not trusted"), "its trust marker");
+  check(!(await startDisabled()), "a session can be started in it");
   await shot("project-added");
 });
 
 step("the trust dialog shows the project's own configuration, and trusting it", async () => {
-  await click(text("New session", "button"));
   await click(text("Review and trust…", "button"));
-  const body = await s.text(await s.waitFor(inDialog("Trust this project", ""), "trust dialog"));
+  // The dialog opens before what the project defines has been read.
+  await s.waitFor(
+    inDialog("Trust this project", containing("cargo test*")),
+    "the allow rule in the trust dialog",
+  );
+  const body = await s.textOf(inDialog("Trust this project", ""), "trust dialog");
   check(body.includes("cargo test*"), "the allow rule is shown");
   check(body.includes(PROJECT_AGENT), "the project's agent is shown");
   await shot("trust-dialog");

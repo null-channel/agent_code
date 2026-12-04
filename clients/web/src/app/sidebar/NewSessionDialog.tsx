@@ -1,8 +1,9 @@
 // Starting a session: a project, an agent and, where the server and project support it, a
-// git worktree. Agents known not to work (not installed, not signed in) are listed but
-// disabled, with the reason. An agent not checked yet, or whose check failed, can still be
-// chosen: the server does not refuse it, and with `--no-probe` (or while the first checks
-// run) every agent is unchecked.
+// git worktree. With no project yet, or on request, the project is added right here by its
+// directory. Agents known not to work (not installed, not signed in) are listed but
+// disabled, with the reason and what the server says to do about it. An agent not checked
+// yet, or whose check failed, can still be chosen: the server does not refuse it, and with
+// `--no-probe` (or while the first checks run) every agent is unchecked.
 //
 // The agents are listed as the chosen project sees them (`agent/list` with its id): a
 // trusted project's own agents are included, in place of agents with the same id, and every
@@ -10,8 +11,8 @@
 // that is not trusted gets a one-line banner with the trust dialog; a session refused
 // because the project is not trusted says so and offers the same.
 
-import type { AgentInfo, ProjectId, SessionCreateParams } from "@agentcode/protocol";
-import { type FormEvent, useEffect, useState } from "react";
+import type { AgentInfo, Project, ProjectId, SessionCreateParams } from "@agentcode/protocol";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { Dialog } from "../../common/components/Dialog";
@@ -23,6 +24,7 @@ import { useProjectAgents } from "../../common/trust/agents";
 import { OriginBadge, TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
 import { errorMessage, isTrustRefusalFor } from "../../common/trust/trust";
 import { navigate, pathOf } from "../router";
+import { AddProjectInline } from "./AddProjectInline";
 
 export interface NewSessionDialogProps {
   readonly open: boolean;
@@ -64,9 +66,18 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
   // list that arrives after the dialog opened (or changes meanwhile) is still used.
   const [projectChoice, setProject] = useState<string>(projectId ?? "");
   const [agentChoice, setAgent] = useState<string>("");
-  const project = view.projects.some((p) => p.id === projectChoice)
+  // A project added here counts at once: the server's event for it may come a moment after
+  // the answer. Once the server's list has it, the list alone is followed again.
+  const [added, setAdded] = useState<Project | null>(null);
+  const [adding, setAdding] = useState(false);
+  const listed = added !== null && view.projects.some((p) => p.id === added.id);
+  useEffect(() => {
+    if (listed) setAdded(null);
+  }, [listed]);
+  const projects = added !== null && !listed ? [...view.projects, added] : view.projects;
+  const project = projects.some((p) => p.id === projectChoice)
     ? projectChoice
-    : (view.projects[0]?.id ?? "");
+    : (projects[0]?.id ?? "");
   const projectAgents = useProjectAgents(project === "" ? null : project);
   // Until the project's own list arrives, the server-wide list.
   const agents = projectAgents.agents ?? view.agents;
@@ -80,7 +91,7 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
   const [error, setError] = useState<CreateError | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const chosenProject = view.projects.find((p) => p.id === project);
+  const chosenProject = projects.find((p) => p.id === project);
   const canWorktree =
     info?.server.capabilities.workspace.worktrees === true && chosenProject?.git === true;
   const canOperate = info?.scopes.includes("operate") ?? false;
@@ -93,8 +104,18 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (info === null) return;
-    if (project === "" || agent === "") {
-      setError({ text: "Choose a project and an agent.", trust: false });
+    if (project === "") {
+      setError({ text: "Add a project first: enter its directory above.", trust: false });
+      return;
+    }
+    // The chosen project is not on screen while another is being added: starting would
+    // start in a project the person cannot see, not in the directory they are typing.
+    if (adding) {
+      setError({ text: "Add the project first, or go back to an existing one.", trust: false });
+      return;
+    }
+    if (agent === "") {
+      setError({ text: "None of the agents can be started.", trust: false });
       return;
     }
     const params: SessionCreateParams = {
@@ -132,7 +153,9 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
             variant="primary"
             type="submit"
             form={formId}
-            disabled={busy || info === null || !canOperate}
+            disabled={
+              busy || info === null || !canOperate || project === "" || agent === "" || adding
+            }
           >
             {busy ? "Starting…" : "Start session"}
           </Button>
@@ -140,27 +163,52 @@ function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId
       }
     >
       <form id={formId} className="flex flex-col gap-3" onSubmit={onSubmit}>
-        {view.projects.length === 0 ? (
-          <p className="text-sm text-muted">Add a project first.</p>
-        ) : (
-          <SelectField
-            label="Project"
-            value={project}
-            onChange={(e) => {
-              setProject(e.target.value);
+        {projects.length === 0 || adding ? (
+          <AddProjectInline
+            first={projects.length === 0}
+            onAdded={(p) => {
+              setAdded(p);
+              setProject(p.id);
+              setAdding(false);
               setWorktree(false);
               setError(null);
             }}
-          >
-            {view.projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.root})
-              </option>
-            ))}
-          </SelectField>
+            {...(projects.length === 0 ? {} : { onBack: () => setAdding(false) })}
+          />
+        ) : (
+          <div className="flex flex-col gap-1">
+            <SelectField
+              label="Project"
+              value={project}
+              onChange={(e) => {
+                setProject(e.target.value);
+                setWorktree(false);
+                setError(null);
+              }}
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.root})
+                </option>
+              ))}
+            </SelectField>
+            <button
+              type="button"
+              className="self-start text-xs text-muted underline hover:text-fg"
+              onClick={() => setAdding(true)}
+            >
+              Add another project…
+            </button>
+          </div>
         )}
-        <TrustBanner projectId={project} className="-mx-1 rounded-md border" />
+        {/* Not while another project is being added: "this project" would be one not shown. */}
+        <TrustBanner projectId={adding ? "" : project} className="-mx-1 rounded-md border" />
         <AgentChoice agents={agents} value={agent} onChange={setAgent} />
+        {agents.length > 0 && usable.length === 0 ? (
+          <p className="text-sm text-muted" data-testid="no-usable-agent">
+            None of these agents can be started on this server yet; each one says why.
+          </p>
+        ) : null}
         {projectAgents.error !== null ? (
           <p className="text-xs text-muted">
             This project's agents could not be listed ({projectAgents.error}); showing the server's.
@@ -224,14 +272,21 @@ function AgentChoice({
   readonly value: string;
   readonly onChange: (id: string) => void;
 }) {
+  const base = useId();
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="mb-1 text-sm font-medium">Agent</legend>
       {agents.length === 0 ? <p className="text-sm text-muted">No agents configured.</p> : null}
       <ul className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-md border border-line p-1">
-        {agents.map((a) => {
+        {agents.map((a, i) => {
           const reason = availabilityNote(a);
           const disabled = !selectable(a);
+          // What the server's check said, for an agent that is not simply available: what
+          // is missing and what to do about it.
+          const why = reason !== null ? (a.probe?.message ?? null) : null;
+          // By place in the list, not by the agent's id: an id may hold spaces, which
+          // would make it several references.
+          const whyId = `${base}-why-${i}`;
           return (
             <li key={a.id}>
               <label
@@ -248,6 +303,7 @@ function AgentChoice({
                   value={a.id}
                   checked={a.id === value}
                   disabled={disabled}
+                  aria-describedby={why !== null ? whyId : undefined}
                   onChange={() => onChange(a.id)}
                 />
                 <span className="min-w-0 flex-1 break-words">
@@ -256,6 +312,15 @@ function AgentChoice({
                 </span>
                 <OriginBadge origin={a.origin} />
               </label>
+              {why !== null ? (
+                <p
+                  id={whyId}
+                  className="break-words px-2 pb-1 pl-8 text-xs text-muted"
+                  data-agent-why={a.id}
+                >
+                  <Revealed text={why} />
+                </p>
+              ) : null}
             </li>
           );
         })}

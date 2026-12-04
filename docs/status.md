@@ -14,7 +14,7 @@ documents, which describe intent.
 | Agents | `ac-driver-codex`, `drivers/claude` with `ac-driver-ext`, `ac-driver-acp`, `ac-agent` with `ac-llm` and `ac-tools` | Built. See "Not verified" below. |
 | Neovim plugin | `clients/nvim` | Built. The first-class client. |
 | Web UI | `clients/web`, `packages/client` | Built. |
-| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 19-step automated walk (connect, project, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Never opened on a real desktop session. |
+| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 20-step automated walk (connect, the started server's environment, a first project added from the new-session dialog, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Installed and opened once on a real desktop session. |
 | User guide | `docs/guide/` | Written against the code and the real binary. |
 
 About 136,000 lines of Rust, 43,000 of TypeScript and 19,000 of Lua, tests
@@ -23,7 +23,7 @@ included.
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,216 Rust tests, 666 TypeScript tests, and the Neovim plugin's 194
+  denied, 1,216 Rust tests, 671 TypeScript tests, and the Neovim plugin's 194
   unit tests and 34 end-to-end tests. The desktop app's own Rust tests and its
   walk-through on a virtual display run separately.
 - Two tests failed once each during the build and were fixed at the cause,
@@ -34,6 +34,13 @@ included.
   by an independent reviewer, and has an automated walk-through that drives
   the real app: connect, add a project, trust it, run a session, approve a
   command, revert, settings, open a link.
+- The first launch on a real desktop session found two problems the virtual
+  display could not. Started from a launcher, the app had a bare `PATH`, so
+  the server it started reported Claude as not installed and ran a different
+  copy of Codex than the terminal's; the app now starts the server with the
+  login shell's environment, and the walk checks that. And the new-session
+  dialog said to add a project first with no way to do it there; it now takes
+  the project's directory in place and shows why an agent cannot be started.
 - The trust preview is the same in all three places it can be answered (the
   command line, Neovim, the web UI and so the desktop app): the project's
   rules and each agent's own, those that allow without asking first, a
@@ -52,8 +59,11 @@ included.
 
 ## Not verified
 
-- The desktop app has run only on a virtual display, never on a real desktop
-  session, and only on Linux.
+- The desktop app has been opened on one real desktop session (Arch Linux,
+  zsh), and that before the two fixes above; otherwise only on a virtual
+  display. Its reading of the login shell's environment was tested with
+  stand-in shells and, by hand, against one real zsh setup; bash and fish
+  setups, and shells it does not ask (nushell, PowerShell), were not tried.
 
 - **No turn has been run against a real agent.** Codex and Claude are detected
   as installed and ready, but their drivers were tested only on hand-written

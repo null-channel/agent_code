@@ -31,12 +31,18 @@ ac-net = { path = "../../../crates/ac-net" }
 ac-protocol = { path = "../../../crates/ac-protocol" }
 futures = "0.3.34"
 keyring = "4.2.0"
-nix = { version = "0.32.0", default-features = false, features = ["fs"] }
+nix = { version = "0.32.0", default-features = false, features = ["fs", "user"] }
+# The login shell is asked for its environment in a session of its own.
+process-wrap = { version = "11.0.0", default-features = false, features = [
+    "tokio1",
+    "process-session",
+    "kill-on-drop",
+] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tauri = { version = "2.13.0", features = ["tray-icon"] }
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt", "sync", "time", "process", "fs", "macros", "net"] }
+tokio = { version = "1.54.1", features = ["rt", "sync", "time", "process", "fs", "macros", "net", "io-util"] }
 tracing = "0.1.44"
 url = "2.5.9"
 

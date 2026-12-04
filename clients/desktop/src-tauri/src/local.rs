@@ -14,9 +14,12 @@
 //!    end of its log.
 //!
 //! The started server leaves the app's session (`--detached`) and keeps running
-//! after the app quits, as it does when the bridge starts it.
+//! after the app quits, as it does when the bridge starts it. It is given the
+//! environment of the person's login shell (see `shell_env.rs`), so it finds
+//! the agents a terminal finds.
 
 use std::fs::{File, OpenOptions};
+use std::io::Write as _;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -26,6 +29,8 @@ use std::time::Duration;
 use ac_net::{ConnectError, Connection, connect_unix};
 use nix::fcntl::{Flock, FlockArg};
 use tokio::time::Instant;
+
+use crate::shell_env::{Resolved, ShellEnv};
 
 /// Overrides the socket path, as for the command-line program.
 pub const SOCKET_ENV: &str = "AGENTCODE_SOCKET";
@@ -58,9 +63,10 @@ pub trait Started: Send {
     fn detach(self: Box<Self>);
 }
 
-/// Starts a server that will listen on the socket.
+/// Starts a server that will listen on the socket, with the environment
+/// `env`.
 pub trait Starter: Send + Sync + 'static {
-    fn start(&self) -> Result<Box<dyn Started>, LocalError>;
+    fn start(&self, env: &Resolved) -> Result<Box<dyn Started>, LocalError>;
 }
 
 /// The local server and how to start it.
@@ -70,6 +76,9 @@ pub struct LocalServer {
     /// Where a started server writes its output.
     pub log: PathBuf,
     pub starter: Arc<dyn Starter>,
+    /// The environment the programs the app starts get: a started server,
+    /// and `ssh` (see `target.rs`).
+    pub env: ShellEnv,
     pub start_timeout: Duration,
     pub poll: Duration,
 }
@@ -99,6 +108,7 @@ impl LocalServer {
             }),
             socket,
             log,
+            env: ShellEnv::from_env(),
             start_timeout: Duration::from_secs(30),
             poll: Duration::from_millis(50),
         }
@@ -118,8 +128,12 @@ impl LocalServer {
             Err(ConnectError::NotRunning { .. }) => {}
             Err(e) => return Err(LocalError::Unreachable(e.to_string())),
         }
+        // Asked before the lock is taken: it can take seconds, and another
+        // program waiting to start a server should not wait for this one's
+        // shell.
+        let env = self.env.get().await;
         let lock = self.lock().await?;
-        let result = self.start_and_wait().await;
+        let result = self.start_and_wait(&env).await;
         drop(lock);
         result
     }
@@ -148,11 +162,12 @@ impl LocalServer {
         locked.map_err(|(_, errno)| fail(errno.to_string()))
     }
 
-    async fn start_and_wait(&self) -> Result<Connection, LocalError> {
+    async fn start_and_wait(&self, env: &Resolved) -> Result<Connection, LocalError> {
+        // Someone else may have started one while this waited for the lock.
         if let Ok(c) = connect_unix(&self.socket).await {
             return Ok(c);
         }
-        let mut started = self.starter.start()?;
+        let mut started = self.starter.start(env)?;
         let deadline = Instant::now() + self.start_timeout;
         loop {
             match connect_unix(&self.socket).await {
@@ -204,7 +219,7 @@ struct BinaryStarter {
 }
 
 impl Starter for BinaryStarter {
-    fn start(&self) -> Result<Box<dyn Started>, LocalError> {
+    fn start(&self, env: &Resolved) -> Result<Box<dyn Started>, LocalError> {
         let Some(binary) = &self.binary else {
             return Err(LocalError::NoBinary);
         };
@@ -218,8 +233,17 @@ impl Starter for BinaryStarter {
                 .mode(0o600)
                 .open(&self.log)
         };
-        let out = open_log()
+        let mut out = open_log()
             .map_err(|e| LocalError::Start(format!("cannot open {}: {e}", self.log.display())))?;
+        if let Resolved::Own { why: Some(why) } = env {
+            // Agents may then be reported as not installed that a terminal
+            // finds: say why where the server's own messages are.
+            let _ = writeln!(
+                out,
+                "agentcode desktop: starting the server with the app's own environment, not \
+                 your login shell's: {why}"
+            );
+        }
         let err = out
             .try_clone()
             .map_err(|e| LocalError::Start(e.to_string()))?;
@@ -232,6 +256,7 @@ impl Starter for BinaryStarter {
             .stdout(Stdio::from(out))
             .stderr(Stdio::from(err))
             .kill_on_drop(false);
+        env.apply(&mut cmd);
         let child = cmd
             .spawn()
             .map_err(|e| LocalError::Start(format!("cannot start {}: {e}", binary.display())))?;

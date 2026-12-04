@@ -14,6 +14,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::bridge::LinkEvent;
 use crate::local::{LocalError, LocalServer, Started, Starter};
+use crate::shell_env::{Resolved, ShellEnv};
 
 /// What one fake server saw and how to stop it.
 pub struct FakeServer {
@@ -187,7 +188,7 @@ impl Started for FakeStarted {
 }
 
 impl Starter for FakeStarter {
-    fn start(&self) -> Result<Box<dyn Started>, LocalError> {
+    fn start(&self, _env: &Resolved) -> Result<Box<dyn Started>, LocalError> {
         self.starts.fetch_add(1, Ordering::SeqCst);
         if !self.fail {
             let socket = self.socket.clone();
@@ -209,6 +210,7 @@ pub fn local_with(socket: PathBuf, log: PathBuf, starter: Arc<dyn Starter>) -> L
         socket,
         log,
         starter,
+        env: ShellEnv::own(),
         start_timeout: Duration::from_secs(5),
         poll: Duration::from_millis(10),
     }

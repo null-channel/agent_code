@@ -98,7 +98,9 @@ clients/desktop/scripts/build-app.sh
 clients/desktop/scripts/install.sh
 ```
 
-Then start **agentcode** from your application launcher. It installs under
+Then start **agentcode** from your application launcher. It starts the server
+with your login shell's environment, so the server finds the same `codex`,
+`claude` and `node` your terminal does. It installs under
 `~/.local/share/agentcode-desktop/` with its own copy of the `agentcode`
 program; `~/.local/share/agentcode-desktop/uninstall.sh` removes exactly what
 was installed. The first launch asks once whether to turn telemetry on, with

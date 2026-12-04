@@ -144,6 +144,24 @@ export class Session {
     return this.call<string>("GET", `/element/${el.id}/text`);
   }
 
+  /**
+   * The text of what `xpath` finds, once it is there. Finding an element and reading it are
+   * two calls, and the page may redraw it in between (a "loading" line replaced by the
+   * content): then it is found again.
+   */
+  async textOf(xpath: string, what = xpath, timeoutMs = 15_000): Promise<string> {
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+      const el = await this.waitFor(xpath, what, timeoutMs);
+      try {
+        return await this.text(el);
+      } catch (error) {
+        const stale = error instanceof WebDriverError && error.code === "stale element reference";
+        if (!stale || Date.now() > until) throw error;
+      }
+    }
+  }
+
   /** The page's visible text. */
   bodyText(): Promise<string> {
     return this.run<string>("return document.body.innerText");

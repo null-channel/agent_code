@@ -82,6 +82,13 @@ name = "Codex"
 command = "/home/you/.local/bin/codex"
 ```
 
+The desktop app starts the server with your login shell's environment, so
+this should not happen there. Two cases remain: a server that was already
+running keeps the environment it was started with (stop it with
+`pkill -f "agentcode serve"` and open the app again), and when the app cannot
+ask your shell it starts the server with its own environment and adds a line
+saying why to `~/.local/share/agentcode/server.log`.
+
 ## An agent is not signed in
 
 `agentcode agents` shows `not signed in`, and `doctor` says `installed, not

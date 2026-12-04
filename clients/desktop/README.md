@@ -68,6 +68,45 @@ programs installed as usual.
 The uninstall leaves all of these. Delete `~/.local/share/dev.agentcode.desktop` to forget the
 app's settings; the server's data is shared with the command-line program and editors.
 
+### The environment the server gets
+
+An app started from a launcher gets the desktop session's environment, not your terminal's:
+`PATH` has no `~/.local/bin` and no Node version manager, and nothing your shell's startup
+files export is there. A server started with that reports agents as not installed that work
+in your terminal, or runs a different copy of one. So before the app starts the local server
+(or `ssh`), it asks your login shell for its environment and starts them with exactly that,
+as if you had run `agentcode serve` in a terminal:
+
+- the shell is `$SHELL`, else the one the password database gives you; zsh, bash, fish, ksh
+  and mksh are run as login and interactive shells (`-l -i`), sh, dash and ash as login
+  shells;
+- it is asked only when a server or `ssh` is about to be started, in a session of its own
+  (it has no terminal), and has ten seconds. The answer is kept for as long as the app runs;
+  a shell that did not answer is asked once more the next time, and then no more;
+- `AGENTCODE_RESOLVING_ENVIRONMENT=1` is set while it is asked, so a startup file can leave
+  out what only makes sense in a terminal (starting tmux, printing a banner). Put such a
+  test around those parts only, after your `PATH` and exports: returning from the whole
+  file would skip the very settings the app is asking for;
+- `AGENTCODE_SHELL_ENV=0` in the app's environment turns this off.
+
+A startup file that asks for a secret (`ssh-add`, a password manager filling in an API key)
+asks when the app starts a server, and in a window, since the shell has no terminal. Left
+unanswered, the shell runs out of time.
+
+When the shell cannot be asked (another shell, a startup file that replaces the shell or
+does not return in time), the server gets the app's own environment and a line the app adds
+to `~/.local/share/agentcode/server.log` says why. To see what the app gets, ask the same
+way in a terminal:
+
+```sh
+AGENTCODE_RESOLVING_ENVIRONMENT=1 setsid -w "$SHELL" -l -i -c 'command env -0' </dev/null \
+  | tr '\0' '\n' | grep '^PATH='
+```
+
+A server that is already running keeps the environment it was started with. After changing
+your startup files, or to replace a server started before this was done, quit the app, stop
+the server (`pkill -f "agentcode serve"`) and open the app again.
+
 ### Other bundle formats
 
 `scripts/build-app.sh --bundles deb` (or `rpm`, `appimage`) passes the choice to
@@ -86,16 +125,17 @@ the per-user install, which is the supported way.
 
 ## What the shell does
 
-| Job                                                                                                                                                                                                                                                                                                | Where                                        |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Carries JSON-RPC between the page and the local server's Unix socket, starting the server when none runs (the command-line bridge's rules: `<socket>.start` lock, `agentcode serve --detached --socket …`, output to `server.log`, 30 s to come up). The server keeps running after the app quits. | `src-tauri/src/bridge.rs`, `local.rs`        |
-| Carries JSON-RPC to servers reached over ssh (`ssh -T -- host agentcode connect --stdio`, ac-net's child-process transport); ssh's own messages go to `logs/ssh.log` and the last line is added to a close reason                                                                                  | `src-tauri/src/target.rs`                    |
-| Carries JSON-RPC to WebSocket servers (`ws://`, `wss://` against the system's trust roots, ac-net's client): the page has no network access of its own. A server in the saved list gets a full link; any other address only a check link (the handshake, see "Network access")                     | `src-tauri/src/target.rs`, `server_check.rs` |
-| Opens a link the person clicked in agent output in their default browser or mail program (`xdg-open`, `open` on macOS): `http`, `https` and `mailto` only, checked again here, the address shown first when it must be (see "Links")                                                               | `src-tauri/src/external.rs`, `src/links.tsx` |
-| Makes the app's data directory private (0700) before the window, and so WebKit, is created (`"create": false` in `tauri.conf.json`; the window is opened in `setup`)                                                                                                                               | `src-tauri/src/lib.rs`                       |
-| Keeps the server list and the web app's settings in the app's data directory, and tokens in the credential store or, where none answers within 3 s of start, in `tokens.json` (0600). The credential store is asked on a thread of its own, so a hung Secret Service does not delay the window.    | `src-tauri/src/store/`                       |
-| Finds `agentcode`: beside the app's executable, else on `PATH`                                                                                                                                                                                                                                     | `src-tauri/src/binary.rs`                    |
-| Notifications while the window is not focused, through one handler for all of them (one bus connection, a bounded map of shown notifications); a click raises the window and opens the session (Linux). The number of sessions waiting for an answer on the tray icon and the badge.               | `src-tauri/src/notify.rs`, `notify/`         |
+| Job                                                                                                                                                                                                                                                                                                | Where                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Carries JSON-RPC between the page and the local server's Unix socket, starting the server when none runs (the command-line bridge's rules: `<socket>.start` lock, `agentcode serve --detached --socket …`, output to `server.log`, 30 s to come up). The server keeps running after the app quits. | `src-tauri/src/bridge.rs`, `local.rs`                 |
+| Carries JSON-RPC to servers reached over ssh (`ssh -T -- host agentcode connect --stdio`, ac-net's child-process transport); ssh's own messages go to `logs/ssh.log` and the last line is added to a close reason                                                                                  | `src-tauri/src/target.rs`                             |
+| Carries JSON-RPC to WebSocket servers (`ws://`, `wss://` against the system's trust roots, ac-net's client): the page has no network access of its own. A server in the saved list gets a full link; any other address only a check link (the handshake, see "Network access")                     | `src-tauri/src/target.rs`, `server_check.rs`          |
+| Opens a link the person clicked in agent output in their default browser or mail program (`xdg-open`, `open` on macOS): `http`, `https` and `mailto` only, checked again here, the address shown first when it must be (see "Links")                                                               | `src-tauri/src/external.rs`, `src/links.tsx`          |
+| Makes the app's data directory private (0700) before the window, and so WebKit, is created (`"create": false` in `tauri.conf.json`; the window is opened in `setup`)                                                                                                                               | `src-tauri/src/lib.rs`                                |
+| Keeps the server list and the web app's settings in the app's data directory, and tokens in the credential store or, where none answers within 3 s of start, in `tokens.json` (0600). The credential store is asked on a thread of its own, so a hung Secret Service does not delay the window.    | `src-tauri/src/store/`                                |
+| Finds `agentcode`: beside the app's executable, else on `PATH`                                                                                                                                                                                                                                     | `src-tauri/src/binary.rs`                             |
+| Starts the local server and `ssh` with the environment of your login shell, asked once (`$SHELL -l -i`), not the bare one a launcher gives an app: the server finds the agents your terminal finds (see "The environment the server gets")                                                         | `src-tauri/src/shell_env.rs`, `local.rs`, `target.rs` |
+| Notifications while the window is not focused, through one handler for all of them (one bus connection, a bounded map of shown notifications); a click raises the window and opens the session (Linux). The number of sessions waiting for an answer on the tray icon and the badge.               | `src-tauri/src/notify.rs`, `notify/`                  |
 
 Everything else is the web app, mounted with the desktop's options:
 
@@ -216,8 +256,11 @@ system libraries the rest of the repository does not; `just check` does not buil
 - Rust (`cargo test` in `src-tauri`): the bridge against an in-process fake server (order,
   batches, refused messages, size limits, the server dying, reconnecting, closing, a page that
   went away); starting the local server (already running, two starters at once, after a
-  crash, a server that exits during start, a timeout, no binary, the exact command line); the
-  server list and tokens with a fake credential store, its failure, a probe that hangs past
+  crash, a server that exits during start, a timeout, no binary, the exact command line, the
+  environment it is given); asking the login shell for its environment, with stand-in
+  shells (what startup files set, output before the answer, a shell that never answers
+  stopped with what it started, one whose output stays open, shells that cannot be asked);
+  the server list and tokens with a fake credential store, its failure, a probe that hangs past
   its time limit, and the file fallback with its modes; what the list accepts; the bounded
   notification map; the binary lookup; the capability file and the content security policy.
 - TypeScript (Vitest, jsdom): the link transport over a faked Tauri channel; every recorded
@@ -229,7 +272,9 @@ system libraries the rest of the repository does not; `just check` does not buil
   virtual display (Xvfb), driven through WebKitWebDriver, against a real local server with the
   mock agent (`AGENTCODE_MOCK_DRIVER=1`), in a sandbox of temporary XDG directories, HOME and
   a private session bus with a stand-in notification server. It walks: connecting to "This
-  computer" without a token; the telemetry question; adding a project; the trust dialog on a
+  computer" without a token; the started server having the login shell's environment (a
+  stand-in shell in the sandbox); the telemetry question; a new session with no project yet,
+  the project added by its directory in that dialog; the trust dialog on a
   project with its own `.agentcode/config.toml`; a session; a streamed reply; a permission
   request with a three-line command; a question; links in agent output (one whose text is its
   address opened at once, one whose text differs shown first and cancelled, a look-alike
@@ -265,9 +310,10 @@ system libraries the rest of the repository does not; `just check` does not buil
   dunst, mako do).
 - Notifications and the waiting count follow the server the window is connected to.
 - A server reached over ssh cannot answer a password prompt: use keys or an agent.
-- If `node` is not on the `PATH` your desktop session gives applications (common with nvm),
-  Claude sessions fail to start; set `node` under `[drivers.claude]` in
-  `~/.config/agentcode/config.toml`.
+- The server gets your login shell's environment only when the app starts it and the shell
+  can be asked (see "The environment the server gets"). Otherwise agents that are on a
+  `PATH` only your shell sets up show as not installed; the new-session dialog shows the
+  server's reason under each, and `server.log` says why the shell was not used.
 - "This computer" is added back on the next start if it was removed.
 - A Debian or RPM package does not install the Claude driver (see "Other bundle formats").
 - A link opens through `xdg-open` (Linux) or `open` (macOS); on a desktop with neither, the

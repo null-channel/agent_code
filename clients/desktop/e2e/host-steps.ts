@@ -1,13 +1,14 @@
 // Steps of the walk about what the shell takes over from the web app: links in agent output
 // (opened by the stand-in `xdg-open`, after showing the address when it must), the wording
 // about where tokens are, a WebSocket server reached only through the shell (the page's own
-// WebSocket refused by the content security policy), and the data directory's mode.
+// WebSocket refused by the content security policy), the data directory's mode, and the
+// environment of the server the app started.
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import type { Sandbox } from "./sandbox.ts";
+import { type Sandbox, SHELL_MARK, serverEnvironments } from "./sandbox.ts";
 import { scriptPrompt } from "./scripts.ts";
 import { type Session, xpathLiteral } from "./webdriver.ts";
 
@@ -59,6 +60,23 @@ export async function dataDirIsPrivate(w: Walk): Promise<void> {
   check(mode === 0o700, `${dir} is 0700 (it is ${mode.toString(8)})`);
 }
 
+/**
+ * The server the app started has the login shell's environment, not only the app's own: an
+ * app started from a launcher has a bare PATH, and a server started with that would not
+ * find the agents a terminal finds.
+ */
+export async function serverHasTheShellsEnvironment(w: Walk): Promise<void> {
+  const servers = serverEnvironments(w.sb().root);
+  check(servers.length === 1, `one server was started (${servers.length})`);
+  const env = servers[0] ?? [];
+  check(env.includes(SHELL_MARK), "it has what the login shell's startup file set");
+  check(env.includes("AGENTCODE_MOCK_DRIVER=1"), "and what the app itself was started with");
+  check(
+    !env.some((v) => v.startsWith("AGENTCODE_RESOLVING_ENVIRONMENT=")),
+    "but not the mark the shell was asked with",
+  );
+}
+
 /** Links in agent output: opened by the shell, the address shown first when it must be. */
 export async function linksOpenInTheBrowser(w: Walk): Promise<void> {
   const s = w.s();
@@ -74,7 +92,7 @@ export async function linksOpenInTheBrowser(w: Walk): Promise<void> {
   // A link whose text is something else: its address is shown, and Cancel opens nothing.
   await w.click(text("the docs", "a"), "the docs link");
   const dialog = "//*[@data-desktop-link-dialog='confirm']";
-  const shown = await s.text(await s.waitFor(`${dialog}//*[@data-link-address]`, "the address"));
+  const shown = await s.textOf(`${dialog}//*[@data-link-address]`, "the address");
   check(shown === DOCS, `the full address is shown (${shown})`);
   await w.shot("link-confirm-text");
   await w.click(`${dialog}${text("Cancel", "button")}`);
@@ -82,12 +100,9 @@ export async function linksOpenInTheBrowser(w: Walk): Promise<void> {
   check(opened(sb).length === 1, "Cancel opened nothing");
   // A look-alike host: shown in punycode, and that is what is opened.
   await w.click(`//a[contains(@href, 'xn--pple-43d')]`, "the look-alike link");
-  const idn = await s.text(await s.waitFor(`${dialog}//*[@data-link-address]`, "the address"));
+  const idn = await s.textOf(`${dialog}//*[@data-link-address]`, "the address");
   check(idn === LOOKALIKE_SHOWN, `the punycode form is shown (${idn})`);
-  check(
-    (await s.text(await s.waitFor(dialog))).includes("outside plain ASCII"),
-    "the reason is given",
-  );
+  check((await s.textOf(dialog)).includes("outside plain ASCII"), "the reason is given");
   await w.shot("link-confirm-punycode");
   // Open is disabled for a moment after the dialog appears (no double click through it).
   await s.waitFor(`${dialog}//button[normalize-space()='Open' and not(@disabled)]`, "Open armed");
@@ -119,13 +134,13 @@ export async function linksOpenInTheBrowser(w: Walk): Promise<void> {
 export async function wordingIsTheApps(w: Walk): Promise<void> {
   const s = w.s();
   await s.run("location.hash = '#/settings/servers'");
-  const note = await s.text(await s.waitFor("//*[@data-testid='server-storage']", "the note"));
+  const note = await s.textOf("//*[@data-testid='server-storage']", "the note");
   check(!note.includes("local storage"), `no local storage on the Servers page (${note})`);
   check(note.includes("dev.agentcode.desktop/servers.json"), `the list's file (${note})`);
   // No credential store on the walk's private bus: tokens go to the private file.
   check(note.includes("tokens.json"), `the tokens' place (${note})`);
   await w.click(containing("Add server", "button"));
-  const dialog = await s.text(await s.waitFor(inDialog("Add a server", ""), "the dialog"));
+  const dialog = await s.textOf(inDialog("Add a server", ""), "the dialog");
   check(!dialog.includes("local storage"), `no local storage in the dialog (${dialog})`);
   check(dialog.includes("Tokens are kept in"), "the dialog says where tokens are");
   await w.shot("wording-server-dialog");

@@ -10,7 +10,10 @@
 // - WebKitWebDriver on a free local port, which starts the app with automation on;
 // - stand-ins for the agent programs (codex, claude) first on PATH, so no real agent runs;
 // - a stand-in for `xdg-open` and `open` first on PATH that records what it was asked to
-//   open (`openedLog`), so a link clicked in the app never reaches a real browser.
+//   open (`openedLog`), so a link clicked in the app never reaches a real browser;
+// - a stand-in login shell (`SHELL`), so the app asks it for its environment and nobody's
+//   real shell or startup files are run; it sets one variable of its own (`SHELL_MARK`),
+//   which the server the app starts must then have.
 //
 // The environment is built from nothing but PATH and the locale, not inherited.
 
@@ -56,6 +59,19 @@ const BUS_CONFIG = (dir: string) => `<!DOCTYPE busconfig PUBLIC
 /** Agent programs the server's built-in drivers would find on PATH and check. */
 const AGENT_PROGRAMS = ["codex", "claude"];
 const STAND_IN = '#!/bin/sh\necho "not available in the end-to-end walk" >&2\nexit 127\n';
+
+/** What the stand-in login shell's "startup file" sets, as it reads in an environment. */
+export const SHELL_MARK = "AGENTCODE_E2E_FROM_SHELL=startup-file";
+/**
+ * A stand-in login shell: sets its variable as a startup file would, then answers the
+ * question it is asked after `-c` with /bin/sh. PATH is left as it is, so the stand-in
+ * agent programs stay first.
+ */
+const LOGIN_SHELL = `#!/bin/sh
+${SHELL_MARK}; export ${SHELL_MARK.split("=")[0]}
+while [ "$1" != "-c" ]; do shift; done
+exec /bin/sh -c "$2"
+`;
 
 /** The programs the app opens links with. */
 const OPENERS = ["xdg-open", "open"];
@@ -123,6 +139,24 @@ function processesUnder(root: string): number[] {
   return pids;
 }
 
+/**
+ * The environment of every `agentcode serve` running under `root`, one list of
+ * `NAME=value` per server.
+ */
+export function serverEnvironments(root: string): string[][] {
+  const found: string[][] = [];
+  for (const pid of processesUnder(root)) {
+    try {
+      const args = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      if (!args.includes("serve")) continue;
+      found.push(readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").filter(Boolean));
+    } catch {
+      // Gone meanwhile.
+    }
+  }
+  return found;
+}
+
 function signal(pids: readonly number[], sig: NodeJS.Signals): void {
   for (const pid of pids) {
     try {
@@ -157,8 +191,12 @@ export async function startSandbox(options: {
   for (const program of OPENERS) {
     writeFileSync(join(shims, program), opener(openedLog), { mode: 0o755 });
   }
+  // Named for a shell the app knows how to ask; in a directory of its own, off PATH.
+  const loginShell = join(dir("shell"), "zsh");
+  writeFileSync(loginShell, LOGIN_SHELL, { mode: 0o755 });
   const env: Record<string, string> = {
     PATH: [shims, ...options.pathPrepend, process.env.PATH ?? "/usr/bin:/bin"].join(":"),
+    SHELL: loginShell,
     LANG: process.env.LANG ?? "C.UTF-8",
     HOME: dir("home"),
     XDG_CONFIG_HOME: dir("config"),

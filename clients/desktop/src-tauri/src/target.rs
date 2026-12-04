@@ -121,6 +121,9 @@ pub async fn open(
                 reason,
             };
             let mut command = ssh_command(host, REMOTE_PROGRAM);
+            // As from a terminal: the agent socket and the PATH for a
+            // `ProxyCommand` are often set in the shell's startup files.
+            local.env.get().await.apply(&mut command);
             command.stderr(open_log(ssh_log).map_err(|e| fail(e.to_string()))?);
             connect_command(command).map_err(|e| fail(e.to_string()))
         }
