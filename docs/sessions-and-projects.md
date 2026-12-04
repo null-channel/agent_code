@@ -70,7 +70,11 @@ are in section 1, so they can be checked first.
 
 Not verified by the build: the titles Codex and Claude really return. Tests
 call no real agent, so the first real title is seen by the first person who
-starts a session.
+starts a session. For Claude in particular: the bridge reads Claude Code's
+title with the SDK's `getSessionInfo` for a few seconds after the first turn
+and once more after the second, because the SDK announces no title in its
+message stream; whether Claude Code names sessions it runs for the SDK is
+not known. When it does not, a Claude session keeps the provisional title.
 
 ## 3. Project folders in the sidebar
 

@@ -78,7 +78,6 @@ pub fn project() -> Project {
         created_at: ts(1_000),
         trusted: false,
         local_config: false,
-        // P1: a test project starts unarchived and unplaced.
         archived: false,
         position: None,
     }

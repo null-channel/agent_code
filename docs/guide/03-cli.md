@@ -186,10 +186,12 @@ its probe report, models, options and capabilities.
 ## `agentcode projects`
 
 ```sh
-agentcode projects
+agentcode projects [--all]
 agentcode projects config [PATH]
 agentcode projects trust [PATH] [--yes]
 agentcode projects untrust [PATH]
+agentcode projects archive [PATH]
+agentcode projects unarchive [PATH]
 ```
 
 ```
@@ -198,7 +200,9 @@ prj_01a23ccbcfe6768384cc5844809ad486  proj  yes  no       yes         /home/you/
 ```
 
 Without a subcommand, lists the projects the server knows (`No projects.`
-when there are none). A project is added the first time a session is started
+when there are none), in the order the app's sidebar shows them. Archived
+projects are left out unless `--all` is given, which marks them
+`(archived)`. A project is added the first time a session is started
 in it, or by `projects trust`. `GIT` says whether it was a git repository
 when it was added. `TRUSTED` says whether the project's own configuration is
 loaded, and `OWN CONFIG` whether the project has any: a
@@ -221,6 +225,10 @@ current directory):
   refuses and nothing changes. It needs the `admin` scope.
 - `untrust` stops loading the project's own configuration. It needs the
   `admin` scope.
+- `archive` takes the project out of what you browse (the app's sidebar,
+  this list) together with its sessions. Nothing is deleted. `unarchive`
+  brings it back; so does starting a session in it or adding its directory
+  again. Each says so when nothing changed.
 
 [Chapter 10](10-project-trust.md) explains the preview line by line, what
 trusting changes and what happens to sessions when trust is withdrawn.

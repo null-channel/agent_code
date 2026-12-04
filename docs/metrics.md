@@ -63,8 +63,11 @@ tool_calls, files_changed, lines_added, lines_removed
 Every total anywhere is a `SUM` over these rows, grouped by session, project,
 agent, model or day. `usage/turns` returns the rows behind any total, so a
 figure can always be traced to the turns that produced it. Background model
-calls the native loop makes (titles, compaction) are recorded as rows with a
-`purpose` column so they are counted and visible instead of hidden.
+calls (a session title an agent makes with a request of its own, compaction)
+are recorded as rows with a `purpose` column so they are counted and visible
+instead of hidden. Their tokens and cost add to every total. They are not
+counted in `turns`, carry no context, durations, tool calls or changes, and
+have no `turn_id`; `usage/turns` lists them with their purpose.
 
 Three members of a total are not plain sums, and the UI says so where it
 matters:
