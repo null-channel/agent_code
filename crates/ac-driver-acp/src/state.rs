@@ -102,6 +102,9 @@ pub(crate) struct State {
     pub requests: HashMap<String, PendingRequest>,
     pub terminals: HashMap<String, TermInfo>,
     pub usage: UsageTracker,
+    /// The agent's title may still be passed on: the session is new, was not
+    /// opened with a title, and has not been named yet.
+    pub may_name: bool,
 }
 
 impl State {
@@ -168,6 +171,7 @@ impl Inner {
                 requests: HashMap::new(),
                 terminals: HashMap::new(),
                 usage: UsageTracker::new(fresh),
+                may_name: fresh,
             }),
             lifecycle: tokio::sync::Mutex::new(Phase::Opening),
             tool_emit: tokio::sync::Mutex::new(()),

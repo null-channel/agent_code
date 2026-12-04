@@ -33,6 +33,8 @@ pub enum Reply {
     Hang,
     /// Fail before streaming.
     Fail(LlmError),
+    /// Stream this.
+    Stream(ModelStream),
 }
 
 pub type Script = Box<dyn FnMut(&ModelRequest) -> Reply + Send>;
@@ -86,6 +88,7 @@ impl ModelProvider for FakeProvider {
         let reply = (self.script.lock().unwrap())(&req);
         match reply {
             Reply::Fail(e) => Err(e),
+            Reply::Stream(s) => Ok(s),
             Reply::Events(evs) => Ok(ModelStream::new(futures::stream::iter(
                 evs.into_iter().map(Ok),
             ))),
@@ -172,6 +175,13 @@ pub fn calls(calls: Vec<(&str, &str, Value)>) -> Reply {
 
 pub fn call(id: &str, name: &str, input: Value) -> Reply {
     calls(vec![(id, name, input)])
+}
+
+/// True when the request is the session's title request.
+pub fn is_title_request(req: &ModelRequest) -> bool {
+    req.system
+        .as_deref()
+        .is_some_and(|s| s.starts_with("Write a short title"))
 }
 
 /// The text of the last user message of a request (tool results aside).
@@ -284,9 +294,13 @@ impl Bed {
     }
 
     pub fn params(&self, settings: Value) -> OpenParams {
-        let Value::Object(agent_settings) = settings else {
+        let Value::Object(mut agent_settings) = settings else {
             panic!("settings must be an object");
         };
+        // The title request runs beside the first turn and would take a
+        // reply from scripts written for the turn alone: tests that want it
+        // say `"titles": true` (see `tests/titles.rs`).
+        agent_settings.entry("titles").or_insert(Value::Bool(false));
         OpenParams {
             agent_id: "native-test".into(),
             agent_settings,
@@ -299,8 +313,7 @@ impl Bed {
             system_prompt: None,
             mcp_servers: Vec::new(),
             project_trusted: false,
-            // P4: tests of the driver naming a session (or not, when
-            // a title is given) set this.
+            // `tests/titles.rs` sets this to open a session with a title.
             title: None,
         }
     }

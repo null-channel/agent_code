@@ -454,6 +454,8 @@ impl Driver for NativeDriver {
             core.notice(None, NoticeLevel::Warning, NoticeCode::Other, p)
                 .await;
         }
-        Ok(Box::new(NativeSession::new(core)))
+        let may_name =
+            params.resume.is_none() && params.title.is_none() && core.settings.titles_on();
+        Ok(Box::new(NativeSession::new(core, may_name)))
     }
 }

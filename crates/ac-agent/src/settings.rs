@@ -15,6 +15,8 @@
 //!   "project_permissions": [{"action": "edit",    "resource": "secrets/**", "effect": "deny"}],
 //!   "mcp": ["github"],
 //!   "subagents": ["reviewer"],
+//!   "titles": true,
+//!   "title_model": "anthropic/claude-haiku-4-5",
 //!   "limits": {
 //!     "max_model_calls": 100,
 //!     "max_output_tokens": 32000,
@@ -41,6 +43,15 @@
 //!   `all`) the `task` tool may run. Absent: every such definition.
 //! - `mode` (`primary`, `subagent`, `all`) is the agent file's own key; it
 //!   is accepted and otherwise ignored here.
+//! - `titles` (default `true`): when a new session's first turn starts
+//!   (and the session was not opened with a title), the driver asks the
+//!   model, in a small request of its own beside the turn, for a title, and
+//!   sends it as `session_title` with that request's usage. `false` turns
+//!   the request off. See [`crate::title`].
+//! - `title_model` (`provider/model`): the model that request uses. Absent:
+//!   the session's own model. A model no configured provider serves is not
+//!   an error: the request fails quietly (logged) and the session keeps the
+//!   title the server took from the first prompt.
 //! - `limits`: `max_model_calls` per turn (the turn then ends with
 //!   `max_turns`), `max_output_tokens` per model request, `context_tokens`
 //!   (the context budget; default 90% of the model's context window less the
@@ -162,6 +173,11 @@ pub struct NativeSettings {
     pub mcp: Option<Vec<String>>,
     /// Subagent ids the `task` tool may run. Absent: all.
     pub subagents: Option<Vec<String>>,
+    /// Whether a new session asks the model for a title. Absent: yes.
+    pub titles: Option<bool>,
+    /// The model the title request uses, `provider/model`. Absent: the
+    /// session's own model.
+    pub title_model: Option<String>,
     /// Limits.
     pub limits: Limits,
     /// The agent file's `mode` (who may start it). Accepted so an agent
@@ -182,7 +198,15 @@ impl NativeSettings {
         if let Some(m) = &s.permission_mode {
             crate::config::check_mode(m)?;
         }
+        if let Some(m) = &s.title_model {
+            ac_llm::ModelId::parse(m).map_err(|e| format!("`title_model`: {e}"))?;
+        }
         Ok(s)
+    }
+
+    /// Whether a new session asks the model for a title (`titles`).
+    pub fn titles_on(&self) -> bool {
+        self.titles.unwrap_or(true)
     }
 }
 
@@ -212,6 +236,20 @@ mod tests {
         assert_eq!(s.limits.max_model_calls, 5);
         assert_eq!(s.limits.keep_recent_turns, 2);
         assert_eq!(s.permission_mode, Some(PermissionMode::Plan));
+        assert!(s.titles_on());
+        assert_eq!(s.title_model, None);
+    }
+
+    #[test]
+    fn parses_the_title_settings() {
+        let s = parse(json!({"titles": false, "title_model": "p/small"})).unwrap();
+        assert!(!s.titles_on());
+        assert_eq!(s.title_model.as_deref(), Some("p/small"));
+        assert!(parse(json!({"titles": true})).unwrap().titles_on());
+        assert!(parse(json!({"titles": "no"})).is_err());
+        let e = parse(json!({"title_model": "small"})).unwrap_err();
+        assert!(e.contains("title_model"), "{e}");
+        assert!(parse(json!({"title_model": ""})).is_err());
     }
 
     #[test]

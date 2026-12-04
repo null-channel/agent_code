@@ -37,8 +37,7 @@ pub fn open_params(cwd: &str) -> OpenParams {
         system_prompt: None,
         mcp_servers: vec![],
         project_trusted: false,
-        // P4: tests of the driver naming a session (or not, when
-        // a title is given) set this.
+        // `tests/title.rs` sets this to open a session with a title.
         title: None,
     }
 }

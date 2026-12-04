@@ -1,5 +1,5 @@
 //! `session/update` notifications: messages, thoughts, tool calls, plans,
-//! commands, modes, config options and usage.
+//! commands, modes, config options, usage and the session's title.
 //!
 //! Each update is parsed with the ACP v1 types. An update this version does
 //! not know, or one that does not parse, is skipped with a debug log, never
@@ -82,6 +82,7 @@ pub(crate) async fn handle(inner: &Arc<Inner>, params: Option<Value>, ready: boo
         acp::SessionUpdate::ToolCallUpdate(u) => tools::tool_call_update(inner, u).await,
         acp::SessionUpdate::Plan(p) => plan(inner, p).await,
         acp::SessionUpdate::UsageUpdate(u) => usage(inner, u).await,
+        acp::SessionUpdate::SessionInfoUpdate(i) => session_info(inner, i).await,
         u @ (acp::SessionUpdate::AvailableCommandsUpdate(_)
         | acp::SessionUpdate::CurrentModeUpdate(_)
         | acp::SessionUpdate::ConfigOptionUpdate(_)) => {
@@ -93,7 +94,7 @@ pub(crate) async fn handle(inner: &Arc<Inner>, params: Option<Value>, ready: boo
             }
         }
         // User message chunks (the server records the user's messages),
-        // session info, notices, compaction, subagent and other updates
+        // notices, compaction, subagent and other updates
         // this driver does not map.
         _ => {}
     }
@@ -311,6 +312,23 @@ async fn plan(inner: &Inner, p: acp::Plan) {
     };
     if let Err(e) = r {
         tracing::debug!("plan not sent: {e}");
+    }
+}
+
+/// `session_info_update`: the agent named the session. Its first title that
+/// is not empty is sent as `session_title` (with no usage: the agent made it
+/// anyway), when the session is new and was not opened with a title. Later
+/// titles, a cleared title (`null`) and the timestamp are ignored.
+async fn session_info(inner: &Inner, info: acp::SessionInfoUpdate) {
+    let Some(title) = info.title.take() else {
+        return;
+    };
+    let title = title.trim();
+    if title.is_empty() || !std::mem::take(&mut inner.st().may_name) {
+        return;
+    }
+    if let Err(e) = inner.emitter.session_title(title.to_owned(), None).await {
+        tracing::debug!("session_title not sent: {e}");
     }
 }
 

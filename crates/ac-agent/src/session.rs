@@ -30,6 +30,11 @@ pub struct NativeSession {
     core: Arc<Core>,
     turn: Option<RunningTurn>,
     closed: bool,
+    /// The next turn is the first of a new session that may be named (see
+    /// `crate::title`).
+    may_name: bool,
+    /// The title request, while it may still run.
+    title: Option<JoinHandle<()>>,
 }
 
 impl std::fmt::Debug for NativeSession {
@@ -73,11 +78,15 @@ fn to_model_blocks(input: &[ContentBlock]) -> Vec<ac_llm::ContentBlock> {
 }
 
 impl NativeSession {
-    pub(crate) fn new(core: Arc<Core>) -> Self {
+    /// `may_name`: the session is new, was not opened with a title, and its
+    /// settings do not turn titles off.
+    pub(crate) fn new(core: Arc<Core>, may_name: bool) -> Self {
         Self {
             core,
             turn: None,
             closed: false,
+            may_name,
+            title: None,
         }
     }
 
@@ -244,6 +253,10 @@ impl DriverSession for NativeSession {
         let cancel = CancellationToken::new();
         let task = tokio::spawn(run_turn(Arc::clone(&self.core), cancel.clone()));
         self.turn = Some(RunningTurn { task, cancel });
+        // The title request runs beside the first turn, once it has started.
+        if std::mem::take(&mut self.may_name) {
+            self.title = crate::title::start(&self.core, &input);
+        }
         Ok(())
     }
 
@@ -300,6 +313,10 @@ impl DriverSession for NativeSession {
     }
 
     async fn close(mut self: Box<Self>) -> Result<(), DriverError> {
+        if let Some(t) = self.title.take() {
+            t.abort();
+            let _ = t.await;
+        }
         self.stop_turn().await;
         if !self.closed {
             self.closed = true;
@@ -374,6 +391,9 @@ impl DriverSession for NativeSession {
 
 impl Drop for NativeSession {
     fn drop(&mut self) {
+        if let Some(t) = self.title.take() {
+            t.abort();
+        }
         if let Some(t) = self.turn.take() {
             t.cancel.cancel();
             // Dropping the turn's future stops its tools (their processes

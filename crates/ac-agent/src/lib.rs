@@ -37,7 +37,8 @@
 //! - [`usage`]: per-turn, per-model usage and estimated cost.
 //! - internal: the loop (`agent_loop`), streaming into items (`stream`),
 //!   tool calls (`calls`), requests (`requests`), subagents (`subagent`),
-//!   compaction (`compact`), the system prompt (`prompt`), persistence
+//!   compaction (`compact`), the session's title (`title`), the system
+//!   prompt (`prompt`), persistence
 //!   (`store` for the record, `journal` for its append-only log on disk).
 //!
 //! # Capabilities
@@ -67,6 +68,7 @@ pub mod settings;
 mod store;
 mod stream;
 mod subagent;
+mod title;
 mod toolset;
 pub mod usage;
 

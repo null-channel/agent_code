@@ -59,6 +59,23 @@ pub async fn run(a: &Arc<Agent>, text: &str) -> Option<&'static str> {
             None
         }
         "rich" => Some(rich(a).await),
+        // `title <words>`: names the session `<words>` (empty when none),
+        // then answers.
+        "title" => {
+            let title = text.trim_start().strip_prefix("title").unwrap_or("").trim();
+            a.update(
+                json!({"sessionUpdate": "session_info_update", "title": title,
+                "updatedAt": "2026-12-04T00:00:00Z"}),
+            );
+            a.update(chunk("named"));
+            Some("end_turn")
+        }
+        // Clears the title (`null`), then answers.
+        "untitle" => {
+            a.update(json!({"sessionUpdate": "session_info_update", "title": null}));
+            a.update(chunk("unnamed"));
+            Some("end_turn")
+        }
         "usage" => {
             a.update(
                 json!({"sessionUpdate": "usage_update", "used": 1000, "size": 200000,

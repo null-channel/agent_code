@@ -359,6 +359,9 @@ impl Driver for AcpDriver {
             io_tasks,
             params.resume.is_none(),
         ));
+        if params.title.is_some() {
+            inner.st().may_name = false;
+        }
         inner.add_task(tokio::spawn(pump::run(inner.clone(), rx)));
         // The server dropped the event channel: the session is abandoned,
         // even when the agent is idle and sends nothing that would show it.
