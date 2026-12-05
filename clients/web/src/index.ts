@@ -15,8 +15,11 @@ export type { AppServices } from "./app/context";
 export { mount } from "./app/mount";
 export type { ThemePreference } from "./app/theme";
 // For the host's own dialogs, so they behave as the app's do from the keyboard.
+export { ControlRow, type ControlRowProps } from "./common/components/ControlRow";
 export { ScrollArea, type ScrollAreaProps } from "./common/components/ScrollArea";
 export { type FocusTrapOptions, useFocusTrap } from "./common/hooks/focus-trap";
+// The Vim keys, for the host's own screens (see the README, "Keyboard: the Vim keys").
+export * from "./common/hooks/keys";
 export {
   DEFAULT_WORDING,
   type ExternalLink,
