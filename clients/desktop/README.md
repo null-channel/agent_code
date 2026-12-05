@@ -170,6 +170,31 @@ server already has it as asked (`agentcode setup` asked) or when it is forced of
 When the program is missing and no local server answers, the window first shows a screen
 saying what is missing, where it looked and how to get it (`src/missing.tsx`).
 
+### Keyboard
+
+The web app's Vim keys (`docs/keyboard.md`, the web README's "Keyboard: the Vim keys") work
+in the window, and more of them than in a browser: `clientInfo` kind `desktop` tells the key
+engine so, which frees `Ctrl-f`, `Ctrl-b` and the `Ctrl-w` keys. What the shell draws itself
+follows the same rules:
+
+- Settings > Desktop marks its rows (`ControlRow` around the notifications checkbox, and the
+  socket, program and data directory paths, which `yy` copies); `j` and `k` go from one to
+  the next, Enter and Space act on the checkbox. The page is in the settings route's pane.
+- The link dialog, the telemetry question and `:restart`'s confirmation carry
+  `aria-modal`, so only the engine's dialog keys are live while one is open: `j` `k` scroll
+  it, `f` hints inside it (a disabled Open gets no label), `q` closes it as Escape does. The
+  safe answer has the focus. No key gets round the link dialog's half-second wait: Open is
+  disabled until then and its click is refused until the shown address is armed.
+- `:restart` restarts the server an older version left running (the notice's button), from
+  anywhere and after Later too. It asks first while sessions are at work in it, Cancel
+  focused; with no older server it says so. Bound in `src/outdated.tsx`, declared in
+  `src/commands.ts`. Settings > Desktop is `:settings desktop`, the engine's own command.
+- The missing-program screen comes before the web app and has no Vim keys: the focus starts
+  on Continue, and Escape continues too.
+
+The web app adds Settings > Keyboard to its registry outside any feature;
+`withDesktopFeature` keeps such pages when it rebuilds the registry with the desktop feature.
+
 ## What it does not do
 
 No update check (there is no updater at all), no analytics, no crash reporting, no network
@@ -237,6 +262,8 @@ src/
   attention.ts               status changes -> notifications and the waiting count
   telemetry.tsx              the first-launch telemetry question
   feature.tsx, settings.tsx  the desktop feature and its settings page
+  outdated.tsx, restart.tsx  the older-server notice, `:restart` and its confirmation
+  commands.ts                the desktop's `:` commands (Vim keys)
   missing.tsx                the "program not found" screen
   test/                      fake shell, the page on a scripted server, fixtures
 src-tauri/                   the Rust side: its own Cargo.toml and Cargo.lock

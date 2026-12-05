@@ -2,7 +2,13 @@
 // where the app keeps things. Servers themselves (this computer, ssh, WebSocket) are added
 // and removed on the web app's own Servers page, which accepts the desktop's addresses.
 // Uses the web app's colour tokens; no components of its own beyond plain elements.
+//
+// Under the Vim keys (docs/keyboard.md 3.9) the page's rows are its control and the paths
+// worth copying: `j` and `k` go from one to the next, Enter and Space act on the control,
+// `yy` copies a path. The page is drawn in the settings route's own pane, so only rows are
+// marked here.
 
+import { ControlRow, rowAttrs } from "@agentcode/web";
 import { type ReactNode, useSyncExternalStore } from "react";
 import type { DesktopContext } from "./context";
 import { LOCAL_URL } from "./servers";
@@ -26,12 +32,15 @@ export function DesktopSettings({ ctx }: { readonly ctx: DesktopContext }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Section title="This computer">
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted" {...rowAttrs("socket", { copy: info.socket })}>
           The local server is reached through its socket,{" "}
           <code className={code}>{info.socket}</code>, with no port and no token. The app starts it
           when it is not running; it keeps running after the app quits.
         </p>
-        <p className="text-sm">
+        <p
+          className="text-sm"
+          {...(info.binary !== null ? rowAttrs("program", { copy: info.binary.path }) : {})}
+        >
           {info.binary !== null ? (
             <>
               Program: <code className={code}>{info.binary.path}</code> (
@@ -44,7 +53,7 @@ export function DesktopSettings({ ctx }: { readonly ctx: DesktopContext }) {
           )}
         </p>
         {local === undefined ? (
-          <p className="text-sm text-muted">
+          <p className="text-sm text-muted" {...rowAttrs("local-address", { copy: LOCAL_URL })}>
             “This computer” is not in your server list. Add it on the Servers page with the address{" "}
             <code className={code}>{LOCAL_URL}</code>; it also comes back when the app starts.
           </p>
@@ -61,15 +70,17 @@ export function DesktopSettings({ ctx }: { readonly ctx: DesktopContext }) {
         </p>
       </Section>
       <Section title="Notifications">
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={prefs.notifications}
-            onChange={(e) => ctx.prefs.setNotifications(e.target.checked)}
-          />
-          Notify me when a session finishes a turn or needs an answer while this window is in the
-          background
-        </label>
+        <ControlRow id="notifications">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={prefs.notifications}
+              onChange={(e) => ctx.prefs.setNotifications(e.target.checked)}
+            />
+            Notify me when a session finishes a turn or needs an answer while this window is in the
+            background
+          </label>
+        </ControlRow>
         {!info.notificationClick ? (
           <p className="text-xs text-muted">
             On this system, clicking a notification does not open its session.
@@ -77,7 +88,7 @@ export function DesktopSettings({ ctx }: { readonly ctx: DesktopContext }) {
         ) : null}
       </Section>
       <Section title="Where things are kept">
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted" {...rowAttrs("data-dir", { copy: info.dataDir })}>
           The server list and settings are in <code className={code}>{info.dataDir}</code>. Tokens
           are in{" "}
           {info.secretStore === "keychain"

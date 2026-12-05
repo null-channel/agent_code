@@ -10,6 +10,7 @@ export {
   openSession,
   probeLocal,
 } from "./boot";
+export { DESKTOP_KEYS } from "./commands";
 export { type DesktopContext, type DesktopInfo, NOTIFICATIONS_KEY, Prefs } from "./context";
 export {
   DESKTOP_FEATURE_ID,

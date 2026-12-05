@@ -1,8 +1,9 @@
 // The desktop's additions to the web app, through its extension points: a component that
 // turns session status changes into notifications and the waiting count, the dialog that
 // shows a link's address before it is opened, the notice for a server an older version left
-// running, and a settings page for the local server, ssh servers and notifications. Both read the desktop context,
-// which `boot` provides around the app.
+// running (which also binds the `:restart` command of the Vim keys), and a settings page for
+// the local server, ssh servers and notifications. They read the desktop context, which
+// `boot` provides around the app.
 
 import {
   buildRegistry,
@@ -102,5 +103,12 @@ export function withDesktopFeature(
   const modules: Record<string, { feature: Feature }> = {};
   for (const f of registry.features) modules[`features/${f.id}/index.ts`] = { feature: f };
   modules[`features/${feature.id}/index.ts`] = { feature };
-  return buildRegistry(modules);
+  const built = buildRegistry(modules);
+  // Pages the app added to its registry outside any feature (Settings > Keyboard, where the
+  // Vim keys are switched off) are kept: rebuilding from the features alone would drop them.
+  const ids = new Set(built.settings.map((p) => p.id));
+  const kept = registry.settings.filter((p) => !ids.has(p.id));
+  if (kept.length === 0) return built;
+  const settings = [...built.settings, ...kept].sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+  return { ...built, settings };
 }
