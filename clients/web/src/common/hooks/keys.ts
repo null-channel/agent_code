@@ -5,7 +5,7 @@
 //   defineKeys(...)            a map of keys and `:` commands with their help; module level
 //   useKeys(map, handlers, o)  binds a map's keys and commands while the component is mounted
 //   useRowModel(pane, model)   a virtualised pane supplies its own rows
-//   useKeyEngine()             say, hint, openHelp, run, enterPane, focusRow, leaveField, showFieldMode, enabled
+//   useKeyEngine()             say, hint, openHelp, openCommand, run, enterPane, focusRow, leaveField, showFieldMode, enabled
 //   useKeysEnabled()           whether the Vim keys are on
 //   useKeyMode()               NORMAL, INSERT, COMMAND or HINT (null while the keys are off)
 //   useBottomLineSlot()        the bottom line's slot element to portal into, or null
@@ -149,6 +149,11 @@ export interface KeysApi {
   /** Opens the help, its filter set to `filter`. */
   openHelp(filter?: string): void;
   /**
+   * Opens the command line, as `:` does. For a text field with modes of its own, whose
+   * NORMAL mode hears `:` itself; when the line closes the focus goes back to the field.
+   */
+  openCommand(text?: string): void;
+  /**
    * Runs a `:` command as if typed (`run("diff 3")`). This is how a screen asks for what
    * another screen owns: features never import each other, they run each other's commands.
    */
@@ -189,6 +194,7 @@ export function useKeyEngine(): KeysApi {
         say: () => {},
         hint: () => {},
         openHelp: () => {},
+        openCommand: () => {},
         run: () => {},
         enterPane: () => {},
         focusRow: () => {},
@@ -201,6 +207,7 @@ export function useKeyEngine(): KeysApi {
       say: (text, options) => engine.say(text, options),
       hint: (targets, onPick) => engine.hint(targets, onPick),
       openHelp: (filter) => engine.openHelp(filter),
+      openCommand: (text) => engine.openCommand(text),
       run: (line) => engine.run(line),
       enterPane: (pane) => engine.enterPane(pane),
       focusRow: (row) => engine.focusRow(row),

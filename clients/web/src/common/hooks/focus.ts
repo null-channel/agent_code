@@ -4,10 +4,14 @@
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
+const EDITABLE =
+  '[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+
 /** Whether `el` takes typed text: a text input, a textarea, a select or editable content. */
 export function isTextField(el: Element | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
-  if (el.isContentEditable) return true;
+  // The attribute too: a simulated page (the tests') has no `isContentEditable`.
+  if (el.isContentEditable || el.closest(EDITABLE) !== null) return true;
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
   if (!(el instanceof HTMLInputElement)) return false;
   const notText = ["button", "checkbox", "radio", "submit", "reset", "image", "file", "range"];

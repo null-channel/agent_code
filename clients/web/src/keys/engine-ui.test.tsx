@@ -114,10 +114,27 @@ describe("a text field with modes of its own", () => {
     await waitFor(() => expect(screen.getByTestId("key-mode").textContent).toBe("INSERT"));
     services.keys.fieldMode.set("VISUAL");
     await waitFor(() => expect(screen.getByTestId("key-mode").textContent).toBe("VISUAL"));
+    // The field's own NORMAL mode opens the command line, and gets the focus back.
+    services.keys.openCommand();
+    await waitFor(() => expect(active()).toBe(screen.getByTestId("command-line")));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(active()).toBe(field));
     services.keys.leaveField(field);
     await waitFor(() => expect(screen.getByTestId("key-mode").textContent).toBe("NORMAL"));
     expect(active()).toBe(row);
     services.keys.fieldMode.set(null);
+  });
+
+  it("takes editable content for a text field by its attribute too", async () => {
+    renderKeysApp();
+    await ready();
+    const box = document.createElement("div");
+    box.setAttribute("contenteditable", "true");
+    box.tabIndex = 0;
+    document.body.append(box);
+    box.focus();
+    await waitFor(() => expect(screen.getByTestId("key-mode").textContent).toBe("INSERT"));
+    box.remove();
   });
 });
 
