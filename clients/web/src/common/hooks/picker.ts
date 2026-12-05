@@ -5,6 +5,18 @@
 // `Ctrl-k` are the ones that always work there).
 
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { defineKeys } from "./keys";
+
+/** Listed for the help; the pickers and menus handle these keys themselves. */
+export const PICKER_KEYS = defineKeys({
+  section: "Pickers and menus",
+  keys: {
+    "<C-j>": "The next entry",
+    "<C-k>": "The previous entry",
+    "<C-n>": { help: "The next entry", browser: true },
+    "<C-p>": "The previous entry",
+  },
+});
 
 /** Which way a key moves through a picker's list, or null for any other key. */
 export function pickerStep(e: KeyboardEvent | ReactKeyboardEvent, vimKeys: boolean): 1 | -1 | null {

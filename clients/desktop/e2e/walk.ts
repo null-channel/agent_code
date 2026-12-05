@@ -20,6 +20,7 @@ import {
   webSocketThroughTheShell,
   wordingIsTheApps,
 } from "./host-steps.ts";
+import { vimKeysInTheApp } from "./keys-in-app.ts";
 import { makeProject, PROJECT_AGENT } from "./project.ts";
 import { type Sandbox, serverEnvironments, startSandbox } from "./sandbox.ts";
 import {
@@ -406,6 +407,10 @@ step("the settings pages, the desktop one included", async () => {
   // Not connecting: that would run ssh.
   await click(inDialog("Add a server", text("Cancel", "button")));
 });
+
+step("the Vim keys in the app: the Keyboard page, the keys a browser keeps, :restart", () =>
+  vimKeysInTheApp(walk, out),
+);
 
 step("the Servers page and the server dialog say where tokens really are", () =>
   wordingIsTheApps(walk),

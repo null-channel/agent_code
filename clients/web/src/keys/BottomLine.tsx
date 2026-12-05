@@ -29,13 +29,15 @@ function WhichKey({ list }: { readonly list: readonly { keys: string; help: stri
 
 function Status({ engine }: { readonly engine: KeyEngine }) {
   const mode = useStore(engine.mode);
+  const fieldMode = useStore(engine.fieldMode);
   const ui = useStore(engine.ui);
   if (ui.command !== null) return <CommandLine engine={engine} state={ui.command} />;
   return (
     // As wide as what it says (a long message is cut short); the slot has the rest.
     <div className="flex max-w-[70%] min-w-0 shrink-0 items-center gap-3">
       <span className="shrink-0 font-mono font-medium tracking-wide" data-testid="key-mode">
-        {mode}
+        {/* A text field with modes of its own (the prompt as a Vim editor) says which. */}
+        {mode === "INSERT" && fieldMode !== null ? fieldMode : mode}
       </span>
       {ui.pending !== "" ? (
         <span className="shrink-0 font-mono text-fg" data-testid="key-pending">

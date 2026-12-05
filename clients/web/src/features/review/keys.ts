@@ -34,7 +34,7 @@ export const USAGE_KEYS = defineKeys({
   },
   commands: {
     usage: {
-      args: "[7d|30d|all] [by day|agent|model|project|session]",
+      args: "[1d|7d|30d|90d|all] [by day|agent|model|project|session]",
       help: "The usage page, for that period and grouping",
     },
   },

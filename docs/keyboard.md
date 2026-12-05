@@ -1,8 +1,30 @@
 # Keyboard
 
 Status: signed off by the user on 2026-12-05. Round 0 (the baseline,
-section 7) is built and merged. Round one (K1 to K6) is being built; round
-two (the prompt as a Vim editor) follows it.
+section 7) and round one (K1 to K6: the app-wide keys) are built and merged
+(2026-12-05). Round two (the prompt as a Vim editor) follows. What a person
+needs to know is in the guide, [chapter 11](guide/11-keyboard.md); the
+engine's interface for a view is in `clients/web/README.md`.
+
+Where round one came out differently from the text below (the guide and the
+code are right; the sections below keep the design as it was signed off,
+apart from the lines marked "as built"):
+
+- On a settings page the keys act on the page when it opens, and `h` goes to
+  the list of pages. A view with a list beside its content marks the content
+  as the pane the keys act on first.
+- The cursor comes into a pane at its current item (the open session, the
+  shown page), then at the row it was last on, then at the first row.
+- A key the half-second guard holds back does nothing to the request, and
+  the bottom line says so.
+- `:model`, `:effort` and `:mode` without a value say the current value.
+- In the Changes tab `:diff` and `gd` put the cursor on the turn; `l` goes
+  to its files.
+- `Ctrl-6` is `Ctrl-^`. In the prompt and in pickers `Ctrl-j` and `Ctrl-k`
+  do what `Ctrl-n` and `Ctrl-p` do, because a browser keeps `Ctrl-n`.
+- In a session the usage numbers sit at the right end of the bottom line.
+- The desktop app adds `:restart` (the server an older version left
+  running; it asks first while sessions are at work).
 
 Changed at sign-off, because the user wants no unasked-for help about keys
 on screen (2026-12-04: "get rid of all the help text around enter and shift
@@ -196,7 +218,7 @@ Round one: an ordinary text box.
 | `i` `gi` (NORMAL) | Into the prompt |
 | `Enter` | Send. `Shift+Enter` adds a line |
 | `Ctrl-s` | Send (the plugin's key for any mode) |
-| `Ctrl-p` `Ctrl-n` | Previous, next prompt from the history, as in the plugin; the arrow keys do it as today |
+| `Ctrl-p` `Ctrl-n` | Previous, next prompt from the history, as in the plugin; the arrow keys do it as today. As built: `Ctrl-k` `Ctrl-j` do the same |
 | `Esc` | Leave the prompt |
 | `ga` (NORMAL) | Remove the attachments |
 
@@ -214,7 +236,7 @@ opened with Enter, Space or the down arrow (round 0, built).
 | Key | Does |
 |-----|------|
 | `Enter` or `l` | Open the session; on a project, its page |
-| `/` | Filter the sessions (the search box) |
+| `/` | Search the sessions (the search box) |
 | `zo` `zc` | Unfold, fold a project (today: the fold button) |
 
 A project's page (built on 2026-12-04, after this design) is a prompt box
@@ -252,7 +274,8 @@ grouping: `:usage 7d`, `:usage 30d by model`, or hint mode.
 
 ### 3.9 Settings, forms, dialogs
 
-- Settings: the list of pages is a pane (`j` `k`, `l` into the page). In a
+- Settings: the list of pages is a pane (`j` `k`, `l` into the page; as
+  built, the keys act on the page first and `h` goes to the list). In a
   page, `j` and `k` move from one control to the next, Enter and Space act on
   it, `i` types into a text field.
 - A dialog takes the keys while it is open. With the caret in one of its
@@ -281,7 +304,7 @@ Neovim plugin's `:AgentCode` subcommands.
 | `:delete` | Delete the current session (asks; new) |
 | `:diff [turn]` | The Changes tab |
 | `:revert [turn]` | Revert (shows what changes, asks) |
-| `:usage [7d\|30d\|all] [by day\|agent\|model\|project\|session]` | The usage page |
+| `:usage [1d\|7d\|30d\|90d\|all] [by day\|agent\|model\|project\|session]` | The usage page |
 | `:attach` | Choose images to attach |
 | `:attachments` | Remove what is attached |
 | `:project` `:trust` `:untrust` | The session's project and its trust |

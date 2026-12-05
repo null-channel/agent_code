@@ -182,6 +182,6 @@ describe(":usage", () => {
       .getAllByText(/^:usage/)
       .map((el) => el.closest("tr, li, div")?.textContent ?? "");
     expect(usageLines).toHaveLength(1);
-    expect(usageLines[0]).toContain("[7d|30d|all]");
+    expect(usageLines[0]).toContain("[1d|7d|30d|90d|all]");
   });
 });

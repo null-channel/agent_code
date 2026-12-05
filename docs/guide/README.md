@@ -3,7 +3,8 @@
 agentcode is a server that runs coding agents where your code lives. One
 program, `agentcode`, is the server, the command-line interface and the
 bridge that editors start. The server keeps sessions, checkpoints and usage
-numbers; the Neovim plugin and the command line attach to it.
+numbers; the Neovim plugin, the command line, the web UI and the desktop app
+attach to it.
 
 This guide describes what the software does today. Read the chapters in
 order the first time; later, use them as a reference.

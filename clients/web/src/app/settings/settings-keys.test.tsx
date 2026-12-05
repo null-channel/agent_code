@@ -38,6 +38,17 @@ describe("the settings pages", () => {
     expect(activeRow()).toBe("theme:system");
   });
 
+  it(":settings <page> from the list of pages puts the keys on that page", async () => {
+    const user = await render("#/settings/servers");
+    await user.keyboard("h");
+    expect(activeRow()).toBe("servers");
+    await user.keyboard(":");
+    await user.keyboard("settings appearance{Enter}");
+    await waitFor(() => expect(window.location.hash).toBe("#/settings/appearance"));
+    await user.keyboard("j");
+    expect(activeRow()).toBe("theme:system");
+  });
+
   it("moves from control to control; Space and Enter act on the control", async () => {
     const user = await render("#/settings/appearance");
     // The keys act on the page from the start, not on the list of pages beside it.

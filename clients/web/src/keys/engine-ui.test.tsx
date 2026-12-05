@@ -101,6 +101,26 @@ describe("running a command line from a view", () => {
   });
 });
 
+describe("a text field with modes of its own", () => {
+  it("shows its mode in place of INSERT, and is left as Esc leaves a field", async () => {
+    const { services } = renderKeysApp();
+    await ready();
+    const user = userEvent.setup();
+    await user.keyboard("jj");
+    const row = active();
+    await user.keyboard("i");
+    const field = active();
+    expect(field).not.toBe(row);
+    await waitFor(() => expect(screen.getByTestId("key-mode").textContent).toBe("INSERT"));
+    services.keys.fieldMode.set("VISUAL");
+    await waitFor(() => expect(screen.getByTestId("key-mode").textContent).toBe("VISUAL"));
+    services.keys.leaveField(field);
+    await waitFor(() => expect(screen.getByTestId("key-mode").textContent).toBe("NORMAL"));
+    expect(active()).toBe(row);
+    services.keys.fieldMode.set(null);
+  });
+});
+
 describe("the command line", () => {
   it("opens on :, completes with Tab, runs on Enter and gives the focus back", async () => {
     renderKeysApp();

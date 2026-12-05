@@ -71,6 +71,8 @@ export class KeyEngine {
   readonly ui = new ValueStore<KeyUi>(IDLE);
   /** The bottom line's slot element, while the bottom line is drawn. */
   readonly slot = new ValueStore<HTMLElement | null>(null);
+  /** The mode a focused text field with modes of its own reports (see `showFieldMode`). */
+  readonly fieldMode = new ValueStore<string | null>(null);
   private readonly parser = new SequenceParser<LiveBinding>();
   private hintPick: ((el: HTMLElement) => void) | null = null;
   private whichTimer: ReturnType<typeof setTimeout> | null = null;
@@ -467,6 +469,11 @@ export class KeyEngine {
   enterPane(pane: HTMLElement): void {
     if (!this.enabled()) return;
     void enterPane(this.env, pane);
+  }
+
+  /** Leaves the text field `field` as Esc does: the cursor goes back to where it was. */
+  leaveField(field: HTMLElement): void {
+    if (this.enabled()) leaveField(this.env, field, topModal());
   }
 
   /** Puts the cursor on `row`, a marked row the view has just drawn or revealed. */

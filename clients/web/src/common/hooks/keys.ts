@@ -5,7 +5,7 @@
 //   defineKeys(...)            a map of keys and `:` commands with their help; module level
 //   useKeys(map, handlers, o)  binds a map's keys and commands while the component is mounted
 //   useRowModel(pane, model)   a virtualised pane supplies its own rows
-//   useKeyEngine()             say, hint, openHelp, run, enterPane, focusRow, enabled
+//   useKeyEngine()             say, hint, openHelp, run, enterPane, focusRow, leaveField, showFieldMode, enabled
 //   useKeysEnabled()           whether the Vim keys are on
 //   useKeyMode()               NORMAL, INSERT, COMMAND or HINT (null while the keys are off)
 //   useBottomLineSlot()        the bottom line's slot element to portal into, or null
@@ -164,6 +164,18 @@ export interface KeysApi {
    * this does not wait for that.
    */
   focusRow(row: HTMLElement): void;
+  /**
+   * Leaves a text field as Esc does: the cursor goes back to the row it was on. For a field
+   * that takes Esc itself (an editor with modes of its own, leaving its own NORMAL mode);
+   * any other field is left by the engine when Esc reaches it unhandled.
+   */
+  leaveField(field: HTMLElement): void;
+  /**
+   * For a text field with modes of its own: what the bottom line shows as the mode while
+   * the caret is in it ("NORMAL", "VISUAL"), in place of INSERT. The field sets it as its
+   * mode changes and passes null when it loses the focus.
+   */
+  showFieldMode(label: string | null): void;
 }
 
 /** The engine's actions for views. */
@@ -180,6 +192,8 @@ export function useKeyEngine(): KeysApi {
         run: () => {},
         enterPane: () => {},
         focusRow: () => {},
+        leaveField: () => {},
+        showFieldMode: () => {},
       };
     }
     return {
@@ -190,6 +204,8 @@ export function useKeyEngine(): KeysApi {
       run: (line) => engine.run(line),
       enterPane: (pane) => engine.enterPane(pane),
       focusRow: (row) => engine.focusRow(row),
+      leaveField: (field) => engine.leaveField(field),
+      showFieldMode: (label) => engine.fieldMode.set(label),
     };
   }, [engine, enabled]);
 }

@@ -273,8 +273,10 @@ End and Escape (docs/keyboard.md, round 0). The pieces that keep it so:
   an item returns the focus to the button.
 - What a `title` shows on hover is shown on focus too: `Tooltip` (hover and focus) or
   `Tooltip focusOnly` next to a `title` the element keeps.
-- A request that opens takes the focus only when the focus is not in a text field; from
-  a text field it is announced in a polite live region instead.
+- With the Vim keys off, a request that opens takes the focus only when the focus is not in
+  a text field; from a text field it is announced in a polite live region instead. With the
+  Vim keys on it never takes the focus: it is announced, and the bottom line says that a
+  request is waiting.
 - Removing a saved server, or forgetting the page server's token, asks first.
 
 The Vim keys build on this: see "Keyboard: the Vim keys" below.
@@ -519,6 +521,8 @@ keys.openHelp("conversation");                // with its filter set
 keys.run("diff 3");                           // runs a `:` command as if typed
 keys.enterPane(paneElement);                  // the cursor into a pane just drawn: its row, else its first
 keys.focusRow(rowElement);                    // the cursor onto a row just drawn or revealed
+keys.leaveField(fieldElement);                // out of a text field, as Esc does
+keys.showFieldMode("VISUAL");                 // a field with modes of its own: its mode in the bottom line
 useKeysEnabled();                             // whether the Vim keys are on
 useKeyMode();                                 // "NORMAL" | "INSERT" | "COMMAND" | "HINT" | null
 ```

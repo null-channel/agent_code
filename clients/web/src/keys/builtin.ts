@@ -4,6 +4,7 @@
 // `G` follows the stream).
 
 import type { ThemePreference, ThemeStore } from "../app/theme";
+import { focusMainArea } from "../common/hooks/focus";
 import { defineKeys } from "./catalog";
 import { firstField, isShown, KEY_ATTRS, mainPane, topModal } from "./dom";
 import type { KeyEngine } from "./engine";
@@ -183,8 +184,13 @@ export function installBuiltins(engine: KeyEngine, app: BuiltinApp): () => void 
           const page =
             pages().find((p) => p.id === want || p.title.toLowerCase() === want) ??
             pages().find((p) => p.id.startsWith(want) || p.title.toLowerCase().startsWith(want));
-          if (page === undefined) say(`No settings page: ${args}`, { error: true });
-          else app.navigate(`/settings/${encodeURIComponent(page.id)}`);
+          if (page === undefined) {
+            say(`No settings page: ${args}`, { error: true });
+            return;
+          }
+          app.navigate(`/settings/${encodeURIComponent(page.id)}`);
+          // The keys act on the page asked for, also when the cursor was in the list of pages.
+          focusMainArea();
         },
         complete: (argv: readonly string[]) => (argv.length === 1 ? pages().map((p) => p.id) : []),
       },

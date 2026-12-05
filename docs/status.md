@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-12-03. Pre-alpha. This page says what exists, how each part
+Last updated 2026-12-05. Pre-alpha. This page says what exists, how each part
 was checked, and what is not done. It is the honest counterpart to the design
 documents, which describe intent.
 
@@ -14,16 +14,16 @@ documents, which describe intent.
 | Agents | `ac-driver-codex`, `drivers/claude` with `ac-driver-ext`, `ac-driver-acp`, `ac-agent` with `ac-llm` and `ac-tools` | Built. See "Not verified" below. |
 | Neovim plugin | `clients/nvim` | Built. The first-class client. |
 | Web UI | `clients/web`, `packages/client` | Built. |
-| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 20-step automated walk (connect, the started server's environment, a first project added from the new-session dialog, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Installed and opened once on a real desktop session. |
+| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 22-step automated walk (connect, the started server's environment, a first project added from the new-session dialog, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Installed and opened once on a real desktop session. |
 | User guide | `docs/guide/` | Written against the code and the real binary. |
 
-About 143,000 lines of Rust, 52,000 of TypeScript and 19,000 of Lua, tests
+About 144,000 lines of Rust, 66,000 of TypeScript and 19,000 of Lua, tests
 included.
 
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,336 Rust tests, 880 TypeScript tests, and the Neovim plugin's 195
+  denied, 1,336 Rust tests, 1,053 TypeScript tests, and the Neovim plugin's 195
   unit tests and 34 end-to-end tests. The desktop app's own Rust tests and its
   walk-through on a virtual display run separately.
 - Two tests failed once each during the build and were fixed at the cause,
@@ -67,6 +67,22 @@ included.
   independent review of the server and driver side found six problems, among
   them that the Claude bridge read the SDK's session title from the wrong
   field; five were fixed and one cosmetic note was left.
+- The Vim keys of the web UI and the desktop app (docs/keyboard.md; the
+  guide's chapter 11) have a walk in the desktop app's browser engine that
+  uses the keyboard alone once the page is connected
+  (`clients/desktop/e2e/keys.ts`, 23 steps): the bottom line, the command
+  line and its completion, hint mode, the help, adding projects, starting
+  sessions, the sidebar, moving between sessions, the switcher, settings,
+  trusting a project, a permission request answered with `a`, a turn's diff,
+  a revert, usage, and a 30-turn conversation whose rows are not all drawn.
+  The desktop app's own walk checks the keys a browser keeps for itself
+  (`Ctrl-f`, `Ctrl-b`, `Ctrl-w`) and `:restart` in the real window. Checked
+  only by unit tests in a simulated page, not in a browser: moving inside a
+  request card and typing a note, the half-second guard holding a key back,
+  a question answered from the keyboard, `yy` reaching the real clipboard,
+  and the phone-width drawer. No browser other than WebKit was tried, so
+  which keys Chrome and Firefox keep for themselves is not confirmed by a
+  run.
 - A server left running by an older version is replaced by the desktop app
   when it starts: its walk begins with such a server on the socket (one that
   says it was built long ago) and checks that the app stopped it in order

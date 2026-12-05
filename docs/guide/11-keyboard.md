@@ -311,6 +311,7 @@ arguments.
 | `:theme [light\|dark\|system]` | Theme; without a value, say which it is |
 | `:settings [page]` | Settings, at that page |
 | `:keys` or `:help` | The key list |
+| `:restart` | Desktop app: restart the server on this computer that an older version of the app left running (asks first while sessions are at work) |
 
 The session's commands work from any of its tabs; `:respond`, `:attach`,
 `:attachments` and `:<n>` go to the Conversation tab first. `:rename`,

@@ -339,6 +339,18 @@ system libraries the rest of the repository does not; `just check` does not buil
   height (60 to 120 px), the request at least 60 px, nothing is wider than the screen, and the
   prompt box is on screen (below 480 px of height, after scrolling the view). Screenshots go
   to `e2e/output/small-screens/`.
+- The Vim keys (`node e2e/keys.ts`, after the same build): the same kind of server and
+  browser. After the page is connected every step is done with keys alone, sent as a person
+  presses them. Twenty-three steps, in modules under `e2e/keys/`: the bottom line, `g,` `gu`
+  `Ctrl-o`, the command line and its completion, scrolling, the help, hint mode; the Agents
+  page, projects added through the directory field, a session started from a project's page,
+  `gn`, the sidebar, `]s` `[s` `Ctrl-^` and the switcher, folding, settings; trusting a
+  project with `:trust`, a permission request answered with `a`, the conversation's cursor,
+  `gd` to a turn's changes and `]c` in its diff, `:revert`, the usage tab and `:usage`; a
+  30-turn conversation (`gg`, `12G`, `]]`, counts, `Ctrl-d`, `zz`, and `G` following the next
+  reply) measured against the real layout; `:theme`, and the switch off and on. The desktop
+  walk itself has one step for what only the app can show (`e2e/keys-in-app.ts`): Settings >
+  Keyboard is there, `Ctrl-f`, `Ctrl-b` and `Ctrl-w` reach the page, and `:restart` answers.
 - The sidebar, the session titles and the directory field (`node e2e/sidebar.ts`, after the
   same build): the same kind of server and browser, with three directories in the sandbox's
   home. Sixteen steps: the directory field's suggestions (the home directory at once, the
