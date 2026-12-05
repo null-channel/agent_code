@@ -26,8 +26,20 @@ function openSettings(page: string, options: SessionServerOptions = {}) {
   return server;
 }
 
-/** `j` until the cursor is on the row `id` (at most 40 rows). */
+const activePane = () => active().closest("[data-keys-pane]")?.getAttribute("data-keys-pane");
+
+/**
+ * `j` until the cursor is on the row `id` of the page (at most 40 rows). From outside the
+ * page the first `j` is in the list of pages, on the shown page's entry, and `l` goes in.
+ */
 async function jTo(user: User, id: string) {
+  if (activePane() !== "settings-page") {
+    await user.keyboard("j");
+    expect(activePane()).toBe("settings-pages");
+    expect(active().querySelector("[aria-current=page]")).not.toBeNull();
+    await user.keyboard("l");
+    await waitFor(() => expect(activePane()).toBe("settings-page"));
+  }
   for (let i = 0; i < 40 && activeRow() !== id; i++) await user.keyboard("j");
   expect(activeRow()).toBe(id);
 }
@@ -84,9 +96,7 @@ describe("the Access page's rows", () => {
     await screen.findByText("laptop");
     await screen.findByTestId("bottom-line");
     const user = userEvent.setup();
-    // The pane's cursor was put on its first row before the tokens arrived: gg goes above.
-    await user.keyboard("jgg");
-    expect(activeRow()).toBe("token:tok_1");
+    await jTo(user, "token:tok_1");
     // Enter on a token asks before revoking.
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "Revoke laptop?" });

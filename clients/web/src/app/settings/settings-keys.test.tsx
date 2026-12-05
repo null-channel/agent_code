@@ -38,7 +38,10 @@ describe("the settings pages", () => {
 
   it("moves from control to control; Space and Enter act on the control", async () => {
     const user = await render("#/settings/appearance");
-    await user.keyboard("jjl");
+    // The first `j` is on the shown page's entry in the list; `l` goes into the page.
+    await user.keyboard("j");
+    expect(activeRow()).toBe("appearance");
+    await user.keyboard("l");
     expect(activeRow()).toBe("theme:system");
     await user.keyboard("j ");
     expect(activeRow()).toBe("theme:light");

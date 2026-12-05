@@ -48,12 +48,15 @@ export function listPane(active: Element | null, modal: HTMLElement | null): HTM
   return inner[0] ?? pane;
 }
 
-/** Moves the cursor into `pane`: its remembered row, its first row, its first pane, or itself. */
+/**
+ * Moves the cursor into `pane`: the row it was on, its current item, its first row, its first
+ * pane, or itself.
+ */
 export async function enterPane(env: ListEnv, pane: HTMLElement): Promise<void> {
   const rows = rowsOf(pane);
   const model = env.cursor.modelOf(pane);
-  const remembered = env.cursor.remembered(pane);
-  if (remembered !== null) return focusRow(env, remembered);
+  const home = env.cursor.home(pane);
+  if (home !== null) return focusRow(env, home);
   const id = env.cursor.rememberedId(pane) ?? model?.first() ?? null;
   if (model !== null && id !== null) {
     const el = await model.reveal(id);
@@ -69,7 +72,7 @@ export async function enterPane(env: ListEnv, pane: HTMLElement): Promise<void> 
 
 /** The cursor's row in `pane`: the focused one, else the remembered one. */
 function currentRow(env: ListEnv, pane: HTMLElement, active: Element | null): HTMLElement | null {
-  return rowOf(active, pane) ?? env.cursor.remembered(pane);
+  return rowOf(active, pane) ?? env.cursor.home(pane);
 }
 
 async function revealAndFocus(env: ListEnv, model: RowModel, id: string | null): Promise<boolean> {

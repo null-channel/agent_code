@@ -46,6 +46,13 @@ interface LastRow {
   readonly index: number;
 }
 
+const CURRENT = '[aria-current]:not([aria-current="false"])';
+
+/** Whether `row` is, or holds, its list's current item. */
+function isCurrent(row: HTMLElement): boolean {
+  return row.matches(CURRENT) || row.querySelector(CURRENT) !== null;
+}
+
 export class Cursor {
   private readonly rows = new Map<string, string>();
   private readonly models = new Set<ModelEntry>();
@@ -99,6 +106,15 @@ export class Cursor {
     const id = this.rows.get(paneName(pane));
     if (id === undefined) return null;
     return rowsOf(pane).find((r) => rowId(r) === id) ?? null;
+  }
+
+  /**
+   * Where the cursor goes when it comes into `pane`: the row it was last on, else the pane's
+   * current item (the row that is, or holds, the element marked `aria-current`: the open
+   * session in the sidebar, the shown page in a list of pages).
+   */
+  home(pane: HTMLElement): HTMLElement | null {
+    return this.remembered(pane) ?? rowsOf(pane).find(isCurrent) ?? null;
   }
 
   /** The id of the row the pane's cursor was last on. */

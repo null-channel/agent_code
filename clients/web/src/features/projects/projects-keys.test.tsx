@@ -27,7 +27,11 @@ describe("Settings > Projects with the Vim keys", () => {
     await screen.findByTestId("bottom-line");
     const user = userEvent.setup();
     const rows: (string | null)[] = [];
-    await user.keyboard("jgg");
+    // The first `j` is in the list of pages (on this page's entry); `l` goes into the page.
+    await user.keyboard("j");
+    expect(activeRow()).toBe("projects");
+    await user.keyboard("l");
+    await waitFor(() => expect(activeRow()).toBe("prj_1:page"));
     rows.push(activeRow());
     for (let i = 0; i < 3; i++) {
       await user.keyboard("j");
