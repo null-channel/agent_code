@@ -3,13 +3,15 @@
 // version does not know. Every open card can be dismissed, which declines it. A failed
 // answer is shown on the card with what the server said; what was typed stays.
 
-import type { AnyItem, Request, Resolution } from "@agentcode/protocol";
+import type { AnyItem, PermissionOption, Request, Resolution } from "@agentcode/protocol";
 import { isKnownRequest } from "@agentcode/protocol";
-import { forwardRef, type ReactNode, useState } from "react";
+import { forwardRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, cx, IconButton, Revealed, Tooltip } from "../../common";
+import { enterCard, useCardKeys } from "./card-keys";
 import { describeError } from "./errors";
 import { PermissionBody } from "./PermissionBody";
 import { QuestionForm } from "./QuestionForm";
+import type { CardActions } from "./request-keys";
 
 /** The card's accessible name while the request is open. */
 export function requestLabel(request: Request): string {
@@ -52,10 +54,14 @@ export interface RequestCardProps {
   readonly respond: (resolution: Resolution) => Promise<void>;
   /** Closes a card that is no longer open. */
   readonly onClose: () => void;
+  /** Receives what the keys can ask of the card while it is open (null when it goes). */
+  readonly register?: (actions: CardActions | null) => void;
+  /** Leaves the card from the keys (Esc): back to where the cursor was. */
+  readonly onLeave?: () => void;
 }
 
 export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function RequestCard(
-  { request, item, canAnswer, respond, onClose },
+  { request, item, canAnswer, respond, onClose, register, onLeave },
   ref,
 ) {
   const [busy, setBusy] = useState(false);
@@ -63,6 +69,13 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
   const [note, setNote] = useState("");
   const open = request.status === "open";
   const disabled = busy || !canAnswer || !open;
+  const card = useRef<HTMLElement | null>(null);
+  const setRef = (el: HTMLElement | null) => {
+    card.current = el;
+    if (typeof ref === "function") ref(el);
+    else if (ref !== null) ref.current = el;
+  };
+  const onCardKey = useCardKeys({ card, open, leave: () => onLeave?.() });
 
   const send = async (resolution: Resolution) => {
     setBusy(true);
@@ -78,6 +91,40 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
   };
   const withNote = <T extends object>(r: T): T & { note?: string } =>
     note.trim() === "" ? r : { ...r, note: note.trim() };
+  const choose = (o: PermissionOption) => {
+    const deny = o.kind === "deny" || o.kind === "deny_always";
+    void send(
+      deny
+        ? withNote({ type: "option" as const, option_id: o.id })
+        : { type: "option", option_id: o.id },
+    );
+  };
+  const dismiss = () => void send(withNote({ type: "declined" as const }));
+
+  // What the request keys ask of this card, by the option's kind (never its label).
+  const actions = useRef<CardActions | null>(null);
+  actions.current = {
+    choose: (kind) => {
+      if (disabled || !isKnownRequest(request) || request.kind !== "permission") return false;
+      const option = request.permission.options.find((o) => o.kind === kind);
+      if (option === undefined) return false;
+      choose(option);
+      return true;
+    },
+    dismiss: () => {
+      if (!disabled) dismiss();
+    },
+    enter: () => enterCard(card.current),
+  };
+  useEffect(() => {
+    if (register === undefined || !open) return;
+    register({
+      choose: (kind) => actions.current?.choose(kind) ?? false,
+      dismiss: () => actions.current?.dismiss(),
+      enter: () => actions.current?.enter(),
+    });
+    return () => register(null);
+  }, [register, open]);
 
   let body: ReactNode;
   if (!isKnownRequest(request)) {
@@ -95,14 +142,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
         disabled={disabled}
         note={note}
         onNote={setNote}
-        onChoose={(o) => {
-          const deny = o.kind === "deny" || o.kind === "deny_always";
-          void send(
-            deny
-              ? withNote({ type: "option" as const, option_id: o.id })
-              : { type: "option", option_id: o.id },
-          );
-        }}
+        onChoose={choose}
       />
     );
   } else {
@@ -119,7 +159,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
   if (!open) {
     return (
       <section
-        ref={ref}
+        ref={setRef}
         tabIndex={-1}
         className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm"
         aria-label={`${label}, no longer open`}
@@ -138,7 +178,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
   }
   return (
     <section
-      ref={ref}
+      ref={setRef}
       tabIndex={-1}
       className={cx(
         "flex flex-col gap-2 rounded-lg border border-warn/60 bg-surface p-3 shadow-sm",
@@ -147,6 +187,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
       aria-label={label}
       data-request-id={request.id}
       data-request-status={request.status}
+      onKeyDown={onCardKey}
     >
       <p className="text-xs font-medium uppercase tracking-wide text-warn">
         {request.kind === "question" ? "The agent asks" : "The agent needs your approval"}
@@ -160,12 +201,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
         ) : null}
         {!canAnswer ? <p className="text-xs text-muted">This connection can only read.</p> : null}
         <Tooltip text="Decline without answering" className="ml-auto inline-flex">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
-            onClick={() => void send(withNote({ type: "declined" as const }))}
-          >
+          <Button size="sm" variant="ghost" disabled={disabled} onClick={dismiss}>
             Dismiss
           </Button>
         </Tooltip>

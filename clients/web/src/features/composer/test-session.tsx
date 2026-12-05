@@ -131,6 +131,12 @@ export interface OpenOptions {
   readonly scopes?: ("read" | "operate" | "admin")[];
   /** Answers every session call; return `undefined` to stay silent, throw to fail. */
   readonly handler?: (req: Received) => unknown;
+  /** Opens with the Vim keys switched off (Settings > Keyboard), as before them. */
+  readonly keysOff?: boolean;
+  /** A server with checkpoints, so the session has its Changes and Usage tabs. */
+  readonly checkpoints?: boolean;
+  /** Items held for the turns. */
+  readonly items?: Item[];
 }
 
 export interface OpenSession {
@@ -186,13 +192,14 @@ export async function openSession(options: OpenOptions = {}): Promise<OpenSessio
     models: [],
   };
   const server = new FakeServer();
-  if (options.scopes !== undefined) {
-    const scopes = options.scopes;
+  if (options.scopes !== undefined || options.checkpoints === true) {
+    const scopes = options.scopes ?? ["read", "operate", "admin"];
+    const checkpoints = options.checkpoints === true;
     server.handshake = () => ({
       protocol: 1,
       server: { id: "srv_0001", name: "devbox", version: "0.1.0" },
       scopes,
-      capabilities: { workspace: { checkpoints: false, worktrees: false } },
+      capabilities: { workspace: { checkpoints, worktrees: false } },
     });
   }
   server.handler = (req) => {
@@ -208,7 +215,7 @@ export async function openSession(options: OpenOptions = {}): Promise<OpenSessio
           mode: "snapshot",
           has_older: false,
           in_flight: options.inFlight ?? [],
-          items: [],
+          items: options.items ?? [],
           last_seq: 0,
           requests: options.requests ?? [],
           session,
@@ -224,6 +231,7 @@ export async function openSession(options: OpenOptions = {}): Promise<OpenSessio
     }
   };
   let seq = 0;
+  if (options.keysOff === true) window.localStorage.setItem("agentcode.web.keys.enabled", "off");
   window.location.hash = `#/s/${SESSION_ID}`;
   renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
   await screen.findByRole("heading", { level: 1, name: "Composer" });

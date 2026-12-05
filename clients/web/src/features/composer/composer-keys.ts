@@ -1,0 +1,101 @@
+// The prompt's Vim keys (docs/keyboard.md 3.5) and commands (3.10): `ga`, `:attach`,
+// `:attachments`. The keys typed in the prompt itself (Ctrl-s, Ctrl-p, Ctrl-n) are the
+// prompt's own (prompt-keys.ts): the engine leaves a text field's keys alone, and Esc in
+// the prompt is the engine's (it leaves the field for the conversation's cursor).
+//
+// A session with nothing in it yet opens in the prompt.
+
+import type { SessionView } from "@agentcode/client";
+import { type RefObject, useEffect, useRef } from "react";
+import { defineKeys, useKeys, useKeysEnabled } from "../../common/hooks/keys";
+import type { Draft } from "./draft";
+
+export const PROMPT_KEYS = defineKeys({
+  section: "Prompt",
+  keys: {
+    // Typed in the prompt; listed here for the help.
+    "<C-s>": "In the prompt: send",
+    "<C-p>": "In the prompt: the previous prompt from the history",
+    // A browser keeps Ctrl-n for itself; Ctrl-j does the same there.
+    "<C-n>": "In the prompt: the next prompt from the history (in a browser, use Ctrl-j)",
+    "<C-k>": "In the prompt: the previous prompt from the history",
+    "<C-j>": "In the prompt: the next prompt from the history",
+    ga: "Remove the attachments",
+  },
+  commands: {
+    attach: "Choose images to attach",
+    attachments: "Remove what is attached",
+  },
+});
+
+/** Whether a draft has anything attached: images, or files mentioned. */
+function hasAttachments(d: Draft): boolean {
+  return d.images.length > 0 || d.mentions.length > 0;
+}
+
+export interface ComposerKeysOptions {
+  readonly box: RefObject<HTMLTextAreaElement | null>;
+  readonly draft: Draft;
+  /** Removes every image and mentioned file. */
+  readonly clearAttachments: () => void;
+  /** Opens the file picker, or null when the agent takes no images. */
+  readonly attach: (() => void) | null;
+  readonly view: SessionView;
+}
+
+/** Whether nothing has happened in the session yet. */
+function isEmptySession(view: SessionView): boolean {
+  return view.turns.length === 0 && view.orphans.length === 0 && !view.hasOlder;
+}
+
+export function useComposerKeys(o: ComposerKeysOptions): void {
+  const enabled = useKeysEnabled();
+  const removeAll = (say: (text: string) => void) => {
+    if (!hasAttachments(o.draft)) {
+      say("Nothing is attached");
+      return;
+    }
+    o.clearAttachments();
+    say("Attachments removed");
+  };
+  useKeys(
+    PROMPT_KEYS,
+    {
+      keys: { ga: ({ say }) => removeAll(say) },
+      commands: {
+        attach: ({ say }) => {
+          if (o.attach === null) say("This agent does not accept images", { error: true });
+          else o.attach();
+        },
+        attachments: ({ say }) => removeAll(say),
+      },
+    },
+    { enabled },
+  );
+
+  // A new session, with nothing in it yet, opens in the prompt (with the keys off, as
+  // before: the focus stays where the frame put it).
+  const empty = useRef(isEmptySession(o.view));
+  empty.current = isEmptySession(o.view);
+  const placed = useRef(false);
+  const { box } = o;
+  useEffect(() => {
+    if (placed.current || !enabled) return;
+    let live = true;
+    const frame = () => {
+      if (!live || placed.current) return;
+      placed.current = true;
+      const active = document.activeElement;
+      const free =
+        active === null ||
+        active === document.body ||
+        (active instanceof HTMLElement && active.hasAttribute("data-main-area"));
+      if (empty.current && free) box.current?.focus();
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(frame);
+    else setTimeout(frame, 16);
+    return () => {
+      live = false;
+    };
+  }, [enabled, box]);
+}

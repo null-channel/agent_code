@@ -178,7 +178,13 @@ export function PermissionBody({
           </div>
         ) : (
           <div>
-            <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setShowNote(true)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              data-add-note=""
+              onClick={() => setShowNote(true)}
+            >
               Add a note for the agent
             </Button>
           </div>

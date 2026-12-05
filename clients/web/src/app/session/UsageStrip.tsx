@@ -34,11 +34,14 @@ function saveChoice(choice: Choice): void {
 export function UsageStrip({
   usage,
   turns,
+  inline = false,
 }: {
   /** Session totals (members may be absent: not reported). */
   readonly usage: Usage | null;
   /** How many turns the session has had. */
   readonly turns: number;
+  /** Drawn in the bottom line of the Vim keys: one line, no border of its own. */
+  readonly inline?: boolean;
 }) {
   const numbersId = useId();
   const compact = useMediaQuery(`${NARROW_SCREEN}, ${SHORT_SCREEN}`);
@@ -53,7 +56,11 @@ export function UsageStrip({
 
   return (
     <footer
-      className="flex shrink-0 items-start gap-x-4 border-t border-line bg-surface px-4 py-1"
+      className={
+        inline
+          ? "flex min-w-0 items-center gap-x-3"
+          : "flex shrink-0 items-start gap-x-4 border-t border-line bg-surface px-4 py-1"
+      }
       data-testid="session-usage"
     >
       <Tooltip
@@ -73,8 +80,8 @@ export function UsageStrip({
         </button>
       </Tooltip>
       {open ? (
-        <div id={numbersId} className="min-w-0 flex-1 py-0.5">
-          <UsageSummary usage={usage} turns={turns} />
+        <div id={numbersId} className={inline ? "min-w-0" : "min-w-0 flex-1 py-0.5"}>
+          <UsageSummary usage={usage} turns={turns} inline={inline} />
         </div>
       ) : null}
     </footer>

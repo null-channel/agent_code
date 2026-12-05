@@ -90,6 +90,21 @@ export function focusPrompt(sessionId: SessionId): void {
   prompts.get(sessionId)?.();
 }
 
+// Where the keys' cursor was before it went into a request card (`r`, `gr`, `:respond`), to
+// go back to when it leaves the card.
+
+let cursorBefore: HTMLElement | null = null;
+
+/** Notes where the cursor is before it goes into a card (not when it is in one already). */
+export function rememberCursor(el: Element | null): void {
+  if (el instanceof HTMLElement && el.closest("[data-request-id]") === null) cursorBefore = el;
+}
+
+/** Where the cursor was before it went into a card, while that is still in the page. */
+export function cursorBeforeCard(): HTMLElement | null {
+  return cursorBefore?.isConnected === true ? cursorBefore : null;
+}
+
 // Whether a session's open cards are on screen, so the waiting indicator stays out of the
 // way while the person can already see what is asked.
 
@@ -122,4 +137,5 @@ export function resetRequestState(): void {
   closed.clear();
   cardsInView.clear();
   pendingFocus = null;
+  cursorBefore = null;
 }

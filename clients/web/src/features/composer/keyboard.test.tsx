@@ -194,8 +194,9 @@ describe("a request that opens", () => {
     expect(document.activeElement).toBe(panel);
   });
 
-  it("takes the focus when the focus is not in a text field", async () => {
-    const s = await openSession({ turns: [runningTurn()], inFlight: [toolCall()] });
+  // With the Vim keys on the focus is the cursor, which a request never takes (keys.test.tsx).
+  it("takes the focus when the focus is not in a text field (Vim keys off)", async () => {
+    const s = await openSession({ turns: [runningTurn()], inFlight: [toolCall()], keysOff: true });
     screen.getByRole("button", { name: "Interrupt" }).focus();
     s.event("request.opened", { request: permissionRequest({ turn_id: TURN_ID }) });
     const card = await screen.findByRole("region", { name: "Permission request" });
@@ -203,7 +204,8 @@ describe("a request that opens", () => {
   });
 
   it("says what each option means on focus, and what Dismiss does", async () => {
-    await openSession({ turns: [runningTurn()], requests: [permissionRequest()] });
+    // The card takes the focus as the session opens: so with the Vim keys off.
+    await openSession({ turns: [runningTurn()], requests: [permissionRequest()], keysOff: true });
     const user = userEvent.setup();
     const card = await screen.findByRole("region", { name: "Permission request" });
     await waitFor(() => expect(document.activeElement).toBe(card));

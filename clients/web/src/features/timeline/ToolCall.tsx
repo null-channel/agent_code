@@ -15,6 +15,11 @@ type ToolCall = Extract<Item, { kind: "tool_call" }>;
 /** Kinds whose content is the point of the call: open from the start. */
 const OPEN_BY_DEFAULT = new Set(["subagent"]);
 
+/** Whether a tool call of this kind starts open. */
+export function toolOpenByDefault(kind: string): boolean {
+  return OPEN_BY_DEFAULT.has(kind);
+}
+
 /** Input longer than this is cut for display (the agent's input is unbounded). */
 const INPUT_LIMIT = 20_000;
 

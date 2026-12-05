@@ -5,6 +5,7 @@
 import type { Turn } from "@agentcode/protocol";
 import { memo } from "react";
 import { Button, cx, DASH, formatCost, formatDuration, Icon } from "../../common";
+import { rowAttrs } from "../../common/hooks/keys";
 import { own } from "../../common/lookup";
 import { ItemView } from "./ItemView";
 import { Chevron } from "./parts";
@@ -22,8 +23,15 @@ export type ListRow =
 
 export const RowView = memo(function RowView({ row }: { readonly row: ListRow }) {
   renderProbe.listener?.(`row:${row.key}`);
+  // The rows the keys' cursor stops on (docs/keyboard.md 3.3); the engine makes them
+  // focusable while the Vim keys are on, and the focus ring is the cursor.
+  const cursor = row.type !== "older" && row.type !== "empty" && row.type !== "orphans";
   return (
-    <div className="mx-auto w-full max-w-3xl px-4" data-row={row.type}>
+    <div
+      className="mx-auto w-full max-w-3xl rounded-sm px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      data-row={row.type}
+      {...(cursor ? rowAttrs(row.key) : {})}
+    >
       <RowBody row={row} />
     </div>
   );

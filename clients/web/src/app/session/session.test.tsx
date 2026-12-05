@@ -263,7 +263,9 @@ describe("a session on a small screen", () => {
 });
 
 describe("the usage strip", () => {
-  it("sits under the prompt box, not in the header", async () => {
+  it("sits under the prompt box, not in the header (Vim keys off)", async () => {
+    // With the Vim keys on it sits in the bottom line instead (keys.test.tsx).
+    window.localStorage.setItem("agentcode.web.keys.enabled", "off");
     open("plain_reply");
     const title = await screen.findByRole("heading", { level: 1, name: "Fixture" });
     const box = await screen.findByLabelText("Prompt");

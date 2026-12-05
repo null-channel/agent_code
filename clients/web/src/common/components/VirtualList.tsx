@@ -9,9 +9,12 @@
 // - measurements are kept across updates: they are rebuilt only when the rows' keys change,
 //   so a row that grows (a streamed reply) costs that row, not the whole list;
 // - without a height (a hidden tab, a page without layout) it shows the newest rows as a
-//   plain bounded list instead of nothing.
+//   plain bounded list instead of nothing;
+// - for the keys (docs/keyboard.md 6), its handle says where a row is and brings it into
+//   view by writing the scroller's `scrollTop`, and `keepMounted` keeps one row (the
+//   cursor's) in the page while it is scrolled away.
 
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/react-virtual";
 import {
   type ReactNode,
   type Ref,
@@ -40,6 +43,19 @@ export interface VirtualListHandle {
   isAtEnd(): boolean;
   /** The scrolling element, once mounted. */
   readonly element: HTMLElement | null;
+  /** The index of the row with this key, or -1. */
+  indexOf(key: string): number;
+  /**
+   * Where the row at `index` sits in the list's content, in px from its top (measured, else
+   * estimated), or null without a viewport or such a row.
+   */
+  rowBounds(index: number): { readonly start: number; readonly end: number } | null;
+  /**
+   * Scrolls the least that brings the row at `index` into view, by writing `scrollTop`
+   * (never the virtualiser's own scrolling, which keeps steering for several frames). A
+   * place away from the end stops following the end, as scrolling up does.
+   */
+  revealIndex(index: number): void;
 }
 
 export interface VirtualListProps<T> {
@@ -71,6 +87,11 @@ export interface VirtualListProps<T> {
   readonly flatLimit?: number;
   /** Leading rows kept in that plain list anyway (a "load earlier" row). Default 0. */
   readonly pinnedStart?: number;
+  /**
+   * The key of a row to keep in the page wherever the list is scrolled (the cursor's row,
+   * which holds the focus). Read whenever the rows in view change.
+   */
+  readonly keepMounted?: () => string | null;
 }
 
 function distanceFromEnd(el: HTMLElement): number {
@@ -131,6 +152,7 @@ export function VirtualList<T>({
   initialRect,
   flatLimit = FLAT_LIMIT,
   pinnedStart = 0,
+  keepMounted,
 }: VirtualListProps<T>) {
   const scroller = useRef<HTMLElement>(null);
   const hasHeight = useHasHeight(scroller);
@@ -145,12 +167,38 @@ export function VirtualList<T>({
 
   const getItemKey = useStableKeys(items, getKey);
   const estimate = useCallback(() => estimateSize, [estimateSize]);
+  const keyIndex = useRef<{ keysOf: (i: number) => string; map: Map<string, number> } | null>(null);
+  /** The index of each key, rebuilt when the keys change. */
+  const indexOfKey = (key: string): number => {
+    let index = keyIndex.current;
+    if (index === null || index.keysOf !== getItemKey) {
+      const map = new Map<string, number>();
+      for (let i = 0; i < items.length; i++) map.set(getItemKey(i), i);
+      index = { keysOf: getItemKey, map };
+      keyIndex.current = index;
+    }
+    return index.map.get(key) ?? -1;
+  };
+  const indexOfRef = useRef(indexOfKey);
+  indexOfRef.current = indexOfKey;
+  const keep = useRef(keepMounted);
+  keep.current = keepMounted;
+  // The rows near the view, and the kept row wherever it is.
+  const rangeExtractor = useCallback((range: Range) => {
+    const out = defaultRangeExtractor(range);
+    const key = keep.current?.() ?? null;
+    const at = key === null ? -1 : indexOfRef.current(key);
+    if (at < 0 || at >= range.count || out.includes(at)) return out;
+    out.push(at);
+    return out.sort((a, b) => a - b);
+  }, []);
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scroller.current,
     estimateSize: estimate,
     getItemKey,
     overscan,
+    rangeExtractor,
     enabled: hasHeight,
     ...(initialRect !== undefined ? { initialRect: { ...initialRect } } : {}),
   });
@@ -162,7 +210,6 @@ export function VirtualList<T>({
   // measured above the viewport is off, so the two never move the view twice.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
   const anchors = useRef<{ top: number; rows: [string, number][] } | null>(null);
-  const keyIndex = useRef<{ keysOf: (i: number) => string; map: Map<string, number> } | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el === null || !hasHeight) {
@@ -174,16 +221,9 @@ export function VirtualList<T>({
     // Only when the view has not moved since the rows were noted: a scroll the browser has
     // not reported yet is the person's, and is not undone.
     if (held !== null && held.top === el.scrollTop && !(follow && atEnd.current)) {
-      let index = keyIndex.current;
-      if (index === null || index.keysOf !== getItemKey) {
-        const map = new Map<string, number>();
-        for (let i = 0; i < items.length; i++) map.set(getItemKey(i), i);
-        index = { keysOf: getItemKey, map };
-        keyIndex.current = index;
-      }
       for (const [key, offset] of held.rows) {
-        const i = index.map.get(key);
-        const row = i === undefined ? undefined : virtualizer.measurementsCache[i];
+        const i = indexOfKey(key);
+        const row = i < 0 ? undefined : virtualizer.measurementsCache[i];
         if (row === undefined) continue;
         const target = Math.max(0, row.start - offset);
         if (Math.abs(target - el.scrollTop) >= 1) {
@@ -243,6 +283,37 @@ export function VirtualList<T>({
     el.dispatchEvent(new Event("scroll"));
   }, [setAtEnd]);
 
+  const bounds = useRef<(index: number) => { start: number; end: number } | null>(() => null);
+  bounds.current = (index) => {
+    if (!hasHeight || scroller.current === null) return null;
+    virtualizer.getVirtualItems();
+    const row = virtualizer.measurementsCache[index];
+    return row === undefined ? null : { start: row.start, end: row.end };
+  };
+
+  const revealIndex = useCallback(
+    (index: number) => {
+      const el = scroller.current;
+      const row = bounds.current(index);
+      if (el === null || row === null) return;
+      const top = el.scrollTop;
+      const height = el.clientHeight;
+      let next = top;
+      if (row.start < top) next = row.start;
+      else if (row.end > top + height) next = Math.min(row.start, row.end - height);
+      next = Math.max(0, Math.min(next, el.scrollHeight - height));
+      if (Math.abs(next - top) < 1) return;
+      if (el.scrollHeight - next - height >= AT_END_SLACK) {
+        // Away from the end: stop following, as scrolling up from the keyboard does.
+        heldOff.current = true;
+        setAtEnd(false);
+      }
+      el.scrollTop = next;
+      el.dispatchEvent(new Event("scroll"));
+    },
+    [setAtEnd],
+  );
+
   useImperativeHandle(
     handleRef,
     () => ({
@@ -251,8 +322,11 @@ export function VirtualList<T>({
       get element() {
         return scroller.current;
       },
+      indexOf: (key: string) => indexOfRef.current(key),
+      rowBounds: (index: number) => bounds.current(index),
+      revealIndex,
     }),
-    [scrollToEnd],
+    [scrollToEnd, revealIndex],
   );
 
   const rows = hasHeight ? virtualizer.getVirtualItems() : [];

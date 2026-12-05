@@ -2,6 +2,7 @@
 // row in the sidebar. An archived session says so, with "Unarchive". Archiving the open
 // session goes to its project's page.
 
+import type { SessionView } from "@agentcode/client";
 import type { Session } from "@agentcode/protocol";
 import { useRef, useState } from "react";
 import { Button } from "../../common/components/Button";
@@ -12,8 +13,16 @@ import { useFocusRescue } from "../../common/hooks/focus";
 import { Icon } from "../../common/icons/icons";
 import { navigate, pathOf } from "../router";
 import { RenameSessionDialog } from "./RenameSessionDialog";
+import { useSessionCommands } from "./session-commands";
 
-export function SessionActions({ session }: { readonly session: Session }) {
+export function SessionActions({
+  session,
+  view,
+}: {
+  readonly session: Session;
+  /** The session's view, for `:fork [turn]`. */
+  readonly view?: SessionView;
+}) {
   const info = useConnectionInfo();
   const [renaming, setRenaming] = useState(false);
   const action = useAction();
@@ -22,19 +31,27 @@ export function SessionActions({ session }: { readonly session: Session }) {
   const rescue = useFocusRescue<HTMLDivElement>(() => {
     holder.current?.querySelector<HTMLElement>("button")?.focus();
   });
-  if (info === null || !info.scopes.includes("operate")) return null;
-  const title = session.title ?? "Untitled session";
 
   // Not disabled while the call is out (a disabled button drops the focus): a second press
   // does nothing instead.
   const setArchived = (archived: boolean) => {
-    if (action.busy) return;
+    if (action.busy || info === null) return;
     void action
       .run(() => info.call("session/update", { session_id: session.id, archived }))
       .then((ok) => {
         if (ok && archived) navigate(pathOf("p", session.project_id));
       });
   };
+  // The same from the command line (`:rename`, `:archive`, `:fork`, `:delete`).
+  const deleteDialog = useSessionCommands({
+    session,
+    view,
+    info,
+    openRename: () => setRenaming(true),
+    archive: () => setArchived(true),
+  });
+  if (info === null || !info.scopes.includes("operate")) return null;
+  const title = session.title ?? "Untitled session";
 
   return (
     <div
@@ -93,6 +110,7 @@ export function SessionActions({ session }: { readonly session: Session }) {
         sessionId={session.id}
         title={session.title}
       />
+      {deleteDialog}
     </div>
   );
 }

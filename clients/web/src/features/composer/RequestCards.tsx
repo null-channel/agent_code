@@ -8,9 +8,13 @@ import { getItem } from "@agentcode/client";
 import type { Request, RequestId, Resolution } from "@agentcode/protocol";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { hasScope, isTextField, wouldLeaveTrap } from "../../common";
+import { useKeysEnabled } from "../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../extensions/types";
+import { leaveTo } from "./card-keys";
 import { RequestCard, requestLabel } from "./RequestCard";
+import type { CardActions } from "./request-keys";
 import {
+  cursorBeforeCard,
   focusPrompt,
   markAnswered,
   markClosed,
@@ -21,12 +25,19 @@ import {
   unmarkAnswered,
   visibleRequests,
 } from "./request-state";
+import { useRequestKeys } from "./useRequestKeys";
 
 export function RequestCards({ view, session, call, scopes }: SessionFeatureProps) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const canAnswer = hasScope(scopes, "operate");
   const cards = useRef(new Map<RequestId, HTMLElement>());
   const shownOpen = useRef<Set<RequestId> | null>(null);
+
+  // The Vim keys (docs/keyboard.md 3.4, section 4): a request never takes the cursor; the
+  // request keys answer it, `r` goes into its card.
+  const vim = useKeysEnabled();
+  const actions = useRef(new Map<RequestId, CardActions>());
+  useRequestKeys({ sessionId: session.id, open: view.openRequests, canAnswer, actions });
 
   for (const r of view.openRequests) markSeenOpen(r.id);
   const latestTurnId = view.turns[view.turns.length - 1]?.turn.id ?? null;
@@ -58,8 +69,9 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
     if (takeCardFocus(session.id)) focusFirstOpen(openIds);
     else if (fresh.length === 0) return;
     // An open dialog or drawer holds the focus as a text field does: the person is busy in
-    // it, and the card is behind it.
-    else if (!isTextField(document.activeElement) && !wouldLeaveTrap(region.current)) {
+    // it, and the card is behind it. With the Vim keys on the focus is the cursor, which a
+    // request never takes.
+    else if (!vim && !isTextField(document.activeElement) && !wouldLeaveTrap(region.current)) {
       focusFirstOpen(fresh);
     } else {
       const first = view.openRequests.find((r) => r.id === fresh[0]);
@@ -92,7 +104,11 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
     if (held === null || visible.some((r) => r.id === held)) return;
     focusedCard.current = null;
     const active = document.activeElement;
-    if (active === null || active === document.body) focusPrompt(session.id);
+    if (active !== null && active !== document.body) return;
+    // With the Vim keys, back to where the cursor was before it went into the card.
+    const back = vim ? cursorBeforeCard() : null;
+    if (back !== null) leaveTo(back);
+    else focusPrompt(session.id);
   }, [visibleKey, session.id]);
 
   // Whether the open cards are on screen, for the waiting indicator. Without an
@@ -181,6 +197,11 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
               markClosed(r.id);
               rerender();
             }}
+            register={(a) => {
+              if (a === null) actions.current.delete(r.id);
+              else actions.current.set(r.id, a);
+            }}
+            onLeave={() => leaveTo(cursorBeforeCard())}
           />
         ))}
       </section>

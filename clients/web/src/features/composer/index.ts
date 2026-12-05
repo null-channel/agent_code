@@ -5,10 +5,11 @@
 import { defineFeature } from "../../extensions/types";
 import { Composer } from "./Composer";
 import { RequestCards } from "./RequestCards";
+import { RequestJump } from "./RequestJump";
 import { WaitingIndicator } from "./WaitingIndicator";
 
 export const feature = defineFeature({
   id: "composer",
   session: { composer: Composer, requests: RequestCards },
-  global: [WaitingIndicator],
+  global: [WaitingIndicator, RequestJump],
 });

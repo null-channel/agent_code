@@ -16,6 +16,7 @@ import {
   takeFirstPrompt,
   useProject,
 } from "../../common";
+import { promptAttrs, useKeysEnabled } from "../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { AttachmentList } from "./AttachmentList";
 import { isAttachableImage, readImages } from "./attachments";
@@ -23,11 +24,23 @@ import { completionAt, draftBlocks, draftBytes, formatBytes, PROMPT_BUDGET } fro
 import { CompletionList, optionDomId } from "./CompletionList";
 import { ComposerBar } from "./ComposerBar";
 import { type CompletionOption, useCompletion } from "./completion";
-import { type Draft, EMPTY_DRAFT, isEmptyDraft, loadDraft, saveDraft } from "./draft";
+import { useComposerKeys } from "./composer-keys";
+import {
+  type Draft,
+  EMPTY_DRAFT,
+  isEmptyDraft,
+  loadDraft,
+  removeMention,
+  saveDraft,
+  withoutAttachments,
+  withoutSent,
+} from "./draft";
 import { describeError } from "./errors";
 import { loadHistory, pushHistory } from "./history";
 import { keyAction } from "./prompt-keys";
 import { registerPrompt } from "./request-state";
+
+export { withoutSent } from "./draft";
 
 /** The tallest the prompt grows before it scrolls, in pixels. */
 const MAX_HEIGHT = 320;
@@ -200,6 +213,15 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   };
   const send = () => sendDraft(draft);
 
+  const vim = useKeysEnabled();
+  useComposerKeys({
+    box,
+    draft,
+    clearAttachments: () => setDraft(withoutAttachments),
+    attach: canImages && !sending ? () => filePicker.current?.click() : null,
+    view,
+  });
+
   // A prompt typed on the project's page before this session existed: it goes in the box and
   // is sent as the session's first turn, so a failure shows here with the text kept.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the composer appears.
@@ -258,6 +280,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
         caretOnLastLine: noSelection && !el.value.slice(el.selectionEnd).includes("\n"),
         browsingHistory: history.index !== null,
         empty: el.value === "",
+        vim,
       },
     );
     if (action === "none") {
@@ -373,6 +396,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
         <textarea
           id={boxId}
           ref={box}
+          {...promptAttrs}
           rows={2}
           className={
             "block w-full resize-none rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-fg placeholder:text-muted focus:outline-2 focus:outline-accent" +
@@ -448,29 +472,4 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       ) : null}
     </div>
   );
-}
-
-/**
- * `d` without what `sent` held: its text (what was typed after it while the send was out
- * stays; a draft changed in another way stays whole), its images, and the mentions the
- * remaining text no longer holds.
- */
-export function withoutSent(d: Draft, sent: Draft): Draft {
-  let text = d.text;
-  if (d.text === sent.text) text = "";
-  else if (sent.text !== "" && d.text.startsWith(sent.text)) {
-    text = d.text.slice(sent.text.length).replace(/^[ \t]*\n?/, "");
-  }
-  return {
-    text,
-    images: d.images.filter((i) => !sent.images.includes(i)),
-    mentions: d.mentions.filter((p) => !sent.mentions.includes(p) || text.includes(`@${p}`)),
-  };
-}
-
-/** Removes a mentioned file: from the list, and its `@path` from the text. */
-function removeMention(d: Draft, path: string): Draft {
-  const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const text = d.text.replace(new RegExp(`(^|\\s)@${escaped}(?: |(?=\\s)|$)`, "g"), "$1");
-  return { ...d, text, mentions: d.mentions.filter((p) => p !== path) };
 }

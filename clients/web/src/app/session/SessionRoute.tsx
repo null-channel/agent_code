@@ -7,10 +7,12 @@
 import type { SessionView } from "@agentcode/client";
 import type { SessionId } from "@agentcode/protocol";
 import { useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { StatusBadge } from "../../common/components/StatusBadge";
 import { TabPanel, Tabs } from "../../common/components/Tabs";
 import { useApp, useConnectionInfo, useServerView, useSessionView } from "../../common/hooks/app";
+import { useBottomLineSlot } from "../../common/hooks/keys";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
@@ -18,6 +20,7 @@ import { TrustBanner } from "../../common/trust/TrustBanner";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
 import { SessionActions } from "./SessionActions";
+import { useSessionKeys } from "./session-keys";
 import { UsageStrip } from "./UsageStrip";
 
 const CONVERSATION = "conversation";
@@ -85,6 +88,19 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
   const Timeline = registry.slots.timeline;
   const Requests = registry.slots.requests;
   const Composer = registry.slots.composer;
+  const keysDialog = useSessionKeys({
+    session,
+    view,
+    call: props.call,
+    tabs: [CONVERSATION, ...tabs.map((t) => t.id)],
+    selected,
+    conversation: CONVERSATION,
+  });
+  // With the Vim keys on, the usage strip sits in the bottom line's slot, after a few words
+  // while a request waits here; with them off, along the bottom of the session as before.
+  const slot = useBottomLineSlot();
+  const strip = <UsageStrip usage={view.usage} turns={turnCount(view)} inline={slot !== null} />;
+  const waiting = view.openRequests.length;
 
   useEffect(() => {
     const previous = document.title;
@@ -109,7 +125,7 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
               <a.component {...props} />
             </ErrorBoundary>
           ))}
-          <SessionActions session={session} />
+          <SessionActions session={session} view={view} />
         </div>
         <p className="text-xs text-muted">
           <span data-testid="session-agent">
@@ -178,7 +194,20 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
             ))}
         </TabPanel>
       )}
-      <UsageStrip usage={view.usage} turns={turnCount(view)} />
+      {slot === null
+        ? strip
+        : createPortal(
+            <span className="flex min-w-0 items-center gap-3">
+              {waiting > 0 ? (
+                <span className="shrink-0 font-medium text-warn" data-testid="slot-waiting">
+                  {waiting === 1 ? "A request is waiting" : `${waiting} requests are waiting`}
+                </span>
+              ) : null}
+              {strip}
+            </span>,
+            slot,
+          )}
+      {keysDialog}
     </div>
   );
 }

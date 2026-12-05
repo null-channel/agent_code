@@ -35,11 +35,14 @@ function cutKeys(list: HTMLElement): string {
 export function UsageSummary({
   usage,
   turns,
+  inline = false,
 }: {
   /** Session totals (members may be absent: not reported). */
   readonly usage: Usage | null;
   /** How many turns the session has had. */
   readonly turns: number;
+  /** On one line, each label beside its value (in the bottom line of the Vim keys). */
+  readonly inline?: boolean;
 }) {
   const view = formatUsage(usage ?? EMPTY, turns);
   const hintId = useId();
@@ -65,7 +68,11 @@ export function UsageSummary({
     <div className="relative">
       <dl
         ref={list}
-        className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3 lg:grid-cols-6"
+        className={
+          inline
+            ? "flex min-w-0 items-center gap-x-3 overflow-hidden text-xs"
+            : "grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3 lg:grid-cols-6"
+        }
         aria-label="Usage"
       >
         {ORDER.map((key) => {
@@ -75,6 +82,7 @@ export function UsageSummary({
               key={key}
               className={cx(
                 "min-w-0",
+                inline && "flex max-w-40 items-baseline gap-1",
                 isCut &&
                   "rounded focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
               )}

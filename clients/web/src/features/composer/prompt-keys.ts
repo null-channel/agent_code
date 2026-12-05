@@ -23,6 +23,29 @@ export interface PromptState {
   readonly browsingHistory: boolean;
   /** The prompt holds no text. */
   readonly empty: boolean;
+  /**
+   * The Vim keys are on (docs/keyboard.md 3.5): Ctrl-s sends, Ctrl-p and Ctrl-n (or Ctrl-k
+   * and Ctrl-j, which a browser gives up) step through the history, or through the
+   * completion list while it is open.
+   */
+  readonly vim?: boolean;
+}
+
+/** Ctrl and nothing else but the key. */
+function ctrlOnly(e: KeyInput): boolean {
+  return e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey;
+}
+
+/** The prompt's own keys while the Vim keys are on, or null for the usual ones. */
+function vimAction(e: KeyInput, s: PromptState): KeyAction | null {
+  if (!ctrlOnly(e)) return null;
+  const key = e.key.toLowerCase();
+  if (key === "s") return "send";
+  const back = key === "p" || key === "k";
+  const forward = key === "n" || key === "j";
+  if (!back && !forward) return null;
+  if (s.completing) return back ? "complete-prev" : "complete-next";
+  return back ? "history-prev" : "history-next";
 }
 
 export type KeyAction =
@@ -37,6 +60,8 @@ export type KeyAction =
 
 export function keyAction(e: KeyInput, s: PromptState): KeyAction {
   if (e.composing) return "none";
+  const vim = s.vim === true ? vimAction(e, s) : null;
+  if (vim !== null) return vim;
   const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
   if (s.completing) {
     if (e.key === "ArrowDown" && plain) return "complete-next";

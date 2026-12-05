@@ -12,11 +12,13 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, VirtualList, type VirtualListHandle } from "../../common";
+import { paneAttrs } from "../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { type ListRow, type OlderState, RowView } from "./RowView";
-import { RowBuilder } from "./rows";
+import { isUndone, RowBuilder } from "./rows";
 import { scrollerOf, topInView } from "./scroll";
 import { FullItemStore, TimelineContext, type TimelineState, ToggleStore } from "./state";
+import { useConversationKeys } from "./useConversationKeys";
 
 const NO_TURNS: ReadonlySet<string> = new Set();
 
@@ -135,6 +137,25 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
     });
   }, []);
 
+  const setAllUndone = useCallback(
+    (open: boolean) => {
+      setOpenUndone(
+        open ? new Set(view.turns.filter((t) => isUndone(t.turn)).map((t) => t.turn.id)) : NO_TURNS,
+      );
+    },
+    [view.turns],
+  );
+  const keepMounted = useConversationKeys({
+    pane: wrapper,
+    list: list$,
+    rows: list,
+    view,
+    toggles: perSession.toggles,
+    setUndoneOpen,
+    setAllUndone,
+    loadOlder,
+  });
+
   const state = useMemo<TimelineState>(
     () => ({ toggles: perSession.toggles, full, setUndoneOpen, loadOlder }),
     [perSession, full, setUndoneOpen, loadOlder],
@@ -159,6 +180,7 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
         className="relative h-full min-h-0"
         data-testid="timeline"
         data-session={sessionId}
+        {...paneAttrs("conversation")}
       >
         <VirtualList
           items={list}
@@ -174,6 +196,7 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
           className="h-full pb-4"
           initialRect={INITIAL_RECT}
           pinnedStart={view.hasOlder ? 1 : 0}
+          keepMounted={keepMounted}
         />
         {atEnd ? null : (
           <JumpToEnd onClick={() => list$.current?.scrollToEnd()}>
