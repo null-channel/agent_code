@@ -541,6 +541,75 @@ put help about keys on screen: help about keys is `?` and Settings > Keyboard on
 messages short (`no open request`, `Copied`). More than one component may fill the slot;
 they appear in mount order.
 
+### The prompt editor (round two)
+
+While the Vim keys are on, both prompt boxes (a session's, `features/composer/PromptBox.tsx`,
+and a project's page, `app/project/ProjectStart.tsx`) are **`PromptEditor`** from
+`src/common/editor` (import from `"../../common/editor"`): CodeMirror 6 with
+`@replit/codemirror-vim`, loaded with the app (not lazily: a page that opens with the caret
+in its prompt takes keys at once). With the keys off the boxes are the plain `<textarea>` of
+round 0. The draft is the box's state, so switching the setting keeps it.
+
+```tsx
+<PromptEditor
+  value={text}
+  onChange={(text, caret) => setText(text)} // typed changes only, not `value` echoing back
+  onKey={(k) => {
+    // every key before Vim; true: taken
+    // k: key and modifiers, mode ("insert" | "replace" | "normal" | "visual" | "visual-line"
+    // | "visual-block"), pending (a Vim command half typed), caretOnFirstLine,
+    // caretOnLastLine, empty
+    if (
+      k.key === "Enter" &&
+      !k.shiftKey &&
+      (k.mode === "insert" || (k.mode === "normal" && !k.pending))
+    ) {
+      send();
+      return true;
+    }
+    return false;
+  }}
+  onSequence={() => removeAttachments()} // `ga` in its NORMAL mode
+  onPaste={(e) => {}} // preventDefault() keeps the paste's text out
+  onMode={(mode) => {}}
+  onCaret={(at) => {}}
+  rows={2}
+  labelledBy={labelId}
+  placeholder="Ask the agent"
+  disabled={false}
+  attributes={{ id, role: "combobox", "aria-expanded": "false" }} // on the content element
+  className="rounded-md border border-line bg-surface focus-within:outline-2 focus-within:outline-accent"
+  handle={ref} // focus(), setCaret(at)
+/>;
+```
+
+What the editor does itself, the same in every box:
+
+- It is in INSERT whenever it gets the focus (a click, `i` or `gi`, hint mode, a page
+  opening with the caret in it). Focus that only comes back keeps the mode: the command line
+  closing, the window being refocused, Vim's own `/` line handing it back.
+- Esc in INSERT or Visual is Vim's. Esc in its NORMAL mode drops a half-typed command, else
+  leaves the prompt (`keys.leaveField`), as Esc leaves any field. `<C-w>k` there leaves too.
+- `:` in its NORMAL (or Visual) mode opens the app's command line (`keys.openCommand()`);
+  Vim's own ex line is not used. The focus comes back to the editor, still in NORMAL.
+- `<C-v>` is the browser's paste in every mode (Vim never hears it); blockwise Visual is
+  `<C-q>`. `<C-[>` is Esc (the engine sends it on as one).
+- It reports its mode to the bottom line (`keys.showFieldMode`): NORMAL, VISUAL, V-LINE,
+  V-BLOCK, REPLACE; null (the engine's INSERT) while typing.
+- Its look is `editor.css` (a file, so it holds under the desktop app's `style-src 'self'`).
+  CodeMirror writes its own base styles (and Vim's block cursor) as the text of a `<style>`
+  element, which that policy makes the browser ignore; `styles.ts` then copies the rules
+  into a constructed style sheet (the policy does not govern the CSSOM). The policy is not
+  loosened. Where the element is not blocked nothing is copied.
+- The keys are listed in the help as "Prompt editor" (`EDITOR_KEYS`); the box's own keys
+  are the caller's map.
+
+Tests reach the text through `boxText(el)`, `setBoxCaret(el, at)`, `boxPlaceholder(el)` and
+`boxDisabled(el)` from `common/editor/testing.ts`, which work on the text area and the editor
+alike; find the box by its label. `src/test/setup.ts` gives jsdom's ranges empty boxes for
+CodeMirror. jsdom has no layout: the block cursor, the styles and scrolling are proved by the
+browser walks in `clients/desktop/e2e`.
+
 ### What the engine binds, and what it leaves to the views
 
 The engine binds `:` `f` `?` `g?` `h` `l` `<C-w>h` `<C-w>l` `<C-w>w` `<C-w>p` `i` `gi` `gu`

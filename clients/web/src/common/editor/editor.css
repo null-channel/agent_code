@@ -24,8 +24,8 @@
 }
 
 .ac-editor .cm-editor .cm-content {
-  /* As tall as `rows` lines when empty, inside the box's padding. */
-  min-height: calc(var(--ac-editor-rows, 2) * 1.25rem);
+  /* As tall as `rows` lines when empty, and its padding (CodeMirror counts the padding in). */
+  min-height: calc(var(--ac-editor-rows, 2) * 1.25rem + 1rem);
   padding: 0.5rem 0;
   caret-color: var(--ac-fg);
 }

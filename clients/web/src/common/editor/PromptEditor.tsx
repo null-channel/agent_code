@@ -30,6 +30,7 @@ import { type KeysApi, promptAttrs, useKeyEngine, useKeyMode, useKeys } from "..
 import "./editor.css";
 import { EDITOR_KEYS } from "./keys";
 import { baseExtensions, type Configurable, EditorCompartments, external } from "./setup";
+import { keepEditorStyles } from "./styles";
 import {
   type AppSequence,
   installVimKeys,
@@ -180,6 +181,7 @@ export function PromptEditor(props: PromptEditorProps) {
       }),
     });
     viewRef.current = view;
+    keepEditorStyles(view.dom.ownerDocument);
     // A page that opens with the caret in its prompt takes keys at once: INSERT from the start.
     vimInsert(view);
     const offMode = onVimModeChange(view, () => report(view));
