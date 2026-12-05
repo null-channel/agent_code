@@ -1,8 +1,17 @@
 # Keyboard
 
-Status: design, waiting for sign-off. Round 0 (the baseline, section 7) is
-built and merged, because every version of this design needs it. Nothing
-else is built.
+Status: signed off by the user on 2026-12-05. Round 0 (the baseline,
+section 7) is built and merged. Round one (K1 to K6) is being built; round
+two (the prompt as a Vim editor) follows it.
+
+Changed at sign-off, because the user wants no unasked-for help about keys
+on screen (2026-12-04: "get rid of all the help text around enter and shift
+enter. I don't need or want it."):
+
+- The list of what can follow a prefix key (2.3) is off by default, with a
+  switch of its own.
+- The bottom line does not name a request's keys (3.4). Help about keys is
+  what `?` and Settings > Keyboard show when asked, and nothing else.
 
 Decided with the user on 2026-12-03:
 
@@ -71,8 +80,9 @@ that, so nothing depends on it and the help says so.
 
 - No sequence is the beginning of another, so there are no timeouts: `g`
   waits for the next key for as long as it takes.
-- Keys typed so far show next to the mode. After a short pause a small list
-  shows what can follow (as which-key does).
+- Keys typed so far show next to the mode. A small list of what can follow
+  (as which-key shows) appears after a short pause only when its switch on
+  Settings > Keyboard is on; it is off by default.
 - A count works where it means something: `5j`, `3gt`, `12G`.
 - `Esc` drops a half-typed sequence.
 
@@ -174,8 +184,8 @@ offers that kind of answer.
 | `x` | Dismiss |
 
 The request under the cursor is answered, else the one that has waited
-longest in this session. While one is open the bottom line names the keys it
-takes. The guard is in section 4.
+longest in this session. While one is open the bottom line says that a
+request is waiting; it does not name the keys. The guard is in section 4.
 
 ### 3.5 Prompt
 
@@ -206,6 +216,11 @@ opened with Enter, Space or the down arrow (round 0, built).
 | `Enter` or `l` | Open the session; on a project, its page |
 | `/` | Filter the sessions (the search box) |
 | `zo` `zc` | Unfold, fold a project (today: the fold button) |
+
+A project's page (built on 2026-12-04, after this design) is a prompt box
+that starts a session, with the agent, model and effort beside it, over the
+project's sessions. The prompt box is the view's prompt (`i`, `gi`), the
+sessions are rows, and the page's menu is reached with hint mode.
 
 ### 3.7 Changes
 
@@ -279,10 +294,10 @@ Neovim plugin's `:AgentCode` subcommands.
 
 A command that needs an answer opens the same dialog the button opens.
 
-Renaming, archiving, forking and deleting a session have no button in the
-app today; only the plugin and the command-line program do them. The command
-line is where the app gets them, because the server already does the work.
-Strike them from this table if the app should not have them yet.
+Renaming and archiving a session are in the session's menu since 2026-12-04;
+`:rename` and `:archive` do what those entries do. Forking and deleting have
+no button in the app; the command line is where the app gets them, because
+the server already does the work.
 
 ### 3.11 Hint mode
 
@@ -323,7 +338,8 @@ own, and why goal 1 can be promised. In a dialog it covers the dialog only.
 - **`?`** opens the keys for the current view first, then the rest, with a
   filter.
 - **Settings > Keyboard**: the switch (on by default, kept in this browser or
-  app install) and the key list.
+  app install), the switch for the list of what can follow a prefix key (off
+  by default), and the key list.
 - With the switch off there is no mode, no bottom line of ours and no
   single-key command.
 
@@ -371,7 +387,7 @@ For the builders. Paths are in `clients/web/src`.
 | Round | Package | What | Paths in `clients/` |
 |-------|---------|------|---------------------|
 | 0 | K0 | The baseline, below | `web/src` (not `keys/`), `desktop/src` |
-| 1 | K1 | `keys/`: the engine and its interface, the bottom line, `:`, `f`, `?`, `K`, the switch and its Settings page, the keys of 3.1 and 3.2 | `web/src/keys`, `web/src/app/App.tsx`, `context.ts`, `frame/` |
+| 1 | K1 | `keys/`: the engine and its interface, the bottom line, `:`, `f`, `?`, `K`, the switch and its Settings page, the keys of 3.1 and 3.2 | `web/src/keys`, `web/src/app/App.tsx`, `context.ts`, `frame/`, `web/src/common/hooks/keys.ts`, the web README's keyboard section |
 | 1 | K2 | Sidebar, session switcher, dialogs and pickers, settings, the project page | `web/src/app` (not `frame/`, `session/`), `web/src/common` |
 | 1 | K3 | Conversation, requests, prompt | `web/src/features/timeline`, `features/composer`, `common/components/VirtualList.tsx`, `app/session` |
 | 1 | K4 | Changes, usage, the settings pages of the review feature | `web/src/features/review`, `features/projects` |
