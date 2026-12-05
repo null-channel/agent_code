@@ -601,6 +601,9 @@ asks before withdrawing trust. A connection whose token lacks the `admin`
 scope cannot do either; the dialog shows the `agentcode projects` command to
 run on the server's machine.
 
+With the Vim keys, `:project`, `:trust` and `:untrust` do the same for the
+project shown ([chapter 11](11-keyboard.md#commands)).
+
 ## A complete example
 
 This repository carries a code reviewer for the native driver, and rules for

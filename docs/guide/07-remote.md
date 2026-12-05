@@ -320,7 +320,8 @@ agentcode serve --listen 0.0.0.0:7433 --tls-cert cert.pem --tls-key key.pem \
   --allow-origin https://devbox.example:7433
 ```
 
-`--web DIR` serves a built web UI from `DIR` on the same listener.
+`--web DIR` serves a built web UI from `DIR` on the same listener. Its Vim keys are in
+[chapter 11](11-keyboard.md).
 
 ## When the connection drops
 

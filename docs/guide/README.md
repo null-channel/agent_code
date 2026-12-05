@@ -20,6 +20,7 @@ order the first time; later, use them as a reference.
 | [8. Usage numbers and telemetry](08-usage-and-telemetry.md) | What each usage number means, cost labels, `agentcode usage` and export; telemetry, off by default |
 | [9. Troubleshooting](09-troubleshooting.md) | The problems a first-time user hits, the message you see, and the fix |
 | [10. A project's own configuration, and trusting it](10-project-trust.md) | What a repository's `.agentcode/` may define, reading the preview and its permission rules, trusting exactly what was shown, `untrust`, what happens when the files change while you work, what trust covers for Claude and what it does not protect against, doing it all from Neovim and the web UI, and when to trust a project |
+| [11. The keyboard in the web UI and the desktop app](11-keyboard.md) | The Vim keys: turning them off, the bottom line, a session without the pointer, modes, panes and the cursor, counts, the `:` command line, hint mode, every key and command by screen, the safety rules for answering requests, what a browser keeps for itself |
 
 [`examples/`](examples/) holds the example programs from chapters 5 and 6:
 a minimal ACP agent (`echo_acp.py`), a driver in Python (`hello_driver.py`)
@@ -29,7 +30,8 @@ The Neovim plugin has its own [README](../../clients/nvim/README.md) and a
 full manual in [`clients/nvim/doc/agentcode.txt`](../../clients/nvim/doc/agentcode.txt)
 (`:help agentcode` inside Neovim). Chapter 2 is a walk-through; the manual is
 the reference. The web UI's [README](../../clients/web/README.md) says how to
-build it and serve it with `agentcode serve --web`.
+build it and serve it with `agentcode serve --web`. Chapter 11 is about
+using it, and the desktop app, from the keyboard.
 
 Chapter 10 should be read before you trust any project: it is about letting a
 repository's files decide which programs the server runs as you, and what
