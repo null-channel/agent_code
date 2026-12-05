@@ -9,7 +9,14 @@ import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { Link } from "../../common/components/Link";
 import { useApp, useConnectionInfo } from "../../common/hooks/app";
 import { tabbables } from "../../common/hooks/focus";
-import { defineKeys, KEY_ATTRS, paneAttrs, rowAttrs, useKeys } from "../../common/hooks/keys";
+import {
+  defineKeys,
+  KEY_ATTRS,
+  paneAttrs,
+  rowAttrs,
+  useKeyEngine,
+  useKeys,
+} from "../../common/hooks/keys";
 import type { ConnectionInfo, SettingsPage } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
 import { BUILTIN_SETTINGS } from "./builtin";
@@ -37,13 +44,6 @@ export function isVisible(page: SettingsPage, connection: ConnectionInfo | null)
   }
 }
 
-/** Puts the focus in the page: its first row, else its first control. */
-function enterPage(section: HTMLElement | null): void {
-  if (section === null) return;
-  const row = section.querySelector<HTMLElement>(`[${KEY_ATTRS.row}]`);
-  (row ?? tabbables(section)[0])?.focus({ preventScroll: true });
-}
-
 export function SettingsRoute({ page }: { readonly page: string | undefined }) {
   const { registry } = useApp();
   const connection = useConnectionInfo();
@@ -58,14 +58,16 @@ export function SettingsRoute({ page }: { readonly page: string | undefined }) {
   // `l` on another page: once it is shown, the focus goes into it.
   const entering = useRef<string | null>(null);
   const currentId = current?.id;
+  const engine = useKeyEngine();
   useEffect(() => {
     if (entering.current === null || entering.current !== currentId) return;
     entering.current = null;
-    // KEYS: after the engine has made the new page's rows focusable (it does so when it sees
-    // them in the page, just after this render).
-    const timer = setTimeout(() => enterPage(section.current), 0);
-    return () => clearTimeout(timer);
-  }, [currentId]);
+    const el = section.current;
+    if (el === null) return;
+    // The page's first row, else (a page without rows) its first control.
+    if (el.querySelector(`[${KEY_ATTRS.row}]`) !== null) engine.enterPane(el);
+    else tabbables(el)[0]?.focus({ preventScroll: true });
+  }, [currentId, engine]);
 
   useKeys(
     SETTINGS_KEYS,

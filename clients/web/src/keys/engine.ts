@@ -18,7 +18,7 @@ import { type CommandLineState, complete, findCommands } from "./command";
 import { Cursor, type RowModel } from "./cursor";
 import { inWidget, isControl, paneOf, rowOf, takesText, topModal } from "./dom";
 import { activateHint, HINT_ALPHABET, type HintTarget, hintTargets, labelTargets } from "./hint";
-import { type ListEnv, leaveField } from "./list";
+import { enterPane, type ListEnv, leaveField } from "./list";
 import { ModeStore } from "./mode";
 import { type KeyToken, showKeys, tokenOf } from "./notation";
 import { type FeedResult, SequenceParser } from "./parser";
@@ -457,6 +457,16 @@ export class KeyEngine {
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const text = line.trim();
     if (text !== "") this.execute(text, active);
+  }
+
+  /**
+   * Moves the cursor into `pane` (a marked pane, or an element holding rows): to the row it
+   * was on, else its first row. For a view that has just drawn the pane: rows are made
+   * focusable here, so nothing has to wait for the engine to notice them.
+   */
+  enterPane(pane: HTMLElement): void {
+    if (!this.enabled()) return;
+    void enterPane(this.env, pane);
   }
 
   private execute(line: string, context: HTMLElement | null): void {

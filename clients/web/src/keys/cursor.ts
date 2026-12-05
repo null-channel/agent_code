@@ -162,11 +162,14 @@ export class Cursor {
     last.pane.focus({ preventScroll: true });
   }
 
-  /** One tab stop per pane: `current` (else the first row) is 0, the other rows -1. */
-  private syncPane(pane: HTMLElement, current: HTMLElement | null, rows: HTMLElement[]): void {
+  /**
+   * One tab stop per pane: `current` (else the first row) is 0, the other rows -1. A pane the
+   * cursor has not been in remembers no row: its first row is whichever is first when the
+   * cursor comes (a list that fills after it was first drawn starts at its top).
+   */
+  private syncPane(_pane: HTMLElement, current: HTMLElement | null, rows: HTMLElement[]): void {
     const stop = current !== null && rows.includes(current) ? current : rows[0];
     for (const row of rows) this.setTabIndex(row, row === stop ? "0" : "-1");
-    if (stop !== undefined && current === null) this.rows.set(paneName(pane), rowId(stop));
   }
 
   /** Gives `el` a `tabindex` of -1 when it has none, so it can take the focus from code. */

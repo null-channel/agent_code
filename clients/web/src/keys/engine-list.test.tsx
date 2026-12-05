@@ -100,8 +100,10 @@ describe("panes", () => {
     await user.keyboard("h");
     expect(activeRow()).toBe("c");
     await user.keyboard("h");
-    expect(active()).toBe(screen.getByTestId("sidebar"));
-    await user.keyboard("l");
+    // The sidebar: one of its rows when it has any, else the pane itself.
+    expect(screen.getByTestId("sidebar").contains(active())).toBe(true);
+    // Back with the pane key: on a sidebar row, plain `l` opens what the row is.
+    await user.keyboard("{Control>}w{/Control}l");
     expect(activeRow()).toBe("c");
     await user.keyboard("{Control>}w{/Control}l");
     expect(activeRow()).toBe("o2");
@@ -111,7 +113,7 @@ describe("panes", () => {
     expect(activeRow()).toBe("o2");
     // Round from the last pane to the first.
     await user.keyboard("{Control>}w{/Control}w");
-    expect(active()).toBe(screen.getByTestId("sidebar"));
+    expect(screen.getByTestId("sidebar").contains(active())).toBe(true);
   });
 });
 

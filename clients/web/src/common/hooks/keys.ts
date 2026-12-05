@@ -5,7 +5,7 @@
 //   defineKeys(...)            a map of keys and `:` commands with their help; module level
 //   useKeys(map, handlers, o)  binds a map's keys and commands while the component is mounted
 //   useRowModel(pane, model)   a virtualised pane supplies its own rows
-//   useKeyEngine()             say, hint, openHelp, run, enabled
+//   useKeyEngine()             say, hint, openHelp, run, enterPane, enabled
 //   useKeysEnabled()           whether the Vim keys are on
 //   useKeyMode()               NORMAL, INSERT, COMMAND or HINT (null while the keys are off)
 //   useBottomLineSlot()        the bottom line's slot element to portal into, or null
@@ -153,6 +153,11 @@ export interface KeysApi {
    * another screen owns: features never import each other, they run each other's commands.
    */
   run(line: string): void;
+  /**
+   * Moves the cursor into a pane the view has just drawn or changed: to the row the pane
+   * remembers, else its first row.
+   */
+  enterPane(pane: HTMLElement): void;
 }
 
 /** The engine's actions for views. */
@@ -161,7 +166,14 @@ export function useKeyEngine(): KeysApi {
   const enabled = useKeysEnabled();
   return useMemo<KeysApi>(() => {
     if (engine === null || !enabled) {
-      return { enabled: false, say: () => {}, hint: () => {}, openHelp: () => {}, run: () => {} };
+      return {
+        enabled: false,
+        say: () => {},
+        hint: () => {},
+        openHelp: () => {},
+        run: () => {},
+        enterPane: () => {},
+      };
     }
     return {
       enabled: true,
@@ -169,6 +181,7 @@ export function useKeyEngine(): KeysApi {
       hint: (targets, onPick) => engine.hint(targets, onPick),
       openHelp: (filter) => engine.openHelp(filter),
       run: (line) => engine.run(line),
+      enterPane: (pane) => engine.enterPane(pane),
     };
   }, [engine, enabled]);
 }

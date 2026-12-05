@@ -512,6 +512,7 @@ keys.hint(linksOf(row), (el) => open(el));    // …or does this instead
 keys.openHelp();                              // the help, as `?` opens it
 keys.openHelp("conversation");                // with its filter set
 keys.run("diff 3");                           // runs a `:` command as if typed
+keys.enterPane(paneElement);                  // the cursor into a pane just drawn: its row, else its first
 useKeysEnabled();                             // whether the Vim keys are on
 useKeyMode();                                 // "NORMAL" | "INSERT" | "COMMAND" | "HINT" | null
 ```

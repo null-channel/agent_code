@@ -33,9 +33,6 @@ async function intoSidebar(user: ReturnType<typeof userEvent.setup>) {
   screen.getByRole("main").focus();
   await user.keyboard("h");
   expect(screen.getByTestId("sidebar").contains(active())).toBe(true);
-  // KEYS: the pane remembers the row it first had (Add project, before the projects came);
-  // the tests start from the top.
-  await user.keyboard("gg");
 }
 
 describe("the sidebar's rows", () => {
