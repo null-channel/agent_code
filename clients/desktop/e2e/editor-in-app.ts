@@ -111,8 +111,16 @@ export async function promptEditorInTheApp(walk: Walk, out: string): Promise<voi
   await until("the system theme again, in the prompt", async () => {
     return (await theme()) === initial && (await inPrompt());
   });
+  // The keys a browser keeps for itself: Ctrl-q is blockwise Visual, Ctrl-w k leaves.
+  await press("q", [Keys.control]);
+  await until("Ctrl-q is blockwise Visual mode", async () => (await mode()) === "V-BLOCK");
+  await press(Keys.escape);
+  await until("Esc is NORMAL again, in the prompt", async () => {
+    return (await mode()) === "NORMAL" && (await inPrompt());
+  });
   await press("dd");
   await until("dd empties the prompt", async () => (await promptText()) === "");
-  await press(Keys.escape);
-  await until("Esc leaves the prompt", async () => !(await inPrompt()));
+  await press("w", [Keys.control]);
+  await press("k");
+  await until("Ctrl-w k leaves the prompt", async () => !(await inPrompt()));
 }

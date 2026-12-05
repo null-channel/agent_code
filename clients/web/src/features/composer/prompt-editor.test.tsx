@@ -139,6 +139,25 @@ describe("the prompt editor", () => {
     expect(boxText(box)).toBe("text: more");
   });
 
+  it("searches its text with / in NORMAL, and comes back from the search line in NORMAL", async () => {
+    await openSession();
+    const box = await inPrompt();
+    const user = userEvent.setup();
+    await user.keyboard("fix the old bug{Escape}0/");
+    // Vim's own search line, inside the editor, has the focus.
+    const line = document.activeElement as HTMLElement;
+    expect(line.tagName).toBe("INPUT");
+    expect(box.closest(".cm-editor")?.contains(line)).toBe(true);
+    await user.keyboard("old");
+    fireEvent.keyDown(line, { key: "Enter", code: "Enter", keyCode: 13, which: 13 });
+    fireEvent.keyUp(line, { key: "Enter", code: "Enter", keyCode: 13, which: 13 });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    // Still NORMAL, the cursor on the match: D deletes from there.
+    expect(mode()).toBe("NORMAL");
+    await user.keyboard("D");
+    expect(boxText(box)).toBe("fix the ");
+  });
+
   it("is in INSERT whenever it gets the focus: i from the app, a click", async () => {
     await openSession();
     const box = await inPrompt();

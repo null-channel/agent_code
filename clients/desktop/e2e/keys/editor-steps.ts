@@ -109,9 +109,37 @@ export async function promptEditorSteps(w: Walk): Promise<void> {
   await press(Keys.enter);
   await session.waitFor(shows("You said: FIX the b"), "the reply to the edited prompt", 30_000);
   await text("", "the prompt is empty after sending");
+  // The sent text is one undo away.
+  await press("u");
+  await text("FIX the b", "u after sending brings the text back");
+  // `/` searches the prompt's text in Vim's own line; Enter jumps, and the mode is kept.
+  await press("0/the");
+  await until("/ opens Vim's search line under the text", async () => {
+    return js<boolean>(
+      `return document.activeElement?.closest(".cm-panels") != null
+         && document.activeElement?.tagName === "INPUT";`,
+    );
+  });
+  await shot("prompt-search");
+  await press(Keys.enter);
+  await until("Enter is back in the prompt, in NORMAL", async () => {
+    return (await inPrompt()) && (await mode()) === "NORMAL";
+  });
+  await press("D");
+  await text("FIX ", "the search moved the cursor to its match: D deletes from there");
+  // Ctrl-c in INSERT with nothing selected leaves INSERT, as in Vim; in NORMAL it is the
+  // app's stop (no turn runs here: it says so or does nothing, and the prompt keeps the caret).
+  await press("A");
+  await until("A is INSERT", async () => (await mode()) === "INSERT");
+  await press("c", [Keys.control]);
+  await until("Ctrl-c in INSERT is the prompt's NORMAL mode", async () => {
+    return (await mode()) === "NORMAL" && (await inPrompt());
+  });
+  await press("dd");
+  await text("", "dd empties the prompt");
   await press(Keys.escape);
   await until("Esc in the prompt's NORMAL leaves it", async () => {
     return (await mode()) === "NORMAL" && !(await inPrompt());
   });
-  done(": from the prompt's NORMAL and back; Enter there sends the edited text; Esc leaves");
+  done(": from the prompt's NORMAL and back; Enter sends; u, / and Ctrl-c; Esc leaves");
 }

@@ -225,22 +225,41 @@ export function PromptEditor(props: PromptEditorProps) {
 
     // Leaving the window keeps the focus where it was: coming back keeps the mode.
     let windowLeft = false;
+    // The focus is in the editor's own search line (`/`, `?`), which is inside the editor
+    // but not its text: coming back from it keeps the mode. Vim takes the line away before
+    // it gives the focus back, so the focus event cannot say where it came from.
+    let inOwnLine = false;
     const onFocus = (e: FocusEvent) => {
       const from = e.relatedTarget;
-      const inside = from instanceof Node && view.dom.contains(from);
+      const inside = inOwnLine || (from instanceof Node && view.dom.contains(from));
       if (!keepMode.current && !windowLeft && !inside) vimInsert(view);
       keepMode.current = false;
       windowLeft = false;
+      inOwnLine = false;
       report(view);
     };
-    const onBlur = () => {
+    const onBlur = (e: FocusEvent) => {
+      const to = e.relatedTarget;
+      inOwnLine = to instanceof Node && view.dom.contains(to);
       windowLeft = document.activeElement === view.contentDOM;
       engine.current.showFieldMode(null);
     };
+    // The focus left the search line for somewhere else (a click away): the next focus in
+    // the text is an ordinary one. Vim's own way back comes at once, before this runs.
+    const onLineLeft = (e: FocusEvent) => {
+      if (e.target === view.contentDOM || !inOwnLine) return;
+      const to = e.relatedTarget;
+      if (to instanceof Node && view.dom.contains(to)) return;
+      window.setTimeout(() => {
+        if (document.activeElement !== view.contentDOM) inOwnLine = false;
+      }, 0);
+    };
     view.contentDOM.addEventListener("focus", onFocus);
     view.contentDOM.addEventListener("blur", onBlur);
+    view.dom.addEventListener("focusout", onLineLeft);
     return () => {
       view.dom.removeEventListener("keydown", onKeyDown, true);
+      view.dom.removeEventListener("focusout", onLineLeft);
       view.contentDOM.removeEventListener("focus", onFocus);
       view.contentDOM.removeEventListener("blur", onBlur);
       setSequenceHandler(view, null);
