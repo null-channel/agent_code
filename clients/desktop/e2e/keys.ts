@@ -18,6 +18,7 @@ import { join, resolve } from "node:path";
 import { promptEditorSteps } from "./keys/editor-steps.ts";
 import { engineSteps, lastSteps } from "./keys/engine-steps.ts";
 import { longConversation } from "./keys/long-steps.ts";
+import { plainTypingSteps } from "./keys/plain-steps.ts";
 import { sessionSteps } from "./keys/session-steps.ts";
 import { shellSteps } from "./keys/shell-steps.ts";
 import { makeWalk, sleep, text } from "./keys/walk.ts";
@@ -94,12 +95,13 @@ async function main(): Promise<void> {
     const token = await session.waitFor("//*[@role='dialog']//input[@type='password']", "token");
     await session.type(token, readFileSync(tokenFile, "utf8").trim() + Keys.enter);
     await session.waitFor(text("Connected to agentcode"), "connected", 30_000);
-    // From here on, keys only.
+    // From here on, keys only (but for one click, in plain-steps.ts).
     await engineSteps(w);
     await shellSteps(w);
     await sessionSteps(w);
     await longConversation(w);
     await promptEditorSteps(w);
+    await plainTypingSteps(w);
     await lastSteps(w);
     steps = w.steps();
   } catch (error) {
