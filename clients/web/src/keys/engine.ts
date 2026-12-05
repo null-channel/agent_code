@@ -18,7 +18,7 @@ import { type CommandLineState, complete, findCommands } from "./command";
 import { Cursor, type RowModel } from "./cursor";
 import { inWidget, isControl, paneOf, rowOf, takesText, topModal } from "./dom";
 import { activateHint, HINT_ALPHABET, type HintTarget, hintTargets, labelTargets } from "./hint";
-import { enterPane, type ListEnv, leaveField } from "./list";
+import { enterPane, focusRow, type ListEnv, leaveField } from "./list";
 import { ModeStore } from "./mode";
 import { type KeyToken, showKeys, tokenOf } from "./notation";
 import { type FeedResult, SequenceParser } from "./parser";
@@ -467,6 +467,11 @@ export class KeyEngine {
   enterPane(pane: HTMLElement): void {
     if (!this.enabled()) return;
     void enterPane(this.env, pane);
+  }
+
+  /** Puts the cursor on `row`, a marked row the view has just drawn or revealed. */
+  focusRow(row: HTMLElement): void {
+    if (this.enabled()) focusRow(this.env, row);
   }
 
   private execute(line: string, context: HTMLElement | null): void {

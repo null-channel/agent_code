@@ -5,7 +5,7 @@
 //   defineKeys(...)            a map of keys and `:` commands with their help; module level
 //   useKeys(map, handlers, o)  binds a map's keys and commands while the component is mounted
 //   useRowModel(pane, model)   a virtualised pane supplies its own rows
-//   useKeyEngine()             say, hint, openHelp, run, enterPane, enabled
+//   useKeyEngine()             say, hint, openHelp, run, enterPane, focusRow, enabled
 //   useKeysEnabled()           whether the Vim keys are on
 //   useKeyMode()               NORMAL, INSERT, COMMAND or HINT (null while the keys are off)
 //   useBottomLineSlot()        the bottom line's slot element to portal into, or null
@@ -158,6 +158,12 @@ export interface KeysApi {
    * remembers, else its first row.
    */
   enterPane(pane: HTMLElement): void;
+  /**
+   * Puts the cursor on a marked row the view has just drawn or revealed. The engine makes a
+   * row focusable when it notices it in the page, which is after the view's own effects run;
+   * this does not wait for that.
+   */
+  focusRow(row: HTMLElement): void;
 }
 
 /** The engine's actions for views. */
@@ -173,6 +179,7 @@ export function useKeyEngine(): KeysApi {
         openHelp: () => {},
         run: () => {},
         enterPane: () => {},
+        focusRow: () => {},
       };
     }
     return {
@@ -182,6 +189,7 @@ export function useKeyEngine(): KeysApi {
       openHelp: (filter) => engine.openHelp(filter),
       run: (line) => engine.run(line),
       enterPane: (pane) => engine.enterPane(pane),
+      focusRow: (row) => engine.focusRow(row),
     };
   }, [engine, enabled]);
 }

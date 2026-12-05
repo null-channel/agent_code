@@ -17,7 +17,7 @@ export const PROMPT_KEYS = defineKeys({
     "<C-s>": "In the prompt: send",
     "<C-p>": "In the prompt: the previous prompt from the history",
     // A browser keeps Ctrl-n for itself; Ctrl-j does the same there.
-    "<C-n>": "In the prompt: the next prompt from the history (in a browser, use Ctrl-j)",
+    "<C-n>": { help: "In the prompt: the next prompt from the history", browser: true },
     "<C-k>": "In the prompt: the previous prompt from the history",
     "<C-j>": "In the prompt: the next prompt from the history",
     ga: "Remove the attachments",

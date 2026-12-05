@@ -37,6 +37,16 @@ async function ready(): Promise<User> {
   return userEvent.setup();
 }
 
+/**
+ * The session at `hash` has opened. It has nothing in it yet, so it opens with the caret in
+ * its prompt; Esc leaves the prompt for NORMAL mode.
+ */
+async function opened(user: User, hash: string): Promise<void> {
+  await waitFor(() => expect(window.location.hash).toBe(hash));
+  await waitFor(() => expect(active().tagName).toBe("TEXTAREA"));
+  await user.keyboard("{Escape}");
+}
+
 /** Types a `:` command and runs it. */
 async function command(user: User, line: string): Promise<void> {
   await user.keyboard(":");
@@ -95,17 +105,17 @@ describe("moving between sessions", () => {
     const user = await ready();
     // The sidebar: alpha (Add dark mode, Fix the retry test), beta (Write the guide).
     await user.keyboard("]s");
-    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    await opened(user, "#/s/ses_2");
     await user.keyboard("]s");
-    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_1"));
+    await opened(user, "#/s/ses_1");
     await user.keyboard("[[s");
-    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    await opened(user, "#/s/ses_2");
     await user.keyboard("5]s");
-    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_3"));
+    await opened(user, "#/s/ses_3");
     await user.keyboard("{Control>}^{/Control}");
-    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    await opened(user, "#/s/ses_2");
     await user.keyboard("{Control>}^{/Control}");
-    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_3"));
+    await opened(user, "#/s/ses_3");
   });
 
   it("Ctrl-^ with no session before says so", async () => {

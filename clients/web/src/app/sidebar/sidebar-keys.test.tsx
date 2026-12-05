@@ -66,6 +66,9 @@ describe("the sidebar's rows", () => {
     await intoSidebar(user);
     await user.keyboard("jl");
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    // The session has nothing in it yet: it opens with the caret in its prompt.
+    await waitFor(() => expect(active().tagName).toBe("TEXTAREA"));
+    await user.keyboard("{Escape}");
     await intoSidebar(user);
     await user.keyboard("gg{Enter}");
     await waitFor(() => expect(window.location.hash).toBe("#/p/prj_a"));

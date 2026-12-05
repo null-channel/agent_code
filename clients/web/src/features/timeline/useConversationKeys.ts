@@ -74,11 +74,8 @@ export function useConversationKeys(o: ConversationKeysOptions): () => string | 
     if (id === null) return false;
     const el = await reveal(id);
     if (el === null) return false;
-    // KEYS: the engine makes a row focusable once it sees it in the page (a mutation
-    // observer); a row drawn this frame may not be yet. `engine.focusRow(el)` would do.
-    await waitFor(() => (el.hasAttribute("tabindex") ? el : null), 3);
     cursor.current = id;
-    el.focus({ preventScroll: true });
+    keys.focusRow(el);
     return true;
   };
 

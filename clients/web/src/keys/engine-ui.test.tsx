@@ -182,7 +182,10 @@ describe("the help", () => {
     expect(sections).toContainEqual(["Moving in any pane", true]);
     expect(sections).toContainEqual(["In a dialog", false]);
     // Keys a browser keeps for itself are marked.
-    expect(within(dialog).getAllByText(/desktop app; a browser keeps this key/).length).toBe(6);
+    // (The engine's own six; a feature may mark more.)
+    expect(
+      within(dialog).getAllByText(/desktop app; a browser keeps this key/).length,
+    ).toBeGreaterThanOrEqual(6);
     const filter = within(dialog).getByTestId("key-filter");
     expect(active()).toBe(filter);
     await user.keyboard("theme");
