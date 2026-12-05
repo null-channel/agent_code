@@ -511,9 +511,17 @@ keys.hint(linksOf(row));                      // hint mode over these; its label
 keys.hint(linksOf(row), (el) => open(el));    // …or does this instead
 keys.openHelp();                              // the help, as `?` opens it
 keys.openHelp("conversation");                // with its filter set
+keys.run("diff 3");                           // runs a `:` command as if typed
 useKeysEnabled();                             // whether the Vim keys are on
 useKeyMode();                                 // "NORMAL" | "INSERT" | "COMMAND" | "HINT" | null
 ```
+
+**One screen asking for what another owns.** Features do not import each other. A key
+that needs another feature's screen runs that feature's command: the conversation's `gd`
+is `keys.run("diff " + turn)`, and the review feature's `:diff`command does the rest.
+A command a feature offers to the others is registered from a component that is mounted
+whenever it can be used (a`Feature.global` component, or one in the session's header),
+not only while its own screen is open.
 
 The bottom line is one thin line: the mode, the keys typed so far, a message (gone on the
 next key, or after a few seconds), and the slot. It never lists keys, and nothing else may

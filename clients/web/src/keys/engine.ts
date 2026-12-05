@@ -444,13 +444,29 @@ export class KeyEngine {
     if (line === "") return;
     if (this.history[this.history.length - 1] !== line) this.history.push(line);
     if (this.history.length > 50) this.history.shift();
+    this.execute(line, command.context);
+  }
+
+  /**
+   * Runs a command line as if it had been typed (`run("diff 3")`): how one screen asks for
+   * what another screen's command does, without the two knowing each other. Not kept in the
+   * history.
+   */
+  run(line: string): void {
+    if (!this.enabled()) return;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const text = line.trim();
+    if (text !== "") this.execute(text, active);
+  }
+
+  private execute(line: string, context: HTMLElement | null): void {
     const { name, args } = splitCommand(line);
-    const found = findCommands(name, this.liveCommands(command.context));
+    const found = findCommands(name, this.liveCommands(context));
     const argv = args === "" ? [] : args.split(/\s+/);
     for (const c of found) {
       let result: ReturnType<typeof c.run>;
       try {
-        result = c.run({ args, argv, target: command.context, say: this.say });
+        result = c.run({ args, argv, target: context, say: this.say });
       } catch (err) {
         this.say(err instanceof Error ? err.message : String(err), { error: true });
         return;

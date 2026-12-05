@@ -80,6 +80,27 @@ describe("hint mode", () => {
   });
 });
 
+describe("running a command line from a view", () => {
+  it("runs it as if typed, without the command line or its history", async () => {
+    const { services } = renderKeysApp();
+    await ready();
+    services.keys.run("settings keyboard");
+    await waitFor(() => expect(window.location.hash).toBe("#/settings/keyboard"));
+    expect(services.keys.ui.getSnapshot().command).toBeNull();
+    expect(services.keys.historyEntry(1)).toBeNull();
+    services.keys.run("nosuchthing");
+    await waitFor(() =>
+      expect(screen.getByTestId("key-message").textContent).toContain(
+        "Not a command: :nosuchthing",
+      ),
+    );
+    // Nothing happens while the keys are off.
+    services.keys.settings.setEnabled(false);
+    services.keys.run("settings servers");
+    expect(window.location.hash).toBe("#/settings/keyboard");
+  });
+});
+
 describe("the command line", () => {
   it("opens on :, completes with Tab, runs on Enter and gives the focus back", async () => {
     renderKeysApp();
