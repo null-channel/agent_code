@@ -2,7 +2,8 @@
 // (`project/browse`), with the keys of a shell's completion menu:
 //
 // - Down and Up move through the suggestions, from the field to the first and past the last
-//   back to none. Nothing is highlighted until you move, so Enter keeps its meaning.
+//   back to none. Nothing is highlighted until you move, so Enter keeps its meaning. With the
+//   Vim keys on, Ctrl-j and Ctrl-n move down and Ctrl-k and Ctrl-p up as well.
 // - Enter takes the highlighted suggestion; with none highlighted it does what the form does.
 // - Tab takes the highlighted suggestion; with none, it extends the typed name as far as all
 //   suggestions agree, and takes the only one left. With nothing to complete it moves the
@@ -26,6 +27,8 @@ import {
   useState,
 } from "react";
 import { useServerView } from "../hooks/app";
+import { useKeysEnabled } from "../hooks/keys";
+import { pickerStep } from "../hooks/picker";
 import { cx } from "./cx";
 import { inputClass } from "./Field";
 import { useDirectorySuggestions } from "./PathFieldBrowse";
@@ -74,6 +77,7 @@ export function PathField({
   const [tabWaiting, setTabWaiting] = useState<string | null>(null);
   const immediate = useRef(false);
   const s = useDirectorySuggestions(value, focused, immediate);
+  const vimKeys = useKeysEnabled();
   const asked = effectivePath(value);
 
   const { projects: known } = useServerView();
@@ -109,7 +113,8 @@ export function PathField({
     if (e.nativeEvent.isComposing) return;
     const n = s.entries.length;
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
-    if (e.key === "ArrowDown" && plain && n > 0 && focused) {
+    const step = pickerStep(e, vimKeys);
+    if (step === 1 && n > 0 && focused) {
       e.preventDefault();
       if (!open) {
         setOpen(true);
@@ -118,7 +123,7 @@ export function PathField({
       setActivePath(active + 1 >= n ? null : (s.entries[active + 1]?.path ?? null));
       return;
     }
-    if (e.key === "ArrowUp" && plain && shown) {
+    if (step === -1 && shown) {
       e.preventDefault();
       const at = active < 0 ? n - 1 : active - 1;
       setActivePath(at < 0 ? null : (s.entries[at]?.path ?? null));

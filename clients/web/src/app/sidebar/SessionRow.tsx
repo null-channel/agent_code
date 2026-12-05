@@ -15,6 +15,7 @@ import { Tooltip } from "../../common/components/Tooltip";
 import { formatDateTime } from "../../common/format";
 import { useAction } from "../../common/hooks/action";
 import { useConnectionInfo } from "../../common/hooks/app";
+import { rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { navigate, pathOf } from "../router";
@@ -100,7 +101,7 @@ export function SessionRow({
   );
 
   return (
-    <li ref={row}>
+    <li ref={row} {...rowAttrs(`session:${session.id}`, { copy: title })}>
       <div
         className={cx(
           "group/row flex items-center gap-1 rounded-md pr-1 hover:bg-raised",

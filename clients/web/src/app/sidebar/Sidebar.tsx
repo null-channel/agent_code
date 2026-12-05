@@ -1,13 +1,16 @@
 // The sidebar: the server switcher and connection status, search, new session, the
-// project tree, feature actions, settings and theme.
+// project tree, feature actions, settings and theme. With the Vim keys on, the projects'
+// headings, the sessions, Add project, the features' entries and Settings are the rows of
+// the sidebar's pane (`sidebar-keys.ts`).
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, IconButton } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { inputClass } from "../../common/components/Field";
 import { Link } from "../../common/components/Link";
 import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { activateAttrs, rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import type { SidebarAction } from "../../extensions/types";
 import { ConnectionIndicator } from "../connection/ConnectionStatus";
@@ -16,6 +19,7 @@ import { ThemeMenu } from "../ThemeMenu";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { NewSessionDialog } from "./NewSessionDialog";
 import { ProjectTree } from "./ProjectTree";
+import { useSidebarKeys } from "./sidebar-keys";
 
 export interface SidebarProps {
   readonly activeSessionId: string | null;
@@ -33,9 +37,12 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
   const [dialog, setDialog] = useState<"session" | "project" | null>(null);
   const [action, setAction] = useState<SidebarAction | null>(null);
   const connected = info !== null;
+  const root = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  useSidebarKeys(root, search, onClose);
 
   return (
-    <div className="flex h-full flex-col gap-3 bg-surface py-3">
+    <div ref={root} className="flex h-full flex-col gap-3 bg-surface py-3">
       <div className="flex items-center gap-1 px-2">
         <div className="min-w-0 flex-1">
           <ServerPicker />
@@ -59,6 +66,7 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
             <Icon name="search" size={14} />
           </span>
           <input
+            ref={search}
             type="search"
             aria-label="Search sessions"
             placeholder="Search"
@@ -83,8 +91,9 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
           connected={connected}
           {...(onNavigate !== undefined ? { onNavigate } : {})}
         />
-        <div className="mt-3 px-3">
+        <div className="mt-3 px-3" {...rowAttrs("add-project")}>
           <Button
+            {...activateAttrs}
             variant="ghost"
             size="sm"
             icon="folder"
@@ -98,7 +107,7 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
       {registry.sidebar.length > 0 ? (
         <ul className="flex flex-col border-t border-line px-2 pt-2" aria-label="More">
           {registry.sidebar.map((a) => (
-            <li key={a.id}>
+            <li key={a.id} {...rowAttrs(`action:${a.id}`, { copy: a.label })}>
               {a.to !== undefined ? (
                 <Link
                   to={a.to}
@@ -110,6 +119,7 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
                 </Link>
               ) : (
                 <button
+                  {...activateAttrs}
                   type="button"
                   onClick={() => setAction(a)}
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-raised"
@@ -122,7 +132,10 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
           ))}
         </ul>
       ) : null}
-      <div className="flex items-center gap-1 border-t border-line px-2 pt-2">
+      <div
+        className="flex items-center gap-1 border-t border-line px-2 pt-2"
+        {...rowAttrs("settings", { copy: "Settings" })}
+      >
         <Link
           to="/settings"
           onClick={onNavigate}

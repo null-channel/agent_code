@@ -18,6 +18,7 @@ import { StatusDot } from "../../common/components/StatusBadge";
 import { queueFirstPrompt } from "../../common/first-prompt";
 import { useAction } from "../../common/hooks/action";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { paneAttrs, promptAttrs, rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { revealPlain } from "../../common/text/reveal";
@@ -135,7 +136,10 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-6">
+    <div
+      className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-6"
+      {...paneAttrs("project")}
+    >
       <header className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h1 className="flex items-center gap-2 text-lg font-semibold">
@@ -162,6 +166,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
           New session
         </label>
         <textarea
+          {...promptAttrs}
           id={boxId}
           ref={box}
           rows={3}
@@ -267,7 +272,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
         ) : (
           <ul className="flex flex-col">
             {sessions.map((s) => (
-              <li key={s.id}>
+              <li key={s.id} {...rowAttrs(s.id, { copy: s.title ?? "Untitled session" })}>
                 <Link
                   to={pathOf("s", s.id)}
                   className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-raised"

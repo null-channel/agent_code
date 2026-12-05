@@ -33,23 +33,35 @@ export interface NewSessionDialogProps {
   readonly onClose: () => void;
   /** The project to preselect. */
   readonly projectId?: ProjectId | null;
+  /** The agent to preselect (`:new <agent>`), when the project offers it. */
+  readonly agentId?: string | null;
 }
 
-export function NewSessionDialog({ open, onClose, projectId }: NewSessionDialogProps) {
+export function NewSessionDialog({ open, onClose, projectId, agentId }: NewSessionDialogProps) {
   if (!open) return null;
-  return <NewSessionForm onClose={onClose} projectId={projectId ?? null} />;
+  return (
+    <NewSessionForm onClose={onClose} projectId={projectId ?? null} agentId={agentId ?? null} />
+  );
 }
 
 /** Why session/create failed: a plain message, or the project's trust. */
 type CreateError = { readonly text: string; readonly trust: boolean };
 
-function NewSessionForm({ onClose, projectId }: { onClose: () => void; projectId: string | null }) {
+function NewSessionForm({
+  onClose,
+  projectId,
+  agentId,
+}: {
+  onClose: () => void;
+  projectId: string | null;
+  agentId: string | null;
+}) {
   const view = useServerView();
   const info = useConnectionInfo();
   // The choices start empty and fall back to a default until the person picks one, so a
   // list that arrives after the dialog opened (or changes meanwhile) is still used.
   const [projectChoice, setProject] = useState<string>(projectId ?? "");
-  const [agentChoice, setAgent] = useState<string>("");
+  const [agentChoice, setAgent] = useState<string>(agentId ?? "");
   // A project added here counts at once: the server's event for it may come a moment after
   // the answer. Once the server's list has it, the list alone is followed again.
   const [added, setAdded] = useState<Project | null>(null);

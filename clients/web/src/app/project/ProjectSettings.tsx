@@ -8,8 +8,10 @@
 import type { Project, ProjectConfigResult, ProjectId } from "@agentcode/protocol";
 import { useEffect, useState } from "react";
 import { Button } from "../../common/components/Button";
+import { ControlRow } from "../../common/components/ControlRow";
 import { Link } from "../../common/components/Link";
 import { useConnectionInfo } from "../../common/hooks/app";
+import { paneAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { useProjectAgents } from "../../common/trust/agents";
@@ -27,7 +29,10 @@ import { ArchivedSessions, ProjectArchive } from "./ProjectArchive";
 
 export function ProjectSettings({ project }: { readonly project: Project }) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-6">
+    <div
+      className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-6"
+      {...paneAttrs("project-settings")}
+    >
       <header className="flex flex-col gap-1">
         <h1 className="flex items-center gap-2 text-lg font-semibold">
           <Icon name="settings" />
@@ -36,11 +41,11 @@ export function ProjectSettings({ project }: { readonly project: Project }) {
           </span>
         </h1>
         <Exact text={project.root} className="text-muted" />
-        <p className="text-sm">
+        <ControlRow id="start" className="text-sm">
           <Link to={pathOf("p", project.id)} className="text-accent hover:underline">
             Start a session in this project
           </Link>
-        </p>
+        </ControlRow>
       </header>
       <ProjectTrust project={project} />
       <ProjectArchive projectId={project.id} archived={project.archived === true} />
@@ -64,7 +69,9 @@ export function ProjectTrust({ project }: { readonly project: Project }) {
               for its sessions.
             </span>
           </p>
-          <RevokeTrustButton project={project} />
+          <ControlRow id="revoke-trust">
+            <RevokeTrustButton project={project} />
+          </ControlRow>
         </div>
         <Loaded project={project} />
       </section>
@@ -88,9 +95,11 @@ export function ProjectTrust({ project }: { readonly project: Project }) {
             Not trusted: this project has its own configuration (<code>.agentcode/</code>), which
             the server ignores until you trust the project.
           </p>
-          <Button icon="shield" onClick={() => openTrust(project.id)}>
-            {reviewLabel(how)}
-          </Button>
+          <ControlRow id="review-trust">
+            <Button icon="shield" onClick={() => openTrust(project.id)}>
+              {reviewLabel(how)}
+            </Button>
+          </ControlRow>
         </div>
       ) : (
         <p className="text-sm text-muted">

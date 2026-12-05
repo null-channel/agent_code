@@ -1,0 +1,240 @@
+// The shell's keys and commands through the rendered app (docs/keyboard.md 3.1, 3.9, 3.10):
+// the session switcher, `]s` `[s` and `<C-^>`, `gn` and `:new`, `:connect`, `:project`,
+// `:trust` and `:untrust`, `h` opening the drawer on a narrow window, and none of it with
+// the keys off.
+
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { renderApp, savedServer } from "../../test/render";
+import { AGENT, project, summary, World } from "../sidebar/test-world";
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const active = () => document.activeElement as HTMLElement;
+
+function world(): World {
+  const w = new World(
+    [
+      project("prj_a", "alpha"),
+      project("prj_b", "beta", { local_config: true }),
+      project("prj_c", "gamma", { local_config: true, trusted: true }),
+    ],
+    [
+      summary("ses_1", "prj_a", "Fix the retry test", {}, 1),
+      summary("ses_2", "prj_a", "Add dark mode", {}, 2),
+      summary("ses_3", "prj_b", "Write the guide", {}, 3),
+    ],
+  );
+  w.agents = [AGENT, { ...AGENT, id: "other", name: "Other agent" }];
+  return w;
+}
+
+async function ready(): Promise<User> {
+  await within(screen.getByTestId("sidebar")).findByRole("link", { name: /Write the guide/ });
+  await screen.findByTestId("bottom-line");
+  screen.getByRole("main").focus();
+  return userEvent.setup();
+}
+
+/** Types a `:` command and runs it. */
+async function command(user: User, line: string): Promise<void> {
+  await user.keyboard(":");
+  await user.keyboard(`${line}{Enter}`);
+}
+
+const message = () => screen.queryByTestId("key-message")?.textContent ?? null;
+
+describe("the session switcher", () => {
+  it("gs lists every session, filters as you type, moves with Ctrl-j and Enter opens", async () => {
+    world().render();
+    const user = await ready();
+    await user.keyboard("gs");
+    const dialog = await screen.findByRole("dialog", { name: "Sessions" });
+    const field = within(dialog).getByRole("combobox", { name: "Find a session" });
+    expect(active()).toBe(field);
+    const options = () =>
+      within(dialog)
+        .getAllByRole("option")
+        .map((o) => o.textContent ?? "");
+    // The latest updated first.
+    expect(options()[0]).toContain("Write the guide");
+    expect(options()).toHaveLength(3);
+    await user.keyboard("alpha");
+    expect(options()).toHaveLength(2);
+    expect(options()[0]).toContain("Add dark mode");
+    await user.keyboard("{Control>}j{/Control}");
+    expect(within(dialog).getByRole("option", { selected: true }).textContent).toContain(
+      "Fix the retry test",
+    );
+    await user.keyboard("{Control>}k{/Control}{ArrowDown}{Control>}n{/Control}");
+    // Round from the last to the first.
+    expect(within(dialog).getByRole("option", { selected: true }).textContent).toContain(
+      "Add dark mode",
+    );
+    await user.keyboard("{Control>}p{/Control}{Enter}");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it(":sessions opens it filtered; Esc closes it and the cursor is somewhere", async () => {
+    world().render();
+    const user = await ready();
+    await command(user, "sessions guide");
+    const dialog = await screen.findByRole("dialog", { name: "Sessions" });
+    expect(within(dialog).getAllByRole("option")).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(active()).not.toBe(document.body);
+  });
+});
+
+describe("moving between sessions", () => {
+  it("]s and [s follow the sidebar's order, with a count; Ctrl-^ goes back", async () => {
+    world().render();
+    const user = await ready();
+    // The sidebar: alpha (Add dark mode, Fix the retry test), beta (Write the guide).
+    await user.keyboard("]s");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    await user.keyboard("]s");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_1"));
+    await user.keyboard("[[s");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    await user.keyboard("5]s");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_3"));
+    await user.keyboard("{Control>}^{/Control}");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    await user.keyboard("{Control>}^{/Control}");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_3"));
+  });
+
+  it("Ctrl-^ with no session before says so", async () => {
+    world().render();
+    const user = await ready();
+    await user.keyboard("{Control>}^{/Control}");
+    expect(message()).toBe("No session before this one");
+  });
+});
+
+describe("a new session", () => {
+  it("gn opens the dialog on the project shown", async () => {
+    window.location.hash = "#/p/prj_c";
+    world().render();
+    const user = await ready();
+    await user.keyboard("gn");
+    const dialog = await screen.findByRole("dialog", { name: "New session" });
+    expect((within(dialog).getByLabelText("Project") as HTMLSelectElement).value).toBe("prj_c");
+  });
+
+  it(":new chooses the agent, and completes agent names", async () => {
+    world().render();
+    const user = await ready();
+    await user.keyboard(":new ot{Tab}");
+    expect((screen.getByTestId("command-line") as HTMLInputElement).value).toBe("new other ");
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "New session" });
+    await waitFor(() =>
+      expect(
+        (within(dialog).getByRole("radio", { name: /Other agent/ }) as HTMLInputElement).checked,
+      ).toBe(true),
+    );
+  });
+});
+
+describe(":connect", () => {
+  it("switches to a saved server by name, and says when there is none", async () => {
+    const w = world();
+    const app = renderApp({
+      connectorFor: w.server.connectorFor,
+      saved: [savedServer("act_good"), { id: "s_two", name: "spare", url: "ws://spare.test/ws" }],
+    });
+    const user = await ready();
+    await command(user, "connect devbox");
+    expect(message()).toBe("Already on devbox");
+    await command(user, "connect nowhere");
+    expect(message()).toBe("No saved server: nowhere");
+    await command(user, "connect sp");
+    await waitFor(() => expect(app.services.servers.getSnapshot().currentId).toBe("s_two"));
+  });
+});
+
+describe(":project, :trust and :untrust", () => {
+  it(":project opens the session's project", async () => {
+    window.location.hash = "#/s/ses_3";
+    world().render();
+    const user = await ready();
+    await command(user, "project");
+    await waitFor(() => expect(window.location.hash).toBe("#/p/prj_b"));
+  });
+
+  it(":trust opens the trust dialog for a project with configuration of its own", async () => {
+    window.location.hash = "#/p/prj_b";
+    world().render();
+    const user = await ready();
+    await command(user, "trust");
+    await screen.findByRole("dialog", { name: "Trust this project" });
+  });
+
+  it(":untrust asks, with Cancel focused, and q closes it like Esc", async () => {
+    window.location.hash = "#/p/prj_c";
+    const w = world();
+    w.render();
+    const user = await ready();
+    await command(user, "untrust");
+    const dialog = await screen.findByRole("dialog", { name: "Revoke trust" });
+    expect(active()).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.keyboard("q");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(w.calls("project/trust")).toHaveLength(0);
+    // Not trusted: nothing to withdraw.
+    window.location.hash = "#/p/prj_a";
+    await screen.findByRole("heading", { name: "alpha" });
+    screen.getByRole("main").focus();
+    await command(user, "untrust");
+    expect(message()).toBe("Not trusted");
+  });
+});
+
+describe("the drawer on a narrow window", () => {
+  it("h with no pane to the left opens it; l on a row that opens nothing closes it", async () => {
+    world().render();
+    const user = await ready();
+    // A narrow window: the sidebar column is not drawn.
+    const column = screen.getByTestId("sidebar");
+    Object.defineProperty(column, "checkVisibility", { value: () => false });
+    await user.keyboard("h");
+    const drawer = screen.getByTestId("sidebar-drawer");
+    const panel = within(drawer).getByRole("complementary", { name: "Sidebar" });
+    await within(panel).findByRole("link", { name: /Write the guide/ });
+    expect(active()).toBe(panel);
+    await user.keyboard("j");
+    expect(panel.contains(active())).toBe(true);
+    expect(active().getAttribute("data-keys-row")).not.toBeNull();
+    await user.keyboard("G2k");
+    expect(active().getAttribute("data-keys-row")).toBe("add-project");
+    await user.keyboard("l");
+    await waitFor(() =>
+      expect(within(drawer).queryByRole("link", { name: /Write the guide/ })).toBeNull(),
+    );
+    // l on a session opens it and closes the drawer.
+    await user.keyboard("h");
+    await within(panel).findByRole("link", { name: /Write the guide/ });
+    await user.keyboard("ggjl");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    expect(within(drawer).queryByRole("link", { name: /Write the guide/ })).toBeNull();
+  });
+});
+
+describe("with the Vim keys off", () => {
+  it("binds none of these", async () => {
+    window.localStorage.setItem("agentcode.web.keys.enabled", "off");
+    world().render();
+    await within(screen.getByTestId("sidebar")).findByRole("link", { name: /Write the guide/ });
+    screen.getByRole("main").focus();
+    const user = userEvent.setup();
+    await user.keyboard("gs]sgnh");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.hash).toBe("");
+    expect(within(screen.getByTestId("sidebar-drawer")).queryByRole("navigation")).toBeNull();
+  });
+});

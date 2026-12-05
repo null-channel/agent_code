@@ -1,0 +1,82 @@
+// A project's pages with the Vim keys (docs/keyboard.md 3.6): the prompt box is the view's
+// prompt and its sessions are rows; a session starts from the keyboard alone (`i`, type,
+// Enter); the settings page's controls are rows.
+
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { project, summary, World } from "../sidebar/test-world";
+
+const active = () => document.activeElement as HTMLElement;
+const activeRow = () => active().getAttribute("data-keys-row");
+
+function world(): World {
+  return new World(
+    [project("prj_a", "alpha"), project("prj_c", "gamma", { local_config: true, trusted: true })],
+    [
+      summary("ses_1", "prj_a", "Fix the retry test", {}, 1),
+      summary("ses_2", "prj_a", "Add dark mode", {}, 2),
+    ],
+  );
+}
+
+describe("a project's page", () => {
+  it("leaves the prompt for its sessions, opens one with Enter, and starts one with i", async () => {
+    window.location.hash = "#/p/prj_a";
+    const w = world().render();
+    const box = await screen.findByRole("textbox", { name: "New session" });
+    await screen.findByTestId("bottom-line");
+    await waitFor(() => expect(active()).toBe(box));
+    const user = userEvent.setup();
+    // Esc leaves the box for the sessions, which are rows.
+    await user.keyboard("{Escape}");
+    const sessions = screen.getByRole("region", { name: "Sessions" });
+    await waitFor(() => expect(sessions.contains(active())).toBe(true));
+    const first = activeRow();
+    await user.keyboard("j");
+    expect(activeRow()).not.toBe(first);
+    await user.keyboard("k");
+    expect(activeRow()).toBe(first);
+    // i goes back to the prompt; type and Enter start a session there.
+    await user.keyboard("i");
+    expect(active()).toBe(box);
+    await user.keyboard("Rename the flag{Enter}");
+    await waitFor(() => expect(w.calls("session/create")).toHaveLength(1));
+    expect(w.calls("session/create")[0]).toEqual(
+      expect.objectContaining({ project_id: "prj_a", agent_id: "helper" }),
+    );
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/s\/ses_new/));
+  });
+
+  it("Enter on a session row opens it", async () => {
+    window.location.hash = "#/p/prj_a";
+    world().render();
+    await screen.findByRole("textbox", { name: "New session" });
+    await screen.findByTestId("bottom-line");
+    const user = userEvent.setup();
+    await user.keyboard("{Escape}");
+    await user.keyboard("gg{Enter}");
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/s\/ses_/));
+  });
+});
+
+describe("a project's settings", () => {
+  it("are rows: Space on Revoke trust asks, with Cancel focused", async () => {
+    window.location.hash = "#/p/prj_c/settings";
+    world().render();
+    await screen.findByTestId("project-trust");
+    await screen.findByTestId("bottom-line");
+    screen.getByRole("main").focus();
+    const user = userEvent.setup();
+    await user.keyboard("j");
+    expect(activeRow()).toBe("start");
+    await user.keyboard("j");
+    expect(activeRow()).toBe("revoke-trust");
+    await user.keyboard(" ");
+    const dialog = await screen.findByRole("dialog", { name: "Revoke trust" });
+    expect(active()).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.keyboard("{Escape}");
+    await user.keyboard("j");
+    expect(activeRow()).toBe("archive");
+  });
+});

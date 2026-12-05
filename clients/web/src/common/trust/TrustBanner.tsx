@@ -174,12 +174,13 @@ export function RevokeTrustButton({ project }: { readonly project: Project }) {
       <Button variant="secondary" onClick={() => setAsking(true)}>
         Revoke trust…
       </Button>
-      {asking ? <RevokeDialog project={project} onClose={() => setAsking(false)} /> : null}
+      {asking ? <RevokeTrustDialog project={project} onClose={() => setAsking(false)} /> : null}
     </>
   );
 }
 
-function RevokeDialog({
+/** Asks before trust is withdrawn; Cancel, the safe answer, has the focus. */
+export function RevokeTrustDialog({
   project,
   onClose,
 }: {
@@ -222,7 +223,9 @@ function RevokeDialog({
       title="Revoke trust"
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button data-autofocus="" onClick={onClose}>
+            Cancel
+          </Button>
           {admin ? (
             <Button variant="danger" onClick={() => void revoke()} disabled={busy}>
               {busy ? "Revoking…" : "Revoke trust"}

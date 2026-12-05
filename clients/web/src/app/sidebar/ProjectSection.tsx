@@ -10,6 +10,7 @@ import { Menu } from "../../common/components/Menu";
 import { Tooltip } from "../../common/components/Tooltip";
 import { useAction } from "../../common/hooks/action";
 import { useConnectionInfo } from "../../common/hooks/app";
+import { activateAttrs, rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
@@ -118,6 +119,7 @@ export function ProjectSection({
       {/* The heading is what a pointer drags; the menu is the keyboard's and touch's way. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging is for the pointer only; "Move up" and "Move down" in the menu do the same from the keyboard. */}
       <div
+        {...rowAttrs(`project:${group.projectId}`, { copy: name })}
         className={cx(
           "group/heading flex items-center gap-1 pr-1 pl-1.5",
           drag?.dragging === true && "opacity-50",
@@ -276,13 +278,16 @@ export function ProjectSection({
           </ul>
         )}
         {expanded && !searching && group.sessions.length > COLLAPSED_LIMIT ? (
-          <button
-            type="button"
-            className="px-3 py-1 text-xs text-accent hover:underline"
-            onClick={() => fold.setShowAll(!fold.showAll)}
-          >
-            {fold.showAll ? "Show fewer" : `Show all ${group.sessions.length}`}
-          </button>
+          <div {...rowAttrs(`more:${group.projectId}`)}>
+            <button
+              {...activateAttrs}
+              type="button"
+              className="px-3 py-1 text-xs text-accent hover:underline"
+              onClick={() => fold.setShowAll(!fold.showAll)}
+            >
+              {fold.showAll ? "Show fewer" : `Show all ${group.sessions.length}`}
+            </button>
+          </div>
         ) : null}
       </div>
     </section>

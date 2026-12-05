@@ -1,9 +1,12 @@
 // A dropdown menu: a button that opens a list of actions. The down (or up) arrow on the
-// button opens it too; arrow keys move between items. Escape, Tab or a click outside closes
+// button opens it too; arrow keys move between items (with the Vim keys on, Ctrl-j Ctrl-k and
+// Ctrl-n Ctrl-p as well). Escape, Tab or a click outside closes
 // it. Choosing an item puts the focus back on the button first, so a dialog the item opens
 // returns the focus there when it closes.
 
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useKeysEnabled } from "../hooks/keys";
+import { pickerStep } from "../hooks/picker";
 import { Icon, type IconName } from "../icons/icons";
 import { cx } from "./cx";
 
@@ -36,6 +39,7 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const vimKeys = useKeysEnabled();
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +62,7 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
       list.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [],
     );
     const i = els.indexOf(document.activeElement as HTMLElement);
+    const step = pickerStep(e, vimKeys);
     if (e.key === "Escape") {
       // Handled: a dialog or drawer around the menu stays open (see focus-trap.ts).
       e.preventDefault();
@@ -68,10 +73,10 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
       // button (wrapping round when the button is its last stop); it stays where it went.
       if (!e.defaultPrevented) trigger.current?.focus();
       setOpen(false);
-    } else if (e.key === "ArrowDown") {
+    } else if (step === 1) {
       e.preventDefault();
       els[(i + 1) % els.length]?.focus();
-    } else if (e.key === "ArrowUp") {
+    } else if (step === -1) {
       e.preventDefault();
       els[(i - 1 + els.length) % els.length]?.focus();
     } else if (e.key === "Home") {

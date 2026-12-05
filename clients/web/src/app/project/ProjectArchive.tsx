@@ -9,11 +9,13 @@
 import type { ProjectId, SessionId, SessionListResult, SessionSummary } from "@agentcode/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../common/components/Button";
+import { ControlRow, onControlRowKey } from "../../common/components/ControlRow";
 import { Link } from "../../common/components/Link";
 import { RelativeTime } from "../../common/components/RelativeTime";
 import { type Action, useAction } from "../../common/hooks/action";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { useFocusRescue } from "../../common/hooks/focus";
+import { rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { errorMessage } from "../../common/trust/trust";
 import { pathOf } from "../router";
@@ -75,21 +77,23 @@ export function ProjectArchive({
             </span>
           </p>
           {canOperate ? (
-            <Button
-              icon="archive"
-              aria-disabled={action.busy || undefined}
-              onClick={() => set(false)}
-            >
-              {action.busy ? "Unarchiving…" : "Unarchive"}
-            </Button>
+            <ControlRow id="archive">
+              <Button
+                icon="archive"
+                aria-disabled={action.busy || undefined}
+                onClick={() => set(false)}
+              >
+                {action.busy ? "Unarchiving…" : "Unarchive"}
+              </Button>
+            </ControlRow>
           ) : null}
         </div>
       ) : canOperate ? (
-        <div>
+        <ControlRow id="archive">
           <Button icon="archive" aria-disabled={action.busy || undefined} onClick={() => set(true)}>
             {action.busy ? "Archiving…" : "Archive project"}
           </Button>
-        </div>
+        </ControlRow>
       ) : null}
       {action.error !== null ? (
         <p role="alert" className="text-sm text-danger">
@@ -222,7 +226,12 @@ function ArchivedRow({
   const action: Action = useAction();
   const title = session.title ?? "Untitled session";
   return (
-    <li className="flex flex-col gap-1" data-session-id={session.id}>
+    <li
+      className="flex flex-col gap-1"
+      data-session-id={session.id}
+      {...rowAttrs(`archived:${session.id}`, { copy: title })}
+      onKeyDown={onControlRowKey}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <Link
           to={pathOf("s", session.id)}

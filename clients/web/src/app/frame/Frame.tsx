@@ -17,6 +17,7 @@ import { ProjectRoute } from "../project/ProjectRoute";
 import { matchPath, usePath } from "../router";
 import { SessionRoute } from "../session/SessionRoute";
 import { SettingsRoute } from "../settings/SettingsRoute";
+import { ShellKeys } from "../shell/ShellKeys";
 import { Sidebar } from "../sidebar/Sidebar";
 import { EmptyState } from "./EmptyState";
 import { WaitingBar } from "./WaitingBar";
@@ -166,6 +167,7 @@ export function Frame() {
             </ErrorBoundary>
           </div>
         </main>
+        <ShellKeys openSessionId={sessionId} drawer={drawer} setDrawer={setDrawer} />
         {registry.global.map((Global, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed at build time.
           <ErrorBoundary key={i} label="A global component" fallback={null}>

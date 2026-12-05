@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { Button } from "../../common/components/Button";
+import { ControlRow } from "../../common/components/ControlRow";
 import { Dialog } from "../../common/components/Dialog";
 import { useApp, useStore } from "../../common/hooks/app";
 import { useWording } from "../../common/host";
@@ -47,29 +48,35 @@ function ServersPage() {
               </p>
             </div>
             {s.id !== state.currentId ? (
-              <Button size="sm" onClick={() => servers.setCurrent(s.id)}>
-                Use
-              </Button>
+              <ControlRow id={`use:${s.id}`} copy={s.url}>
+                <Button size="sm" onClick={() => servers.setCurrent(s.id)}>
+                  Use
+                </Button>
+              </ControlRow>
             ) : null}
             {servers.needsToken(s.url) ? (
-              <Button size="sm" onClick={() => setEditing(s)}>
-                {s.token !== undefined ? "Change token" : "Sign in"}
-              </Button>
+              <ControlRow id={`token:${s.id}`} copy={s.url}>
+                <Button size="sm" onClick={() => setEditing(s)}>
+                  {s.token !== undefined ? "Change token" : "Sign in"}
+                </Button>
+              </ControlRow>
             ) : null}
-            <Button size="sm" variant="ghost" onClick={() => setRemoving(s)}>
-              {s.id === PAGE_SERVER_ID ? "Forget token" : "Remove"}
-            </Button>
+            <ControlRow id={`remove:${s.id}`} copy={s.url}>
+              <Button size="sm" variant="ghost" onClick={() => setRemoving(s)}>
+                {s.id === PAGE_SERVER_ID ? "Forget token" : "Remove"}
+              </Button>
+            </ControlRow>
           </li>
         ))}
         {state.servers.length === 0 ? (
           <li className="p-3 text-sm text-muted">No servers yet.</li>
         ) : null}
       </ul>
-      <div>
+      <ControlRow id="add-server">
         <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>
           Add server
         </Button>
-      </div>
+      </ControlRow>
       <RemoveServerDialog
         server={removing}
         onCancel={() => setRemoving(null)}
@@ -149,16 +156,18 @@ function AppearancePage() {
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-2 text-sm font-medium">Theme</legend>
       {choices.map(([value, label]) => (
-        <label key={value} className="inline-flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name="theme"
-            value={value}
-            checked={state.preference === value}
-            onChange={() => theme.set(value)}
-          />
-          {label}
-        </label>
+        <ControlRow key={value} id={`theme:${value}`} copy={label}>
+          <label className="inline-flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="theme"
+              value={value}
+              checked={state.preference === value}
+              onChange={() => theme.set(value)}
+            />
+            {label}
+          </label>
+        </ControlRow>
       ))}
     </fieldset>
   );
