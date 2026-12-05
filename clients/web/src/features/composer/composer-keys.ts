@@ -7,20 +7,21 @@
 
 import type { SessionView } from "@agentcode/client";
 import { type RefObject, useEffect, useRef } from "react";
-import { defineKeys, useKeys, useKeysEnabled } from "../../common/hooks/keys";
+import { defineKeys, useKeyEngine, useKeys, useKeysEnabled } from "../../common/hooks/keys";
 import type { Draft } from "./draft";
 
 export const PROMPT_KEYS = defineKeys({
   section: "Prompt",
   keys: {
-    // Typed in the prompt; listed here for the help.
-    "<C-s>": "In the prompt: send",
+    // Typed in the prompt; listed here for the help. The editor's own keys (Esc, Enter,
+    // Ctrl-s, Vim's) are in its section (common/editor/keys.ts).
     "<C-p>": "In the prompt: the previous prompt from the history",
     // A browser keeps Ctrl-n for itself; Ctrl-j does the same there.
     "<C-n>": { help: "In the prompt: the next prompt from the history", browser: true },
     "<C-k>": "In the prompt: the previous prompt from the history",
     "<C-j>": "In the prompt: the next prompt from the history",
-    ga: "Remove the attachments",
+    "<C-c>": "In the prompt's NORMAL: stop the running turn",
+    ga: "Remove the attachments (in the prompt's NORMAL too)",
   },
   commands: {
     attach: "Choose images to attach",
@@ -34,7 +35,7 @@ function hasAttachments(d: Draft): boolean {
 }
 
 export interface ComposerKeysOptions {
-  readonly box: RefObject<HTMLTextAreaElement | null>;
+  readonly box: RefObject<{ focus(): void } | null>;
   readonly draft: Draft;
   /** Removes every image and mentioned file. */
   readonly clearAttachments: () => void;
@@ -48,8 +49,10 @@ function isEmptySession(view: SessionView): boolean {
   return view.turns.length === 0 && view.orphans.length === 0 && !view.hasOlder;
 }
 
-export function useComposerKeys(o: ComposerKeysOptions): void {
+/** Binds the prompt's keys; returns what `ga` does, for the prompt editor's NORMAL mode. */
+export function useComposerKeys(o: ComposerKeysOptions): { removeAttachments: () => void } {
   const enabled = useKeysEnabled();
+  const keys = useKeyEngine();
   const removeAll = (say: (text: string) => void) => {
     if (!hasAttachments(o.draft)) {
       say("Nothing is attached");
@@ -98,4 +101,5 @@ export function useComposerKeys(o: ComposerKeysOptions): void {
       live = false;
     };
   }, [enabled, box]);
+  return { removeAttachments: () => removeAll(keys.say) };
 }

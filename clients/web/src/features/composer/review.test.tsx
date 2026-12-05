@@ -6,6 +6,7 @@
 import { createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
+import { boxText } from "../../common/editor/testing";
 import {
   BARE_CAPS,
   openSession,
@@ -34,14 +35,14 @@ describe("the composer, after review", () => {
       },
     });
     const user = userEvent.setup();
-    const box = await screen.findByLabelText<HTMLTextAreaElement>("Prompt");
+    const box = await screen.findByLabelText<HTMLElement>("Prompt");
     await user.click(box);
     await user.keyboard("@mai");
     await screen.findByRole("option", { name: "@src/main.rs" });
     await user.keyboard("zzz");
     expect(screen.queryByRole("listbox", { name: "Files" })).toBeNull();
     await user.keyboard("{Tab}");
-    expect(box.value).toBe("@maizzz");
+    expect(boxText(box)).toBe("@maizzz");
     expect(s.calls("turn/start")).toHaveLength(0);
   });
 
@@ -67,16 +68,16 @@ describe("the composer, after review", () => {
       handler: (req) => (req.method === "turn/start" ? undefined : {}),
     });
     const user = userEvent.setup();
-    const box = await screen.findByLabelText<HTMLTextAreaElement>("Prompt");
+    const box = await screen.findByLabelText<HTMLElement>("Prompt");
     await user.click(box);
     await user.keyboard("first{Enter}");
     await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
     fireEvent.paste(box, { clipboardData: { files: [pngFile("later.png")], getData: () => "" } });
     await screen.findByText("later.png");
-    expect(box.value).toBe("first");
+    expect(boxText(box)).toBe("first");
     const start = s.server.requests("turn/start")[0];
     s.server.send({ jsonrpc: "2.0", id: start?.id, result: { turn_id: "trn_0001" } });
-    await waitFor(() => expect(box.value).toBe(""));
+    await waitFor(() => expect(boxText(box)).toBe(""));
     const list = screen.getByRole("list", { name: "Attachments" });
     expect(within(list).getByText("later.png")).toBeTruthy();
   });

@@ -67,8 +67,9 @@ describe("the sidebar's rows", () => {
     await user.keyboard("jl");
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
     // The session has nothing in it yet: it opens with the caret in its prompt.
-    await waitFor(() => expect(active().tagName).toBe("TEXTAREA"));
-    await user.keyboard("{Escape}");
+    await waitFor(() => expect(active().hasAttribute("data-keys-prompt")).toBe(true));
+    // The prompt's own NORMAL mode first, then out of it.
+    await user.keyboard("{Escape}{Escape}");
     await intoSidebar(user);
     await user.keyboard("gg{Enter}");
     await waitFor(() => expect(window.location.hash).toBe("#/p/prj_a"));

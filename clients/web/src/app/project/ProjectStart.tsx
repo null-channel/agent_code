@@ -15,10 +15,11 @@ import { Link } from "../../common/components/Link";
 import { Menu, type MenuItem } from "../../common/components/Menu";
 import { RelativeTime } from "../../common/components/RelativeTime";
 import { StatusDot } from "../../common/components/StatusBadge";
+import { type EditorKey, PromptEditor, type PromptEditorHandle } from "../../common/editor";
 import { queueFirstPrompt } from "../../common/first-prompt";
 import { useAction } from "../../common/hooks/action";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
-import { paneAttrs, promptAttrs, rowAttrs } from "../../common/hooks/keys";
+import { paneAttrs, promptAttrs, rowAttrs, useKeysEnabled } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { revealPlain } from "../../common/text/reveal";
@@ -53,6 +54,9 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   const ids = useId();
   const boxId = `start-${ids}`;
   const box = useRef<HTMLTextAreaElement>(null);
+  // With the Vim keys on the box is the prompt editor (docs/keyboard.md 8).
+  const vim = useKeysEnabled();
+  const editor = useRef<PromptEditorHandle>(null);
   const [text, setTextState] = useState(() => drafts.get(project.id) ?? "");
   const [agentChoice, setAgent] = useState("");
   const [worktree, setWorktree] = useState(false);
@@ -78,17 +82,18 @@ export function ProjectStart({ project }: { readonly project: Project }) {
 
   // The page is for typing a prompt: the box has the focus when it opens.
   useEffect(() => {
-    box.current?.focus({ preventScroll: true });
+    if (box.current !== null) box.current.focus({ preventScroll: true });
+    else editor.current?.focus();
   }, []);
 
-  // Grow with the text.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measures when the text changes.
+  // Grow with the text (the text area; the editor grows by itself).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measures when the text or the box changes.
   useEffect(() => {
     const el = box.current;
     if (el === null) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
-  }, [text]);
+  }, [text, vim]);
 
   const setText = (value: string) => {
     setTextState(value);
@@ -124,6 +129,19 @@ export function ProjectStart({ project }: { readonly project: Project }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  // The editor's keys: Enter starts, in INSERT and in its NORMAL mode (not while Vim keys are
+  // half typed, nor in Visual mode); Ctrl-s from any mode. Shift+Enter adds a line.
+  const onEditorKey = (k: EditorKey): boolean => {
+    const ctrlS =
+      k.ctrlKey && !k.altKey && !k.metaKey && !k.shiftKey && k.key.toLowerCase() === "s";
+    const vims = k.mode.startsWith("visual") || (k.mode === "normal" && k.pending);
+    const enter = k.key === "Enter" && !k.shiftKey && !k.altKey && !k.ctrlKey && !k.metaKey;
+    if (!ctrlS && (vims || !enter)) return false;
+    // An empty box starts nothing by accident; the button does, on purpose.
+    if (text.trim() !== "") void start();
+    return true;
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -162,21 +180,43 @@ export function ProjectStart({ project }: { readonly project: Project }) {
         }}
       >
         <TrustBanner projectId={project.id} className="rounded-md border" />
-        <label htmlFor={boxId} className="text-sm font-semibold">
-          New session
-        </label>
-        <textarea
-          {...promptAttrs}
-          id={boxId}
-          ref={box}
-          rows={3}
-          className="block w-full resize-none rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-fg placeholder:text-muted focus:outline-2 focus:outline-accent"
-          placeholder="What should the agent do in this project?"
-          value={text}
-          disabled={!canOperate}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
+        {vim ? (
+          <>
+            <span id={`${boxId}-label`} className="text-sm font-semibold">
+              New session
+            </span>
+            <PromptEditor
+              handle={editor}
+              value={text}
+              rows={3}
+              labelledBy={`${boxId}-label`}
+              attributes={{ id: boxId }}
+              className="block w-full rounded-md border border-line bg-surface focus-within:outline-2 focus-within:outline-accent"
+              placeholder="What should the agent do in this project?"
+              disabled={!canOperate}
+              onChange={(value) => setText(value)}
+              onKey={onEditorKey}
+            />
+          </>
+        ) : (
+          <>
+            <label htmlFor={boxId} className="text-sm font-semibold">
+              New session
+            </label>
+            <textarea
+              {...promptAttrs}
+              id={boxId}
+              ref={box}
+              rows={3}
+              className="block w-full resize-none rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-fg placeholder:text-muted focus:outline-2 focus:outline-accent"
+              placeholder="What should the agent do in this project?"
+              value={text}
+              disabled={!canOperate}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKeyDown}
+            />
+          </>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {usable.length > 0 ? (
             <span className="inline-flex min-w-0 items-center gap-1.5">

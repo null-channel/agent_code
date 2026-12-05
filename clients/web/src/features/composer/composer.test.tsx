@@ -6,6 +6,7 @@ import { ERROR_CODES } from "@agentcode/protocol";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
+import { boxPlaceholder, boxText, setBoxCaret } from "../../common/editor/testing";
 import { rpcError } from "../../test/fake-server";
 import { loadTranscript } from "../../test/fixtures";
 import { renderApp, savedServer } from "../../test/render";
@@ -16,7 +17,7 @@ import { BARE_CAPS, CAPS, openSession, resetComposerState, runningTurn } from ".
 
 beforeEach(resetComposerState);
 
-const prompt = () => screen.findByLabelText<HTMLTextAreaElement>("Prompt");
+const prompt = () => screen.findByLabelText<HTMLElement>("Prompt");
 
 function pngFile(name = "dot.png"): File {
   // The 1x1 PNG of the recorded `image` scenario.
@@ -33,7 +34,7 @@ describe("the composer", () => {
     const box = await prompt();
     await user.click(box);
     await user.keyboard("Hello there{Shift>}{Enter}{/Shift}second line");
-    expect(box.value).toBe("Hello there\nsecond line");
+    expect(boxText(box)).toBe("Hello there\nsecond line");
     await user.keyboard("{Enter}");
 
     await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
@@ -43,13 +44,13 @@ describe("the composer", () => {
         input: [{ type: "text", text: "Hello there\nsecond line" }],
       }),
     );
-    await waitFor(() => expect(box.value).toBe(""));
+    await waitFor(() => expect(boxText(box)).toBe(""));
     // Up in an empty prompt brings the last prompt back; down returns to the empty one.
     await user.keyboard("{ArrowUp}");
-    expect(box.value).toBe("Hello there\nsecond line");
-    box.setSelectionRange(box.value.length, box.value.length);
+    expect(boxText(box)).toBe("Hello there\nsecond line");
+    setBoxCaret(box, boxText(box).length);
     await user.keyboard("{ArrowDown}");
-    expect(box.value).toBe("");
+    expect(boxText(box)).toBe("");
   });
 
   it("has no setting for what Enter does: Enter sends, Shift+Enter adds a line", async () => {
@@ -64,7 +65,7 @@ describe("the composer", () => {
     expect(screen.queryByText(/Shift\+Enter/)).toBeNull();
     await user.click(box);
     await user.keyboard("one{Shift>}{Enter}{/Shift}two");
-    expect(box.value).toBe("one\ntwo");
+    expect(boxText(box)).toBe("one\ntwo");
     expect(s.calls("turn/start")).toHaveLength(0);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
@@ -149,7 +150,7 @@ describe("the composer", () => {
         .map((o) => o.textContent),
     ).toEqual(["@src/main.rs", "@src/lib.rs"]);
     await user.keyboard("{Enter}");
-    expect(box.value).toBe("Look at @src/main.rs ");
+    expect(boxText(box)).toBe("Look at @src/main.rs ");
     expect(screen.queryByRole("listbox")).toBeNull();
     const attachments = screen.getByRole("list", { name: "Attachments" });
     expect(within(attachments).getByText("src/main.rs")).toBeTruthy();
@@ -176,7 +177,7 @@ describe("the composer", () => {
     await screen.findByRole("option", { name: "@a.txt" });
     await user.keyboard("{Tab}");
     await user.click(screen.getByRole("button", { name: "Remove a.txt" }));
-    expect(box.value).toBe("");
+    expect(boxText(box)).toBe("");
     await user.click(box);
     await user.keyboard("just text{Enter}");
     await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
@@ -193,7 +194,7 @@ describe("the composer", () => {
     expect(within(list).getByText("/compact")).toBeTruthy();
     expect(within(list).getByText("Pretend to compact the context.")).toBeTruthy();
     await user.keyboard("{Tab}");
-    expect(box.value).toBe("/compact ");
+    expect(boxText(box)).toBe("/compact ");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
     // Passed on as text, unchanged.
@@ -220,7 +221,7 @@ describe("the composer", () => {
     expect(await screen.findByRole("button", { name: "Interrupt" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
     // The box itself says what sending does now; no line under it does.
-    expect((await prompt()).placeholder).toBe("Add to the running turn");
+    expect(boxPlaceholder(await prompt())).toBe("Add to the running turn");
     await user.click(await prompt());
     await user.keyboard("also update the docs");
     await user.click(screen.getByRole("button", { name: "Steer" }));
@@ -243,7 +244,7 @@ describe("the composer", () => {
     const box = await prompt();
     await user.click(box);
     await user.keyboard("next step{Enter}");
-    expect(box.value).toBe("next step");
+    expect(boxText(box)).toBe("next step");
     expect(s.calls("turn/start")).toHaveLength(0);
     expect(s.calls("turn/steer")).toHaveLength(0);
     expect(screen.getByText(/Your prompt is kept/)).toBeTruthy();
@@ -288,10 +289,10 @@ describe("the composer", () => {
     await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
     // The answer has not come: typing goes on, nothing is dropped.
     await user.keyboard(" and the next thought");
-    expect(box.value).toBe("first part and the next thought");
+    expect(boxText(box)).toBe("first part and the next thought");
     const id = s.server.requests("turn/start")[0]?.id;
     s.server.send({ jsonrpc: "2.0", id, result: { turn_id: "trn_0001" } });
-    await waitFor(() => expect(box.value).toBe("and the next thought"));
+    await waitFor(() => expect(boxText(box)).toBe("and the next thought"));
   });
 
   it("leaves a draft changed in the middle whole after a send", () => {
@@ -322,7 +323,7 @@ describe("the composer", () => {
     await user.keyboard("describe it{Enter}");
     const alert = await within(screen.getByTestId("composer")).findByRole("alert");
     expect(alert.textContent).toBe("Not sent: a turn is already running");
-    expect(box.value).toBe("describe it");
+    expect(boxText(box)).toBe("describe it");
     expect(
       within(screen.getByRole("list", { name: "Attachments" })).getByText("dot.png"),
     ).toBeTruthy();
@@ -339,7 +340,7 @@ describe("the composer", () => {
     await waitFor(() => expect(screen.queryByLabelText("Prompt")).toBeNull());
     window.location.hash = "#/s/ses_0001";
     const box = await prompt();
-    expect(box.value).toBe("half a thought");
+    expect(boxText(box)).toBe("half a thought");
   });
 
   it("hides the composer from a connection that can only read", async () => {

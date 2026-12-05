@@ -6,6 +6,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boxText } from "../../common/editor/testing";
 import {
   CAPS,
   openSession,
@@ -28,8 +29,8 @@ async function tabTo(user: ReturnType<typeof userEvent.setup>, el: HTMLElement):
   expect(document.activeElement).toBe(el);
 }
 
-async function prompt(): Promise<HTMLTextAreaElement> {
-  return (await screen.findByLabelText("Prompt")) as HTMLTextAreaElement;
+async function prompt(): Promise<HTMLElement> {
+  return (await screen.findByLabelText("Prompt")) as HTMLElement;
 }
 
 describe("the composer's buttons", () => {
@@ -131,29 +132,38 @@ describe("the completion list", () => {
 });
 
 describe("Escape in the completion list", () => {
-  it("is marked handled when it closes the list, also one with only a note", async () => {
-    await openSession({
-      caps: { ...CAPS, commands: [{ name: "compact", description: "a" }] },
-    });
-    const user = userEvent.setup();
-    const box = await prompt();
-    box.focus();
-    // `preventDefault` tells a dialog or drawer around it not to close as well.
-    await user.keyboard("/co");
-    await screen.findByRole("listbox", { name: "Commands" });
-    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-    await user.clear(box);
-    // Elsewhere in the text: the list closed at the start stays closed there.
-    await user.keyboard("see @");
-    await screen.findByText("Type to search the project's files");
-    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
-    await waitFor(() =>
-      expect(screen.queryByText("Type to search the project's files")).toBeNull(),
-    );
-    // With nothing open, Escape is not the prompt's: it is left to whatever is around.
-    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(true);
-  });
+  it.each([
+    ["the text box (Vim keys off)", true],
+    ["the editor", false],
+  ])(
+    "is marked handled when it closes the list, also one with only a note: %s",
+    async (_, keysOff) => {
+      await openSession({
+        caps: { ...CAPS, commands: [{ name: "compact", description: "a" }] },
+        keysOff,
+      });
+      const user = userEvent.setup();
+      const box = await prompt();
+      box.focus();
+      // `preventDefault` tells a dialog or drawer around it not to close as well.
+      await user.keyboard("/co");
+      await screen.findByRole("listbox", { name: "Commands" });
+      expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      await user.clear(box);
+      // Elsewhere in the text: the list closed at the start stays closed there.
+      await user.keyboard("see @");
+      await screen.findByText("Type to search the project's files");
+      expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
+      await waitFor(() =>
+        expect(screen.queryByText("Type to search the project's files")).toBeNull(),
+      );
+      // With nothing open, Escape is not the text box's: it is left to whatever is around. The
+      // editor takes it: to its NORMAL mode.
+      expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(keysOff);
+      if (!keysOff) expect(screen.getByTestId("key-mode").textContent).toBe("NORMAL");
+    },
+  );
 });
 
 describe("a request that opens", () => {
@@ -173,7 +183,7 @@ describe("a request that opens", () => {
     expect(document.activeElement).toBe(box);
     // Typing goes on into the prompt, not into the card.
     await user.keyboard(" more");
-    expect(box.value).toBe("half a sentence more");
+    expect(boxText(box)).toBe("half a sentence more");
   });
 
   it("leaves the focus in the open drawer, and is announced", async () => {

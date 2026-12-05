@@ -1,6 +1,8 @@
 // What a key press in the prompt does: send, move in the completion list, step through the
-// history, or nothing special. Kept apart from the component so the rules are easy to read
-// and test.
+// history, stop the turn, or nothing special (the text box's or Vim's own key). Kept apart
+// from the component so the rules are easy to read and test.
+
+import type { VimMode } from "../../common/editor";
 
 export interface KeyInput {
   readonly key: string;
@@ -29,6 +31,10 @@ export interface PromptState {
    * completion list while it is open.
    */
   readonly vim?: boolean;
+  /** The prompt editor's Vim mode (docs/keyboard.md 8); absent for the plain text box. */
+  readonly mode?: VimMode;
+  /** Keys of a Vim command are half typed in the editor: they are Vim's. */
+  readonly pending?: boolean;
 }
 
 /** Ctrl and nothing else but the key. */
@@ -56,13 +62,39 @@ export type KeyAction =
   | "complete-close"
   | "history-prev"
   | "history-next"
+  | "stop"
   | "none";
+
+/** The arrow keys at the first or last line step through the history, as in the text box. */
+function historyArrow(e: KeyInput, s: PromptState, plain: boolean): KeyAction | null {
+  if (plain && e.key === "ArrowUp" && s.caretOnFirstLine && (s.empty || s.browsingHistory)) {
+    return "history-prev";
+  }
+  if (plain && e.key === "ArrowDown" && s.caretOnLastLine && s.browsingHistory) {
+    return "history-next";
+  }
+  return null;
+}
+
+/** In the editor's NORMAL mode: Enter sends as in the plugin, Ctrl-c stops the turn. */
+function normalAction(e: KeyInput, s: PromptState, plain: boolean): KeyAction {
+  if (e.key === "Enter" && (plain || e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+    return "send";
+  }
+  if (ctrlOnly(e) && e.key.toLowerCase() === "c") return "stop";
+  return historyArrow(e, s, plain) ?? "none";
+}
 
 export function keyAction(e: KeyInput, s: PromptState): KeyAction {
   if (e.composing) return "none";
+  const mode = s.mode ?? "insert";
+  // Visual mode and half-typed Vim keys are Vim's, all but Ctrl-s.
+  const vims = mode.startsWith("visual") || (mode === "normal" && s.pending === true);
   const vim = s.vim === true ? vimAction(e, s) : null;
-  if (vim !== null) return vim;
+  if (vim === "send" || (vim !== null && !vims)) return vim;
+  if (vims) return "none";
   const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (mode === "normal") return normalAction(e, s, plain);
   if (s.completing) {
     if (e.key === "ArrowDown" && plain) return "complete-next";
     if (e.key === "ArrowUp" && plain) return "complete-prev";
@@ -75,11 +107,5 @@ export function keyAction(e: KeyInput, s: PromptState): KeyAction {
     if (e.ctrlKey || e.metaKey) return "send";
     return e.shiftKey || e.altKey ? "none" : "send";
   }
-  if (plain && e.key === "ArrowUp" && s.caretOnFirstLine && (s.empty || s.browsingHistory)) {
-    return "history-prev";
-  }
-  if (plain && e.key === "ArrowDown" && s.caretOnLastLine && s.browsingHistory) {
-    return "history-next";
-  }
-  return "none";
+  return historyArrow(e, s, plain) ?? "none";
 }

@@ -13,7 +13,7 @@ import type {
 } from "@agentcode/protocol";
 import { screen } from "@testing-library/react";
 import { FakeServer, type Received } from "../../test/fake-server";
-import { renderApp, savedServer } from "../../test/render";
+import { type RenderedApp, renderApp, savedServer } from "../../test/render";
 import { clearDrafts } from "./draft";
 import { resetRequestState } from "./request-state";
 
@@ -141,6 +141,8 @@ export interface OpenOptions {
 
 export interface OpenSession {
   readonly server: FakeServer;
+  /** The app's services (its key engine, to switch the Vim keys while it runs). */
+  readonly services: RenderedApp["services"];
   readonly session: Session;
   /** Sends a session event with the next `seq`. */
   event(type: string, data: unknown): void;
@@ -233,10 +235,11 @@ export async function openSession(options: OpenOptions = {}): Promise<OpenSessio
   let seq = 0;
   if (options.keysOff === true) window.localStorage.setItem("agentcode.web.keys.enabled", "off");
   window.location.hash = `#/s/${SESSION_ID}`;
-  renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
+  const { services } = renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
   await screen.findByRole("heading", { level: 1, name: "Composer" });
   return {
     server,
+    services,
     session,
     event(type, data) {
       seq += 1;

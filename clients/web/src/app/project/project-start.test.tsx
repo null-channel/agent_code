@@ -5,14 +5,15 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { boxDisabled, boxText } from "../../common/editor/testing";
 import { AGENT, project, summary, World } from "../sidebar/test-world";
 
 function main() {
   return within(document.querySelector("[data-main-area]") as HTMLElement);
 }
 
-function box(): HTMLTextAreaElement {
-  return main().getByRole("textbox", { name: "New session" }) as HTMLTextAreaElement;
+function box(): HTMLElement {
+  return main().getByRole("textbox", { name: "New session" }) as HTMLElement;
 }
 
 interface Options {
@@ -60,8 +61,8 @@ describe("a project's page", () => {
         input: [{ type: "text", text: "Fix the login test" }],
       }),
     );
-    const prompt = (await screen.findByRole("combobox", { name: "Prompt" })) as HTMLTextAreaElement;
-    await waitFor(() => expect(prompt.value).toBe(""));
+    const prompt = (await screen.findByRole("combobox", { name: "Prompt" })) as HTMLElement;
+    await waitFor(() => expect(boxText(prompt)).toBe(""));
     expect(w.calls("turn/start")).toHaveLength(1);
   });
 
@@ -71,7 +72,7 @@ describe("a project's page", () => {
     await user.click(box());
     await user.keyboard("{Enter}");
     await user.keyboard("one{Shift>}{Enter}{/Shift}two");
-    expect(box().value).toBe("one\ntwo");
+    expect(boxText(box())).toBe("one\ntwo");
     expect(w.calls("session/create")).toHaveLength(0);
     // What is typed is kept while the app is open: leave nothing for the next test.
     await user.clear(box());
@@ -80,7 +81,7 @@ describe("a project's page", () => {
   it("opens an empty session from the button when nothing is typed", async () => {
     const user = userEvent.setup();
     const w = await open();
-    expect(box().value).toBe("");
+    expect(boxText(box())).toBe("");
     await user.click(main().getByRole("button", { name: "Start session" }));
     const id = await waitFor(() => {
       const made = w.sessions.at(-1)?.id as string;
@@ -145,7 +146,7 @@ describe("a project's page", () => {
     await user.click(box());
     await user.keyboard("Try this{Enter}");
     expect((await main().findByRole("alert")).textContent).toContain("the agent did not start");
-    expect(box().value).toBe("Try this");
+    expect(boxText(box())).toBe("Try this");
     expect(window.location.hash).toBe("#/p/prj_1");
     // Once it works, the same prompt goes.
     w.failing.delete("session/create");
@@ -160,9 +161,9 @@ describe("a project's page", () => {
     w.failing.set("turn/start", { code: -32000, message: "the agent is not signed in" });
     await user.click(box());
     await user.keyboard("Do the thing{Enter}");
-    const prompt = (await screen.findByRole("combobox", { name: "Prompt" })) as HTMLTextAreaElement;
+    const prompt = (await screen.findByRole("combobox", { name: "Prompt" })) as HTMLElement;
     expect(await screen.findByText(/Not sent: .*the agent is not signed in/)).toBeTruthy();
-    expect(prompt.value).toBe("Do the thing");
+    expect(boxText(prompt)).toBe("Do the thing");
   });
 
   it("keeps what was typed while the app is open", async () => {
@@ -172,16 +173,16 @@ describe("a project's page", () => {
     await user.keyboard("half a thought");
     window.location.hash = "#/p/prj_2";
     await main().findByRole("heading", { level: 1, name: /other/ });
-    expect(box().value).toBe("");
+    expect(boxText(box())).toBe("");
     window.location.hash = "#/p/prj_1";
     await main().findByRole("heading", { level: 1, name: /webapp/ });
-    expect(box().value).toBe("half a thought");
+    expect(boxText(box())).toBe("half a thought");
     await user.clear(box());
   });
 
   it("cannot start anything without the operate scope, and says so", async () => {
     const w = await open({ scopes: ["read"] });
-    expect(box().disabled).toBe(true);
+    expect(boxDisabled(box())).toBe(true);
     expect(main().getByText(/cannot start sessions/)).toBeTruthy();
     expect(
       (main().getByRole("button", { name: "Start session" }) as HTMLButtonElement).disabled,

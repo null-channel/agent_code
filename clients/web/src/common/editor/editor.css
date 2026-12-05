@@ -1,0 +1,79 @@
+/* The prompt editor's look (PromptEditor.tsx): the text box it replaces, in the app's colours.
+   CodeMirror adds its own base styles at run time; these are served as a file, so they hold
+   under the desktop app's `style-src 'self'`. The selectors are longer than CodeMirror's
+   (".ac-editor .cm-editor ...") so they win over its base theme and Vim's. */
+
+.ac-editor .cm-editor {
+  /* Grows with the text up to this, then scrolls (as the text box did). */
+  max-height: 320px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--ac-fg);
+  background: transparent;
+}
+
+.ac-editor .cm-editor.cm-focused {
+  /* The box around it draws the focus. */
+  outline: none;
+}
+
+.ac-editor .cm-editor .cm-scroller {
+  font-family: inherit;
+  line-height: 1.25rem;
+  overflow: auto;
+}
+
+.ac-editor .cm-editor .cm-content {
+  /* As tall as `rows` lines when empty, inside the box's padding. */
+  min-height: calc(var(--ac-editor-rows, 2) * 1.25rem);
+  padding: 0.5rem 0;
+  caret-color: var(--ac-fg);
+}
+
+.ac-editor .cm-editor .cm-line {
+  padding: 0 0.625rem;
+}
+
+.ac-editor .cm-editor .cm-placeholder {
+  color: var(--ac-muted);
+}
+
+/* INSERT: a thin caret in the text's colour. */
+.ac-editor .cm-editor .cm-cursor,
+.ac-editor .cm-editor .cm-dropCursor {
+  border-left-color: var(--ac-fg);
+}
+
+/* NORMAL and VISUAL: Vim's block cursor, in the accent colour, the letter under it readable. */
+.ac-editor .cm-editor .cm-fat-cursor {
+  background: var(--ac-accent);
+  /* biome-ignore lint/complexity/noImportantStyles: Vim's theme sets this colour with !important. */
+  color: var(--ac-accent-fg) !important;
+}
+
+.ac-editor .cm-editor:not(.cm-focused) .cm-fat-cursor {
+  background: none;
+  outline: solid 1px var(--ac-accent);
+  /* biome-ignore lint/complexity/noImportantStyles: Vim's theme sets this colour with !important. */
+  color: transparent !important;
+}
+
+.ac-editor .cm-editor .cm-selectionBackground,
+.ac-editor .cm-editor.cm-focused .cm-selectionLayer .cm-selectionBackground {
+  background: color-mix(in srgb, var(--ac-accent) 28%, transparent);
+}
+
+/* Vim's search line (`/`, `?`), under the text. */
+.ac-editor .cm-editor .cm-panels {
+  background: var(--ac-raised);
+  color: var(--ac-fg);
+  border-top: 1px solid var(--ac-line);
+}
+
+.ac-editor .cm-editor .cm-panels input {
+  color: var(--ac-fg);
+}
+
+.ac-editor .cm-editor .cm-searchMatch {
+  background: color-mix(in srgb, var(--ac-warn) 35%, transparent);
+}

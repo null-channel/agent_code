@@ -6,6 +6,7 @@ import type { Item, Turn } from "@agentcode/protocol";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boxText } from "../../common/editor/testing";
 import { openSession, resetComposerState, SESSION_ID, TURN_ID } from "./test-session";
 
 beforeEach(resetComposerState);
@@ -43,8 +44,8 @@ function reply(text: string, n: number): Item {
   } as Item;
 }
 
-async function prompt(): Promise<HTMLTextAreaElement> {
-  return (await screen.findByLabelText("Prompt")) as HTMLTextAreaElement;
+async function prompt(): Promise<HTMLElement> {
+  return (await screen.findByLabelText("Prompt")) as HTMLElement;
 }
 
 const cursorText = () => document.activeElement?.closest("[data-keys-row]")?.textContent ?? "";
@@ -67,13 +68,13 @@ describe("in the prompt", () => {
     box.focus();
     await user.keyboard("draft");
     await user.keyboard("{Control>}p{/Control}");
-    expect(box.value).toBe("second");
+    expect(boxText(box)).toBe("second");
     await user.keyboard("{Control>}k{/Control}");
-    expect(box.value).toBe("first");
+    expect(boxText(box)).toBe("first");
     await user.keyboard("{Control>}n{/Control}");
-    expect(box.value).toBe("second");
+    expect(boxText(box)).toBe("second");
     await user.keyboard("{Control>}j{/Control}");
-    expect(box.value).toBe("draft");
+    expect(boxText(box)).toBe("draft");
   });
 
   it("leaves for the conversation's cursor with Esc", async () => {
@@ -84,6 +85,10 @@ describe("in the prompt", () => {
     await waitFor(() => expect(cursorText()).toContain("one"));
     await user.keyboard("i");
     expect(document.activeElement).toBe(await prompt());
+    // The first Esc is the prompt's own NORMAL mode; the second leaves it.
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(await prompt());
+    expect(screen.getByTestId("key-mode").textContent).toBe("NORMAL");
     await user.keyboard("{Escape}");
     expect(cursorText()).toContain("one");
   });

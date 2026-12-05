@@ -19,6 +19,12 @@
   "dependencies": {
     "@agentcode/client": "workspace:*",
     "@agentcode/protocol": "workspace:*",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@replit/codemirror-vim": "6.4.0",
     "@tanstack/react-virtual": "3.14.31",
     "lowlight": "3.3.0",
     "react": "19.3.1",

@@ -39,12 +39,12 @@ async function ready(): Promise<User> {
 
 /**
  * The session at `hash` has opened. It has nothing in it yet, so it opens with the caret in
- * its prompt; Esc leaves the prompt for NORMAL mode.
+ * its prompt; Esc leaves the prompt for NORMAL mode (the first Esc is the prompt's own NORMAL).
  */
 async function opened(user: User, hash: string): Promise<void> {
   await waitFor(() => expect(window.location.hash).toBe(hash));
-  await waitFor(() => expect(active().tagName).toBe("TEXTAREA"));
-  await user.keyboard("{Escape}");
+  await waitFor(() => expect(active().hasAttribute("data-keys-prompt")).toBe(true));
+  await user.keyboard("{Escape}{Escape}");
 }
 
 /** Types a `:` command and runs it. */

@@ -4,9 +4,9 @@
 // per session. While a turn runs the send button becomes Interrupt; where the agent can be
 // steered, sending adds to the running turn. Errors show here and never lose the draft. A
 // prompt typed on the project's page before the session existed is sent when the composer
-// first appears.
+// first appears. With the Vim keys on the box is the prompt editor (PromptBox.tsx).
 
-import { type ClipboardEvent, type DragEvent, useEffect, useId, useRef, useState } from "react";
+import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import {
   hasCapability,
   hasScope,
@@ -16,7 +16,8 @@ import {
   takeFirstPrompt,
   useProject,
 } from "../../common";
-import { promptAttrs, useKeysEnabled } from "../../common/hooks/keys";
+import type { VimMode } from "../../common/editor";
+import { useKeyEngine, useKeysEnabled } from "../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { AttachmentList } from "./AttachmentList";
 import { isAttachableImage, readImages } from "./attachments";
@@ -36,27 +37,16 @@ import {
   withoutSent,
 } from "./draft";
 import { describeError } from "./errors";
-import { loadHistory, pushHistory } from "./history";
-import { keyAction } from "./prompt-keys";
+import { pushHistory, useHistoryBrowse } from "./history";
+import { PromptBox, type PromptBoxHandle } from "./PromptBox";
+import type { KeyAction } from "./prompt-keys";
 import { registerPrompt } from "./request-state";
 
 export { withoutSent } from "./draft";
 
-/** The tallest the prompt grows before it scrolls, in pixels. */
-const MAX_HEIGHT = 320;
-
 export function Composer(props: SessionFeatureProps) {
   // A new session is a new composer: its own draft, caret and errors.
   return <SessionComposer key={props.session.id} {...props} />;
-}
-
-interface History {
-  /** Sent prompts, oldest first, as loaded when browsing began. */
-  readonly list: readonly string[];
-  /** The entry shown, or null when not browsing. */
-  readonly index: number | null;
-  /** The text typed before browsing began, restored after the newest entry. */
-  readonly saved: string;
 }
 
 function SessionComposer({ view, session, capabilities, call, scopes }: SessionFeatureProps) {
@@ -64,15 +54,16 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   const ids = useId();
   const boxId = `prompt-${ids}`;
   const listId = `completion-${ids}`;
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<PromptBoxHandle>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const pendingCaret = useRef<number | null>(null);
 
   const [draft, setDraftState] = useState<Draft>(() => loadDraft(sessionId));
   const [caret, setCaret] = useState(draft.text.length);
+  // The prompt editor's Vim mode: completion is offered while typing (INSERT) only.
+  const [mode, setMode] = useState<VimMode>("insert");
   const [closedAt, setClosedAt] = useState<number | null>(null);
   const [active, setActive] = useState(0);
-  const [history, setHistory] = useState<History>({ list: [], index: null, saved: "" });
   const [sending, setSending] = useState(false);
   const [interrupting, setInterrupting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +84,8 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   const canSteer = hasCapability(capabilities, "steer");
   const canImages = hasCapability(capabilities, "images");
   const canOperate = hasScope(scopes, "operate");
+  const vim = useKeysEnabled();
+  const keys = useKeyEngine();
 
   const setDraft = (next: Draft | ((d: Draft) => Draft)) => {
     setDraftState((prev) => {
@@ -107,6 +100,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   const token =
     rawToken !== null &&
     rawToken.start !== closedAt &&
+    (!vim || mode === "insert") &&
     (rawToken.kind === "mention" || capabilities.commands.length > 0)
       ? rawToken
       : null;
@@ -114,17 +108,12 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   const completing = token !== null && (completion.options.length > 0 || completion.note !== null);
   const activeIndex = Math.min(active, Math.max(0, completion.options.length - 1));
 
-  // Grow with the text; place the caret after a programmatic change.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measures when the text changes.
+  // Place the caret after a programmatic change (the box has its new text by now).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the text changes.
   useEffect(() => {
-    const el = box.current;
-    if (el === null) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
-    if (pendingCaret.current !== null) {
-      el.setSelectionRange(pendingCaret.current, pendingCaret.current);
-      pendingCaret.current = null;
-    }
+    if (pendingCaret.current === null) return;
+    box.current?.setCaret(pendingCaret.current);
+    pendingCaret.current = null;
   }, [draft.text]);
 
   // A request card that closes with the focus in it hands the focus back here.
@@ -137,6 +126,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       setCaret(nextCaret);
     }
   };
+  const history = useHistoryBrowse(draft.text, setText);
 
   const pick = (option: CompletionOption) => {
     if (token === null) return;
@@ -196,7 +186,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       if (steering) await call("turn/steer", { session_id: sessionId, input });
       else await call("turn/start", { session_id: sessionId, input });
       pushHistory(sent.text);
-      setHistory({ list: [], index: null, saved: "" });
+      history.reset();
       // What was sent goes; anything added while the call was out (an image pasted or
       // dropped) stays, without what was already sent.
       setDraft((d) => (d === sent ? EMPTY_DRAFT : withoutSent(d, sent)));
@@ -213,8 +203,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   };
   const send = () => sendDraft(draft);
 
-  const vim = useKeysEnabled();
-  useComposerKeys({
+  const { removeAttachments } = useComposerKeys({
     box,
     draft,
     clearAttachments: () => setDraft(withoutAttachments),
@@ -245,57 +234,15 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
     }
   };
 
-  const browse = (direction: -1 | 1) => {
-    const list = history.index === null ? loadHistory() : history.list;
-    if (list.length === 0) return;
-    const saved = history.index === null ? draft.text : history.saved;
-    const current = history.index ?? list.length;
-    const next = current + direction;
-    if (next < 0) return;
-    if (next >= list.length) {
-      setHistory({ list, index: null, saved: "" });
-      setText(saved, saved.length);
-      return;
-    }
-    const text = list[next] ?? "";
-    setHistory({ list, index: next, saved });
-    setText(text, direction < 0 ? 0 : text.length);
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget;
-    const noSelection = el.selectionStart === el.selectionEnd;
-    const action = keyAction(
-      {
-        key: e.key,
-        shiftKey: e.shiftKey,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        altKey: e.altKey,
-        composing: e.nativeEvent.isComposing,
-      },
-      {
-        completing: completing && completion.options.length > 0,
-        caretOnFirstLine: noSelection && !el.value.slice(0, el.selectionStart).includes("\n"),
-        caretOnLastLine: noSelection && !el.value.slice(el.selectionEnd).includes("\n"),
-        browsingHistory: history.index !== null,
-        empty: el.value === "",
-        vim,
-      },
-    );
-    if (action === "none") {
-      if (e.key === "Escape" && completing && token !== null) {
-        // Handled: only the list closes, not a dialog or drawer around (focus-trap.ts).
-        e.preventDefault();
-        setClosedAt(token.start);
-      }
-      return;
-    }
-    e.preventDefault();
+  const onAction = (action: KeyAction) => {
     const count = completion.options.length;
     switch (action) {
       case "send":
         void send();
+        return;
+      case "stop":
+        // The session's own `:stop` (features never import each other).
+        keys.run("stop");
         return;
       case "complete-next":
         setActive((activeIndex + 1) % count);
@@ -312,19 +259,23 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
         if (token !== null) setClosedAt(token.start);
         return;
       case "history-prev":
-        browse(-1);
+        history.browse(-1);
         return;
       case "history-next":
-        browse(1);
+        history.browse(1);
+        return;
+      case "none":
         return;
     }
   };
 
-  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = Array.from(e.clipboardData.files).filter(isAttachableImage);
+  const onPaste = (e: ClipboardEvent) => {
+    const data = e.clipboardData;
+    if (data === null) return;
+    const files = Array.from(data.files).filter(isAttachableImage);
     if (files.length === 0) return;
     // A screenshot comes as a file alone; copied web content brings text along: keep it.
-    if (e.clipboardData.getData("text/plain") === "") e.preventDefault();
+    if (data.getData("text/plain") === "") e.preventDefault();
     void attach(files);
   };
 
@@ -390,37 +341,26 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
             onHover={setActive}
           />
         ) : null}
-        <label htmlFor={boxId} className="sr-only">
-          Prompt
-        </label>
-        <textarea
+        <PromptBox
+          handle={box}
+          vim={vim}
           id={boxId}
-          ref={box}
-          {...promptAttrs}
-          rows={2}
-          className={
-            "block w-full resize-none rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-fg placeholder:text-muted focus:outline-2 focus:outline-accent" +
-            (dragging ? " outline-2 outline-dashed outline-accent" : "")
-          }
+          text={draft.text}
           placeholder={placeholder}
-          value={draft.text}
-          role="combobox"
-          aria-expanded={completing && completion.options.length > 0}
-          aria-controls={completing ? listId : undefined}
-          aria-autocomplete="list"
-          aria-activedescendant={
-            completing && completion.options.length > 0
-              ? optionDomId(listId, activeIndex)
-              : undefined
-          }
-          onChange={(e) => {
-            setText(e.target.value);
-            setCaret(e.target.selectionStart);
+          dragging={dragging}
+          list={completing ? { id: listId, active: optionDomId(listId, activeIndex) } : null}
+          completing={completing && completion.options.length > 0}
+          browsingHistory={history.browsing}
+          onText={(text, at) => {
+            setText(text);
+            setCaret(at);
             setActive(0);
-            if (history.index !== null) setHistory({ list: [], index: null, saved: "" });
+            history.reset();
           }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onKeyDown={onKeyDown}
+          onCaret={setCaret}
+          onMode={setMode}
+          onAction={onAction}
+          onRemoveAttachments={removeAttachments}
           onPaste={onPaste}
         />
       </div>

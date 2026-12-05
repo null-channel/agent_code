@@ -28,8 +28,9 @@ describe("a project's page", () => {
     await screen.findByTestId("bottom-line");
     await waitFor(() => expect(active()).toBe(box));
     const user = userEvent.setup();
-    // Esc leaves the box for the sessions, which are rows.
-    await user.keyboard("{Escape}");
+    // Esc leaves the box for the sessions, which are rows (the first Esc is the box's own
+    // NORMAL mode, as in Vim).
+    await user.keyboard("{Escape}{Escape}");
     const sessions = screen.getByRole("region", { name: "Sessions" });
     await waitFor(() => expect(sessions.contains(active())).toBe(true));
     const first = activeRow();
@@ -54,9 +55,28 @@ describe("a project's page", () => {
     await screen.findByRole("textbox", { name: "New session" });
     await screen.findByTestId("bottom-line");
     const user = userEvent.setup();
-    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}{Escape}");
     await user.keyboard("gg{Enter}");
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/s\/ses_/));
+  });
+
+  it("is a Vim editor: edited in its NORMAL mode, started with Enter there", async () => {
+    window.location.hash = "#/p/prj_a";
+    const w = world().render();
+    const box = await screen.findByRole("textbox", { name: "New session" });
+    await screen.findByTestId("bottom-line");
+    await waitFor(() => expect(active()).toBe(box));
+    const user = userEvent.setup();
+    await user.keyboard("Rename the old flag{Escape}bbdw");
+    expect(screen.getByTestId("key-mode").textContent).toBe("NORMAL");
+    // An empty box starts nothing; this one starts with what was left.
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(w.calls("session/create")).toHaveLength(1));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/s\/ses_new/));
+    // The session's box sends what the project's page queued: the edited text.
+    await waitFor(() =>
+      expect(w.calls("turn/start")[0]?.input).toEqual([{ type: "text", text: "Rename the flag" }]),
+    );
   });
 });
 

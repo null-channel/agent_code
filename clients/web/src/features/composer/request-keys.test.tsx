@@ -7,6 +7,7 @@ import type { Request } from "@agentcode/protocol";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boxText } from "../../common/editor/testing";
 import {
   openSession,
   permissionRequest,
@@ -168,14 +169,14 @@ describe("a request appearing", () => {
 
   it("does not take the caret from the prompt", async () => {
     const s = await openSession({ turns: [runningTurn()], inFlight: [toolCall()] });
-    const box = (await screen.findByLabelText("Prompt")) as HTMLTextAreaElement;
+    const box = (await screen.findByLabelText("Prompt")) as HTMLElement;
     const user = userEvent.setup();
     box.focus();
     await user.keyboard("half");
     s.event("request.opened", { request: permissionRequest() });
     await screen.findByRole("region", { name: "Permission request" });
     await user.keyboard(" a sentence");
-    expect(box.value).toBe("half a sentence");
+    expect(boxText(box)).toBe("half a sentence");
     expect(document.activeElement).toBe(box);
   });
 });
