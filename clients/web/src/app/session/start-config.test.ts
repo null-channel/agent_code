@@ -18,7 +18,7 @@ import { CODEX_LIKE } from "./start-test-agent";
 afterEach(() => window.localStorage.removeItem(START_CONFIG_KEY));
 
 describe("startPickers", () => {
-  it("shows the agent's defaults and sends nothing", () => {
+  it("shows the agent's defaults and sends them: what is shown is what runs", () => {
     const p = startPickers(CODEX_LIKE, {}, undefined);
     expect(p.model?.label).toBe("Model");
     expect(p.model?.value).toBe("big");
@@ -26,7 +26,9 @@ describe("startPickers", () => {
     expect(p.effort?.label).toBe("Reasoning");
     expect(p.effort?.value).toBe("medium");
     expect(p.effort?.choices.map((c) => c.label)).toEqual(["Low", "Medium", "High"]);
-    expect(p.config).toBeUndefined();
+    expect(p.config).toEqual({ model: "big", effort: "medium" });
+    // Defaults are not a choice: nothing is remembered, so a changed default is followed.
+    expect(p.chosen).toBeUndefined();
   });
 
   it("follows the model shown for the efforts, and never keeps one it lacks", () => {
@@ -38,7 +40,9 @@ describe("startPickers", () => {
     ]);
     // "high" is not offered, and the option's default is the default model's.
     expect(fast.effort?.value).toBeNull();
+    // A picker on "Default" sends nothing: the agent decides.
     expect(fast.config).toEqual({ model: "fast" });
+    expect(fast.chosen).toEqual({ model: "fast" });
     // A model without efforts has no effort picker.
     const tiny = startPickers(CODEX_LIKE, { model: "tiny", effort: "low" }, undefined);
     expect(tiny.effort).toBeNull();
@@ -53,15 +57,22 @@ describe("startPickers", () => {
     expect(p.model?.value).toBe("fast");
     expect(p.effort?.value).toBe("xhigh");
     expect(p.config).toEqual({ model: "fast", effort: "xhigh" });
-    // A model no longer listed is ignored, and so is an effort the model shown lacks.
+    expect(p.chosen).toEqual({ model: "fast", effort: "xhigh" });
+    // A model no longer listed is ignored, and so is an effort the model shown lacks: the
+    // defaults are shown, and sent as defaults.
     const gone = startPickers(CODEX_LIKE, {}, { model: "retired", effort: "xhigh" });
     expect(gone.model?.value).toBe("big");
     expect(gone.effort?.value).toBe("medium");
-    expect(gone.config).toBeUndefined();
-    // A pick wins over memory.
-    expect(startPickers(CODEX_LIKE, { model: "big" }, { model: "fast" }).config).toEqual({
-      model: "big",
-    });
+    expect(gone.config).toEqual({ model: "big", effort: "medium" });
+    expect(gone.chosen).toBeUndefined();
+    // A pick wins over memory; the effort beside it is the default model's default.
+    const picked = startPickers(CODEX_LIKE, { model: "big" }, { model: "fast" });
+    expect(picked.config).toEqual({ model: "big", effort: "medium" });
+    expect(picked.chosen).toEqual({ model: "big" });
+    // Only an effort was chosen: the default model shown beside it is sent with it.
+    const effortOnly = startPickers(CODEX_LIKE, {}, { effort: "high" });
+    expect(effortOnly.config).toEqual({ model: "big", effort: "high" });
+    expect(effortOnly.chosen).toEqual({ effort: "high" });
   });
 
   it("builds the model choices from `models` when there is no model option", () => {
@@ -79,6 +90,7 @@ describe("startPickers", () => {
       { value: "m2", label: "Second" },
     ]);
     expect(p.model?.value).toBe("m2");
+    expect(p.config).toEqual({ model: "m2" });
     expect(p.effort?.label).toBe("Effort");
     // No effort option, so no default effort: "Default".
     expect(p.effort?.value).toBeNull();
@@ -108,12 +120,12 @@ describe("startPickers", () => {
     expect(p.model?.value).toBeNull();
     // The agent decides the model, so its effort default is the one shown.
     expect(p.effort?.value).toBe("low");
-    expect(p.config).toBeUndefined();
+    expect(p.config).toEqual({ effort: "low" });
   });
 
   it("has no pickers for an agent without models or options", () => {
     const p = startPickers(AGENT, { model: "x" }, { model: "y" });
-    expect(p).toEqual({ model: null, effort: null, config: undefined });
+    expect(p).toEqual({ model: null, effort: null, config: undefined, chosen: undefined });
     expect(startPickers(undefined, {}, undefined).model).toBeNull();
   });
 });

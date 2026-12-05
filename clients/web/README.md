@@ -329,8 +329,11 @@ project is offered; Settings > Projects lists them in a section of their own wit
   the efforts follow the model shown (its `ModelInfo.efforts`, labelled from the `effort`
   option; else the `effort` option's choices), so changing the model never keeps an effort
   it lacks. Each shows, in order, the pick, the value remembered for the agent, the agent's
-  default, or "Default". Only a pick or a remembered value goes as `session/create`'s
-  `config` (`{ model?, effort? }`; no `config` otherwise). What was sent is remembered per
+  default, or "Default". What a picker shows goes as `session/create`'s `config`
+  (`{ model?, effort? }`), the agent's default included: a default that is only shown can
+  differ from what the agent starts on, and then the page says one model while the session
+  runs another. A picker on "Default" sends nothing. What was picked (or remembered and
+  used again), not a default, is remembered per
   agent under `agentcode.web.start-config.v1` (`{ "<agent id>": { "model", "effort", "t" }
   }`, at most 50 agents, anything malformed ignored; `start-memory.ts`); a remembered value
   the agent no longer offers is ignored. Changing the agent drops the picks. An agent

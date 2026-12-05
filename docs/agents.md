@@ -219,7 +219,7 @@ with unknown fields and variants tolerated.
 | requests | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput`, `mcpServer/elicitation/request` |
 | usage | `thread/tokenUsage/updated`; cost is estimated from the model catalog |
 | rate limits | `account/rateLimits/updated` |
-| models | `model/list` with supported reasoning efforts |
+| models | `model/list` with supported reasoning efforts; the default model and effort are the ones Codex is configured with (`config/read`: `model`, `model_reasoning_effort`), which a thread started with no model runs on, and the catalog's `isDefault` only when the configuration names none |
 | session title | `thread/name/updated` when Codex names the thread; otherwise a request of the driver's own (below) |
 
 Authentication is Codex's own: an existing `codex login` (ChatGPT sign-in or

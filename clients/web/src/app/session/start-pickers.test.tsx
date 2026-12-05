@@ -46,7 +46,7 @@ async function startFromPage(w: World, n: number) {
 }
 
 describe("a new session's model and effort", () => {
-  it("shows the agent's models and efforts, its defaults first, and sends no config", async () => {
+  it("shows the agent's models and efforts, its defaults first, and sends what it shows", async () => {
     const w = await openPage();
     const model = select(main(), "Model");
     const effort = select(main(), "Reasoning");
@@ -57,7 +57,9 @@ describe("a new session's model and effort", () => {
     expect(model.disabled).toBe(false);
     const created = await startFromPage(w, 1);
     expect(created).toEqual(expect.objectContaining({ agent_id: "coder" }));
-    expect(created).not.toHaveProperty("config");
+    // The page said Big and Medium, so the session is asked for Big and Medium: a default
+    // left to the agent could turn out to be another model than the one shown.
+    expect(created?.config).toEqual({ model: "big", effort: "medium" });
     // Nothing was chosen, so nothing is remembered.
     expect(window.localStorage.getItem(START_CONFIG_KEY)).toBeNull();
   });
@@ -141,7 +143,14 @@ describe("a new session's model and effort", () => {
     // The remembered effort is offered by the default model, so it holds.
     expect(shown(select(main(), "Reasoning"))).toBe("High");
     const created = await startFromPage(w, 1);
-    expect(created?.config).toEqual({ effort: "high" });
+    // The default model shown beside it is sent too, and only the effort stays remembered.
+    expect(created?.config).toEqual({ model: "big", effort: "high" });
+    expect(JSON.parse(window.localStorage.getItem(START_CONFIG_KEY) ?? "{}").coder).toEqual(
+      expect.objectContaining({ effort: "high" }),
+    );
+    expect(
+      JSON.parse(window.localStorage.getItem(START_CONFIG_KEY) ?? "{}").coder,
+    ).not.toHaveProperty("model");
   });
 
   it("shows no pickers for an agent without models", async () => {

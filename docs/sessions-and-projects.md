@@ -108,11 +108,16 @@ title.
   is named automatically (section 2) and renamed from its menu.
 - **The model and effort of a new session** (asked for on 2026-12-04): the
   project's page and the new-session dialog show the agent's models and the
-  efforts of the model shown, beside the agent. A pick goes with
-  `session/create` as `config`, and is remembered per agent in the browser,
-  so the next session starts on it. They come from `agent/list` (`models`
-  and the `model` and `effort` options), which an agent has once the server
-  has checked it.
+  efforts of the model shown, beside the agent. What they show goes with
+  `session/create` as `config`, the agent's default included, so the model
+  shown is the model the session runs on; a pick is remembered per agent
+  in the browser, so the next session starts on it. They come from
+  `agent/list` (`models` and the `model` and `effort` options), which an
+  agent has once the server has checked it. An agent's default there is
+  what a session of it starts on, not what its catalog calls the default:
+  for Codex, the model and effort of its own configuration (reported on
+  2026-12-04: the page showed the catalog's default while sessions ran on
+  the configured model).
 - **A project's page starts a session** (asked for on 2026-12-04, after the
   first use): clicking a project's name opens a prompt box for a new session
   in it. A prompt and Enter create the session and send the prompt; the

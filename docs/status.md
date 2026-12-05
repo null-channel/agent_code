@@ -23,7 +23,7 @@ included.
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,335 Rust tests, 880 TypeScript tests, and the Neovim plugin's 195
+  denied, 1,336 Rust tests, 880 TypeScript tests, and the Neovim plugin's 195
   unit tests and 34 end-to-end tests. The desktop app's own Rust tests and its
   walk-through on a virtual display run separately.
 - Two tests failed once each during the build and were fixed at the cause,

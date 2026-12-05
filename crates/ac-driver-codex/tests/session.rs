@@ -287,6 +287,87 @@ async fn probe_reports_version_account_and_models() {
     assert!(p.message.is_some());
 }
 
+/// The model and effort a probe says a new session starts on.
+fn start_defaults(p: &ac_protocol::driver::ProbeReport) -> (Vec<&str>, Option<&str>, Option<&str>) {
+    let default_of = |key: &str| {
+        p.config
+            .iter()
+            .find(|o| o.key == key)
+            .and_then(|o| o.default.as_ref())
+            .and_then(|v| v.as_str())
+    };
+    (
+        p.models
+            .iter()
+            .filter(|m| m.default)
+            .map(|m| m.id.as_str())
+            .collect(),
+        default_of("model"),
+        default_of("effort"),
+    )
+}
+
+#[tokio::test]
+async fn probe_reports_the_model_and_effort_codex_is_configured_with() {
+    let (d, world) = driver();
+    // A Codex that does not know `config/read`: the catalog's default.
+    let p = d.probe(&probe_params()).await;
+    assert_eq!(
+        start_defaults(&p),
+        (vec!["gpt-5.5-codex"], Some("gpt-5.5-codex"), Some("medium"))
+    );
+
+    // `config.toml` names another model and effort: a thread started with
+    // no model runs on those, so they are the defaults, not the catalog's.
+    *world.config.lock().unwrap() = Some(json!({
+        "model": "gpt-5.5-mini", "model_reasoning_effort": "high",
+        "approval_policy": "on-request", "some_future_member": {"x": [1, 2]}
+    }));
+    let mut params = probe_params();
+    params.cwd = Some("/w/project".into());
+    let p = d.probe(&params).await;
+    assert_eq!(
+        start_defaults(&p),
+        (vec!["gpt-5.5-mini"], Some("gpt-5.5-mini"), Some("high"))
+    );
+    let caps = p.capabilities.as_ref().unwrap();
+    assert_eq!(caps.config, p.config);
+    // Asked for the directory the probe runs in, without the layers.
+    let read = world.calls("config/read").pop().unwrap();
+    assert_eq!(read, json!({"cwd": "/w/project", "includeLayers": false}));
+
+    // Only an effort is configured: the catalog's model, that effort.
+    *world.config.lock().unwrap() = Some(json!({"model": null, "model_reasoning_effort": "low"}));
+    let p = d.probe(&probe_params()).await;
+    assert_eq!(
+        start_defaults(&p),
+        (vec!["gpt-5.5-codex"], Some("gpt-5.5-codex"), Some("low"))
+    );
+    assert_eq!(
+        world.calls("config/read").pop().unwrap(),
+        json!({"includeLayers": false})
+    );
+
+    // A model the catalog does not list (a custom one): no listed model is
+    // the default, and the option still names what a session starts on.
+    *world.config.lock().unwrap() = Some(json!({"model": "my-own-model"}));
+    let p = d.probe(&probe_params()).await;
+    assert_eq!(
+        start_defaults(&p),
+        (vec![], Some("my-own-model"), Some("medium"))
+    );
+
+    // An answer of another shape is no answer.
+    *world.config.lock().unwrap() =
+        Some(json!({"model": {"name": "x"}, "model_reasoning_effort": 3}));
+    let p = d.probe(&probe_params()).await;
+    assert_eq!(
+        start_defaults(&p),
+        (vec!["gpt-5.5-codex"], Some("gpt-5.5-codex"), Some("medium"))
+    );
+    assert!(world.calls("thread/start").is_empty());
+}
+
 #[tokio::test]
 async fn images_are_sent_as_data_urls() {
     let (d, world) = driver();

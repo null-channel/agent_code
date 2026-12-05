@@ -193,16 +193,45 @@ pub fn mode_from_codex(
     })
 }
 
-/// The models as the probe and capabilities report them (hidden ones left
-/// out).
-pub fn model_infos(models: &[Model]) -> Vec<ModelInfo> {
+/// What Codex's own configuration (`config.toml` and its layers) sets for a
+/// new thread. A thread started with no model runs on the configured one;
+/// the catalog's default (`isDefault`) is only what it runs on when the
+/// configuration names none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Configured {
+    /// `model`.
+    pub model: Option<String>,
+    /// `model_reasoning_effort`.
+    pub effort: Option<String>,
+}
+
+impl Configured {
+    /// The model a new thread starts on: the configured one, else the
+    /// catalog's default.
+    pub fn start_model(&self, models: &[Model]) -> Option<String> {
+        self.model.clone().or_else(|| {
+            models
+                .iter()
+                .find(|m| m.is_default)
+                .map(|m| m.slug().to_owned())
+        })
+    }
+}
+
+/// The models as the probe reports them (hidden ones left out). The default
+/// is the one a new session starts on: `start` when known, else the
+/// catalog's.
+pub fn model_infos(models: &[Model], start: Option<&str>) -> Vec<ModelInfo> {
     models
         .iter()
         .filter(|m| !m.hidden)
         .map(|m| ModelInfo {
             id: m.slug().to_owned(),
             name: (!m.display_name.is_empty()).then(|| m.display_name.clone()),
-            default: m.is_default,
+            default: match start {
+                Some(s) => m.slug() == s || m.id == s,
+                None => m.is_default,
+            },
             efforts: m
                 .supported_reasoning_efforts
                 .iter()
@@ -266,6 +295,31 @@ pub fn config_options(models: &[Model], model: Option<&str>) -> Vec<ConfigOption
         });
     }
     out
+}
+
+/// The options of an agent no session of which exists yet: those of
+/// [`config_options`] for the model a new thread starts on, with the
+/// defaults a new thread really gets (the configured model and effort
+/// before the catalog's).
+pub fn start_options(models: &[Model], configured: &Configured) -> Vec<ConfigOption> {
+    let start = configured.start_model(models);
+    let mut options = config_options(models, start.as_deref());
+    for o in &mut options {
+        match o.key.as_str() {
+            "model" => {
+                if let Some(m) = &start {
+                    o.default = Some(ConfigValue::from(m.as_str()));
+                }
+            }
+            "effort" => {
+                if let Some(e) = &configured.effort {
+                    o.default = Some(ConfigValue::from(e.as_str()));
+                }
+            }
+            _ => {}
+        }
+    }
+    options
 }
 
 /// A model by slug or catalog id.

@@ -17,7 +17,7 @@ import { rememberedStart, rememberStart } from "./start-memory";
 export interface StartConfigState {
   readonly pickers: Pickers;
   readonly pick: (key: "model" | "effort", value: string) => void;
-  /** Call once the session was created with `pickers.config`: remembers it for the agent. */
+  /** Call once the session was created with `pickers.config`: remembers what was chosen. */
   readonly remember: () => void;
 }
 
@@ -34,7 +34,7 @@ export function useStartConfig(agent: AgentInfo | undefined): StartConfigState {
     pickers,
     pick: (key, value) => setState({ agent: id, picked: { ...picked, [key]: value } }),
     remember: () => {
-      if (id !== "") rememberStart(id, pickers.config);
+      if (id !== "") rememberStart(id, pickers.chosen);
     },
   };
 }

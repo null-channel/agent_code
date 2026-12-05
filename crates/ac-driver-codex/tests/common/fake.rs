@@ -46,6 +46,9 @@ use tokio::task::JoinHandle;
 pub struct World {
     /// `account/read` result.
     pub account: Mutex<Value>,
+    /// The `config` of a `config/read` result. Unset: the method is not
+    /// known, as on a Codex from before it.
+    pub config: Mutex<Option<Value>>,
     /// Thread id to its turn ids.
     pub threads: Mutex<HashMap<String, Vec<String>>>,
     /// Thread id to running token totals `[input, cached, output, reasoning]`.
@@ -283,6 +286,10 @@ impl Server {
             ),
             "account/read" => self.reply(&id, w.account.lock().unwrap().clone()),
             "model/list" => self.reply(&id, models(p.get("cursor"))),
+            "config/read" => match w.config.lock().unwrap().clone() {
+                Some(config) => self.reply(&id, json!({"config": config, "origins": {}})),
+                None => self.error(&id, -32601, "method not found: config/read"),
+            },
             "thread/start" => {
                 let ephemeral = p.get("ephemeral") == Some(&json!(true));
                 if ephemeral && *w.refuse_title_thread.lock().unwrap() {

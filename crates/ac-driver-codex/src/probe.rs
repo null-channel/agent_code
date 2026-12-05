@@ -5,17 +5,18 @@
 use ac_protocol::driver::{DriverError, ProbeReport};
 use std::time::Duration;
 
-use ac_protocol::model::Billing;
+use ac_protocol::model::{Billing, Capabilities};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::config::{Settings, config_options, model_infos};
+use crate::config::{Configured, Settings, model_infos, start_options};
 use crate::rpc::{Inbound, Rpc, RpcError};
 use crate::session::state::capabilities;
 use crate::transport::{LaunchError, Launcher, Pipes};
 use crate::wire::client::{
-    AccountKind, ClientInfo, GetAccountParams, GetAccountResponse, InitializeCapabilities,
-    InitializeParams, InitializeResponse, Model, ModelListParams, ModelListResponse,
+    AccountKind, ClientInfo, ConfigReadParams, ConfigReadResponse, GetAccountParams,
+    GetAccountResponse, InitializeCapabilities, InitializeParams, InitializeResponse, Model,
+    ModelListParams, ModelListResponse,
 };
 
 /// Notifications a session never uses; the app-server need not send them.
@@ -149,6 +150,33 @@ pub async fn list_models(rpc: &Rpc) -> Vec<Model> {
     out
 }
 
+/// What Codex's configuration sets for a new thread, as `config/read`
+/// reports it for `cwd` (the project's layers included). Nothing when Codex
+/// does not answer: the catalog's defaults are used then.
+pub async fn read_configured(rpc: &Rpc, cwd: Option<String>) -> Configured {
+    let params = ConfigReadParams {
+        cwd,
+        include_layers: false,
+    };
+    let Ok(read) = rpc
+        .call::<_, ConfigReadResponse>("config/read", &params)
+        .await
+    else {
+        return Configured::default();
+    };
+    let text = |key: &str| {
+        read.config
+            .get(key)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    Configured {
+        model: text("model"),
+        effort: text("model_reasoning_effort"),
+    }
+}
+
 /// Billing for an account.
 pub fn billing_for(account: &GetAccountResponse) -> Option<Billing> {
     account.kind().map(|k| match k {
@@ -207,6 +235,7 @@ async fn probe_inner(
     cwd: Option<String>,
     timeout: Duration,
 ) -> ProbeReport {
+    let config_cwd = cwd.clone();
     let pipes = match launch(launcher, settings, cwd).await {
         Ok(p) => p,
         Err(e) => {
@@ -233,6 +262,9 @@ async fn probe_inner(
     };
     let account = read_account(&conn.rpc).await;
     let models = list_models(&conn.rpc).await;
+    // What a new session starts on is what Codex is configured with, which
+    // the catalog's default says nothing about.
+    let configured = read_configured(&conn.rpc, config_cwd).await;
     drop(conn.guard);
     let authenticated = account.as_ref().map(is_authenticated);
     let message = match authenticated {
@@ -240,19 +272,20 @@ async fn probe_inner(
         None => Some("Codex did not report its account state.".to_owned()),
         Some(true) => None,
     };
-    let default_model = models
-        .iter()
-        .find(|m| m.is_default)
-        .map(|m| m.slug().to_owned());
+    let start_model = configured.start_model(&models);
+    let options = start_options(&models, &configured);
     ProbeReport {
         installed: true,
         version: conn.init.codex_version(),
         authenticated,
         billing: account.as_ref().and_then(billing_for),
         message,
-        models: model_infos(&models),
-        config: config_options(&models, default_model.as_deref()),
-        capabilities: Some(capabilities(&models, default_model.as_deref())),
+        models: model_infos(&models, start_model.as_deref()),
+        config: options.clone(),
+        capabilities: Some(Capabilities {
+            config: options,
+            ..capabilities(&models, start_model.as_deref())
+        }),
     }
 }
 

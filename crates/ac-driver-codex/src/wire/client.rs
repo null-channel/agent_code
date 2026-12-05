@@ -263,6 +263,27 @@ pub struct ModelListParams {
     pub cursor: Option<String>,
 }
 
+/// `config/read` params.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigReadParams {
+    /// The directory whose project layers apply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Whether the layers are returned too.
+    pub include_layers: bool,
+}
+
+/// `config/read` result. `config` is Codex's effective configuration, with
+/// the members of `config.toml` (snake case); the driver reads two of them
+/// and keeps the rest as it came.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ConfigReadResponse {
+    /// The effective configuration.
+    pub config: serde_json::Map<String, Value>,
+}
+
 /// `model/list` result.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

@@ -3,8 +3,13 @@
 // picked on the page, and what this browser remembers for the agent. Pure: the pickers and
 // the memory are elsewhere (`StartPickers.tsx`, `start-memory.ts`).
 //
-// Only a pick or a remembered value is sent with `session/create`; what the pickers show
-// when nothing was chosen is the agent's own default, which the server applies anyway.
+// What a picker shows is what `session/create` carries: a pick, a remembered value, or the
+// agent's default, sent like the others. A default that is only shown can differ from what
+// the agent starts on (its own configuration decides, and the server's knowledge of it can be
+// old), and then the page says one model while the session runs another. Only a picker on
+// "Default" sends nothing and leaves the choice to the agent. Picks and remembered values are
+// remembered for the agent; a default is not, so the agent's default is followed when it
+// changes.
 
 import type { AgentInfo, ConfigOption, ModelInfo, SessionConfig } from "@agentcode/protocol";
 
@@ -24,15 +29,20 @@ export interface StartPicker {
   readonly label: string;
   readonly choices: readonly StartOption[];
   readonly value: string | null;
-  /** Whether the value is a pick or remembered, and so is sent. */
+  /** Whether the value is a pick or remembered (and is remembered), not the agent's default. */
   readonly chosen: boolean;
 }
 
 export interface StartPickers {
   readonly model: StartPicker | null;
   readonly effort: StartPicker | null;
-  /** What `session/create` carries as `config`, or undefined for no `config` at all. */
+  /**
+   * What `session/create` carries as `config`: every value shown. Undefined, for no `config`
+   * at all, when no picker shows a value.
+   */
   readonly config: SessionConfig | undefined;
+  /** The part of `config` that was picked or remembered: what is remembered for the agent. */
+  readonly chosen: StartChoice | undefined;
 }
 
 /** The agent's `select` option `key`, whatever its choices. */
@@ -89,14 +99,16 @@ function effortChoices(o: ConfigOption | undefined, model: ModelInfo | undefined
 
 /**
  * The pickers for a new session of `agent` and what is sent: `picked` on this page, else
- * `remembered` for the agent, else the agent's defaults (shown, not sent).
+ * `remembered` for the agent, else the agent's defaults.
  */
 export function startPickers(
   agent: AgentInfo | undefined,
   picked: StartChoice,
   remembered: StartChoice | undefined,
 ): StartPickers {
-  if (agent === undefined) return { model: null, effort: null, config: undefined };
+  if (agent === undefined) {
+    return { model: null, effort: null, config: undefined, chosen: undefined };
+  }
   const modelOption = option(agent, "model");
   const effortOption = option(agent, "effort");
 
@@ -123,11 +135,19 @@ export function startPickers(
   }
 
   const config: { model?: string; effort?: string } = {};
-  if (model?.chosen === true && model.value !== null) config.model = model.value;
-  if (effort?.chosen === true && effort.value !== null) config.effort = effort.value;
+  const chosen: { model?: string; effort?: string } = {};
+  if (model !== null && model.value !== null) {
+    config.model = model.value;
+    if (model.chosen) chosen.model = model.value;
+  }
+  if (effort !== null && effort.value !== null) {
+    config.effort = effort.value;
+    if (effort.chosen) chosen.effort = effort.value;
+  }
   return {
     model,
     effort,
     config: Object.keys(config).length > 0 ? config : undefined,
+    chosen: Object.keys(chosen).length > 0 ? chosen : undefined,
   };
 }

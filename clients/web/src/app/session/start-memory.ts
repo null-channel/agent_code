@@ -1,5 +1,6 @@
-// The model and effort last sent with `session/create` for each agent, so the next new
-// session of that agent starts on them. Kept in this browser's `localStorage`:
+// The model and effort last chosen for a new session of each agent (picked, or remembered
+// and used again; not the agent's defaults), so the next new session of that agent starts on
+// them. Kept in this browser's `localStorage`:
 //
 //   agentcode.web.start-config.v1 = { "<agent id>": { "model": "...", "effort": "...", "t": <ms> } }
 //
@@ -74,7 +75,7 @@ export function rememberedStart(agent: string): StartChoice | undefined {
   };
 }
 
-/** Remembers what was sent for `agent`; nothing sent forgets it. */
+/** Remembers what was chosen for `agent`; nothing chosen forgets it. */
 export function rememberStart(agent: string, sent: StartChoice | undefined): void {
   const memory = parseStartMemory(read());
   if (sent?.model === undefined && sent?.effort === undefined) {

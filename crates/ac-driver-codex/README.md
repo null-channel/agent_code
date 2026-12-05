@@ -44,6 +44,7 @@ The driver does not opt into `experimentalApi`.
 | usage | `thread/tokenUsage/updated`, thread totals minus the total when the turn started |
 | rate limits | `account/rateLimits/updated` |
 | models, efforts | `model/list` (all pages, hidden models left out) |
+| the model and effort a new session starts on (probe) | `config/read` (`model`, `model_reasoning_effort` of the effective configuration for the probe's directory); the catalog's `isDefault` model and its default effort when the configuration names none or Codex does not know the method |
 | account | `account/read`, `account/updated` (ChatGPT sign-in is `subscription`, an API key `metered`) |
 | notices | `error` with `willRetry` (retry), `model/rerouted`, `contextCompaction` items |
 | session title | `thread/name/updated` for the session's thread; otherwise a title request in its own thread (below) |
