@@ -28,20 +28,12 @@ function openSettings(page: string, options: SessionServerOptions = {}) {
 
 const activePane = () => active().closest("[data-keys-pane]")?.getAttribute("data-keys-pane");
 
-/**
- * `j` until the cursor is on the row `id` of the page (at most 40 rows). From outside the
- * page the first `j` is in the list of pages, on the shown page's entry, and `l` goes in.
- */
+/** `j` until the cursor is on the row `id` of the page (at most 40 rows). */
 async function jTo(user: User, id: string) {
-  if (activePane() !== "settings-page") {
-    await user.keyboard("j");
-    expect(activePane()).toBe("settings-pages");
-    expect(active().querySelector("[aria-current=page]")).not.toBeNull();
-    await user.keyboard("l");
-    await waitFor(() => expect(activePane()).toBe("settings-page"));
-  }
   for (let i = 0; i < 40 && activeRow() !== id; i++) await user.keyboard("j");
   expect(activeRow()).toBe(id);
+  // The page's rows, not the list of pages beside it.
+  expect(activePane()).toBe("settings-page");
 }
 
 describe("the Agents page's rows", () => {

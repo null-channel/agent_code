@@ -4,7 +4,7 @@
 // app's layouts (the sidebar, then the main area's own panes).
 
 import type { Cursor } from "./cursor";
-import { leafPanes, mainPane } from "./dom";
+import { KEY_ATTRS, leafPanes, mainPane } from "./dom";
 import { enterPane, type ListEnv } from "./list";
 
 /**
@@ -15,6 +15,9 @@ function position(panes: HTMLElement[], active: Element | null): number {
   if (active === null) return -1;
   const at = panes.findIndex((p) => p.contains(active));
   if (at >= 0) return at;
+  // On a pane that holds others, one of them primary: the cursor counts as being in that one.
+  const primary = panes.findIndex((p) => active.contains(p) && p.hasAttribute(KEY_ATTRS.primary));
+  if (primary >= 0) return primary;
   const following = panes.findIndex(
     (p) => (active.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
   );

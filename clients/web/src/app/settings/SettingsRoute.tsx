@@ -113,7 +113,7 @@ export function SettingsRoute({ page }: { readonly page: string | undefined }) {
         ref={section}
         className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6"
         aria-label={current?.title}
-        {...paneAttrs("settings-page")}
+        {...paneAttrs("settings-page", { primary: true })}
       >
         {current !== undefined ? (
           <>

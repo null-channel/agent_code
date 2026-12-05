@@ -1,6 +1,7 @@
-// Settings with the Vim keys (docs/keyboard.md 3.9): the list of pages is a pane, `l` opens
-// the page under the cursor and moves into it, `h` goes back; in a page `j` `k` go from
-// control to control and Enter and Space act on the control.
+// Settings with the Vim keys (docs/keyboard.md 3.9): the keys act on the page when Settings
+// opens; `h` goes to the list of pages, a pane of its own, where `l` opens the page under the
+// cursor and moves into it; in a page `j` `k` go from control to control and Enter and Space
+// act on the control.
 
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -22,7 +23,8 @@ async function render(hash: string) {
 describe("the settings pages", () => {
   it("j k in the list, l into the page under the cursor, h back", async () => {
     const user = await render("#/settings/servers");
-    await user.keyboard("j");
+    // From the page, h is the list, on the shown page's entry.
+    await user.keyboard("h");
     expect(activeRow()).toBe("servers");
     await user.keyboard("j");
     expect(activeRow()).toBe("appearance");
@@ -38,10 +40,8 @@ describe("the settings pages", () => {
 
   it("moves from control to control; Space and Enter act on the control", async () => {
     const user = await render("#/settings/appearance");
-    // The first `j` is on the shown page's entry in the list; `l` goes into the page.
+    // The keys act on the page from the start, not on the list of pages beside it.
     await user.keyboard("j");
-    expect(activeRow()).toBe("appearance");
-    await user.keyboard("l");
     expect(activeRow()).toBe("theme:system");
     await user.keyboard("j ");
     expect(activeRow()).toBe("theme:light");

@@ -7,8 +7,8 @@
 import { focusMainArea } from "../common/hooks/focus";
 import type { Cursor, RowModel } from "./cursor";
 import {
+  homeLeaf,
   KEY_ATTRS,
-  leafPanes,
   mainPane,
   paneOf,
   rowId,
@@ -38,14 +38,14 @@ export function focusRow(env: ListEnv, row: HTMLElement): void {
 
 /**
  * The pane the list keys act on for the focus on `active`: its pane, else the dialog, else
- * the main area. A pane without rows of its own that holds other panes hands on to its first.
+ * the main area. A pane without rows of its own that holds other panes hands on to the one
+ * of them marked primary, else to its first.
  */
 export function listPane(active: Element | null, modal: HTMLElement | null): HTMLElement | null {
   const pane = paneOf(active, modal) ?? modal ?? mainPane();
   if (pane === null) return null;
   if (rowsOf(pane).length > 0) return pane;
-  const inner = leafPanes(pane).filter((p) => p !== pane);
-  return inner[0] ?? pane;
+  return homeLeaf(pane) ?? pane;
 }
 
 /**
@@ -64,8 +64,8 @@ export async function enterPane(env: ListEnv, pane: HTMLElement): Promise<void> 
   }
   const first = rows[0];
   if (first !== undefined) return focusRow(env, first);
-  const inner = leafPanes(pane).filter((p) => p !== pane);
-  if (inner[0] !== undefined) return enterPane(env, inner[0]);
+  const inner = homeLeaf(pane);
+  if (inner !== null) return enterPane(env, inner);
   env.cursor.makeFocusable(pane);
   pane.focus({ preventScroll: true });
 }

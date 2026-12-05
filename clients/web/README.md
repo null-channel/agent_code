@@ -455,9 +455,13 @@ import { activateAttrs, paneAttrs, rowAttrs } from "../../common/hooks/keys";
   each pane once. Do not set `tabIndex` on rows yourself. With the keys off it removes what
   it set. A row may itself be a link or button; then Enter and Space are the control's.
 - Panes are taken in document order, which is left to right in this app. A pane holding other
-  panes (the main area holds a view's panes) is passed through to its first one; the frame
-  marks the sidebar column (`sidebar`) and the main area (`main`). A pane without rows is
-  scrolled by the list keys.
+  panes (the main area holds a view's panes) is passed through to the one marked
+  `paneAttrs(name, { primary: true })`, else to its first one: a view with a list beside its
+  content marks the content, so the keys act on it when the screen opens and `h` goes to the
+  list. The frame marks the sidebar column (`sidebar`) and the main area (`main`). A pane
+  without rows is scrolled by the list keys.
+- A pane the cursor has not been in starts at its current item (the row that is or holds
+  `aria-current`), else at its first row.
 - The cursor is never nowhere: when its row goes away the focus goes to the row now at its
   place in the same pane, else the pane, else the main area.
 - `i` and `gi` go to a field inside the cursor's row, else the view's prompt, else the

@@ -9,6 +9,11 @@ export const KEY_ATTRS = {
   pane: "data-keys-pane",
   /** A row in a pane: `data-keys-row="<stable id>"`. The engine makes it focusable. */
   row: "data-keys-row",
+  /**
+   * On a pane that stands beside others in the main area: the one the list keys act on while
+   * the focus is on the main area itself (the page, next to a list of pages).
+   */
+  primary: "data-keys-primary",
   /** The view's prompt (the field `i` and `gi` go to): `data-keys-prompt`. */
   prompt: "data-keys-prompt",
   /** Inside a row: what Enter on the row clicks (else the row's first link). */
@@ -142,6 +147,15 @@ export function panesIn(root: ParentNode = document, shownOnly = true): HTMLElem
 export function leafPanes(root: ParentNode = document): HTMLElement[] {
   const all = panesIn(root);
   return all.filter((p) => !all.some((q) => q !== p && p.contains(q)));
+}
+
+/**
+ * Of the panes inside `pane`, the one the cursor is in while the focus is on `pane` itself:
+ * the one marked primary, else the first. Null when it holds none.
+ */
+export function homeLeaf(pane: HTMLElement): HTMLElement | null {
+  const inner = leafPanes(pane).filter((p) => p !== pane);
+  return inner.find((p) => p.hasAttribute(KEY_ATTRS.primary)) ?? inner[0] ?? null;
 }
 
 /** The main area: `<main data-main-area>`. */

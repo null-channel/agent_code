@@ -201,9 +201,18 @@ export function useBottomLineSlot(): HTMLElement | null {
   return enabled ? slot : null;
 }
 
-/** Marks a pane: spread on its element (`<div {...paneAttrs("timeline")}>`). */
-export function paneAttrs(name: string): Record<string, string> {
-  return { [KEY_ATTRS.pane]: name };
+/**
+ * Marks a pane: spread on its element (`<div {...paneAttrs("timeline")}>`). Where panes stand
+ * side by side, `primary` marks the one the keys act on while the focus is on the main area
+ * itself, as it is when the screen opens (the page, next to a list of pages).
+ */
+export function paneAttrs(
+  name: string,
+  options: { readonly primary?: boolean } = {},
+): Record<string, string> {
+  return options.primary === true
+    ? { [KEY_ATTRS.pane]: name, [KEY_ATTRS.primary]: "" }
+    : { [KEY_ATTRS.pane]: name };
 }
 
 /** Marks a row of a pane with its stable id: `<li {...rowAttrs(item.id)}>`. */
