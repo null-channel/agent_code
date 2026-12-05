@@ -149,6 +149,24 @@ export class Session {
     await this.call("POST", `/element/${el.id}/click`, {});
   }
 
+  /** A pointer click at a point of the page's viewport (not on an element's centre). */
+  async clickAt(x: number, y: number): Promise<void> {
+    await this.call("POST", "/actions", {
+      actions: [
+        {
+          type: "pointer",
+          id: "mouse",
+          parameters: { pointerType: "mouse" },
+          actions: [
+            { type: "pointerMove", duration: 0, origin: "viewport", x, y },
+            { type: "pointerDown", button: 0 },
+            { type: "pointerUp", button: 0 },
+          ],
+        },
+      ],
+    });
+  }
+
   async type(el: Element, text: string): Promise<void> {
     await this.call("POST", `/element/${el.id}/value`, { text });
   }

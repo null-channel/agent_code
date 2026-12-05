@@ -7,6 +7,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { renderApp, savedServer } from "../../test/render";
+import { SIDEBAR_SIDE_KEY } from "../layout";
 import { AGENT, project, summary, World } from "../sidebar/test-world";
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -205,8 +206,69 @@ describe(":project, :trust and :untrust", () => {
   });
 });
 
+describe("the sidebar's side", () => {
+  const follows = (a: Element, b: Element) =>
+    (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it("is the right by default; :sidebar says it and moves it, the main area kept", async () => {
+    world().render();
+    const user = await ready();
+    const main = screen.getByRole("main");
+    // Drawn in the order they are seen: the main area, then the sidebar.
+    expect(screen.getByTestId("sidebar").dataset.side).toBe("right");
+    expect(follows(main, screen.getByTestId("sidebar"))).toBe(true);
+    await command(user, "sidebar");
+    expect(message()).toBe("The sidebar is on the right");
+
+    await command(user, "sidebar left");
+    await waitFor(() => expect(screen.getByTestId("sidebar").dataset.side).toBe("left"));
+    expect(follows(screen.getByTestId("sidebar"), main)).toBe(true);
+    // The same main area, not a new one: what it shows is not started again.
+    expect(screen.getByRole("main")).toBe(main);
+    expect(window.localStorage.getItem(SIDEBAR_SIDE_KEY)).toBe("left");
+
+    await command(user, "sidebar up");
+    expect(message()).toBe("Not a side: up (left or right)");
+    await command(user, "sidebar right");
+    await waitFor(() => expect(screen.getByTestId("sidebar").dataset.side).toBe("right"));
+    expect(window.localStorage.getItem(SIDEBAR_SIDE_KEY)).toBeNull();
+  });
+});
+
 describe("the drawer on a narrow window", () => {
-  it("h with no pane to the left opens it; l on a row that opens nothing closes it", async () => {
+  it("l with no pane to the right opens it; h closes it", async () => {
+    world().render();
+    const user = await ready();
+    // A narrow window: the sidebar column is not drawn.
+    const column = screen.getByTestId("sidebar");
+    Object.defineProperty(column, "checkVisibility", { value: () => false });
+    // The sidebar is on the right: h opens nothing.
+    await user.keyboard("h");
+    expect(
+      within(screen.getByTestId("sidebar-drawer")).queryByRole("link", { name: /Write the guide/ }),
+    ).toBeNull();
+    await user.keyboard("l");
+    const drawer = screen.getByTestId("sidebar-drawer");
+    const panel = within(drawer).getByRole("complementary", { name: "Sidebar" });
+    await within(panel).findByRole("link", { name: /Write the guide/ });
+    expect(active()).toBe(panel);
+    await user.keyboard("j");
+    expect(panel.contains(active())).toBe(true);
+    expect(active().getAttribute("data-keys-row")).not.toBeNull();
+    await user.keyboard("h");
+    await waitFor(() =>
+      expect(within(drawer).queryByRole("link", { name: /Write the guide/ })).toBeNull(),
+    );
+    // l on a session opens it and closes the drawer.
+    await user.keyboard("l");
+    await within(panel).findByRole("link", { name: /Write the guide/ });
+    await user.keyboard("ggjl");
+    await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
+    expect(within(drawer).queryByRole("link", { name: /Write the guide/ })).toBeNull();
+  });
+
+  it("on the left: h with no pane to the left opens it; l on a row that opens nothing closes it", async () => {
+    window.localStorage.setItem(SIDEBAR_SIDE_KEY, "left");
     world().render();
     const user = await ready();
     // A narrow window: the sidebar column is not drawn.

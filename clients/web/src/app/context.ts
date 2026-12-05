@@ -8,12 +8,15 @@ import type { Registry } from "../extensions/registry";
 import type { KeyEngine } from "../keys/engine";
 import type { Connection } from "./connection/connection";
 import type { ServerList } from "./connection/servers";
+import type { LayoutStore } from "./layout";
 import type { ThemeStore } from "./theme";
 
 export interface AppServices {
   readonly servers: ServerList;
   readonly connection: Connection;
   readonly theme: ThemeStore;
+  /** Where the sidebar is. */
+  readonly layout: LayoutStore;
   readonly registry: Registry;
   /** The Vim keys: the engine views reach through `common/hooks/keys`. */
   readonly keys: KeyEngine;

@@ -37,6 +37,62 @@ async function ready() {
   await sidebar().findByRole("link", { name: /Three/ });
 }
 
+describe("a project's bar", () => {
+  const bar = (name: string) =>
+    within(sidebar().getByRole("region", { name })).getByTestId("project-heading");
+
+  it("opens the project's page from a click anywhere on it, and is marked while it shows", async () => {
+    const user = userEvent.setup();
+    three();
+    await ready();
+    const beta = bar("beta");
+    const link = within(beta).getByRole("link", { name: "beta" });
+    expect(link.getAttribute("aria-current")).toBeNull();
+    // On the bar itself, not on the name.
+    await user.click(beta);
+    await waitFor(() => expect(window.location.hash).toBe("#/p/prj_b"));
+    expect(link.getAttribute("aria-current")).toBe("page");
+    expect(beta.className).toContain("bg-raised");
+    expect(within(bar("alpha")).getByRole("link").getAttribute("aria-current")).toBeNull();
+    // On what sits in the bar beside the name: the count's place, the folder's picture.
+    const heading = within(bar("gamma")).getByRole("heading", { name: /gamma/ });
+    await user.click(heading);
+    await waitFor(() => expect(window.location.hash).toBe("#/p/prj_c"));
+    // The name still opens it, once.
+    await user.click(within(bar("alpha")).getByRole("link", { name: "alpha" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/p/prj_a"));
+  });
+
+  it("leaves the fold control and the menu their own clicks", async () => {
+    const user = userEvent.setup();
+    three();
+    await ready();
+    const before = window.location.hash;
+    await user.click(sidebar().getByRole("button", { name: "Sessions in gamma" }));
+    expect(sidebar().queryByRole("link", { name: /Three/ })).toBeNull();
+    expect(window.location.hash).toBe(before);
+    await user.click(menuButton("gamma"));
+    expect(sidebar().getByRole("menu")).toBeTruthy();
+    expect(window.location.hash).toBe(before);
+    await user.keyboard("{Escape}");
+    // A click with a modifier is the browser's (a new tab, a selection), not the bar's.
+    await user.keyboard("{Control>}");
+    await user.click(bar("gamma"));
+    await user.keyboard("{/Control}");
+    expect(window.location.hash).toBe(before);
+  });
+
+  it("draws the name larger than a session's title", async () => {
+    three();
+    await ready();
+    const heading = within(bar("alpha")).getByRole("heading", { name: /alpha/ });
+    const title = sidebar().getByRole("link", { name: /One/ });
+    // The sizes themselves are measured in a browser (clients/desktop/e2e/sidebar.ts).
+    expect(heading.className).toContain("text-[15px]");
+    expect(title.className).toContain("text-sm");
+  });
+});
+
 describe("moving a project", () => {
   it("sends the new order, shows it, and keeps the focus on the project's menu", async () => {
     const user = userEvent.setup();

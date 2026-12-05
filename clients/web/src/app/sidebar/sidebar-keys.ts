@@ -3,7 +3,8 @@
 // them. Here: `l` opens the session or the project's page under the cursor (Enter does it
 // too, as on any row), `/` goes to the search box, and `zo` `zc` unfold and fold the project
 // under the cursor. They are live while the focus is in the sidebar: the column on a wide
-// window, the drawer on a narrow one.
+// window, the drawer on a narrow one. In the drawer the key towards the main area closes it:
+// `l` on a row that opens nothing with the sidebar on the left, `h` with it on the right.
 
 import { type RefObject, useLayoutEffect, useMemo } from "react";
 import { defineKeys, KEY_ATTRS, useKeys } from "../../common/hooks/keys";
@@ -12,6 +13,7 @@ export const SIDEBAR_KEYS = defineKeys({
   section: "Sidebar",
   keys: {
     l: "Open the session; on a project, its page",
+    h: "On a narrow window with the sidebar on the right: close it",
     "/": "Search the sessions",
     zo: "Unfold the project",
     zc: "Fold the project",
@@ -34,12 +36,14 @@ function headingOf(row: HTMLElement): HTMLElement | null {
  * Binds the sidebar's keys for the sidebar drawn in `root`. They are scoped to the element
  * around it: the frame's sidebar column, or the drawer's panel. In the drawer that panel is
  * also marked as the sidebar's pane, so the list keys work there as in the column; `onClose`
- * closes the drawer (`l` on a row that opens nothing).
+ * closes the drawer (the key towards the main area: `l` on a row that opens nothing with the
+ * sidebar on the left, `h` with it on the right).
  */
 export function useSidebarKeys(
   root: RefObject<HTMLElement | null>,
   search: RefObject<HTMLInputElement | null>,
   onClose: (() => void) | undefined,
+  side: "left" | "right",
 ): void {
   const drawer = onClose !== undefined;
   // KEYS: the frame marks only the column as the `sidebar` pane; the drawer's panel (the
@@ -70,9 +74,13 @@ export function useSidebarKeys(
             link.click();
             return true;
           }
-          if (!drawer) return false;
+          if (!drawer || side !== "left") return false;
           onClose?.();
           return true;
+        },
+        h: {
+          when: () => drawer && side === "right",
+          run: () => onClose?.(),
         },
         "/": () => {
           search.current?.focus();

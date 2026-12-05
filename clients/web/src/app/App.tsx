@@ -12,6 +12,7 @@ import { type HostAddresses, pageServer, type SavedServer, ServerList } from "./
 import { AppContext, type AppServices } from "./context";
 import { Frame } from "./frame/Frame";
 import { ServerFeedProvider } from "./frame/ServerFeed";
+import { LayoutStore } from "./layout";
 import { ThemeStore } from "./theme";
 
 /** Everything the app can be given; all optional. */
@@ -90,6 +91,7 @@ export function createServices(options: AppOptions = {}): AppServices {
     servers,
     connection,
     theme,
+    layout: new LayoutStore(storage),
     registry: withKeyboardPage(options.registry ?? loadRegistry()),
     keys: new KeyEngine(storage),
     desktop: options.clientInfo?.kind === "desktop",

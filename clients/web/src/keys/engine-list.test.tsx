@@ -5,6 +5,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { SIDEBAR_SIDE_KEY } from "../app/layout";
 import { renderKeysApp, rowsStore } from "./test-app";
 
 const active = () => document.activeElement as HTMLElement;
@@ -99,17 +100,43 @@ describe("panes", () => {
     expect(activeRow()).toBe("o2");
     await user.keyboard("h");
     expect(activeRow()).toBe("c");
+    // Nothing lies to the left of the first pane: the sidebar is on the right.
     await user.keyboard("h");
+    expect(activeRow()).toBe("c");
+    await user.keyboard("ll");
     // The sidebar: one of its rows when it has any, else the pane itself.
+    expect(screen.getByTestId("sidebar").contains(active())).toBe(true);
+    await user.keyboard("h");
+    expect(activeRow()).toBe("o2");
+    await user.keyboard("{Control>}w{/Control}h");
+    expect(activeRow()).toBe("c");
+    await user.keyboard("{Control>}w{/Control}p");
+    expect(activeRow()).toBe("o2");
+    await user.keyboard("{Control>}w{/Control}w");
+    expect(screen.getByTestId("sidebar").contains(active())).toBe(true);
+    // Round from the last pane to the first.
+    await user.keyboard("{Control>}w{/Control}w");
+    expect(activeRow()).toBe("c");
+  });
+
+  it("with the sidebar on the left, h from the first pane is the sidebar", async () => {
+    window.localStorage.setItem(SIDEBAR_SIDE_KEY, "left");
+    renderKeysApp();
+    await ready();
+    const user = userEvent.setup();
+    await user.keyboard("jjj");
+    expect(activeRow()).toBe("c");
+    await user.keyboard("lj");
+    expect(activeRow()).toBe("o2");
+    // Nothing lies to the right of the last pane.
+    await user.keyboard("l");
+    expect(activeRow()).toBe("o2");
+    await user.keyboard("hh");
     expect(screen.getByTestId("sidebar").contains(active())).toBe(true);
     // Back with the pane key: on a sidebar row, plain `l` opens what the row is.
     await user.keyboard("{Control>}w{/Control}l");
     expect(activeRow()).toBe("c");
     await user.keyboard("{Control>}w{/Control}l");
-    expect(activeRow()).toBe("o2");
-    await user.keyboard("{Control>}w{/Control}p");
-    expect(activeRow()).toBe("c");
-    await user.keyboard("{Control>}w{/Control}w");
     expect(activeRow()).toBe("o2");
     // Round from the last pane to the first.
     await user.keyboard("{Control>}w{/Control}w");

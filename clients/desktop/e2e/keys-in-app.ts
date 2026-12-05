@@ -43,12 +43,16 @@ export async function vimKeysInTheApp(walk: Walk, out: string): Promise<void> {
     return at.pane === "settings-pages" && at.row === "keyboard";
   });
   await press("w", [Keys.control]);
-  await press("h");
-  await until("Ctrl-w h again is the sidebar", async () => (await cursor()).pane === "sidebar");
+  await press("l");
+  await until("Ctrl-w l is the page again", async () => (await cursor()).pane === "settings-page");
+  // The sidebar is on the right of the main area.
+  await press("w", [Keys.control]);
+  await press("l");
+  await until("Ctrl-w l again is the sidebar", async () => (await cursor()).pane === "sidebar");
   await press("w", [Keys.control]);
   await press("p");
   await until("Ctrl-w p is the pane before", async () => {
-    return (await cursor()).pane === "settings-pages";
+    return (await cursor()).pane === "settings-page";
   });
 
   // The shell's own command: the walk's server is the app's own, so there is none to restart.

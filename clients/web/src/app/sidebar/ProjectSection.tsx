@@ -1,9 +1,11 @@
 // One project's folder in the sidebar: its heading (fold control, name, trust marker, the
-// counts, the menu) and its sessions. Collapsed, it shows only its name, how many sessions it
-// has and how many need an answer. While a search is typed every match shows, collapsed or
+// counts, the menu) and its sessions. The heading is a bar: a click anywhere on it that is
+// not on the fold control or the menu opens the project's page, as its name does, and the
+// bar is marked while that page is shown. The name is larger than a session's title.
+// Collapsed, it shows only its name, how many sessions it has and how many need an answer. While a search is typed every match shows, collapsed or
 // not, and the folder's stored state is left as it was.
 
-import { type HTMLAttributes, useId, useRef } from "react";
+import { type HTMLAttributes, type MouseEvent, useId, useRef } from "react";
 import { cx } from "../../common/components/cx";
 import { Link } from "../../common/components/Link";
 import { Menu } from "../../common/components/Menu";
@@ -15,13 +17,16 @@ import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustMarker } from "../../common/trust/TrustBanner";
-import { navigate, pathOf } from "../router";
+import { navigate, pathOf, usePath } from "../router";
 import { firstControl, focusWhenGone } from "./focus-after";
 import { useFold } from "./folds";
 import type { ProjectGroup } from "./ProjectTree";
 import { SessionRow } from "./SessionRow";
 
 const COLLAPSED_LIMIT = 8;
+
+/** What on a heading takes its own clicks: the fold control, the name's link, the menu. */
+const OWN_CONTROLS = 'a, button, [role="menu"], [role="menuitem"], [data-project-menu]';
 
 export interface ProjectSectionProps {
   readonly group: ProjectGroup;
@@ -78,6 +83,21 @@ export function ProjectSection({
   const shown = showAll ? group.sessions : group.sessions.slice(0, COLLAPSED_LIMIT);
   const waiting = group.sessions.filter((s) => s.status === "waiting").length;
   const error = archive.error ?? orderError;
+  const path = usePath();
+  // The project's page, or its settings, is what the main area shows.
+  const current =
+    project !== null &&
+    (path === pathOf("p", project.id) || path === pathOf("p", project.id, "settings"));
+
+  /** A click on the bar itself: the project's page. Its own controls keep their clicks. */
+  const openPage = (e: MouseEvent<HTMLDivElement>) => {
+    if (project === null || e.defaultPrevented || e.button !== 0) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest(OWN_CONTROLS) != null) return;
+    navigate(pathOf("p", project.id));
+    onNavigate?.();
+  };
 
   const archiveProject = () => {
     const el = section.current;
@@ -117,14 +137,18 @@ export function ProjectSection({
         />
       ) : null}
       {/* The heading is what a pointer drags; the menu is the keyboard's and touch's way. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the click on the bar is the pointer's larger target for the name's link, which the keyboard has. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging is for the pointer only; "Move up" and "Move down" in the menu do the same from the keyboard. */}
       <div
         {...rowAttrs(`project:${group.projectId}`, { copy: name })}
         className={cx(
-          "group/heading flex items-center gap-1 pr-1 pl-1.5",
+          "group/heading flex min-h-9 items-center gap-1 rounded-md pr-1 pl-1.5",
+          project !== null && "cursor-pointer hover:bg-raised",
+          current && "bg-raised",
           drag?.dragging === true && "opacity-50",
-          drag !== null && "cursor-grab",
         )}
+        data-testid="project-heading"
+        onClick={project !== null ? openPage : undefined}
         draggable={drag !== null ? true : undefined}
         onDragStart={
           drag !== null
@@ -153,10 +177,10 @@ export function ProjectSection({
           <Icon name={expanded ? "chevronDown" : "chevronRight"} size={12} />
         </button>
         <h3
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-[15px] leading-5 font-semibold tracking-wide text-muted uppercase"
           title={project?.root}
         >
-          <Icon name="folder" size={12} className="shrink-0" />
+          <Icon name="folder" size={14} className="shrink-0" />
           {project !== null ? (
             // The directory, which the heading's `title` gives on hover, on keyboard focus too;
             // drawn over the page, so the sidebar's scrolling box neither cuts it nor scrolls.
@@ -171,6 +195,7 @@ export function ProjectSection({
               <Link
                 to={pathOf("p", project.id)}
                 onClick={onNavigate}
+                aria-current={current ? "page" : undefined}
                 className="min-w-0 truncate uppercase hover:underline"
               >
                 {/* A project's name is its directory's: drawn with hidden characters marked. */}
@@ -182,7 +207,10 @@ export function ProjectSection({
           )}
           <TrustMarker project={project} />
           {!expanded ? (
-            <span className="shrink-0 font-normal normal-case" data-testid="session-count">
+            <span
+              className="shrink-0 text-xs font-normal tracking-normal normal-case"
+              data-testid="session-count"
+            >
               {group.sessions.length}
               <span className="sr-only">
                 {" "}

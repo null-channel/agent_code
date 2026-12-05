@@ -29,6 +29,8 @@ export async function shellSteps(w: Walk): Promise<void> {
     promptText,
     leavePrompt,
     toNormal,
+    toSidebar,
+    command,
   } = w;
   // The walk's server checks no agent at start: the mock agent is checked from its row.
   await press(`:settings agents${Keys.enter}`);
@@ -64,8 +66,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   done("two projects added through hint mode and the directory field");
 
   await toNormal();
-  await press("h");
-  await until("h moves to the sidebar", async () => (await cursor()).pane === "sidebar");
+  await toSidebar();
   await press("gg");
   await until("gg is the first project", async () => (await cursor()).text.includes("alpha"));
   await press("l");
@@ -107,8 +108,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   done("gn opens the new-session dialog; its button is reached with a hint");
 
   await toNormal();
-  await press("h");
-  await until("the sidebar again", async () => (await cursor()).pane === "sidebar");
+  await toSidebar();
   await press("gg");
   const seen: string[] = [];
   for (let i = 0; i < 8; i++) {
@@ -164,7 +164,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   done("]s, [s and Ctrl-^ move between sessions; gs is the switcher");
 
   await toNormal();
-  await press("h");
+  await toSidebar();
   await press("gg");
   const links = "section[aria-label=alpha] a[data-session-id]";
   check((await count(links)) > 0, "alpha shows its sessions");
@@ -198,4 +198,40 @@ export async function shellSteps(w: Walk): Promise<void> {
   await press("h");
   await until("h goes back to the list", async () => (await cursor()).pane === "settings-pages");
   done("settings: the pages are a pane, l opens a page and moves into it, h goes back");
+
+  // The sidebar's side: on the right, where `l` reaches it; `:sidebar left` moves it to the
+  // left of the main area, where `h` does; `:sidebar right` puts it back.
+  const edges = () =>
+    js<{ sidebar: number; main: number }>(
+      `return {
+         sidebar: document.querySelector("[data-testid=sidebar]").getBoundingClientRect().left,
+         main: document.querySelector("main").getBoundingClientRect().left,
+       };`,
+    );
+  const start = await edges();
+  check(start.sidebar > start.main, `the sidebar is right of the main area (${start.sidebar})`);
+  await command("sidebar left");
+  await until(":sidebar left moves it to the left", async () => {
+    const now = await edges();
+    return now.sidebar < now.main;
+  });
+  await shot("sidebar-left");
+  check((await cursor()).pane === "settings-pages", "the cursor stays where it was");
+  await press("h");
+  await until("h is the sidebar when it is on the left", async () => {
+    return (await cursor()).pane === "sidebar";
+  });
+  await command("sidebar right");
+  await until(":sidebar right puts it back", async () => {
+    const now = await edges();
+    return now.sidebar > now.main;
+  });
+  await press("h");
+  await until("h from the sidebar on the right is the main area", async () => {
+    const pane = (await cursor()).pane;
+    return pane !== null && pane !== "sidebar";
+  });
+  await toSidebar();
+  await press("h");
+  done("the sidebar's side: l reaches it on the right, :sidebar left moves it and h reaches it");
 }

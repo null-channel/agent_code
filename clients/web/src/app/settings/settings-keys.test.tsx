@@ -63,9 +63,28 @@ describe("the settings pages", () => {
     expect(activeRow()).toBe("theme:dark");
   });
 
+  it("Appearance says which side the sidebar is on, and moves it", async () => {
+    const user = await render("#/settings/appearance");
+    expect(screen.getByTestId("sidebar").dataset.side).toBe("right");
+    expect((screen.getByRole("radio", { name: "On the right" }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    await user.keyboard("G");
+    expect(activeRow()).toBe("sidebar:left");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByTestId("sidebar").dataset.side).toBe("left"));
+    expect((screen.getByRole("radio", { name: "On the left" }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    // The cursor stays on the row it acted on.
+    expect(activeRow()).toBe("sidebar:left");
+    await user.keyboard("k ");
+    await waitFor(() => expect(screen.getByTestId("sidebar").dataset.side).toBe("right"));
+  });
+
   it("Enter on the servers page's Remove asks, with Cancel focused", async () => {
     const user = await render("#/settings/servers");
-    await user.keyboard("jl");
+    await user.keyboard("j");
     const rows = Array.from(
       screen.getByRole("region", { name: "Servers" }).querySelectorAll("[data-keys-row]"),
     ).map((r) => r.getAttribute("data-keys-row"));

@@ -30,12 +30,12 @@ export async function sessionSteps(w: Walk): Promise<void> {
     home,
     leavePrompt,
     toNormal,
+    toSidebar,
   } = w;
   const root = makeProject(home, sb.env);
   await addProject(root, "walk-project");
   await toNormal();
-  await press("h");
-  await until("the sidebar", async () => (await cursor()).pane === "sidebar");
+  await toSidebar();
   await press("gg");
   for (let i = 0; i < 12; i++) {
     const at = await cursor();

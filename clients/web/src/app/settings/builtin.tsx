@@ -10,6 +10,7 @@ import { useWording } from "../../common/host";
 import type { SettingsPage } from "../../extensions/types";
 import { ServerDialog } from "../connection/ServerDialog";
 import { PAGE_SERVER_ID, type SavedServer } from "../connection/servers";
+import type { SidebarSide } from "../layout";
 import type { ThemePreference } from "../theme";
 
 function ServersPage() {
@@ -145,31 +146,55 @@ function RemoveServerDialog({
 }
 
 function AppearancePage() {
-  const { theme } = useApp();
+  const { theme, layout } = useApp();
   const state = useStore(theme);
+  const side = useStore(layout).sidebar;
   const choices: [ThemePreference, string][] = [
     ["system", "Follow the system"],
     ["light", "Light"],
     ["dark", "Dark"],
   ];
+  const sides: [SidebarSide, string][] = [
+    ["right", "On the right"],
+    ["left", "On the left"],
+  ];
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 text-sm font-medium">Theme</legend>
-      {choices.map(([value, label]) => (
-        <ControlRow key={value} id={`theme:${value}`} copy={label}>
-          <label className="inline-flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="theme"
-              value={value}
-              checked={state.preference === value}
-              onChange={() => theme.set(value)}
-            />
-            {label}
-          </label>
-        </ControlRow>
-      ))}
-    </fieldset>
+    <div className="flex flex-col gap-6">
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">Theme</legend>
+        {choices.map(([value, label]) => (
+          <ControlRow key={value} id={`theme:${value}`} copy={label}>
+            <label className="inline-flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="theme"
+                value={value}
+                checked={state.preference === value}
+                onChange={() => theme.set(value)}
+              />
+              {label}
+            </label>
+          </ControlRow>
+        ))}
+      </fieldset>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">Sidebar</legend>
+        {sides.map(([value, label]) => (
+          <ControlRow key={value} id={`sidebar:${value}`} copy={label}>
+            <label className="inline-flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="sidebar"
+                value={value}
+                checked={side === value}
+                onChange={() => layout.setSidebar(value)}
+              />
+              {label}
+            </label>
+          </ControlRow>
+        ))}
+      </fieldset>
+    </div>
   );
 }
 

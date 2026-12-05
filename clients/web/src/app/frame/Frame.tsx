@@ -1,12 +1,15 @@
 // The app frame: the sidebar and the main area, from a phone's width up. On narrow
 // screens the sidebar is a drawer opened from the top bar; from `md` up it is a column.
+// The sidebar is to the right of the main area or to its left (Settings > Appearance). The
+// two are drawn in the order they are seen, so Tab and the Vim keys' `h` and `l` (which go
+// by the document's order) move the way the eye does.
 
 import type { SessionId } from "@agentcode/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconButton } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
-import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { useApp, useConnectionInfo, useServerView, useStore } from "../../common/hooks/app";
 import { useRouteFocus } from "../../common/hooks/focus";
 import { useFocusTrap } from "../../common/hooks/focus-trap";
 import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
@@ -73,7 +76,8 @@ function useMain(path: string): { node: ReactNode; sessionId: SessionId | null }
 }
 
 export function Frame() {
-  const { registry } = useApp();
+  const { registry, layout } = useApp();
+  const right = useStore(layout).sidebar === "right";
   const path = usePath();
   const { node, sessionId } = useMain(path);
   const connection = useConnectionInfo();
@@ -108,6 +112,51 @@ export function Frame() {
     document.title = route !== undefined ? `${route.title} · agentcode` : "agentcode";
   }, [path, sessionId, registry.routes]);
 
+  // Wider screens: the sidebar as a column.
+  const column = (
+    <aside
+      key="sidebar"
+      aria-label="Sidebar"
+      className={cx(
+        "hidden w-72 shrink-0 border-line md:block lg:w-80",
+        right ? "border-l" : "border-r",
+      )}
+      data-testid="sidebar"
+      data-side={right ? "right" : "left"}
+      {...{ [KEY_ATTRS.pane]: "sidebar" }}
+    >
+      <Sidebar activeSessionId={sessionId} />
+    </aside>
+  );
+  const openSidebar = (
+    <IconButton icon="menu" label="Open sidebar" onClick={() => setDrawer(true)} />
+  );
+  const mainArea = (
+    <main
+      key="main"
+      ref={main}
+      tabIndex={-1}
+      data-main-area=""
+      {...{ [KEY_ATTRS.pane]: "main" }}
+      className="flex min-w-0 flex-1 flex-col outline-none"
+    >
+      {/* Phones: the sidebar's button is on the side its drawer opens from. */}
+      <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 md:hidden">
+        {right ? null : openSidebar}
+        <span className="text-sm font-semibold">agentcode</span>
+        <ConnectionIndicator className="ml-auto max-w-[50%]" />
+        {right ? openSidebar : null}
+      </div>
+      <ConnectionBanner />
+      <WaitingBar openSessionId={sessionId} />
+      <div ref={content} className="min-h-0 flex-1 overflow-y-auto">
+        <ErrorBoundary label="This page" resetKeys={[path]}>
+          {node}
+        </ErrorBoundary>
+      </div>
+    </main>
+  );
+
   return (
     // The bottom line (the Vim keys' mode and messages) runs under everything; with the keys
     // off it is not drawn.
@@ -127,7 +176,10 @@ export function Frame() {
             ref={drawerPanel}
             tabIndex={-1}
             aria-label="Sidebar"
-            className="relative h-full w-[85vw] max-w-80 border-r border-line shadow-xl outline-none"
+            className={cx(
+              "relative h-full w-[85vw] max-w-80 border-line shadow-xl outline-none",
+              right ? "ml-auto border-l" : "border-r",
+            )}
           >
             {drawer ? (
               <Sidebar
@@ -138,35 +190,8 @@ export function Frame() {
             ) : null}
           </aside>
         </div>
-        {/* Wider screens: the sidebar as a column. */}
-        <aside
-          aria-label="Sidebar"
-          className="hidden w-72 shrink-0 border-r border-line md:block lg:w-80"
-          data-testid="sidebar"
-          {...{ [KEY_ATTRS.pane]: "sidebar" }}
-        >
-          <Sidebar activeSessionId={sessionId} />
-        </aside>
-        <main
-          ref={main}
-          tabIndex={-1}
-          data-main-area=""
-          {...{ [KEY_ATTRS.pane]: "main" }}
-          className="flex min-w-0 flex-1 flex-col outline-none"
-        >
-          <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 md:hidden">
-            <IconButton icon="menu" label="Open sidebar" onClick={() => setDrawer(true)} />
-            <span className="text-sm font-semibold">agentcode</span>
-            <ConnectionIndicator className="ml-auto max-w-[50%]" />
-          </div>
-          <ConnectionBanner />
-          <WaitingBar openSessionId={sessionId} />
-          <div ref={content} className="min-h-0 flex-1 overflow-y-auto">
-            <ErrorBoundary label="This page" resetKeys={[path]}>
-              {node}
-            </ErrorBoundary>
-          </div>
-        </main>
+        {/* The column and the main area, in the order they are seen. */}
+        {right ? [mainArea, column] : [column, mainArea]}
         <ShellKeys openSessionId={sessionId} drawer={drawer} setDrawer={setDrawer} />
         {registry.global.map((Global, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed at build time.

@@ -2,8 +2,10 @@
 // the session switcher (`gs`, `:sessions`), the next and previous session in the sidebar's
 // order (`]s` `[s`), the session before this one (`<C-^>`), a new session (`gn`, `:new`),
 // switching server (`:connect`), the project's page (`:project`) and its trust (`:trust`,
-// `:untrust`). On a narrow window, where the sidebar is a drawer, `h` with no pane to the
-// left opens it. Mounted once by the frame; it draws only the dialogs these open.
+// `:untrust`), and which side the sidebar is on (`:sidebar`). On a narrow window, where the
+// sidebar is a drawer, the key towards its side opens it when no pane lies that way: `l`
+// with the sidebar on the right, `h` with it on the left. Mounted once by the frame; it
+// draws only the dialogs these open.
 
 import type { ServerView } from "@agentcode/client";
 import type { Project, ProjectId } from "@agentcode/protocol";
@@ -28,7 +30,8 @@ export const SHELL_KEYS = defineKeys({
     "[s": "Previous session in the sidebar",
     "<C-^>": "The session you were in before this one",
     gn: "New session",
-    h: "Open the sidebar, on a narrow window",
+    l: "On a narrow window: open the sidebar, when it is on the right",
+    h: "On a narrow window: open the sidebar, when it is on the left",
   },
   commands: {
     new: { args: "[agent]", help: "New session, with that agent chosen" },
@@ -37,6 +40,7 @@ export const SHELL_KEYS = defineKeys({
     project: "The project's page",
     trust: "Trust the project (shows what it would load)",
     untrust: "Withdraw the project's trust (asks first)",
+    sidebar: { args: "[left|right]", help: "Which side the sidebar is on" },
   },
 });
 
@@ -63,17 +67,19 @@ export function projectHere(path: string, view: ServerView): Project | null {
   return view.projects.find((p) => p.id === id) ?? null;
 }
 
-/** Whether a shown pane lies to the left of `el` (where the engine's `h` would go). */
-function paneToTheLeft(el: Element | null): boolean {
+/**
+ * Whether a shown pane lies before `el` (where the engine's `h` would go) or after it (its
+ * `l`).
+ */
+function paneBeside(el: Element | null, where: "before" | "after"): boolean {
   const all = Array.from(document.querySelectorAll<HTMLElement>(`[${KEY_ATTRS.pane}]`)).filter(
     (p) => p.closest('[hidden], [inert], [aria-hidden="true"]') === null && isRendered(p),
   );
   const leaves = all.filter((p) => !all.some((q) => q !== p && p.contains(q)));
   if (el === null) return false;
-  return leaves.some(
-    (p) =>
-      !p.contains(el) && (el.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_PRECEDING) !== 0,
-  );
+  const mask =
+    where === "before" ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  return leaves.some((p) => !p.contains(el) && (el.compareDocumentPosition(p) & mask) !== 0);
 }
 
 type Opened =
@@ -83,8 +89,9 @@ type Opened =
   | null;
 
 export function ShellKeys({ openSessionId, drawer, setDrawer }: ShellKeysProps) {
-  const { servers } = useApp();
+  const { servers, layout } = useApp();
   const saved = useStore(servers);
+  const side = useStore(layout).sidebar;
   const view = useServerView();
   const path = usePath();
   const { openTrust } = useTrust();
@@ -109,6 +116,16 @@ export function ShellKeys({ openSessionId, drawer, setDrawer }: ShellKeysProps) 
   const newSession = (agent: string | null) =>
     setOpened({ kind: "new", agent, project: here()?.id ?? null });
 
+  // Only from the main area, and only when no pane of it lies that way: the sidebar is the
+  // outermost pane on its side.
+  const openDrawer = (target: Element | null, where: "before" | "after"): boolean => {
+    const main = document.querySelector("[data-main-area]");
+    const inMain = target === null || target === document.body || main?.contains(target);
+    if (inMain !== true || paneBeside(target, where)) return false;
+    setDrawer(true);
+    return true;
+  };
+
   useKeys(SHELL_KEYS, {
     keys: {
       gs: () => setOpened({ kind: "switcher", query: "" }),
@@ -120,16 +137,13 @@ export function ShellKeys({ openSessionId, drawer, setDrawer }: ShellKeysProps) 
         else navigate(pathOf("s", id));
       },
       gn: () => newSession(null),
+      l: {
+        when: () => !wide && !drawer && side === "right",
+        run: ({ target }) => openDrawer(target, "after"),
+      },
       h: {
-        when: () => !wide && !drawer,
-        run: ({ target }) => {
-          // Only from the main area: the sidebar is the leftmost pane.
-          const main = document.querySelector("[data-main-area]");
-          const inMain = target === null || target === document.body || main?.contains(target);
-          if (inMain !== true || paneToTheLeft(target)) return false;
-          setDrawer(true);
-          return true;
-        },
+        when: () => !wide && !drawer && side === "left",
+        run: ({ target }) => openDrawer(target, "before"),
       },
     },
     commands: {
@@ -175,6 +189,15 @@ export function ShellKeys({ openSessionId, drawer, setDrawer }: ShellKeysProps) 
         if (project === null) say("No project here", { error: true });
         else if (project.trusted !== true) say("Not trusted");
         else setOpened({ kind: "untrust", project });
+      },
+      sidebar: {
+        run: ({ args, say }) => {
+          const want = args.toLowerCase();
+          if (want === "") say(`The sidebar is on the ${side}`);
+          else if (want === "left" || want === "right") layout.setSidebar(want);
+          else say(`Not a side: ${args} (left or right)`, { error: true });
+        },
+        complete: (argv) => (argv.length === 1 ? ["left", "right"] : []),
       },
     },
   });

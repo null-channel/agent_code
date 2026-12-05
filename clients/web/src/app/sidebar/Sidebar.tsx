@@ -9,7 +9,7 @@ import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { inputClass } from "../../common/components/Field";
 import { Link } from "../../common/components/Link";
-import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { useApp, useConnectionInfo, useServerView, useStore } from "../../common/hooks/app";
 import { activateAttrs, rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import type { SidebarAction } from "../../extensions/types";
@@ -30,7 +30,7 @@ export interface SidebarProps {
 }
 
 export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) {
-  const { registry } = useApp();
+  const { registry, layout } = useApp();
   const view = useServerView();
   const info = useConnectionInfo();
   const [query, setQuery] = useState("");
@@ -39,7 +39,7 @@ export function Sidebar({ activeSessionId, onNavigate, onClose }: SidebarProps) 
   const connected = info !== null;
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  useSidebarKeys(root, search, onClose);
+  useSidebarKeys(root, search, onClose, useStore(layout).sidebar);
 
   return (
     <div ref={root} className="flex h-full flex-col gap-3 bg-surface py-3">

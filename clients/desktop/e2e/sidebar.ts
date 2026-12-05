@@ -284,9 +284,26 @@ async function main(): Promise<void> {
       "the mock agent checked",
     );
 
-    // The first session from the project's own page: its name in the sidebar opens a prompt
-    // box, already focused; a prompt and Enter start the session and send the prompt.
-    await click(`${section("alpha-proj")}//h3//a`);
+    // The first session from the project's own page. A click anywhere on the project's bar
+    // in the sidebar opens it (here on the bar's empty part, beside the menu, not on the
+    // name): a prompt box, already focused; a prompt and Enter start the session and send
+    // the prompt.
+    const spot = await session.run<{ x: number; y: number; on: string }>(
+      `const bar = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue;
+       bar.scrollIntoView({ block: "nearest" });
+       const r = bar.getBoundingClientRect();
+       const menu = bar.querySelector("[data-project-menu]").getBoundingClientRect();
+       const x = Math.round(menu.left - 16);
+       const y = Math.round(r.top + r.height / 2);
+       const on = document.elementFromPoint(x, y);
+       const control = on?.closest("a, button") ?? null;
+       return { x, y, on: on === null ? "nothing" : control !== null ? "a control" : on.tagName };`,
+      `${section("alpha-proj")}//*[@data-testid='project-heading']`,
+    );
+    if (spot.on === "nothing" || spot.on === "a control") {
+      throw new Error(`the bar's empty part is ${spot.on}`);
+    }
+    await session.clickAt(spot.x, spot.y);
     const START = "//form[@aria-label='New session']";
     await session.waitFor(`${START}${PROMPT}`, "the project page's prompt box");
     await session.waitUntil(
@@ -374,6 +391,41 @@ async function main(): Promise<void> {
     }
     await shot("4-titles");
     done("the agent's title replaces it, without its quotes and full stop");
+
+    // --- The sidebar's place and its projects' bars ---------------------------------------
+    // The sidebar is to the right of the main area; a project's name is drawn larger than a
+    // session's title, in a bar tall enough to click; the bar of the project whose page shows
+    // is marked.
+    const look = await session.run<{
+      sidebar: number;
+      main: number;
+      name: number;
+      title: number;
+      bar: number;
+    }>(
+      `const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+       const bar = document.querySelector("section[aria-label='alpha-proj'] [data-testid=project-heading]");
+       const link = document.querySelector("section[aria-label='alpha-proj'] a[data-session-id]");
+       return {
+         sidebar: document.querySelector("[data-testid=sidebar]").getBoundingClientRect().left,
+         main: document.querySelector("main").getBoundingClientRect().right,
+         name: px(bar.querySelector("h3 a")),
+         title: px(link),
+         bar: bar.getBoundingClientRect().height,
+       };`,
+    );
+    if (look.sidebar < look.main - 1) {
+      throw new Error(
+        `the sidebar starts at ${look.sidebar}px, the main area ends at ${look.main}px`,
+      );
+    }
+    if (!(look.name > look.title)) {
+      throw new Error(`a project's name is ${look.name}px, a session's title ${look.title}px`);
+    }
+    if (look.bar < 32) throw new Error(`a project's bar is ${look.bar}px tall`);
+    done(
+      `the sidebar is on the right; a project's name (${look.name}px) is larger than a session's title (${look.title}px), its bar ${look.bar}px tall`,
+    );
 
     // --- Folders -------------------------------------------------------------------------
     const fold = labelled("Sessions in alpha-proj");

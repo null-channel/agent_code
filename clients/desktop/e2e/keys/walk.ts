@@ -140,6 +140,20 @@ export function makeWalk(session: Session, sb: Sandbox, out: string) {
       return (await mode()) === "NORMAL" && !(await inPrompt());
     });
   };
+  /**
+   * Into the sidebar from the main area: the key towards the side it is on (`l` on the
+   * right, `h` on the left), past the main area's own panes when they lie that way.
+   */
+  const toSidebar = async () => {
+    const key =
+      (await js<string>(
+        `return document.querySelector("[data-testid=sidebar]")?.dataset.side ?? "right";`,
+      )) === "left"
+        ? "h"
+        : "l";
+    for (let i = 0; i < 4 && (await cursor()).pane !== "sidebar"; i++) await press(key);
+    await until(`${key} moves to the sidebar`, async () => (await cursor()).pane === "sidebar");
+  };
   /** Esc, and again while the focus is in a prompt: to the app's NORMAL mode. */
   const toNormal = async () => {
     await press(Keys.escape);
@@ -150,6 +164,7 @@ export function makeWalk(session: Session, sb: Sandbox, out: string) {
     promptText,
     leavePrompt,
     toNormal,
+    toSidebar,
     session,
     sb,
     home,

@@ -5,6 +5,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { SIDEBAR_SIDE_KEY } from "../layout";
 import { project, summary, World } from "./test-world";
 
 const active = () => document.activeElement as HTMLElement;
@@ -28,11 +29,15 @@ async function world(keys = true): Promise<World> {
   return w;
 }
 
-/** Puts the cursor in the sidebar: `h` from the main area. */
-async function intoSidebar(user: ReturnType<typeof userEvent.setup>) {
+/**
+ * Puts the cursor in the sidebar: from the main area, the key towards its side, past the
+ * main area's own panes when they lie that way.
+ */
+async function intoSidebar(user: ReturnType<typeof userEvent.setup>, key = "l") {
   screen.getByRole("main").focus();
-  await user.keyboard("h");
-  expect(screen.getByTestId("sidebar").contains(active())).toBe(true);
+  const inSidebar = () => screen.getByTestId("sidebar").contains(active());
+  for (let i = 0; i < 3 && !inSidebar(); i++) await user.keyboard(key);
+  expect(inSidebar()).toBe(true);
 }
 
 describe("the sidebar's rows", () => {
@@ -80,10 +85,27 @@ describe("the sidebar's rows", () => {
     await waitFor(() => expect(window.location.hash).toBe("#/settings"));
   });
 
-  it("l on a row that opens nothing moves to the main area", async () => {
+  it("h moves to the main area; l on a row that opens nothing stays", async () => {
     await world();
     const user = userEvent.setup();
     await intoSidebar(user);
+    await user.keyboard("G");
+    await user.keyboard("2k");
+    expect(activeRow()).toBe("add-project");
+    // The sidebar is on the right: nothing lies beyond it.
+    await user.keyboard("l");
+    expect(activeRow()).toBe("add-project");
+    await user.keyboard("h");
+    expect(screen.getByTestId("sidebar").contains(active())).toBe(false);
+    expect(screen.getByRole("main").contains(active())).toBe(true);
+  });
+
+  it("on the left: h from the main area is the sidebar, l on a row that opens nothing leaves it", async () => {
+    window.localStorage.setItem(SIDEBAR_SIDE_KEY, "left");
+    await world();
+    const user = userEvent.setup();
+    expect(screen.getByTestId("sidebar").dataset.side).toBe("left");
+    await intoSidebar(user, "h");
     await user.keyboard("G");
     await user.keyboard("2k");
     expect(activeRow()).toBe("add-project");
