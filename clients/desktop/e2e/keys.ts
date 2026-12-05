@@ -15,6 +15,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
+import { promptEditorSteps } from "./keys/editor-steps.ts";
 import { engineSteps, lastSteps } from "./keys/engine-steps.ts";
 import { longConversation } from "./keys/long-steps.ts";
 import { sessionSteps } from "./keys/session-steps.ts";
@@ -98,6 +99,7 @@ async function main(): Promise<void> {
     await shellSteps(w);
     await sessionSteps(w);
     await longConversation(w);
+    await promptEditorSteps(w);
     await lastSteps(w);
     steps = w.steps();
   } catch (error) {

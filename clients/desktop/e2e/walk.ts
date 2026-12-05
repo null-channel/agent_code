@@ -12,6 +12,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
+import { promptEditorInTheApp } from "./editor-in-app.ts";
 import {
   dataDirIsPrivate,
   linksOpenInTheBrowser,
@@ -22,6 +23,7 @@ import {
 } from "./host-steps.ts";
 import { vimKeysInTheApp } from "./keys-in-app.ts";
 import { makeProject, PROJECT_AGENT } from "./project.ts";
+import { PROMPT_BOX, SESSION_PROMPT } from "./prompt.ts";
 import { type Sandbox, serverEnvironments, startSandbox } from "./sandbox.ts";
 import {
   COMMAND_LINES,
@@ -104,7 +106,7 @@ async function click(xpath: string, what = xpath): Promise<void> {
 }
 
 async function prompt(body: string): Promise<void> {
-  const box = await s.waitFor("//textarea", "the prompt box");
+  const box = await s.waitFor(SESSION_PROMPT, "the prompt box");
   await s.type(box, body.replaceAll("\n", Keys.shift + Keys.enter + Keys.shift) + Keys.enter);
 }
 
@@ -242,10 +244,14 @@ step("the trust dialog shows the project's own configuration, and trusting it", 
 step("a session with the mock agent", async () => {
   await click("//*[@role='dialog']//label[contains(normalize-space(), 'Mock')]", "Mock");
   await click(text("Start session", "button"));
-  await s.waitFor("//textarea", "the prompt box");
+  await s.waitFor(SESSION_PROMPT, "the prompt box");
   sessionHash = await s.run<string>("return location.hash");
   check(sessionHash.startsWith("#/s/"), `a session route (${sessionHash})`);
 });
+
+step("the prompt editor is styled under the app's security policy, its block cursor drawn", () =>
+  promptEditorInTheApp(walk, out),
+);
 
 step("a streamed reply", async () => {
   await s.run(`window.__walk = [];
@@ -434,7 +440,7 @@ step("the window stays on the app's page", async () => {
 step("the window at its smallest size (480 x 560)", async () => {
   await s.setWindowSize(480, 560);
   await s.run(`location.hash = ${JSON.stringify(sessionHash)}`);
-  await s.waitFor("//textarea", "the prompt box");
+  await s.waitFor(SESSION_PROMPT, "the prompt box");
   await shot("small-session");
   const overflow = await s.run<number>(
     "return document.documentElement.scrollWidth - document.documentElement.clientWidth",
@@ -443,7 +449,7 @@ step("the window at its smallest size (480 x 560)", async () => {
   // The conversation keeps room between the tabs and the prompt box.
   const room = await s.run<number>(`
     const tab = [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent === "Conversation");
-    const box = document.querySelector("textarea");
+    const box = ${PROMPT_BOX};
     return tab && box ? box.getBoundingClientRect().top - tab.getBoundingClientRect().bottom : -1;`);
   check(room >= 100, `the conversation has room (${room}px)`);
   // With a request open: the conversation, the request and the prompt box all keep room.

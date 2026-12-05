@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { makeProject } from "./project.ts";
+import { FOCUS_IN_PROMPT, PROMPT, PROMPT_TEXT, SESSION_PROMPT } from "./prompt.ts";
 import { type Sandbox, startSandbox } from "./sandbox.ts";
 import { scriptPrompt } from "./scripts.ts";
 import { type Element, Keys, Session, WebDriverError, xpathLiteral } from "./webdriver.ts";
@@ -271,7 +272,7 @@ async function main(): Promise<void> {
       await click("//*[@role='dialog']//label[contains(normalize-space(), 'Mock')]");
       // The project's page behind the dialog has a "Start session" of its own.
       await click(`//*[@role='dialog']${text("Start session", "button")}`);
-      return session.waitFor("//textarea[@role='combobox']", "the session's prompt box");
+      return session.waitFor(SESSION_PROMPT, "the session's prompt box");
     };
     // The mock agent is checked (the walk's server checks none at start), so the server
     // knows its models before a session exists.
@@ -287,10 +288,10 @@ async function main(): Promise<void> {
     // box, already focused; a prompt and Enter start the session and send the prompt.
     await click(`${section("alpha-proj")}//h3//a`);
     const START = "//form[@aria-label='New session']";
-    await session.waitFor(`${START}//textarea`, "the project page's prompt box");
+    await session.waitFor(`${START}${PROMPT}`, "the project page's prompt box");
     await session.waitUntil(
       `return document.activeElement?.closest("form")?.getAttribute("aria-label") === "New session"
-         && document.activeElement.tagName === "TEXTAREA";`,
+         && ${FOCUS_IN_PROMPT};`,
       "the focus in the project page's prompt box",
     );
     await session.run(
@@ -326,7 +327,7 @@ async function main(): Promise<void> {
     );
     await shot("3-project-page");
     await session.type(
-      await session.waitFor(`${START}//textarea`),
+      await session.waitFor(`${START}${PROMPT}`),
       `Fix the flaky login test${Keys.enter}`,
     );
     await session.waitFor(
@@ -336,7 +337,7 @@ async function main(): Promise<void> {
     // The session opened, its first turn ran on the mock agent, and its prompt box is empty.
     await session.waitUntil(
       `return location.hash.startsWith("#/s/")
-         && document.querySelector("textarea[role=combobox]")?.value === ""
+         && (${PROMPT_TEXT})(document.querySelector("[data-keys-prompt][role=combobox]")) === ""
          && document.querySelector('[data-slot="timeline"]')?.textContent.includes("Fix the flaky login test");`,
       "the session open with its first prompt sent",
     );
@@ -352,7 +353,7 @@ async function main(): Promise<void> {
     // Back on the project's page the agent last used there is offered first, with the model
     // and effort it was started on.
     await click(`${section("alpha-proj")}//h3//a`);
-    await session.waitFor(`${START}//textarea`, "the project page again");
+    await session.waitFor(`${START}${PROMPT}`, "the project page again");
     await session.waitUntil(
       `const select = document.querySelector("form[aria-label='New session'] select");
        return select?.selectedOptions[0]?.textContent.startsWith("Mock")

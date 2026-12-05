@@ -6,7 +6,7 @@ import { check, sleep, type Walk } from "./walk.ts";
 
 /** Thirty turns in the first session, then the conversation's keys. */
 export async function longConversation(w: Walk): Promise<void> {
-  const { shot, press, js, hash, mode, until, button, shows, done, session } = w;
+  const { shot, press, js, hash, mode, until, button, shows, done, session, leavePrompt } = w;
   const first = w.state.first;
   await press("gs");
   await session.waitFor("//*[@role='dialog']//input", "the session switcher");
@@ -22,7 +22,7 @@ export async function longConversation(w: Walk): Promise<void> {
       return js<boolean>(`return ${button("Send")} !== undefined;`);
     });
   }
-  await press(Keys.escape);
+  await leavePrompt();
   await until("Esc leaves the prompt", async () => (await mode()) === "NORMAL");
   interface View {
     row: string | null;
@@ -129,6 +129,6 @@ export async function longConversation(w: Walk): Promise<void> {
     );
     return Math.abs(followed.top - followed.max) <= 2;
   });
-  await press(Keys.escape);
+  await leavePrompt();
   done("a long conversation: gg G 12G ]] [[ counts Ctrl-d Ctrl-u zz, and G follows the reply");
 }

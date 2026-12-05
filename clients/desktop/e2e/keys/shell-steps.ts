@@ -25,6 +25,10 @@ export async function shellSteps(w: Walk): Promise<void> {
     session,
     sb,
     home,
+    inPrompt,
+    promptText,
+    leavePrompt,
+    toNormal,
   } = w;
   // The walk's server checks no agent at start: the mock agent is checked from its row.
   await press(`:settings agents${Keys.enter}`);
@@ -59,7 +63,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   }
   done("two projects added through hint mode and the directory field");
 
-  await press(Keys.escape);
+  await toNormal();
   await press("h");
   await until("h moves to the sidebar", async () => (await cursor()).pane === "sidebar");
   await press("gg");
@@ -71,17 +75,14 @@ export async function shellSteps(w: Walk): Promise<void> {
     "the mock agent's models",
     30_000,
   );
-  // The page is for typing a prompt: it opens with the caret in its box. Esc leaves the
-  // box, i goes back to it.
+  // The page is for typing a prompt: it opens with the caret in its box. Esc is the box's
+  // own NORMAL mode and Esc again leaves the box; i goes back to it, in INSERT.
   await until("the project's page opens in its prompt", async () => (await mode()) === "INSERT");
-  await press(Keys.escape);
-  await until("Esc leaves the prompt: NORMAL", async () => (await mode()) === "NORMAL");
+  await leavePrompt();
   await press("i");
   await until("i goes to the prompt: INSERT", async () => (await mode()) === "INSERT");
-  check(
-    (await js<string>("return document.activeElement.value ?? '?';")) === "",
-    "the i is not typed into the prompt",
-  );
+  check(await inPrompt(), "i is the prompt");
+  check((await promptText()) === "", "the i is not typed into the prompt");
   await press(`first session by keys${Keys.enter}`);
   await until("Enter starts the session", async () => (await hash()).startsWith("#/s/"));
   const first = await hash();
@@ -93,7 +94,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   await shot("session-by-keys");
   done("the project's page: Esc and i leave and enter the prompt, Enter starts a session");
 
-  await press(Keys.escape);
+  await toNormal();
   await press("gn");
   await session.waitFor("//*[@role='dialog'][@aria-modal='true']", "the new-session dialog");
   await hintTo(button("Start session", "document.querySelector('[role=dialog]')"), "Start session");
@@ -105,7 +106,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   w.state.second = second;
   done("gn opens the new-session dialog; its button is reached with a hint");
 
-  await press(Keys.escape);
+  await toNormal();
   await press("h");
   await until("the sidebar again", async () => (await cursor()).pane === "sidebar");
   await press("gg");
@@ -144,7 +145,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   await until(`${there} is the other session`, async () => (await hash()) === second);
   // It has nothing in it yet, so it opens with the caret in its prompt.
   await until("an empty session opens in its prompt", async () => (await mode()) === "INSERT");
-  await press(Keys.escape);
+  await leavePrompt();
   await press(back);
   await until(`${back} goes back`, async () => (await hash()) === first);
   await until("NORMAL again", async () => (await mode()) === "NORMAL");
@@ -152,7 +153,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   await press("6", [Keys.control]);
   await until("Ctrl-^ is the session before", async () => (await hash()) === second);
   await until("in its prompt", async () => (await mode()) === "INSERT");
-  await press(Keys.escape);
+  await leavePrompt();
   await press("gs");
   await session.waitFor("//*[@role='dialog']//input", "the session switcher");
   await press("first");
@@ -162,7 +163,7 @@ export async function shellSteps(w: Walk): Promise<void> {
   await until("the switcher opens what matches", async () => (await hash()) === first);
   done("]s, [s and Ctrl-^ move between sessions; gs is the switcher");
 
-  await press(Keys.escape);
+  await toNormal();
   await press("h");
   await press("gg");
   const links = "section[aria-label=alpha] a[data-session-id]";

@@ -4,6 +4,7 @@
 
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { FOCUS_IN_PROMPT, PROMPT_TEXT } from "../prompt.ts";
 import type { Sandbox } from "../sandbox.ts";
 import { Keys, type Session, xpathLiteral } from "../webdriver.ts";
 
@@ -118,7 +119,37 @@ export function makeWalk(session: Session, sb: Sandbox, out: string) {
     await press(line + Keys.enter);
   };
   const shows = (words: string) => `//*[text()[contains(., ${xpathLiteral(words)})]]`;
+  /** Whether the focus is in a prompt box (the prompt editor). */
+  const inPrompt = () => js<boolean>(`return ${FOCUS_IN_PROMPT};`);
+  /** The text in the prompt box that has the focus, or null. */
+  const promptText = () =>
+    js<string | null>(
+      `return (${PROMPT_TEXT})(document.activeElement?.closest("[data-keys-prompt]"));`,
+    );
+  /**
+   * Out of the prompt editor from its INSERT: the first Esc is its own NORMAL mode (the bottom
+   * line says NORMAL, the caret stays), the second leaves it for the app's NORMAL mode.
+   */
+  const leavePrompt = async () => {
+    await press(Keys.escape);
+    await until("Esc is the prompt's own NORMAL mode", async () => {
+      return (await mode()) === "NORMAL" && (await inPrompt());
+    });
+    await press(Keys.escape);
+    await until("Esc again leaves the prompt", async () => {
+      return (await mode()) === "NORMAL" && !(await inPrompt());
+    });
+  };
+  /** Esc, and again while the focus is in a prompt: to the app's NORMAL mode. */
+  const toNormal = async () => {
+    await press(Keys.escape);
+    for (let i = 0; i < 3 && (await inPrompt()); i++) await press(Keys.escape);
+  };
   return {
+    inPrompt,
+    promptText,
+    leavePrompt,
+    toNormal,
     session,
     sb,
     home,

@@ -28,10 +28,12 @@ export async function sessionSteps(w: Walk): Promise<void> {
     session,
     sb,
     home,
+    leavePrompt,
+    toNormal,
   } = w;
   const root = makeProject(home, sb.env);
   await addProject(root, "walk-project");
-  await press(Keys.escape);
+  await toNormal();
   await press("h");
   await until("the sidebar", async () => (await cursor()).pane === "sidebar");
   await press("gg");
@@ -44,7 +46,7 @@ export async function sessionSteps(w: Walk): Promise<void> {
   await press("l");
   await until("its page", async () => (await hash()).startsWith("#/p/"));
   await until("opens in its prompt", async () => (await mode()) === "INSERT");
-  await press(Keys.escape);
+  await leavePrompt();
   await command("trust");
   await session.waitFor("//*[@role='dialog']//*[contains(., 'cargo test*')]", "what it would load");
   const trust = "Trust and load this configuration";
@@ -74,7 +76,7 @@ export async function sessionSteps(w: Walk): Promise<void> {
     "the request did not take the focus",
   );
   await shot("request-waiting");
-  await press(Keys.escape);
+  await leavePrompt();
   await until("Esc leaves the prompt", async () => (await mode()) === "NORMAL");
   // An answer key acts on a request that has been on screen for half a second.
   await sleep(700);
@@ -104,7 +106,7 @@ export async function sessionSteps(w: Walk): Promise<void> {
   await press(scriptPrompt(editWithPause) + Keys.enter);
   await session.waitFor("//button[starts-with(normalize-space(), 'Apply')]", "the edit's request");
   writeFileSync(file, original.replace('"hello"', '"hello from the keys"'));
-  await press(Keys.escape);
+  await leavePrompt();
   await sleep(700);
   await press("a");
   await session.waitFor(shows("Edited src/main.rs."), "the turn's end", 30_000);
@@ -145,7 +147,7 @@ export async function sessionSteps(w: Walk): Promise<void> {
   await until("the dialog closed", async () => (await count("[role=dialog]")) === 0);
   done(":revert shows what would change and asks; the file is restored");
 
-  await press(Keys.escape);
+  await toNormal();
   await press("gt");
   await until("gt is the next tab", async () => (await hash()).endsWith("/usage"));
   await press("G");

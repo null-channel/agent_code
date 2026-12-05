@@ -17,6 +17,7 @@ import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { Chrome, findChrome } from "./chrome.ts";
 import { makeProject } from "./project.ts";
+import { PROMPT_BOX, SESSION_PROMPT } from "./prompt.ts";
 import { type Sandbox, startSandbox } from "./sandbox.ts";
 import { multiLinePermission, scriptPrompt } from "./scripts.ts";
 import { Keys, Session, xpathLiteral } from "./webdriver.ts";
@@ -75,11 +76,11 @@ function freePort(): Promise<number> {
 /** What the session view measures at the current size. */
 export const MEASURE = `
   const scroll = arguments[0];
-  if (scroll) document.querySelector("textarea")?.scrollIntoView({ block: "nearest" });
+  if (scroll) ${PROMPT_BOX}?.scrollIntoView({ block: "nearest" });
   const rect = (el) => (el ? el.getBoundingClientRect() : null);
   const timeline = rect(document.querySelector('[data-slot="timeline"]'));
   const requests = rect(document.querySelector('[data-slot="requests"]'));
-  const box = rect(document.querySelector("textarea"));
+  const box = rect(${PROMPT_BOX});
   const answer = [...document.querySelectorAll("button")].find((b) => b.textContent === "Allow once");
   return {
     width: window.innerWidth,
@@ -192,7 +193,7 @@ async function main(): Promise<void> {
       await session.waitFor("//*[@role='dialog']//label[contains(normalize-space(), 'Mock')]"),
     );
     await session.click(await session.waitFor(text("Start session", "button")));
-    const box = await session.waitFor("//textarea", "the prompt box");
+    const box = await session.waitFor(SESSION_PROMPT, "the prompt box");
     // A few replies first, so the conversation has something to show.
     for (let i = 1; i <= 3; i++) {
       await session.type(box, `hello ${i}${Keys.enter}`);
