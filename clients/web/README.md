@@ -37,6 +37,7 @@ src/
                       route, settings route
   extensions/         types.ts: the extension points; registry.ts: finds the features
   common/             shared pieces for every feature (A5); import from "../../common"
+  keys/               the Vim keys' engine (K1); reached through common/hooks/keys.ts
   features/
     timeline/         A6
     composer/         A7 (composer and requests)
@@ -275,6 +276,277 @@ End and Escape (docs/keyboard.md, round 0). The pieces that keep it so:
 - A request that opens takes the focus only when the focus is not in a text field; from
   a text field it is announced in a polite live region instead.
 - Removing a saved server, or forgetting the page server's token, asks first.
+
+The Vim keys build on this: see "Keyboard: the Vim keys" below.
+
+## Keyboard: the Vim keys
+
+The design is `docs/keyboard.md`. The engine is `src/keys/` (K1); views and features reach
+it only through **`src/common/hooks/keys.ts`** (import from `"../../common/hooks/keys"`,
+never from `src/keys` or `src/app`). Nothing in the engine names a screen: each view
+declares and binds its own keys. The keys are on by default; Settings > Keyboard turns them
+off (kept in the storage `App` was given, `agentcode.web.keys.enabled`), and then there is
+no mode, no bottom line, no single-key command, and the app is exactly the round-0 app.
+
+**Stable** (K2 to K4 build on it): everything exported from `common/hooks/keys.ts`, the
+data attributes in `KEY_ATTRS`, and the rules below. Anything else in `src/keys` may change.
+
+### How a key is dispatched
+
+One `keydown` listener on `window`, in the capture phase, so it runs before the page's own
+handlers. It takes a key only when a live binding wants it; any other key goes on to the
+page untouched. It never acts:
+
+- in INSERT: the focus is in a text field or editable content, or an input method is
+  composing (a `<select>` is not a text field);
+- with Alt or Super/Command held, on Tab, or on a key something already `preventDefault`ed;
+- inside a `menu`, `menubar`, `listbox`, `tree`, `grid` or `treegrid` (they keep all keys);
+- on Enter, Space or an arrow key while a button, link, input, select, summary or anything
+  with a control role (`tab`, `option`, `checkbox`, ...) has the focus. Other keys there are
+  commands.
+
+While a modal dialog is open (anything with `aria-modal="true"`, the desktop shell's own
+dialogs too) only registrations scoped inside it are live, plus the engine's dialog keys:
+`j` `k` `gg` `G` `<C-d>` `<C-u>` scroll its body (or move over rows marked in it), `f`
+hints inside it, `i` goes to its first field, `K`, and `q` closes it like Esc. Escape is
+always the dialog's.
+
+Escape, in order: drops a half-typed sequence; else, with no dialog open, runs a view's
+`<Esc>` binding if one is live; else is left to the page (a dialog closes on it). In a text
+field Escape is heard last (bubble phase): if nothing used it (a completion list, a dialog),
+the field is left for NORMAL and the cursor goes to the field's row, else its pane's
+remembered row, else the main area's first pane.
+
+**Who goes first.** For the focus where it is: registrations scoped to an element holding
+the focus (the deepest first), then view registrations (the latest mounted first), then
+the engine's own keys. A handler returns `false` to decline: the next binding of the same
+keys tries, and if none takes the key it goes to the page. So a view can take over `G` or
+Enter in its pane, or bind `a` only while a request is open.
+
+**Sequences and counts.** No timeouts: no binding may be the beginning of another anywhere
+it could be live with it (`g` and `gg` together would make `gg` unreachable; `zo` next to
+`zz` is fine). A count (`5j`, `3gt`, `12G`) comes in `ctx.count`; it is null when none was
+typed. The keys typed so far show in the bottom line.
+
+**Notation** (Vim's): `j`, `G`, `gg`, `]s`, `g,`, `<C-d>`, `<C-w>h`, `<C-^>`, `<CR>`,
+`<Esc>`, `<Space>`. Shifted characters are written as typed (`G`, `?`, `A`). `<C-S-x>` is
+Ctrl+Shift+x. `Ctrl-[` arrives as `<Esc>`. Mark keys a browser keeps for itself (`<C-w>`,
+`<C-n>`, `<C-t>`, `<C-f>`) with `browser: true`; they still work in the desktop app, and
+each needs another way in a browser.
+
+### Defining and binding keys
+
+A map is declared once, at module level; it carries the words the help shows. All maps of
+the build are listed by `?` and Settings > Keyboard, mounted or not. A component binds the
+keys it handles with `useKeys` while it is mounted:
+
+```tsx
+import { defineKeys, paneAttrs, rowAttrs, useKeys } from "../../common/hooks/keys";
+
+export const CONVERSATION_KEYS = defineKeys({
+  section: "Conversation", // the help's heading
+  keys: {
+    "]]": "Next turn",
+    "[[": "Previous turn",
+    za: "Open or close the row",
+    gx: "Open the row's link",
+    "<C-f>": { help: "A screen down", browser: true },
+  },
+});
+
+function Timeline() {
+  const pane = useRef<HTMLDivElement>(null);
+  useKeys(
+    CONVERSATION_KEYS,
+    {
+      keys: {
+        "]]": ({ count, row }) => goToTurn(row, count ?? 1),
+        // Bound only while it holds; else the key goes on to the next binding or the page.
+        za: { when: () => hasFoldableRows, run: ({ row }) => toggle(row) },
+        // Return false to decline (the engine's own binding, or the page, gets the key).
+        gx: ({ row }) => (row === null ? false : openLinks(row)),
+      },
+    },
+    { scope: pane }, // live while the focus is inside `pane`; omit for the view's keys
+  );
+  return (
+    <div ref={pane} {...paneAttrs("timeline")}>
+      …
+    </div>
+  );
+}
+```
+
+`KeyContext` is `{ count, target, row, pane, say }`: the count or null, the focused element,
+its row (`data-keys-row`) and pane (`data-keys-pane`, or the open dialog), and `say` (a
+bottom-line message). A key without a handler in `useKeys` is not bound by that component.
+`useKeys(map, handlers, { enabled: false })` unbinds without unmounting. Handlers are read on
+every key, so they may close over the latest props.
+
+Keys that hold on every route (`gs`, `]s`, `gn`, `gr`, `:usage 7d`) are bound by a component
+in `Feature.global`, which is mounted once on every route.
+
+### `:` commands
+
+Commands sit in the same map and are bound the same way. `complete` gets the arguments so
+far, the last being the word under the caret ("" after a space); return every value that
+fits the earlier ones, the engine keeps those starting with the word. Tab completes (one
+choice fills in, several fill in what they share and then go round; Shift+Tab goes back),
+Enter runs, Esc closes the list and then the line, Up and Down recall earlier lines. A name
+can be shortened while it is unique (`:set`).
+
+```tsx
+export const USAGE_KEYS = defineKeys({
+  section: "Usage",
+  commands: {
+    usage: { args: "[7d|30d|all] [by day|agent|model|project|session]", help: "The usage page" },
+    "<number>": "Go to that turn", // NUMBER_COMMAND: a line that is a number
+  },
+});
+
+useKeys(USAGE_KEYS, {
+  commands: {
+    usage: {
+      run: ({ argv, say }) => {
+        if (argv[0] !== undefined && !PERIODS.includes(argv[0])) {
+          say(`No such period: ${argv[0]}`, { error: true });
+          return;
+        }
+        navigate(usagePath(argv));
+      },
+      complete: (argv) =>
+        argv.length === 1 ? PERIODS : argv.length === 2 ? ["by"] : argv.length === 3 ? GROUPS : [],
+    },
+    "<number>": ({ args }) => goToTurn(Number(args)),
+  },
+});
+```
+
+`CommandContext` is `{ args, argv, target, say }`; `target` is what had the focus before
+`:`, and the command's liveness is judged from there (a command scoped to a pane works when
+`:` was typed in that pane). Return `false` to decline; a thrown error or a rejected promise
+is shown as an error in the bottom line. An unknown name says `Not a command: :x`; a name
+some map defines but nothing binds here says `Not available here: :x`. A view's command
+with the same name as one of the engine's (`usage`) comes first and replaces it in the help.
+
+### Panes, rows and the cursor
+
+The cursor is the focus. Mark a pane and its rows; the engine gives the list keys to any
+marked pane (`j` `k` `gg` `G` and counts, `<C-d>` `<C-u>`, `<C-e>` `<C-y>`, `zz` `zt` `zb`,
+Enter, `yy`, and `<C-f>` `<C-b>` in the desktop app), `h` `l` and `<C-w>h` `<C-w>l`
+`<C-w>w` `<C-w>p` between panes, and remembers each pane's row by the pane's name.
+
+```tsx
+import { activateAttrs, paneAttrs, rowAttrs } from "../../common/hooks/keys";
+
+<nav {...paneAttrs("settings-pages")}>
+  {pages.map((p) => (
+    <div key={p.id} {...rowAttrs(p.id, { copy: p.title })}>
+      <Link to={…}>{p.title}</Link>                  {/* Enter clicks the row's first link */}
+      <button {...activateAttrs} onClick={…} />     {/* or what is marked with activateAttrs */}
+    </div>
+  ))}
+</nav>
+```
+
+- `paneAttrs(name)` is `data-keys-pane`; `rowAttrs(id, { copy })` is `data-keys-row` (a
+  stable id) and `data-keys-copy` (what `yy` copies; default the row's text).
+- The engine sets `tabindex`: 0 on the pane's current row, -1 on the others, so Tab enters
+  each pane once. Do not set `tabIndex` on rows yourself. With the keys off it removes what
+  it set. A row may itself be a link or button; then Enter and Space are the control's.
+- Panes are taken in document order, which is left to right in this app. A pane holding other
+  panes (the main area holds a view's panes) is passed through to its first one; the frame
+  marks the sidebar column (`sidebar`) and the main area (`main`). A pane without rows is
+  scrolled by the list keys.
+- The cursor is never nowhere: when its row goes away the focus goes to the row now at its
+  place in the same pane, else the pane, else the main area.
+- `i` and `gi` go to a field inside the cursor's row, else the view's prompt, else the
+  first text field of the main area (of the dialog, in one). So a settings page whose rows
+  wrap its controls gets "`j` `k` from control to control, `i` types into the field".
+- Enter on a row clicks its `activateAttrs` element, else its first link, else declines.
+  `KEY_ATTRS.hint` (`data-keys-hint`) puts an element that is no button, link or field in
+  hint mode.
+
+### A pane that supplies its own rows
+
+A virtualised list has only the rows near the screen in the page. It marks its pane and its
+drawn rows as above and supplies a `RowModel`; `j` `k` `gg` `G` and counts then move through
+the model, and the engine focuses what `reveal` returns. `<C-d>` `<C-u>` `<C-e>` `<C-y>`
+scroll the box that holds the cursor's row (writing `scrollTop`) and pick a drawn row on the
+next frame; `zz` `zt` `zb` use the cursor's row, which the pane keeps mounted.
+
+```tsx
+import { type RowModel, useRowModel } from "../../common/hooks/keys";
+
+const model: RowModel = {
+  step: (from, n) => ids[clamp(ids.indexOf(from) + n)] ?? null,
+  first: () => ids[0] ?? null,
+  last: () => ids.at(-1) ?? null,
+  numbered: (n) => firstItemOfTurn(n), // optional: what `12G` means here (default: row 12)
+  // Make the row exist and be in view (set scrollTop), then give its element: at once, or
+  // a promise resolved after the list has drawn it.
+  reveal: (id) => drawn(id) ?? scrollTo(id).then(() => drawn(id)),
+};
+useRowModel(paneRef, model); // the model may change every render
+```
+
+### The view's prompt, the bottom line, messages, hints, the help
+
+```tsx
+import {
+  promptAttrs, useBottomLineSlot, useKeyEngine, useKeyMode, useKeysEnabled,
+} from "../../common/hooks/keys";
+
+<textarea {...promptAttrs} />                 // `i` and `gi` go here (data-keys-prompt)
+
+// The bottom line's slot (its right end). Null while the keys are off: draw it in place then.
+const slot = useBottomLineSlot();
+const strip = <UsageStrip … inline={slot !== null} />;
+return slot !== null ? createPortal(strip, slot) : strip;
+
+const keys = useKeyEngine();                  // every member does nothing while the keys are off
+keys.say("no open request");                  // a short message in the bottom line
+keys.say("Could not stop the turn", { error: true });
+keys.hint(linksOf(row));                      // hint mode over these; its label clicks one
+keys.hint(linksOf(row), (el) => open(el));    // …or does this instead
+keys.openHelp();                              // the help, as `?` opens it
+keys.openHelp("conversation");                // with its filter set
+useKeysEnabled();                             // whether the Vim keys are on
+useKeyMode();                                 // "NORMAL" | "INSERT" | "COMMAND" | "HINT" | null
+```
+
+The bottom line is one thin line: the mode, the keys typed so far, a message (gone on the
+next key, or after a few seconds), and the slot. It never lists keys, and nothing else may
+put help about keys on screen: help about keys is `?` and Settings > Keyboard only. Keep
+messages short (`no open request`, `Copied`). More than one component may fill the slot;
+they appear in mount order.
+
+### What the engine binds, and what it leaves to the views
+
+The engine binds `:` `f` `?` `g?` `h` `l` `<C-w>h` `<C-w>l` `<C-w>w` `<C-w>p` `i` `gi` `gu`
+`g,` `<C-o>` `<C-i>` `K` and the list keys, and the commands `:settings [page]`,
+`:theme [light|dark|system]`, `:keys`, `:help` and `:usage` (no arguments). These keys of
+docs/keyboard.md 3.1 are **not** the engine's; they come with the views, through the
+interface above:
+
+| Keys                                                                            | Package    |
+| ------------------------------------------------------------------------------- | ---------- |
+| `gs`, `]s` `[s`, `<C-^>`, `gn`                                                  | K2         |
+| `gr`, `gt` `gT`, `<C-c>` (decline when text is selected, so the browser copies) | K3         |
+| every key and command of sections 3.3 to 3.9 and 3.10 other than the engine's   | K2, K3, K4 |
+
+`K` shows, in the bottom line, the text of the focused element's tooltip (`Tooltip`,
+`aria-describedby` to a `role="tooltip"`) or its `title`, else those of up to three
+elements inside it.
+
+### Testing keys
+
+The hooks do nothing outside `App` (a component rendered alone keeps working). Test keys
+through the rendered app (`renderApp` from `src/test/render`), with `userEvent`: focus
+starts on the page, `j` enters the main area's first pane. In `user.keyboard`, write `[` as
+`[[` and `{` as `{{`; Ctrl keys as `{Control>}d{/Control}`. `src/keys/test-app.tsx` is a
+worked example of a feature that marks panes, binds keys and commands, fills the slot and
+supplies a row model. Each test starts with the keys on (empty storage).
 
 ## Sidebar, sessions and projects
 

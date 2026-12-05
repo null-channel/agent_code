@@ -10,6 +10,8 @@ import { useApp, useConnectionInfo, useServerView } from "../../common/hooks/app
 import { useRouteFocus } from "../../common/hooks/focus";
 import { useFocusTrap } from "../../common/hooks/focus-trap";
 import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
+import { BottomLine } from "../../keys/BottomLine";
+import { KEY_ATTRS } from "../../keys/dom";
 import { ConnectionBanner, ConnectionIndicator } from "../connection/ConnectionStatus";
 import { ProjectRoute } from "../project/ProjectRoute";
 import { matchPath, usePath } from "../router";
@@ -106,65 +108,72 @@ export function Frame() {
   }, [path, sessionId, registry.routes]);
 
   return (
-    <div className="flex h-full min-h-0 bg-bg text-fg">
-      {/* Phones: the sidebar as a drawer. */}
-      <div
-        className={cx("fixed inset-0 z-40 md:hidden", drawer ? "block" : "hidden")}
-        data-testid="sidebar-drawer"
-      >
+    // The bottom line (the Vim keys' mode and messages) runs under everything; with the keys
+    // off it is not drawn.
+    <div className="flex h-full min-h-0 flex-col bg-bg text-fg">
+      <div className="flex min-h-0 flex-1">
+        {/* Phones: the sidebar as a drawer. */}
         <div
-          className="absolute inset-0 bg-black/40"
-          aria-hidden="true"
-          onClick={() => setDrawer(false)}
-        />
-        <aside
-          ref={drawerPanel}
-          tabIndex={-1}
-          aria-label="Sidebar"
-          className="relative h-full w-[85vw] max-w-80 border-r border-line shadow-xl outline-none"
+          className={cx("fixed inset-0 z-40 md:hidden", drawer ? "block" : "hidden")}
+          data-testid="sidebar-drawer"
         >
-          {drawer ? (
-            <Sidebar
-              activeSessionId={sessionId}
-              onNavigate={() => setDrawer(false)}
-              onClose={() => setDrawer(false)}
-            />
-          ) : null}
+          <div
+            className="absolute inset-0 bg-black/40"
+            aria-hidden="true"
+            onClick={() => setDrawer(false)}
+          />
+          <aside
+            ref={drawerPanel}
+            tabIndex={-1}
+            aria-label="Sidebar"
+            className="relative h-full w-[85vw] max-w-80 border-r border-line shadow-xl outline-none"
+          >
+            {drawer ? (
+              <Sidebar
+                activeSessionId={sessionId}
+                onNavigate={() => setDrawer(false)}
+                onClose={() => setDrawer(false)}
+              />
+            ) : null}
+          </aside>
+        </div>
+        {/* Wider screens: the sidebar as a column. */}
+        <aside
+          aria-label="Sidebar"
+          className="hidden w-72 shrink-0 border-r border-line md:block lg:w-80"
+          data-testid="sidebar"
+          {...{ [KEY_ATTRS.pane]: "sidebar" }}
+        >
+          <Sidebar activeSessionId={sessionId} />
         </aside>
-      </div>
-      {/* Wider screens: the sidebar as a column. */}
-      <aside
-        aria-label="Sidebar"
-        className="hidden w-72 shrink-0 border-r border-line md:block lg:w-80"
-        data-testid="sidebar"
-      >
-        <Sidebar activeSessionId={sessionId} />
-      </aside>
-      <main
-        ref={main}
-        tabIndex={-1}
-        data-main-area=""
-        className="flex min-w-0 flex-1 flex-col outline-none"
-      >
-        <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 md:hidden">
-          <IconButton icon="menu" label="Open sidebar" onClick={() => setDrawer(true)} />
-          <span className="text-sm font-semibold">agentcode</span>
-          <ConnectionIndicator className="ml-auto max-w-[50%]" />
-        </div>
-        <ConnectionBanner />
-        <WaitingBar openSessionId={sessionId} />
-        <div ref={content} className="min-h-0 flex-1 overflow-y-auto">
-          <ErrorBoundary label="This page" resetKeys={[path]}>
-            {node}
+        <main
+          ref={main}
+          tabIndex={-1}
+          data-main-area=""
+          {...{ [KEY_ATTRS.pane]: "main" }}
+          className="flex min-w-0 flex-1 flex-col outline-none"
+        >
+          <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 md:hidden">
+            <IconButton icon="menu" label="Open sidebar" onClick={() => setDrawer(true)} />
+            <span className="text-sm font-semibold">agentcode</span>
+            <ConnectionIndicator className="ml-auto max-w-[50%]" />
+          </div>
+          <ConnectionBanner />
+          <WaitingBar openSessionId={sessionId} />
+          <div ref={content} className="min-h-0 flex-1 overflow-y-auto">
+            <ErrorBoundary label="This page" resetKeys={[path]}>
+              {node}
+            </ErrorBoundary>
+          </div>
+        </main>
+        {registry.global.map((Global, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed at build time.
+          <ErrorBoundary key={i} label="A global component" fallback={null}>
+            <Global connection={connection} serverView={serverView} openSessionId={sessionId} />
           </ErrorBoundary>
-        </div>
-      </main>
-      {registry.global.map((Global, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed at build time.
-        <ErrorBoundary key={i} label="A global component" fallback={null}>
-          <Global connection={connection} serverView={serverView} openSessionId={sessionId} />
-        </ErrorBoundary>
-      ))}
+        ))}
+      </div>
+      <BottomLine />
     </div>
   );
 }

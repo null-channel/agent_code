@@ -154,7 +154,7 @@ describe("a feature's contributions in the frame", () => {
       within(nav)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Servers", "Appearance", "Demo settings"]);
+    ).toEqual(["Servers", "Appearance", "Keyboard", "Demo settings"]);
 
     window.location.hash = "#/nowhere";
     expect(await screen.findByText("Not found")).toBeTruthy();

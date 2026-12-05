@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { type ExternalLink, HostContext, type HostWording } from "../common/host";
 import { TrustProvider } from "../common/trust/context";
 import { loadRegistry, type Registry } from "../extensions/registry";
+import { KEYBOARD_SETTINGS, KeyEngine, KeysRoot } from "../keys";
 import { Connection, type ConnectorFor } from "./connection/connection";
 import { type HostAddresses, pageServer, type SavedServer, ServerList } from "./connection/servers";
 import { AppContext, type AppServices } from "./context";
@@ -15,7 +16,10 @@ import { ThemeStore } from "./theme";
 
 /** Everything the app can be given; all optional. */
 export interface AppOptions {
-  /** Where servers, tokens and the theme are kept. Default `window.localStorage`. */
+  /**
+   * Where servers, tokens, the theme and the keyboard switches are kept. Default
+   * `window.localStorage`.
+   */
   readonly storage?: Storage | null;
   /**
    * The server that served the page, offered first. Default: the page's own origin when
@@ -86,7 +90,9 @@ export function createServices(options: AppOptions = {}): AppServices {
     servers,
     connection,
     theme,
-    registry: options.registry ?? loadRegistry(),
+    registry: withKeyboardPage(options.registry ?? loadRegistry()),
+    keys: new KeyEngine(storage),
+    desktop: options.clientInfo?.kind === "desktop",
     host: {
       ...(options.openLink !== undefined ? { openLink: options.openLink } : {}),
       ...(options.wording !== undefined ? { wording: options.wording } : {}),
@@ -94,7 +100,17 @@ export function createServices(options: AppOptions = {}): AppServices {
   };
 }
 
+/** Adds Settings > Keyboard to the feature pages (unless a feature took its id). */
+function withKeyboardPage(registry: Registry): Registry {
+  if (registry.settings.some((p) => p.id === KEYBOARD_SETTINGS.id)) return registry;
+  const settings = [...registry.settings, KEYBOARD_SETTINGS].sort(
+    (a, b) => (a.order ?? 100) - (b.order ?? 100),
+  );
+  return { ...registry, settings };
+}
+
 export function disposeServices(services: AppServices): void {
+  services.keys.dispose();
   services.connection.dispose();
   services.servers.dispose();
   services.theme.dispose();
@@ -117,6 +133,7 @@ export function App({
         <ServerFeedProvider>
           <TrustProvider>
             <Frame />
+            <KeysRoot desktop={services.desktop === true} />
           </TrustProvider>
         </ServerFeedProvider>
       </HostContext.Provider>
