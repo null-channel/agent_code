@@ -62,7 +62,8 @@ export function tokenOf(e: KeyPress): KeyToken | null {
   if (key === undefined || key === "" || IGNORED.has(key)) return null;
   if (e.ctrlKey) {
     if (key === "[") return "<Esc>";
-    if (key === "^" || (key === "6" && e.shiftKey)) return "<C-^>";
+    // Ctrl-6 is Ctrl-^, with Shift or without, as in Vim.
+    if (key === "^" || key === "6") return "<C-^>";
     const named = NAMED[key];
     if (named !== undefined) return `<C-${named.slice(1, -1)}>`;
     if (key.length !== 1) return `<C-${key}>`;

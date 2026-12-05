@@ -23,6 +23,19 @@ const ORDER: readonly (keyof UsageView)[] = [
   "context",
 ];
 
+/**
+ * On one line (the bottom line of the Vim keys): what matters at a glance first, because the
+ * numbers that do not fit the window's width are left out whole, from the end.
+ */
+const INLINE_ORDER: readonly (keyof UsageView)[] = [
+  "cost",
+  "context",
+  "tokens",
+  "time",
+  "changes",
+  "turns",
+];
+
 /** The keys whose value does not fit its column. */
 function cutKeys(list: HTMLElement): string {
   const out: string[] = [];
@@ -70,19 +83,20 @@ export function UsageSummary({
         ref={list}
         className={
           inline
-            ? "flex min-w-0 items-center gap-x-3 overflow-hidden text-xs"
+            ? // One line high: a number that does not fit wraps below it, out of sight.
+              "flex h-4 min-w-0 flex-wrap items-baseline justify-end gap-x-3 gap-y-4 overflow-hidden text-xs"
             : "grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3 lg:grid-cols-6"
         }
         aria-label="Usage"
       >
-        {ORDER.map((key) => {
+        {(inline ? INLINE_ORDER : ORDER).map((key) => {
           const isCut = cutSet.has(key);
           return (
             <div
               key={key}
               className={cx(
                 "min-w-0",
-                inline && "flex max-w-40 items-baseline gap-1",
+                inline && "flex shrink-0 items-baseline gap-1 whitespace-nowrap",
                 isCut &&
                   "rounded focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
               )}

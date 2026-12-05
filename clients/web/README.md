@@ -460,8 +460,9 @@ import { activateAttrs, paneAttrs, rowAttrs } from "../../common/hooks/keys";
   content marks the content, so the keys act on it when the screen opens and `h` goes to the
   list. The frame marks the sidebar column (`sidebar`) and the main area (`main`). A pane
   without rows is scrolled by the list keys.
-- A pane the cursor has not been in starts at its current item (the row that is or holds
-  `aria-current`), else at its first row.
+- The cursor comes into a pane at its current item (the row that is or holds
+  `aria-current`: the open session, the shown page), else at the row it was last on, else at
+  the first row.
 - The cursor is never nowhere: when its row goes away the focus goes to the row now at its
   place in the same pane, else the pane, else the main area.
 - `i` and `gi` go to a field inside the cursor's row, else the view's prompt, else the

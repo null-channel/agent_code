@@ -109,12 +109,12 @@ export class Cursor {
   }
 
   /**
-   * Where the cursor goes when it comes into `pane`: the row it was last on, else the pane's
-   * current item (the row that is, or holds, the element marked `aria-current`: the open
-   * session in the sidebar, the shown page in a list of pages).
+   * Where the cursor goes when it comes into `pane`: the pane's current item (the row that
+   * is, or holds, the element marked `aria-current`: the open session in the sidebar, the
+   * shown page in a list of pages), else the row it was last on.
    */
   home(pane: HTMLElement): HTMLElement | null {
-    return this.remembered(pane) ?? rowsOf(pane).find(isCurrent) ?? null;
+    return rowsOf(pane).find(isCurrent) ?? this.remembered(pane);
   }
 
   /** The id of the row the pane's cursor was last on. */

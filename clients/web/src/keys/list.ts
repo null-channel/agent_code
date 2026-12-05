@@ -49,7 +49,7 @@ export function listPane(active: Element | null, modal: HTMLElement | null): HTM
 }
 
 /**
- * Moves the cursor into `pane`: the row it was on, its current item, its first row, its first
+ * Moves the cursor into `pane`: its current item, the row it was on, its first row, its first
  * pane, or itself.
  */
 export async function enterPane(env: ListEnv, pane: HTMLElement): Promise<void> {

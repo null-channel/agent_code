@@ -32,7 +32,8 @@ function Status({ engine }: { readonly engine: KeyEngine }) {
   const ui = useStore(engine.ui);
   if (ui.command !== null) return <CommandLine engine={engine} state={ui.command} />;
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
+    // As wide as what it says (a long message is cut short); the slot has the rest.
+    <div className="flex max-w-[70%] min-w-0 shrink-0 items-center gap-3">
       <span className="shrink-0 font-mono font-medium tracking-wide" data-testid="key-mode">
         {mode}
       </span>
@@ -74,7 +75,7 @@ export function BottomLine() {
       <div
         ref={setSlot}
         hidden={command}
-        className="ml-auto flex min-w-0 shrink items-center"
+        className="flex min-w-0 flex-1 items-center justify-end"
         data-testid="bottom-line-slot"
       />
     </div>

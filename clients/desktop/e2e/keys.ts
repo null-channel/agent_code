@@ -12,7 +12,7 @@
 // /usr/lib/webkit2gtk-4.1/MiniBrowser).
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { type Sandbox, startSandbox } from "./sandbox.ts";
@@ -65,7 +65,10 @@ async function main(): Promise<void> {
     server = spawn(
       "agentcode",
       ["serve", "--listen", `127.0.0.1:${port}`, "--web", webDist, "--no-probe"],
-      { env: sb.env, stdio: "ignore" },
+      {
+        env: sb.env,
+        stdio: "ignore",
+      },
     );
     const url = `http://127.0.0.1:${port}/`;
     for (let i = 0; ; i++) {
@@ -222,6 +225,225 @@ async function main(): Promise<void> {
     await press(Keys.escape);
     await until("Esc leaves hint mode", async () => (await mode()) === "NORMAL");
     done("f labels the controls, a label activates one, Esc cancels");
+
+    // --- The shell's keys: sidebar, project page, switcher, settings ----------------------
+    /** Where the cursor is: the pane and row holding the focus. */
+    const cursor = () =>
+      js<{ pane: string | null; row: string | null; text: string }>(
+        `const a = document.activeElement;
+         const row = a?.closest?.("[data-keys-row]") ?? null;
+         const pane = a?.closest?.("[data-keys-pane]") ?? null;
+         return { pane: pane?.getAttribute("data-keys-pane") ?? null,
+                  row: row?.getAttribute("data-keys-row") ?? null,
+                  text: (row?.textContent ?? "").trim().slice(0, 80) };`,
+      );
+    /** Activates, through hint mode, the control the JS expression `find` evaluates to. */
+    const hintTo = async (find: string, what: string) => {
+      await press("f");
+      await session.waitFor(testId("hint-layer"), "the hint labels");
+      const found = await js<string | null>(
+        `const target = ${find};
+         if (!target) return null;
+         const at = target.getBoundingClientRect();
+         let best = null;
+         for (const el of document.querySelectorAll("[data-hint-label]")) {
+           const r = el.getBoundingClientRect();
+           const d = Math.hypot(r.left - at.left, r.top - at.top);
+           if (best === null || d < best.d) best = { d, label: el.getAttribute("data-hint-label") };
+         }
+         return best === null ? null : best.label;`,
+      );
+      if (found === null) throw new Error(`nothing to hint: ${what}`);
+      await press(found);
+    };
+    const button = (name: string, within = "document") =>
+      `[...${within}.querySelectorAll("button")].find((e) => e.textContent.trim() === ${JSON.stringify(name)})`;
+    const count = (selector: string) =>
+      js<number>(`return document.querySelectorAll(${JSON.stringify(selector)}).length;`);
+
+    // The walk's server checks no agent at start: the mock agent is checked from its row.
+    await press(`:settings agents${Keys.enter}`);
+    await until(":settings agents", async () => (await hash()) === "#/settings/agents");
+    // The keys act on the page; h is the list of pages, on this page's entry, and l is back.
+    await press("j");
+    await until("the first j is in the page", async () => {
+      return (await cursor()).pane === "settings-page";
+    });
+    await press("h");
+    await until("h is the list of pages, on the shown page", async () => {
+      const at = await cursor();
+      return at.pane === "settings-pages" && at.row === "agents";
+    });
+    await press("l");
+    await until("l goes into the page", async () => (await cursor()).pane === "settings-page");
+    for (let i = 0; i < 12 && (await cursor()).row !== "agent:mock"; i++) await press("j");
+    check((await cursor()).row === "agent:mock", "j reaches the mock agent's row");
+    await press(Keys.enter);
+    await session.waitFor(
+      "//li[@aria-label='Mock']//*[@data-availability='available']",
+      "the mock agent checked",
+      30_000,
+    );
+    await shot("agents-by-keys");
+    done("the Agents page: j moves from agent to agent, Enter checks one again");
+
+    const home = sb.env.HOME ?? "";
+    for (const name of ["alpha", "beta"]) {
+      mkdirSync(join(home, name));
+      execFileSync("git", ["init", "-q"], { cwd: join(home, name), env: sb.env });
+      await hintTo(button("Add project"), "Add project");
+      await session.waitFor("//*[@role='dialog']//input[@role='combobox']", "the directory field");
+      await until("the caret is in the field: INSERT", async () => (await mode()) === "INSERT");
+      await press(join(home, name));
+      for (let i = 0; i < 3; i++) {
+        await press(Keys.enter);
+        await sleep(700);
+        if ((await session.find(`//section[@aria-label='${name}']`)) !== null) break;
+      }
+      await session.waitFor(`//section[@aria-label='${name}']`, `the project ${name}`);
+      await until("the dialog closed", async () => (await count("[role=dialog]")) === 0);
+    }
+    done("two projects added through hint mode and the directory field");
+
+    await press(Keys.escape);
+    await press("h");
+    await until("h moves to the sidebar", async () => (await cursor()).pane === "sidebar");
+    await press("gg");
+    await until("gg is the first project", async () => (await cursor()).text.includes("alpha"));
+    await press("l");
+    await until("l on a project opens its page", async () => (await hash()).startsWith("#/p/"));
+    await session.waitFor(
+      "//*[@data-start-picker='model']//select",
+      "the mock agent's models",
+      30_000,
+    );
+    // The page is for typing a prompt: it opens with the caret in its box. Esc leaves the
+    // box, i goes back to it.
+    await until("the project's page opens in its prompt", async () => (await mode()) === "INSERT");
+    await press(Keys.escape);
+    await until("Esc leaves the prompt: NORMAL", async () => (await mode()) === "NORMAL");
+    await press("i");
+    await until("i goes to the prompt: INSERT", async () => (await mode()) === "INSERT");
+    check(
+      (await js<string>("return document.activeElement.value ?? '?';")) === "",
+      "the i is not typed into the prompt",
+    );
+    await press(`first session by keys${Keys.enter}`);
+    await until("Enter starts the session", async () => (await hash()).startsWith("#/s/"));
+    const first = await hash();
+    await session.waitFor(
+      "//*[@data-testid='sidebar']//a[@data-session-id][contains(., 'first session by keys')]",
+      "the session, named by its prompt",
+    );
+    await shot("session-by-keys");
+    done("the project's page: Esc and i leave and enter the prompt, Enter starts a session");
+
+    await press(Keys.escape);
+    await press("gn");
+    await session.waitFor("//*[@role='dialog'][@aria-modal='true']", "the new-session dialog");
+    await hintTo(
+      button("Start session", "document.querySelector('[role=dialog]')"),
+      "Start session",
+    );
+    await until("gn starts a second session", async () => {
+      const now = await hash();
+      return now.startsWith("#/s/") && now !== first;
+    });
+    const second = await hash();
+    done("gn opens the new-session dialog; its button is reached with a hint");
+
+    await press(Keys.escape);
+    await press("h");
+    await until("the sidebar again", async () => (await cursor()).pane === "sidebar");
+    await press("gg");
+    const seen: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      seen.push((await cursor()).text);
+      await press("j");
+    }
+    check(seen[0]?.includes("alpha"), `the first row is the first project (${seen[0]})`);
+    check(
+      seen.some((t) => t.includes("beta")),
+      `j reaches the second project (${seen.join(" | ")})`,
+    );
+    const at = seen.findIndex((t) => t.includes("first session by keys"));
+    check(at > 0, `and the sessions between them (${seen.join(" | ")})`);
+    await press("gg");
+    await press(`${at}j`);
+    await until("a count moves that many rows", async () => {
+      return (await cursor()).text.includes("first session by keys");
+    });
+    await press("l");
+    await until("l opens the session under the cursor", async () => (await hash()) === first);
+    done("the sidebar: gg, j, a count, l opens the session");
+
+    // The sidebar lists the newer session first; ]s and [s follow its order and stop at its ends.
+    const order = await js<(string | null)[]>(
+      `return [...document.querySelectorAll("[data-testid=sidebar] a[data-session-id]")]
+         .map((a) => a.getAttribute("href"));`,
+    );
+    check(order.length === 2 && order.includes(first) && order.includes(second), "two sessions");
+    const [there, back] = order[0] === first ? ["]s", "[s"] : ["[s", "]s"];
+    await until("the session opened in NORMAL mode, in its conversation", async () => {
+      return (await mode()) === "NORMAL" && (await cursor()).pane === "conversation";
+    });
+    await press(there);
+    await until(`${there} is the other session`, async () => (await hash()) === second);
+    // It has nothing in it yet, so it opens with the caret in its prompt.
+    await until("an empty session opens in its prompt", async () => (await mode()) === "INSERT");
+    await press(Keys.escape);
+    await press(back);
+    await until(`${back} goes back`, async () => (await hash()) === first);
+    await until("NORMAL again", async () => (await mode()) === "NORMAL");
+    // Ctrl-6 without Shift, as most people type Ctrl-^ in Vim.
+    await press("6", [Keys.control]);
+    await until("Ctrl-^ is the session before", async () => (await hash()) === second);
+    await until("in its prompt", async () => (await mode()) === "INSERT");
+    await press(Keys.escape);
+    await press("gs");
+    await session.waitFor("//*[@role='dialog']//input", "the session switcher");
+    await press("first");
+    await sleep(300);
+    await shot("switcher");
+    await press(Keys.enter);
+    await until("the switcher opens what matches", async () => (await hash()) === first);
+    done("]s, [s and Ctrl-^ move between sessions; gs is the switcher");
+
+    await press(Keys.escape);
+    await press("h");
+    await press("gg");
+    const links = "section[aria-label=alpha] a[data-session-id]";
+    check((await count(links)) > 0, "alpha shows its sessions");
+    await press("zc");
+    await until("zc folds the project", async () => (await count(links)) === 0);
+    check((await cursor()).text.includes("alpha"), "the cursor stays on its heading");
+    await press("zo");
+    await until("zo unfolds it", async () => (await count(links)) > 0);
+    done("zc and zo fold and unfold the project under the cursor");
+
+    await press("G");
+    await until("G is the last row", async () => (await cursor()).text.includes("Settings"));
+    await press("l");
+    await until("l opens Settings", async () => (await hash()).startsWith("#/settings"));
+    // Settings opened with the keys on its page; h is the list of pages, on the shown one.
+    await press("h");
+    await until("h is the list of pages", async () => {
+      return (await cursor()).pane === "settings-pages";
+    });
+    const shown = (await hash()).split("/")[2] ?? "servers";
+    check((await cursor()).row === shown, "the cursor starts on the shown page's entry");
+    await press("gg");
+    await press("j");
+    const page = (await cursor()).row;
+    await press("l");
+    await until("l opens the page under the cursor", async () => {
+      return (await hash()) === `#/settings/${page}`;
+    });
+    await until("and moves into it", async () => (await cursor()).pane === "settings-page");
+    await shot("settings-by-keys");
+    await press("h");
+    await until("h goes back to the list", async () => (await cursor()).pane === "settings-pages");
+    done("settings: the pages are a pane, l opens a page and moves into it, h goes back");
 
     await press(":");
     await press(`theme dark${Keys.enter}`);

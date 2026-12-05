@@ -28,6 +28,8 @@ describe("tokenOf", () => {
     expect(press("W", { ctrl: true, shift: true })).toBe("<C-S-w>");
     expect(press("^", { ctrl: true, shift: true })).toBe("<C-^>");
     expect(press("6", { ctrl: true, shift: true })).toBe("<C-^>");
+    // As most people type it in Vim: without Shift.
+    expect(press("6", { ctrl: true })).toBe("<C-^>");
   });
 
   it("reads Ctrl-[ as Esc", () => {
