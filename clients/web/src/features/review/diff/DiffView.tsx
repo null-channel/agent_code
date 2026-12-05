@@ -16,15 +16,17 @@ import {
   useFocusRescue,
   useScrollArea,
 } from "../../../common";
+import { rowAttrs } from "../../../common/hooks/keys";
 import { own } from "../../../common/lookup";
+import { type Change, changesOf } from "./changes";
 import { languageOf } from "./language";
+import { DIFF_CHUNK, DIFF_LINE_LIMIT } from "./limits";
 import { type DiffLine, parseUnified } from "./parse";
 
-/** Lines shown before "Show the rest". */
-export const DIFF_LINE_LIMIT = 400;
+export { DIFF_CHUNK, DIFF_LINE_LIMIT } from "./limits";
 
-/** Lines added per step once the person asks for the whole diff. */
-export const DIFF_CHUNK = 500;
+/** On a change's row: its number in the file, from 0. */
+export const CHANGE_ROW = "data-change-row";
 
 const CHANGE_LABELS: Readonly<Record<string, string>> = {
   added: "Added",
@@ -143,6 +145,7 @@ const DiffChunk = memo(function DiffChunk({
   end,
   numberWidth,
   highlighted,
+  changes,
 }: {
   readonly label: string;
   readonly lines: readonly DiffLine[];
@@ -150,14 +153,29 @@ const DiffChunk = memo(function DiffChunk({
   readonly end: number;
   readonly numberWidth: string;
   readonly highlighted: Map<number, ReactNode[]> | null;
+  /** The changes, by their first line, when they are rows of the file's pane: its path. */
+  readonly changes: { readonly path: string; readonly at: Map<number, Change> } | null;
 }) {
   const rows: ReactNode[] = [];
   const width = { width: numberWidth, minWidth: numberWidth };
   for (let i = start; i < end; i++) {
     const l = lines[i];
     if (l === undefined) break;
+    const change = changes?.at.get(i);
+    const row =
+      change !== undefined && changes !== null
+        ? {
+            ...rowAttrs(`change:${changes.path}:${change.n}`, { copy: change.text }),
+            [CHANGE_ROW]: String(change.n),
+          }
+        : null;
     rows.push(
-      <tr key={i} data-line={l.kind} className={own(ROW, l.kind)}>
+      <tr
+        key={i}
+        data-line={l.kind}
+        className={cx(own(ROW, l.kind), row !== null && SCROLL_FOCUS)}
+        {...row}
+      >
         <td style={width} className="border-r border-line px-1 text-right text-muted select-none">
           {l.old ?? ""}
         </td>
@@ -190,9 +208,11 @@ function numberWidthOf(lines: readonly DiffLine[]): string {
 function DiffTable({
   file,
   lines,
+  rows,
 }: {
   readonly file: FileDiff;
   readonly lines: readonly DiffLine[];
+  readonly rows: boolean;
 }) {
   const [all, setAll] = useState(false);
   const [limit, setLimit] = useState(DIFF_LINE_LIMIT);
@@ -212,6 +232,10 @@ function DiffTable({
   // shown would highlight every line again (and re-render every chunk) at each chunk.
   const highlighted = useHighlighted(all ? lines : shown, languageOf(file.path));
   const numberWidth = useMemo(() => numberWidthOf(lines), [lines]);
+  const changes = useMemo(
+    () => (rows ? { path: file.path, at: changesOf(lines) } : null),
+    [rows, file.path, lines],
+  );
   // Scrolled sideways from the keyboard while the lines are wider than the box. "Show the
   // other N lines" goes once pressed: the focus stays on this diff, not on the page.
   const box = useRef<HTMLDivElement | null>(null);
@@ -246,6 +270,7 @@ function DiffTable({
             end={end}
             numberWidth={numberWidth}
             highlighted={highlighted}
+            changes={changes}
           />
         );
       })}
@@ -266,8 +291,17 @@ function DiffTable({
   );
 }
 
-/** The body of one file's diff, without its header. */
-export function DiffBody({ file }: { readonly file: FileDiff }) {
+/**
+ * The body of one file's diff, without its header. With `rows`, each change's first line is a
+ * row of the pane around it (`]c` and `[c` move between them).
+ */
+export function DiffBody({
+  file,
+  rows = false,
+}: {
+  readonly file: FileDiff;
+  readonly rows?: boolean;
+}) {
   const lines = useMemo(() => (file.binary ? [] : parseUnified(file.unified)), [file]);
   if (file.binary) {
     return (
@@ -286,7 +320,7 @@ export function DiffBody({ file }: { readonly file: FileDiff }) {
       return <p className="text-sm text-muted">The file was deleted.</p>;
     return <p className="text-sm text-muted">No changes to the text.</p>;
   }
-  return <DiffTable file={file} lines={lines} />;
+  return <DiffTable file={file} lines={lines} rows={rows} />;
 }
 
 /** The header line for one file: change, path (with a rename's old path) and counts. */

@@ -5,6 +5,7 @@
 import type { AgentInfo } from "@agentcode/protocol";
 import { useState } from "react";
 import { Button, cx, Markdown, RelativeTime, useServerView } from "../../../common";
+import { activateAttrs } from "../../../common/hooks/keys";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
 import { ErrorLine, Muted } from "../shared/ui";
 import {
@@ -14,6 +15,7 @@ import {
   levelLines,
   modesLine,
 } from "./capabilities";
+import { ROW_FOCUS, settingRowAttrs, useSettingRows } from "./rows";
 
 /** The newer of two descriptions of one agent, by when each was probed. */
 function newer(a: AgentInfo, b: AgentInfo | undefined): AgentInfo {
@@ -24,6 +26,7 @@ function newer(a: AgentInfo, b: AgentInfo | undefined): AgentInfo {
 }
 
 export function AgentsPage({ connection }: SettingsPageProps) {
+  useSettingRows();
   if (connection === null) return <Muted>Not connected.</Muted>;
   // Keyed by server: a probe answered by one server is never shown for another's agent.
   return <Agents key={connection.server.server.id} connection={connection} />;
@@ -88,7 +91,8 @@ function AgentCard({
     <li
       aria-label={agent.name}
       data-agent={agent.id}
-      className="flex flex-col gap-2 rounded-md border border-line p-3"
+      className={cx("flex flex-col gap-2 border border-line p-3", ROW_FOCUS)}
+      {...settingRowAttrs(`agent:${agent.id}`, agent.id)}
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">{agent.name}</h3>
@@ -100,7 +104,7 @@ function AgentCard({
           {availabilityLabel(agent.availability)}
         </span>
         <span className="flex-1" />
-        <Button size="sm" icon="refresh" disabled={busy} onClick={check}>
+        <Button size="sm" icon="refresh" disabled={busy} onClick={check} {...activateAttrs}>
           {busy ? "Checking…" : "Check again"}
         </Button>
       </div>

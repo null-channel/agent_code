@@ -2,7 +2,8 @@
 // that is not trusted offers the trust dialog; a trusted one shows the agents loaded from it
 // and offers revoking trust, after asking. Each links to its page for the full picture.
 // Projects are archived here too, and the archived ones are listed in a section of their
-// own with "Unarchive": this is where an archived project is found again.
+// own with "Unarchive": this is where an archived project is found again. With the Vim keys
+// each control is a row (`rows.tsx`).
 
 import type { Project } from "@agentcode/protocol";
 import { useRef } from "react";
@@ -24,8 +25,10 @@ import {
   useTrust,
 } from "../../common";
 import type { SettingsPageProps } from "../../extensions/types";
+import { ControlRow, useControlRows } from "./rows";
 
 export function ProjectsPage({ connection }: SettingsPageProps) {
+  useControlRows();
   const view = useServerView();
   const page = useRef<HTMLDivElement | null>(null);
   // A project archived or unarchived moves to the other list: its new button takes the focus.
@@ -115,39 +118,49 @@ function ProjectRow({
     >
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-col">
-          <Link
-            to={pathOf("p", project.id, "settings")}
-            className="text-sm font-semibold hover:underline"
-          >
-            <Revealed exact breaks text={project.name} />
-          </Link>
+          <ControlRow id={`${project.id}:page`} className="self-start">
+            <Link
+              to={pathOf("p", project.id, "settings")}
+              className="text-sm font-semibold hover:underline"
+            >
+              <Revealed exact breaks text={project.name} />
+            </Link>
+          </ControlRow>
           <Exact text={project.root} className="text-muted" />
         </div>
         <span className="text-xs text-muted" data-testid="project-trust-status">
           {status(project)}
         </span>
         {needsTrust(project) ? (
-          <Button size="sm" icon="shield" onClick={() => openTrust(project.id)}>
-            Review and trust…
-          </Button>
+          <ControlRow id={`${project.id}:trust`}>
+            <Button size="sm" icon="shield" onClick={() => openTrust(project.id)}>
+              Review and trust…
+            </Button>
+          </ControlRow>
         ) : null}
-        {project.trusted === true ? <RevokeTrustButton project={project} /> : null}
+        {project.trusted === true ? (
+          <ControlRow id={`${project.id}:revoke`}>
+            <RevokeTrustButton project={project} />
+          </ControlRow>
+        ) : null}
         {canOperate ? (
-          <Button
-            size="sm"
-            icon="archive"
-            data-archive-toggle=""
-            aria-disabled={action.busy || undefined}
-            onClick={toggle}
-          >
-            {archived
-              ? action.busy
-                ? "Unarchiving…"
-                : "Unarchive"
-              : action.busy
-                ? "Archiving…"
-                : "Archive"}
-          </Button>
+          <ControlRow id={`${project.id}:archive`}>
+            <Button
+              size="sm"
+              icon="archive"
+              data-archive-toggle=""
+              aria-disabled={action.busy || undefined}
+              onClick={toggle}
+            >
+              {archived
+                ? action.busy
+                  ? "Unarchiving…"
+                  : "Unarchive"
+                : action.busy
+                  ? "Archiving…"
+                  : "Archive"}
+            </Button>
+          </ControlRow>
         ) : null}
       </div>
       {action.error !== null ? (

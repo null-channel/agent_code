@@ -1,9 +1,13 @@
-// A list of changed files with added and removed counts; each opens its diff in place.
+// A list of changed files with added and removed counts; each opens its diff in place. Each
+// file's header and each change of an open diff is a row of the pane around the list, which
+// the Vim keys move over (`file-keys.ts`).
 
 import type { FileDiff } from "@agentcode/protocol";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Icon } from "../../../common";
+import { rowAttrs } from "../../../common/hooks/keys";
 import { DiffBody, FileHeader, LineCounts } from "../diff/DiffView";
+import { FILE_ROW, useFileKeys } from "./file-keys";
 
 export function FileList({
   files,
@@ -21,6 +25,8 @@ export function FileList({
       else next.add(path);
       return next;
     });
+  const root = useRef<HTMLUListElement>(null);
+  useFileKeys(root, files, open, setOpen);
   let added = 0;
   let removed = 0;
   for (const f of files) {
@@ -35,6 +41,7 @@ export function FileList({
         <LineCounts added={added} removed={removed} />
       </p>
       <ul
+        ref={root}
         aria-label={label}
         className="flex flex-col divide-y divide-line rounded-md border border-line"
       >
@@ -48,13 +55,15 @@ export function FileList({
                 aria-label={`${f.path}: ${isOpen ? "hide" : "show"} diff`}
                 onClick={() => toggle(f.path)}
                 className="flex w-full items-center gap-2 px-3 py-2 hover:bg-raised"
+                {...rowAttrs(`file:${f.path}`, { copy: f.path })}
+                {...{ [FILE_ROW]: f.path }}
               >
                 <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={14} />
                 <FileHeader file={f} />
               </button>
               {isOpen ? (
                 <div className="px-3 pb-3">
-                  <DiffBody file={f} />
+                  <DiffBody file={f} rows />
                 </div>
               ) : null}
             </li>

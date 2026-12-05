@@ -5,10 +5,15 @@
 // - Route /usage: totals by day, agent, model and project over a period, drill-down to the
 //   turns, export as CSV and JSON.
 // - Settings pages: Agents, Access (tokens and pairing; admin only), Telemetry, About.
+// - The Vim keys of these screens (`keys.ts`), and the commands `:diff` and `:revert` (on
+//   every tab of a session, from a header action that draws nothing), `:usage` and
+//   `:telemetry` (app-wide).
 
 import { hasScope } from "../../common";
 import { defineFeature } from "../../extensions/types";
 import { ChangesTab } from "./changes/ChangesTab";
+import { SessionCommands } from "./changes/SessionCommands";
+import { ReviewCommands } from "./commands";
 import { AboutPage } from "./settings/AboutPage";
 import { AccessPage } from "./settings/AccessPage";
 import { AgentsPage } from "./settings/AgentsPage";
@@ -24,7 +29,9 @@ export const feature = defineFeature({
       { id: "changes", label: "Changes", order: 10, component: ChangesTab },
       { id: "usage", label: "Usage", order: 20, component: SessionUsageTab },
     ],
+    headerActions: [{ id: "review-commands", component: SessionCommands }],
   },
+  global: [ReviewCommands],
   routes: [{ path: "/usage", title: "Usage", component: UsagePage }],
   sidebar: [{ id: "usage", label: "Usage", icon: "chart", to: "/usage", order: 10 }],
   settings: [

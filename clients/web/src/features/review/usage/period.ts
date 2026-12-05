@@ -4,6 +4,7 @@ import type {
   ProjectId,
   SessionId,
   Timestamp,
+  TurnId,
   UsageFilter,
   UsageGroupBy,
 } from "@agentcode/protocol";
@@ -89,6 +90,11 @@ export interface DrillDown extends Bounds {
    * `model` filter cannot select them, so the rows are filtered here.
    */
   readonly withoutModel?: true;
+  /**
+   * Only this turn's rows (the session's Usage tab, Enter on a turn). `usage/turns` has no
+   * turn filter, so the rows are filtered here.
+   */
+  readonly turnId?: TurnId;
   /**
    * Only the rows the server counted for this day (`YYYY-MM-DD`). The server groups days in
    * its own time zone, which the protocol does not give, so the bounds are found from the

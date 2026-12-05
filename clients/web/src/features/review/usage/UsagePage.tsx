@@ -3,10 +3,19 @@
 // of the rows built in the browser (docs/metrics.md section 1).
 
 import type { UsageGroup, UsageGroupBy } from "@agentcode/protocol";
-import { useMemo, useRef, useState } from "react";
-import { Button, cx, formatDate, SelectField, TextField, useWording } from "../../../common";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Button,
+  cx,
+  formatDate,
+  SelectField,
+  TextField,
+  useStore,
+  useWording,
+} from "../../../common";
 import type { RouteProps } from "../../../extensions/types";
 import { connectionKey, useLoad } from "../shared/load";
+import { usageRequests } from "../shared/requests";
 import { LoadState, Muted, TotalNotes } from "../shared/ui";
 import { download, groupsToCsv, toJson } from "./export";
 import {
@@ -18,7 +27,8 @@ import {
   type PeriodPreset,
 } from "./period";
 import { TurnsPanel } from "./TurnsPanel";
-import { UsageTable } from "./UsageTable";
+import { TOTAL_ROW, UsageTable } from "./UsageTable";
+import { useUsageKeys } from "./usage-keys";
 
 export function UsagePage({ connection, serverView }: RouteProps) {
   const { thisClient } = useWording();
@@ -27,10 +37,31 @@ export function UsagePage({ connection, serverView }: RouteProps) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [now, setNow] = useState(() => Date.now());
-  const [chosen, setOpen] = useState<UsageGroup | null>(null);
+  const [chosen, setChosen] = useState<UsageGroup | null>(null);
+  // The turns behind the total (Enter on the total's row, with the Vim keys).
+  const [totalOpen, setTotalOpen] = useState(false);
+  const setOpen = (g: UsageGroup | null) => {
+    setChosen(g);
+    setTotalOpen(false);
+  };
   // Set when a person opens a row's turns: the panel takes the focus then, and only then.
   const focusTurns = useRef(false);
+  // Bumped by `R`: the turns shown are loaded again too.
+  const [loads, setLoads] = useState(0);
   const call = connection?.call;
+
+  // `:usage [period] [by grouping]`.
+  const request = useStore(usageRequests.store);
+  useEffect(() => {
+    const r = request;
+    if (r === null) return;
+    usageRequests.done();
+    if (r.preset !== undefined) setPreset(r.preset);
+    if (r.groupBy !== undefined) setGroupBy(r.groupBy);
+    setNow(Date.now());
+    setChosen(null);
+    setTotalOpen(false);
+  }, [request]);
 
   const bounds = useMemo(() => boundsOf(preset, from, to, now), [preset, from, to, now]);
   const conn = connectionKey(connection);
@@ -44,7 +75,9 @@ export function UsagePage({ connection, serverView }: RouteProps) {
   const sessionName = (id: string) =>
     serverView.sessions.find((s) => s.id === id)?.title ?? "Untitled session";
   const projectName = (id: string) => serverView.projects.find((p) => p.id === id)?.name ?? id;
-  const heading = GROUPINGS.find(([g]) => g === groupBy)?.[1] ?? groupBy;
+  // `:usage by session` groups by a column the buttons do not offer.
+  const heading =
+    GROUPINGS.find(([g]) => g === groupBy)?.[1] ?? (groupBy === "session" ? "Session" : groupBy);
 
   const nameOf = (g: UsageGroup): string => {
     if (groupBy === "day") {
@@ -66,9 +99,39 @@ export function UsagePage({ connection, serverView }: RouteProps) {
     summary.value.groups.some((g) => g.key === chosen.key)
       ? chosen
       : null;
-  const drill = open !== null ? drillDownOf(groupBy, open.key, bounds) : null;
+  const drill =
+    open !== null
+      ? drillDownOf(groupBy, open.key, bounds)
+      : totalOpen && summary.state === "ok"
+        ? bounds
+        : null;
   const canDrill = drillDownOf(groupBy, "2000-01-01", bounds) !== null;
   const stamp = new Date(now).toISOString().slice(0, 10);
+  const refresh = () => {
+    setNow(Date.now());
+    reload();
+  };
+
+  useUsageKeys({
+    open: (id) => {
+      if (id !== TOTAL_ROW || summary.state !== "ok") return false;
+      focusTurns.current = !totalOpen;
+      setChosen(null);
+      setTotalOpen(!totalOpen);
+      return true;
+    },
+    close: () => {
+      if (open === null && !totalOpen) return false;
+      setOpen(null);
+      return true;
+    },
+    reload: () => {
+      if (key === null) return false;
+      refresh();
+      setLoads((n) => n + 1);
+      return true;
+    },
+  });
 
   if (connection === null) {
     return (
@@ -149,13 +212,7 @@ export function UsagePage({ connection, serverView }: RouteProps) {
             </div>
           </>
         ) : null}
-        <Button
-          icon="refresh"
-          onClick={() => {
-            setNow(Date.now());
-            reload();
-          }}
-        >
+        <Button icon="refresh" onClick={refresh}>
           Refresh
         </Button>
       </div>
@@ -212,11 +269,12 @@ export function UsagePage({ connection, serverView }: RouteProps) {
               {thisClient}; a day's turns are the ones the server counted for it.
             </p>
           ) : null}
-          {open !== null && drill !== null ? (
+          {drill !== null ? (
             <TurnsPanel
               key={conn ?? ""}
+              generation={loads}
               call={connection.call}
-              title={`Turns behind ${nameOf(open)}`}
+              title={open !== null ? `Turns behind ${nameOf(open)}` : "Turns behind the total"}
               drill={drill}
               sessionName={sessionName}
               agentName={agentName}

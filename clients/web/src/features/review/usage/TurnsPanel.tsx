@@ -5,22 +5,26 @@ import type { UsageRow } from "@agentcode/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
+  cx,
   DASH,
   formatDateTime,
   formatUsage,
   IconButton,
   isTextField,
+  SCROLL_FOCUS,
   ScrollArea,
   USAGE_LABELS,
   useFocusRescue,
   wouldLeaveTrap,
 } from "../../../common";
+import { paneAttrs, rowAttrs } from "../../../common/hooks/keys";
 import { own } from "../../../common/lookup";
 import type { Call } from "../../../extensions/types";
 import { ErrorLine, USAGE_ORDER, UsageCell } from "../shared/ui";
 import { download, toJson, turnRowsToCsv } from "./export";
 import { type DrillDown, intersect } from "./period";
 import { serverDayBounds } from "./server-day";
+import { TURNS_PANE } from "./usage-keys";
 
 /** Rows asked for per page. */
 export const TURNS_PAGE = 50;
@@ -51,7 +55,10 @@ export function TurnsPanel({
   onClose,
   returnFocus,
   focusRequest,
+  generation = 0,
 }: {
+  /** Changed to load the rows again. */
+  readonly generation?: number;
   readonly call: Call;
   /** What the rows are behind, for the heading: `Turns behind Mock Agent`. */
   readonly title: string;
@@ -70,7 +77,7 @@ export function TurnsPanel({
    */
   readonly focusRequest?: { current: boolean };
 }) {
-  const key = JSON.stringify(drill);
+  const key = `${generation}:${JSON.stringify(drill)}`;
   // The key shown now: an answer for another key (a page asked for before the drill-down
   // changed) is dropped.
   const current = useRef(key);
@@ -80,13 +87,13 @@ export function TurnsPanel({
   const [error, setError] = useState<unknown>(null);
 
   // What `usage/turns` is asked: the drill-down, with a server day turned into its bounds.
-  const query = useRef<Omit<DrillDown, "withoutModel" | "serverDay"> | null>(null);
+  const query = useRef<Omit<DrillDown, "withoutModel" | "serverDay" | "turnId"> | null>(null);
 
   const fetchPage = (cursor: string | undefined, prev: readonly UsageRow[]) => {
     setBusy(true);
     setError(null);
     let live = true;
-    const { withoutModel } = drill;
+    const { withoutModel, turnId } = drill;
     const params = query.current ?? {};
     call("usage/turns", {
       ...params,
@@ -95,10 +102,14 @@ export function TurnsPanel({
     }).then(
       (r) => {
         if (!live || current.current !== key) return;
-        const items =
-          withoutModel === true
-            ? r.items.filter((x) => x.model === undefined || x.model === null || x.model === "")
-            : r.items;
+        const items = r.items.filter(
+          (x) =>
+            (withoutModel !== true ||
+              x.model === undefined ||
+              x.model === null ||
+              x.model === "") &&
+            (turnId === undefined || x.turn_id === turnId),
+        );
         setPage({ key, rows: [...prev, ...items], cursor: r.next_cursor ?? undefined });
         setBusy(false);
       },
@@ -116,7 +127,7 @@ export function TurnsPanel({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures `drill`.
   useEffect(() => {
     setPage(null);
-    const { withoutModel: _w, serverDay, ...params } = drill;
+    const { withoutModel: _w, turnId: _t, serverDay, ...params } = drill;
     if (serverDay === undefined) {
       query.current = params;
       return fetchPage(undefined, []);
@@ -193,6 +204,7 @@ export function TurnsPanel({
       aria-label={title}
       tabIndex={-1}
       className="flex flex-col gap-2 rounded-md border border-line p-3 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      {...paneAttrs(TURNS_PANE)}
     >
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="flex-1 text-sm font-semibold">{title}</h2>
@@ -246,8 +258,9 @@ export function TurnsPanel({
                 <tr
                   // biome-ignore lint/suspicious/noArrayIndexKey: background rows have no id.
                   key={`${r.turn_id ?? "bg"}:${r.started_at}:${i}`}
-                  className="border-t border-line align-top"
+                  className={cx("border-t border-line align-top", SCROLL_FOCUS)}
                   data-turn={r.turn_id ?? ""}
+                  {...rowAttrs(`row:${i}`)}
                 >
                   <td className="px-2 py-1 whitespace-nowrap">{formatDateTime(r.started_at)}</td>
                   <td className="px-2 py-1">{sessionName(r.session_id)}</td>

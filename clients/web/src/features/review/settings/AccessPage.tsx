@@ -11,6 +11,7 @@ import type {
 import { type FormEvent, useState } from "react";
 import {
   Button,
+  cx,
   Dialog,
   formatDateTime,
   hasScope,
@@ -20,9 +21,11 @@ import {
   TextField,
   useWording,
 } from "../../../common";
+import { activateAttrs } from "../../../common/hooks/keys";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
 import { connectionKey, useLoad } from "../shared/load";
 import { ErrorLine, LoadState, Muted } from "../shared/ui";
+import { ROW_FOCUS, SettingRow, settingRowAttrs, useSettingRows } from "./rows";
 
 const SCOPES: readonly (readonly [Scope, string])[] = [
   ["read", "read: list, view, diffs and usage"],
@@ -47,6 +50,7 @@ const TTLS: readonly (readonly [string, string])[] = [
 
 export function AccessPage({ connection }: SettingsPageProps) {
   const { thisClient } = useWording();
+  useSettingRows();
   if (connection === null) return <Muted>Not connected.</Muted>;
   if (!hasScope(connection.scopes, "admin")) {
     return (
@@ -64,17 +68,25 @@ function ScopePicker({
   value,
   onChange,
   legend,
+  rows,
 }: {
   readonly value: readonly Scope[];
   readonly onChange: (v: Scope[]) => void;
   readonly legend: string;
+  /** Prefix of the checkboxes' row ids. */
+  readonly rows: string;
 }) {
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="mb-1 text-sm font-medium">{legend}</legend>
       {SCOPES.map(([s, label]) => (
-        <label key={s} className="inline-flex items-center gap-2 text-sm">
+        <label
+          key={s}
+          className={cx("inline-flex items-center gap-2 text-sm", ROW_FOCUS)}
+          {...settingRowAttrs(`${rows}:${s}`)}
+        >
           <input
+            {...activateAttrs}
             type="checkbox"
             checked={value.includes(s)}
             onChange={(e) =>
@@ -94,7 +106,10 @@ function ScopePicker({
 
 function Secret({ label, value }: { readonly label: string; readonly value: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-line bg-raised p-2">
+    <div
+      className={cx("flex items-center gap-2 border border-line bg-raised p-2", ROW_FOCUS)}
+      {...settingRowAttrs(`secret:${label}`, value)}
+    >
       <code data-secret={label} className="min-w-0 flex-1 font-mono text-sm break-all select-all">
         {value}
       </code>
@@ -105,6 +120,7 @@ function Secret({ label, value }: { readonly label: string; readonly value: stri
         onClick={() => {
           void navigator.clipboard?.writeText(value).catch(() => {});
         }}
+        {...activateAttrs}
       />
     </div>
   );
@@ -127,7 +143,12 @@ function Access({ connection }: { readonly connection: ConnectionInfo }) {
         {tokens.state === "ok" ? (
           <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
             {tokens.value.tokens.map((t) => (
-              <li key={t.id} data-token={t.id} className="flex flex-wrap items-center gap-2 p-3">
+              <li
+                key={t.id}
+                data-token={t.id}
+                className={cx("flex flex-wrap items-center gap-2 p-3", ROW_FOCUS)}
+                {...settingRowAttrs(`token:${t.id}`, t.name)}
+              >
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{t.name}</p>
                   <p className="text-xs text-muted">
@@ -144,6 +165,7 @@ function Access({ connection }: { readonly connection: ConnectionInfo }) {
                   variant="ghost"
                   aria-label={`Revoke ${t.name}`}
                   onClick={() => setRevoking(t)}
+                  {...activateAttrs}
                 >
                   Revoke
                 </Button>
@@ -241,36 +263,51 @@ function CreateToken({
           </p>
           <Secret label="Token secret" value={created.secret} />
           <div>
-            <Button size="sm" onClick={() => setCreated(null)}>
-              Done
-            </Button>
+            <SettingRow id="token-done" inline>
+              <Button size="sm" onClick={() => setCreated(null)} {...activateAttrs}>
+                Done
+              </Button>
+            </SettingRow>
           </div>
         </div>
       ) : null}
       <form onSubmit={submit} className="flex max-w-md flex-col gap-3">
-        <TextField
-          label="Name"
-          hint="To recognise it by, for example laptop."
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <ScopePicker legend="Scopes" value={scopes} onChange={setScopes} />
-        <SelectField label="Expires" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-          {EXPIRIES.map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </SelectField>
+        <SettingRow id="token-name">
+          <TextField
+            label="Name"
+            hint="To recognise it by, for example laptop."
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            {...activateAttrs}
+          />
+        </SettingRow>
+        <ScopePicker legend="Scopes" value={scopes} onChange={setScopes} rows="token-scope" />
+        <SettingRow id="token-expires">
+          <SelectField
+            label="Expires"
+            value={expiry}
+            onChange={(e) => setExpiry(e.target.value)}
+            {...activateAttrs}
+          >
+            {EXPIRIES.map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </SelectField>
+        </SettingRow>
         {error !== null ? <ErrorLine error={error} /> : null}
         <div>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={busy || name.trim() === "" || scopes.length === 0}
-          >
-            Create token
-          </Button>
+          <SettingRow id="token-create" inline>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || name.trim() === "" || scopes.length === 0}
+              {...activateAttrs}
+            >
+              Create token
+            </Button>
+          </SettingRow>
         </div>
       </form>
     </section>
@@ -322,25 +359,47 @@ function Pairing({ connection }: { readonly connection: ConnectionInfo }) {
         </div>
       ) : null}
       <form onSubmit={start} className="flex max-w-md flex-col gap-3">
-        <TextField
-          label="Token name"
-          hint="Leave empty to use the new client's name."
-          value={name}
-          onChange={(e) => setName(e.target.value)}
+        <SettingRow id="pair-name">
+          <TextField
+            label="Token name"
+            hint="Leave empty to use the new client's name."
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            {...activateAttrs}
+          />
+        </SettingRow>
+        <ScopePicker
+          legend="Scopes for the new client"
+          value={scopes}
+          onChange={setScopes}
+          rows="pair-scope"
         />
-        <ScopePicker legend="Scopes for the new client" value={scopes} onChange={setScopes} />
-        <SelectField label="Code valid for" value={ttl} onChange={(e) => setTtl(e.target.value)}>
-          {TTLS.map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </SelectField>
+        <SettingRow id="pair-ttl">
+          <SelectField
+            label="Code valid for"
+            value={ttl}
+            onChange={(e) => setTtl(e.target.value)}
+            {...activateAttrs}
+          >
+            {TTLS.map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </SelectField>
+        </SettingRow>
         {error !== null ? <ErrorLine error={error} /> : null}
         <div>
-          <Button type="submit" variant="primary" disabled={busy || scopes.length === 0}>
-            Create pairing code
-          </Button>
+          <SettingRow id="pair-create" inline>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || scopes.length === 0}
+              {...activateAttrs}
+            >
+              Create pairing code
+            </Button>
+          </SettingRow>
         </div>
       </form>
     </section>

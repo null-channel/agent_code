@@ -1,13 +1,19 @@
 // The session's Changes tab: the files changed since the session began or by one turn, each
 // with its added and removed counts and its diff (`workspace/diff`), and a revert to before
 // any turn. On a project without checkpoints it says so instead.
+//
+// For the Vim keys it is two panes, the turns and the files; `:diff` (from `SessionCommands`)
+// chooses the turn shown.
 
 import type { Turn, TurnId } from "@agentcode/protocol";
-import { useState } from "react";
-import { Button, cx, hasScope } from "../../../common";
+import { useEffect, useRef, useState } from "react";
+import { Button, cx, hasScope, useStore } from "../../../common";
+import { paneAttrs, rowAttrs, useKeys } from "../../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { LineCounts } from "../diff/DiffView";
+import { CHANGES_KEYS } from "../keys";
 import { isNoCheckpoints, useLoad } from "../shared/load";
+import { changesRequests, focusSoon } from "../shared/requests";
 import { LoadState } from "../shared/ui";
 import { FileList } from "./FileList";
 import { RevertDialog } from "./RevertDialog";
@@ -52,6 +58,24 @@ export function ChangesTab(props: SessionFeatureProps) {
     ),
   );
 
+  // `:diff [turn]`: show that turn, the cursor on its row.
+  const request = useStore(changesRequests.store);
+  const turnsPane = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const r = request;
+    if (r === null || r.session !== session.id) return;
+    changesRequests.done();
+    const id = r.index === null ? null : turns.find((t) => t.index === r.index)?.id;
+    setSelected(id ?? "session");
+    focusSoon(() =>
+      turnsPane.current?.querySelector<HTMLElement>(`[data-keys-row="${id ?? "session"}"]`),
+    );
+  }, [request, session.id, turns]);
+
+  useKeys(CHANGES_KEYS, {
+    keys: { R: { when: () => key !== null, run: reload } },
+  });
+
   if (!hasCheckpoints || (diff.state === "error" && isNoCheckpoints(diff.error))) {
     return <NoCheckpoints />;
   }
@@ -64,11 +88,17 @@ export function ChangesTab(props: SessionFeatureProps) {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4 p-4 lg:flex-row">
-      <nav aria-label="Turns" className="flex shrink-0 flex-col gap-1 lg:w-72">
+      <nav
+        ref={turnsPane}
+        aria-label="Turns"
+        className="flex shrink-0 flex-col gap-1 lg:w-72"
+        {...paneAttrs("changes-turns")}
+      >
         <button
           type="button"
           aria-current={sel === "session" ? "true" : undefined}
           onClick={() => setSelected("session")}
+          {...rowAttrs("session")}
           className={cx(
             "rounded-md px-2 py-1.5 text-left text-sm hover:bg-raised",
             sel === "session" && "bg-raised font-medium",
@@ -92,6 +122,7 @@ export function ChangesTab(props: SessionFeatureProps) {
                   aria-current={sel === t.id ? "true" : undefined}
                   onClick={() => setSelected(t.id)}
                   className="flex w-full flex-col rounded-md px-2 py-1.5 text-left hover:bg-raised"
+                  {...rowAttrs(t.id)}
                 >
                   <span className="flex items-center gap-2 text-sm">
                     <span className={cx(sel === t.id && "font-medium")}>{turnName(t)}</span>
@@ -133,7 +164,11 @@ export function ChangesTab(props: SessionFeatureProps) {
         ) : null}
       </nav>
 
-      <section aria-label={heading} className="flex min-w-0 flex-1 flex-col gap-3">
+      <section
+        aria-label={heading}
+        className="flex min-w-0 flex-1 flex-col gap-3"
+        {...paneAttrs("changes-files")}
+      >
         <div className="flex items-center gap-2">
           <h2 className="flex-1 text-sm font-semibold">{heading}</h2>
           <Button size="sm" icon="refresh" onClick={reload} disabled={key === null}>

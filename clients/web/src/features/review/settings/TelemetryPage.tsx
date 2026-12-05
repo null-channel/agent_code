@@ -4,11 +4,14 @@
 // sends; this page contains no telemetry of its own.
 
 import type { TelemetryLogEntry, TelemetryStatusResult } from "@agentcode/protocol";
-import { useState } from "react";
-import { Button, CodeBlock, Dialog, formatDateTime, hasScope } from "../../../common";
+import { useEffect, useRef, useState } from "react";
+import { Button, CodeBlock, Dialog, formatDateTime, hasScope, useStore } from "../../../common";
+import { activateAttrs, useKeyEngine } from "../../../common/hooks/keys";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
 import { connectionKey, useLoad } from "../shared/load";
+import { focusSoon, telemetryRequests } from "../shared/requests";
 import { ErrorLine, LoadState, Muted } from "../shared/ui";
+import { ROW_FOCUS, SettingRow, settingRowAttrs, useSettingRows } from "./rows";
 
 /** The one sentence said before turning telemetry on. */
 export const WHAT_IS_SENT =
@@ -22,6 +25,7 @@ function json(value: unknown): string {
 }
 
 export function TelemetryPage({ connection }: SettingsPageProps) {
+  useSettingRows();
   if (connection === null) return <Muted>Not connected.</Muted>;
   // Keyed by server: nothing loaded from one server is shown or acted on under another.
   return <Telemetry key={connection.server.server.id} connection={connection} />;
@@ -38,6 +42,35 @@ function Telemetry({ connection }: { readonly connection: ConnectionInfo }) {
   const [asking, setAsking] = useState<"on" | "off" | "reset" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+
+  // `:telemetry [part]`: the cursor to that part; `on` and `off` ask as the button does.
+  const request = useStore(telemetryRequests.store);
+  const keys = useKeyEngine();
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const r = request;
+    if (r === null) return;
+    const toRow = (id: string) =>
+      focusSoon(() => root.current?.querySelector<HTMLElement>(`[data-keys-row="${id}"]`));
+    if (r.part !== "on" && r.part !== "off") {
+      telemetryRequests.done();
+      toRow(`telemetry-${r.part}`);
+      return;
+    }
+    // The switch: once the status is known, and only through the confirmation.
+    if (status.state !== "ok" && status.state !== "error") return;
+    telemetryRequests.done();
+    const ask = status.state === "ok" && admin && status.value.enabled !== (r.part === "on");
+    if (!ask) toRow("telemetry-status");
+    if (status.state === "error") keys.say("The status could not be read", { error: true });
+    else if (!admin) keys.say("Turning telemetry on or off needs the admin scope", { error: true });
+    else if (!ask) keys.say(`Telemetry is already ${r.part}`);
+    else {
+      // The dialog gives the focus back to the status when it closes.
+      root.current?.querySelector<HTMLElement>('[data-keys-row="telemetry-status"]')?.focus();
+      setAsking(r.part);
+    }
+  }, [request, status, admin, keys]);
 
   const act = (run: () => Promise<TelemetryStatusResult>) => {
     setAsking(null);
@@ -57,17 +90,17 @@ function Telemetry({ connection }: { readonly connection: ConnectionInfo }) {
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={root} className="flex flex-col gap-6">
       <p className="text-sm text-muted">
         Telemetry is how the software is used, sent to the project maintainers only if you turn it
         on. It is separate from usage, which is about your agents and never leaves your server.
       </p>
 
       <section aria-label="Status" className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">Status</h3>
-        <LoadState loaded={status} what="the status" />
-        {status.state === "ok" ? (
-          <>
+        <SettingRow id="telemetry-status" className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold">Status</h3>
+          <LoadState loaded={status} what="the status" />
+          {status.state === "ok" ? (
             <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
               <dt className="text-muted">Telemetry</dt>
               <dd data-telemetry={status.value.enabled ? "on" : "off"} className="font-medium">
@@ -86,39 +119,54 @@ function Telemetry({ connection }: { readonly connection: ConnectionInfo }) {
                   : "Never"}
               </dd>
             </dl>
-            {admin ? (
-              <div className="flex flex-wrap gap-2">
+          ) : null}
+        </SettingRow>
+        {status.state === "ok" ? (
+          admin ? (
+            <div className="flex flex-wrap gap-2">
+              <SettingRow id="telemetry-switch" inline>
                 <Button
                   variant={status.value.enabled ? "secondary" : "primary"}
                   disabled={busy}
                   onClick={() => setAsking(status.value.enabled ? "off" : "on")}
+                  {...activateAttrs}
                 >
                   {status.value.enabled ? "Turn off…" : "Turn on…"}
                 </Button>
-                <Button disabled={busy} onClick={() => setAsking("reset")}>
+              </SettingRow>
+              <SettingRow id="telemetry-reset" inline>
+                <Button disabled={busy} onClick={() => setAsking("reset")} {...activateAttrs}>
                   Reset install id…
                 </Button>
-                <Button variant="ghost" icon="refresh" onClick={reloadStatus}>
+              </SettingRow>
+              <SettingRow id="telemetry-refresh" inline>
+                <Button variant="ghost" icon="refresh" onClick={reloadStatus} {...activateAttrs}>
                   Refresh
                 </Button>
-              </div>
-            ) : (
-              <p className="text-xs text-muted">
-                Turning telemetry on or off and resetting the install id need the admin scope.
-              </p>
-            )}
-          </>
+              </SettingRow>
+            </div>
+          ) : (
+            <p className="text-xs text-muted">
+              Turning telemetry on or off and resetting the install id need the admin scope.
+            </p>
+          )
         ) : null}
         {error !== null ? <ErrorLine error={error} /> : null}
       </section>
 
-      <section aria-label="Preview" className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">Preview</h3>
-        <p className="text-sm text-muted">Exactly what the next report would contain.</p>
-        <LoadState loaded={preview} what="the preview" />
-        {preview.state === "ok" ? (
-          <CodeBlock code={json(preview.value.report)} language="json" />
-        ) : null}
+      <section aria-label="Preview">
+        <SettingRow
+          id="telemetry-preview"
+          className="flex flex-col gap-2"
+          {...(preview.state === "ok" ? { copy: json(preview.value.report) } : {})}
+        >
+          <h3 className="text-sm font-semibold">Preview</h3>
+          <p className="text-sm text-muted">Exactly what the next report would contain.</p>
+          <LoadState loaded={preview} what="the preview" />
+          {preview.state === "ok" ? (
+            <CodeBlock code={json(preview.value.report)} language="json" />
+          ) : null}
+        </SettingRow>
       </section>
 
       <TelemetryLog connection={connection} />
@@ -218,19 +266,25 @@ function TelemetryLog({ connection }: { readonly connection: ConnectionInfo }) {
 
   return (
     <section aria-label="Log" className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">Log</h3>
-      <p className="text-sm text-muted">Every report this server has sent, kept on the server.</p>
-      <LoadState loaded={first} what="the log" />
-      {first.state === "ok" && items.length === 0 ? (
-        <Muted>No reports have been sent.</Muted>
-      ) : null}
+      <SettingRow id="telemetry-log" className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold">Log</h3>
+        <p className="text-sm text-muted">Every report this server has sent, kept on the server.</p>
+        <LoadState loaded={first} what="the log" />
+        {first.state === "ok" && items.length === 0 ? (
+          <Muted>No reports have been sent.</Muted>
+        ) : null}
+      </SettingRow>
       {items.length > 0 ? (
         <ul className="flex flex-col gap-1">
           {items.map((e, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: two reports may share a time.
-            <li key={`${e.sent_at}:${i}`}>
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: two reports may share a time.
+              key={`${e.sent_at}:${i}`}
+              className={ROW_FOCUS}
+              {...settingRowAttrs(`log:${i}`, json(e.report))}
+            >
               <details className="rounded-md border border-line">
-                <summary className="cursor-pointer px-3 py-1.5 text-sm">
+                <summary className="cursor-pointer px-3 py-1.5 text-sm" {...activateAttrs}>
                   Sent {formatDateTime(e.sent_at)}
                 </summary>
                 <div className="p-2">
@@ -244,9 +298,11 @@ function TelemetryLog({ connection }: { readonly connection: ConnectionInfo }) {
       {error !== null ? <ErrorLine error={error} /> : null}
       {cursor !== undefined ? (
         <div>
-          <Button size="sm" onClick={more}>
-            Show older reports
-          </Button>
+          <SettingRow id="telemetry-older" inline>
+            <Button size="sm" onClick={more} {...activateAttrs}>
+              Show older reports
+            </Button>
+          </SettingRow>
         </div>
       ) : null}
     </section>
