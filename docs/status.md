@@ -14,16 +14,16 @@ documents, which describe intent.
 | Agents | `ac-driver-codex`, `drivers/claude` with `ac-driver-ext`, `ac-driver-acp`, `ac-agent` with `ac-llm` and `ac-tools` | Built. See "Not verified" below. |
 | Neovim plugin | `clients/nvim` | Built. The first-class client. |
 | Web UI | `clients/web`, `packages/client` | Built. |
-| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 22-step automated walk (connect, the started server's environment, a first project added from the new-session dialog, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Installed and opened once on a real desktop session. |
+| Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 23-step automated walk (connect, the started server's environment, a first project added from the new-session dialog, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Installed and opened once on a real desktop session. |
 | User guide | `docs/guide/` | Written against the code and the real binary. |
 
-About 144,000 lines of Rust, 66,000 of TypeScript and 19,000 of Lua, tests
+About 144,000 lines of Rust, 73,000 of TypeScript and 19,000 of Lua, tests
 included.
 
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,336 Rust tests, 1,053 TypeScript tests, and the Neovim plugin's 195
+  denied, 1,336 Rust tests, 1,080 TypeScript tests, and the Neovim plugin's 195
   unit tests and 34 end-to-end tests. The desktop app's own Rust tests and its
   walk-through on a virtual display run separately.
 - Two tests failed once each during the build and were fixed at the cause,
@@ -59,7 +59,9 @@ included.
 - Session titles, the sidebar's folders and menus and the directory field
   (docs/sessions-and-projects.md) have a walk of their own in the desktop
   app's browser engine against a real server with the mock agent
-  (`clients/desktop/e2e/sidebar.ts`, 16 steps): suggestions and completion
+  (`clients/desktop/e2e/sidebar.ts`, 17 steps): the sidebar on the right of
+  the main area, a project's name larger than a session's title, a click on
+  the empty part of a project's bar opening its page, suggestions and completion
   while typing a directory, a session started from its project's page on a
   model and effort picked there, named by its first prompt and then by the
   agent, folding, reordering by menu and by a real pointer drag,
@@ -70,19 +72,26 @@ included.
 - The Vim keys of the web UI and the desktop app (docs/keyboard.md; the
   guide's chapter 11) have a walk in the desktop app's browser engine that
   uses the keyboard alone once the page is connected
-  (`clients/desktop/e2e/keys.ts`, 23 steps): the bottom line, the command
-  line and its completion, hint mode, the help, adding projects, starting
-  sessions, the sidebar, moving between sessions, the switcher, settings,
-  trusting a project, a permission request answered with `a`, a turn's diff,
-  a revert, usage, and a 30-turn conversation whose rows are not all drawn.
-  The desktop app's own walk checks the keys a browser keeps for itself
-  (`Ctrl-f`, `Ctrl-b`, `Ctrl-w`) and `:restart` in the real window. Checked
-  only by unit tests in a simulated page, not in a browser: moving inside a
-  request card and typing a note, the half-second guard holding a key back,
-  a question answered from the keyboard, `yy` reaching the real clipboard,
-  and the phone-width drawer. No browser other than WebKit was tried, so
-  which keys Chrome and Firefox keep for themselves is not confirmed by a
-  run.
+  (`clients/desktop/e2e/keys.ts`, 27 steps; one step uses one click): the
+  bottom line, the command line and its completion, hint mode, the help,
+  adding projects, starting sessions, the sidebar on either side, moving
+  between sessions, the switcher, settings, trusting a project, a permission
+  request answered with `a`, a turn's diff, a revert, usage, a 30-turn
+  conversation whose rows are not all drawn, the prompt as a Vim editor
+  (motions, an operator, undo, Visual mode, the repeat, `:`, `/`, sending
+  from NORMAL), and the same prompt used as a plain text box by someone who
+  never presses Esc. The desktop app's own walk checks, in the real window,
+  the keys a browser keeps for itself (`Ctrl-f`, `Ctrl-b`, `Ctrl-w`,
+  `Ctrl-q`), `:restart`, and that the prompt editor is styled under the
+  app's content security policy. That walk found that the mode was lost
+  when the focus came back from the editor's search line; fixed, with a
+  test. Checked only by unit tests in a simulated page, not in a browser:
+  moving inside a request card and typing a note, the half-second guard
+  holding a key back, a question answered from the keyboard, `yy` and `"+y`
+  reaching the real clipboard, images pasted or dropped into the prompt
+  editor, an input method composing in it, and the keys of the phone-width
+  drawer. No browser other than WebKit was tried, so which keys Chrome and
+  Firefox keep for themselves is not confirmed by a run.
 - A server left running by an older version is replaced by the desktop app
   when it starts: its walk begins with such a server on the socket (one that
   says it was built long ago) and checks that the app stopped it in order

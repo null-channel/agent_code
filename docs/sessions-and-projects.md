@@ -88,6 +88,23 @@ title.
 
 ## 3. Project folders in the sidebar
 
+Added on 2026-12-05, from "make the 'projects' on the right hand side",
+"when I click on a project I should be able to click anywhere in the bar,
+not right on it's name" and "the name of the project should be larger then
+the sections":
+
+- **The sidebar's side.** The sidebar is on the right of the main area. This
+  is a reading of the first request, made while the person who asked was
+  away; Settings > Appearance > Sidebar and `:sidebar left` put it on the
+  left, and the choice is kept in the browser
+  (`agentcode.web.sidebar.side`). The sidebar and the main area are drawn in
+  the order they are seen, so Tab and the keys `h` and `l` follow the eye.
+- **A project's heading is a bar.** A click anywhere on it opens the
+  project's page, as its name does; the fold control and the menu keep their
+  own clicks. The bar is marked while the project's page or settings show.
+  The name is larger than a session's title (15 px to 14 px), in a bar 36 px
+  tall.
+
 - **Collapse.** Each project's heading has a fold control. The state is kept
   in the browser per server and project (with "Show all", under
   `agentcode.web.sidebar.folds.v1`, at most 300 folders). A collapsed project

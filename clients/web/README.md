@@ -460,7 +460,8 @@ import { activateAttrs, paneAttrs, rowAttrs } from "../../common/hooks/keys";
   panes (the main area holds a view's panes) is passed through to the one marked
   `paneAttrs(name, { primary: true })`, else to its first one: a view with a list beside its
   content marks the content, so the keys act on it when the screen opens and `h` goes to the
-  list. The frame marks the sidebar column (`sidebar`) and the main area (`main`). A pane
+  list. The frame marks the sidebar column (`sidebar`) and the main area (`main`), in the
+  order they are seen (the sidebar last when it is on the right). A pane
   without rows is scrolled by the list keys.
 - The cursor comes into a pane at its current item (the row that is or holds
   `aria-current`: the open session, the shown page), else at the row it was last on, else at
@@ -639,8 +640,20 @@ supplies a row model. Each test starts with the keys on (empty storage).
 
 ## Sidebar, sessions and projects
 
+The sidebar is on the right of the main area, or on the left: `LayoutStore` (`app/layout.ts`,
+`useApp().layout`), kept under `agentcode.web.sidebar.side` when it is not the default, set
+in Settings > Appearance and with `:sidebar left|right`. The frame draws the sidebar and the
+main area in the order they are seen (the main area is not started again when the side
+changes), so the tab order and the engine's `h` and `l`, which go by the document's order,
+follow the eye. The phone's drawer opens from the same side; the key towards it opens it
+(`l` on the right, `h` on the left) and the key towards the main area closes it.
+
 The sidebar (`src/app/sidebar`) lists the projects in the server's order (`position`, then
-name; `ServerView.projects` is kept in it) with their sessions, newest first. Archived
+name; `ServerView.projects` is kept in it) with their sessions, newest first. A project's
+heading is a bar (`data-testid="project-heading"`): a click anywhere on it that is not on the
+fold button, the name's link or the menu opens the project's page, and the bar is marked
+(with `aria-current="page"` on the name's link, which is where the keys' cursor then enters
+the sidebar) while that page or the project's settings show. Archived
 projects are left out with their sessions, here, in the new-session dialog and wherever a
 project is offered; Settings > Projects lists them in a section of their own with
 "Unarchive", and a project's pages say it is archived, with "Unarchive".

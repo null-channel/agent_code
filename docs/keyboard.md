@@ -1,10 +1,25 @@
 # Keyboard
 
 Status: signed off by the user on 2026-12-05. Round 0 (the baseline,
-section 7) and round one (K1 to K6: the app-wide keys) are built and merged
-(2026-12-05). Round two (the prompt as a Vim editor) follows. What a person
-needs to know is in the guide, [chapter 11](guide/11-keyboard.md); the
-engine's interface for a view is in `clients/web/README.md`.
+section 7), round one (K1 to K6: the app-wide keys) and round two (K7: the
+prompt as a Vim editor, section 8) are built and merged (2026-12-05). What a
+person needs to know is in the guide, [chapter 11](guide/11-keyboard.md);
+the engine's interface for a view is in `clients/web/README.md`.
+
+Since 2026-12-05 the sidebar is on the right of the main area unless a
+person puts it on the left (docs/sessions-and-projects.md, section 3), so
+where the text below says `h` goes to the sidebar, that is `l` by default.
+
+Round two as built, where section 8 was silent: a click, `i`, `gi` or a page
+opening in the prompt is always INSERT, so a person who never presses Esc
+never meets the other modes; `:` in the prompt's NORMAL is the app's command
+line; `/` and `?` there search the prompt's text; `Ctrl-v` pastes in every
+mode and blockwise Visual is `Ctrl-q`; the unnamed register stays Vim's own
+and `"+` is the system clipboard; `Ctrl-c` in the prompt's NORMAL stops the
+turn; the editor's code is loaded with the page, not on demand. The desktop
+app's `style-src 'self'` keeps out the style element CodeMirror writes; its
+rules are copied into a constructed style sheet instead
+(`clients/web/src/common/editor/styles.ts`), and the policy is unchanged.
 
 Where round one came out differently from the text below (the guide and the
 code are right; the sections below keep the design as it was signed off,

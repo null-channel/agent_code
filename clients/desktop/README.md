@@ -341,19 +341,30 @@ system libraries the rest of the repository does not; `just check` does not buil
   to `e2e/output/small-screens/`.
 - The Vim keys (`node e2e/keys.ts`, after the same build): the same kind of server and
   browser. After the page is connected every step is done with keys alone, sent as a person
-  presses them. Twenty-three steps, in modules under `e2e/keys/`: the bottom line, `g,` `gu`
-  `Ctrl-o`, the command line and its completion, scrolling, the help, hint mode; the Agents
-  page, projects added through the directory field, a session started from a project's page,
-  `gn`, the sidebar, `]s` `[s` `Ctrl-^` and the switcher, folding, settings; trusting a
-  project with `:trust`, a permission request answered with `a`, the conversation's cursor,
-  `gd` to a turn's changes and `]c` in its diff, `:revert`, the usage tab and `:usage`; a
-  30-turn conversation (`gg`, `12G`, `]]`, counts, `Ctrl-d`, `zz`, and `G` following the next
-  reply) measured against the real layout; `:theme`, and the switch off and on. The desktop
-  walk itself has one step for what only the app can show (`e2e/keys-in-app.ts`): Settings >
-  Keyboard is there, `Ctrl-f`, `Ctrl-b` and `Ctrl-w` reach the page, and `:restart` answers.
+  presses them (but for one click, below). Twenty-seven steps, in modules under `e2e/keys/`:
+  the bottom line, `g,` `gu` `Ctrl-o`, the command line and its completion, scrolling, the
+  help, hint mode; the Agents page, projects added through the directory field, a session
+  started from a project's page, `gn`, the sidebar (reached with the key towards its side),
+  `]s` `[s` `Ctrl-^` and the switcher, folding, settings, and the sidebar's side (`:sidebar
+  left` and back, measured); trusting a project with `:trust`, a permission request answered
+  with `a`, the conversation's cursor, `gd` to a turn's changes and `]c` in its diff,
+  `:revert`, the usage tab and `:usage`; a 30-turn conversation (`gg`, `12G`, `]]`, counts,
+  `Ctrl-d`, `zz`, and `G` following the next reply) measured against the real layout; the
+  prompt as a Vim editor (its block cursor, a motion and an operator, undo, a Visual
+  selection, the repeat, `:` to the app's command line and back, Enter in NORMAL sending the
+  edited text, `u` bringing a sent prompt back, `/` searching and coming back in NORMAL,
+  `Ctrl-c`); the prompt for someone who never presses Esc (a click is INSERT; select all,
+  typing over a selection, undo and copy as in a text box); `:theme`, and the switch off and
+  on. The desktop walk itself has two steps for what only the app can show: the prompt
+  editor's styles under the app's content security policy, with `Ctrl-q` and `Ctrl-w k`
+  (`e2e/editor-in-app.ts`), and Settings > Keyboard being there, `Ctrl-f`, `Ctrl-b` and
+  `Ctrl-w` reaching the page, and `:restart` answering (`e2e/keys-in-app.ts`).
 - The sidebar, the session titles and the directory field (`node e2e/sidebar.ts`, after the
   same build): the same kind of server and browser, with three directories in the sandbox's
-  home. Sixteen steps: the directory field's suggestions (the home directory at once, the
+  home. Seventeen steps: the sidebar on the right of the main area, a project's name drawn
+  larger than a session's title in a bar at least 32 px tall, and a click on the bar's empty
+  part (not on the name) opening the project's page; the directory field's suggestions (the
+  home directory at once, the
   git and "already a project" marks, Escape, Tab, Down and Enter, the next level, Enter adding
   the project with `~/`); a session started from a project's page by a prompt and Enter,
   named by that prompt, and the agent it used offered there next time; a session named by

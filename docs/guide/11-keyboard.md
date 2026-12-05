@@ -28,16 +28,21 @@ the bottom line.
 
 ## A session without the pointer
 
-`h` moves the cursor to the sidebar, where `j` and `k` go over the projects
-and their sessions. `l` on a project opens the project's page with the caret
-already in its prompt box. Type the prompt and press Enter to start a session
-with it (Shift+Enter adds a line). Esc leaves a text box for NORMAL mode, and
-`i` goes back into it.
+`l` moves the cursor to the sidebar, on the right of the window (`h` when
+you have put it on the left: Settings, Appearance, or `:sidebar left`).
+There `j` and `k` go over the projects and their sessions. `l` on a project
+opens the project's page with the caret already in its prompt box. Type the
+prompt and press Enter to start a session with it (Shift+Enter adds a line).
+Esc leaves a text box for NORMAL mode, and `i` goes back into it. A prompt
+box is a small Vim editor: there the first Esc is the box's own NORMAL mode,
+with Vim's keys on its text, and a second Esc leaves it
+([Prompt](#prompt), below).
 
 While the agent works, a permission request appears in the conversation and
 the bottom line says that a request is waiting. Nothing moves the cursor or
 the caret for you. Press `a` to allow once, `s` to allow for the session or
-`d` to deny; from the prompt, press Esc first. The key answers the request
+`d` to deny; from the prompt, press Esc first (twice from typing: once for
+the prompt's own NORMAL mode, once to leave it). The key answers the request
 under the cursor, else the one that has waited longest. `gr` goes to the
 request from anywhere, and `r` goes into it, to move over its options or type
 an answer.
@@ -60,12 +65,15 @@ nothing in it yet opens with the caret in its prompt.
 **Modes.** NORMAL is the default: keys are commands. INSERT is any time the
 caret is in a text field (the prompt, a search box, a field in a dialog):
 keys type, and Esc goes back to NORMAL. COMMAND is the `:` line. HINT is
-after `f`. `Ctrl-[` is Esc everywhere.
+after `f`. `Ctrl-[` is Esc everywhere. The prompt boxes have modes of their
+own inside them, which the bottom line shows while the caret is there
+(NORMAL, VISUAL, V-LINE, V-BLOCK, REPLACE).
 
-**Panes and the cursor.** The window is made of panes: the sidebar and the
-main area, and in some views two panes of their own (Changes: the turns and
-the files; Settings: the list of pages and the page). `j` and `k` move inside
-a pane, `h` and `l` to the pane on the left or right. The cursor is the
+**Panes and the cursor.** The window is made of panes: the main area and the
+sidebar (on its right, unless you put it on the left), and in some views two
+panes of their own (Changes: the turns and the files; Settings: the list of
+pages and the page). `j` and `k` move inside a pane, `h` and `l` to the pane
+on the left or right. The cursor is the
 keyboard focus: the focus ring shows it, and Enter acts on its row. When the cursor
 comes into a pane it lands on the pane's current item (the open session in
 the sidebar, the shown page in the list of settings pages), else on the row
@@ -124,7 +132,7 @@ The tables follow the sections of the list `?` shows, and use its wording.
 | `]s` `[s` | Next, previous session in the sidebar |
 | `Ctrl-^` | The session you were in before this one |
 | `gn` | New session |
-| `h` | Open the sidebar, on a narrow window (from the main area's leftmost pane) |
+| `l` | Open the sidebar, on a narrow window (from the main area's rightmost pane; `h` from its leftmost when the sidebar is on the left) |
 
 ### Moving in any pane
 
@@ -150,6 +158,10 @@ keys instead.
 | `l` or `Enter` | Open the session; on a project, its page |
 | `/` | Search the sessions (Esc goes back to the rows) |
 | `zo` `zc` | Unfold, fold the project (from its heading or any of its sessions) |
+
+On a narrow window, where the sidebar is a drawer, the key towards the main
+area closes it: `h` with the sidebar on the right; with it on the left, `l`
+on a row that opens nothing.
 
 ### In a session
 
@@ -210,19 +222,42 @@ with them.
 
 ### Prompt
 
-The prompt is an ordinary text box: Enter sends, Shift+Enter adds a line,
-Esc leaves it for the row the cursor was on in the conversation. With the
-Vim keys on, these work in it as well:
+With the Vim keys on, the prompt box of a session and the "New session" box
+of a project's page are small Vim editors. If you never press Esc you will
+not notice: a click, `i`, `gi` or a page that opens in the box puts you in
+INSERT, where it is a text box. Enter sends, Shift+Enter adds a line, and
+select all, undo, copy and paste do what they do anywhere.
+
+Esc is the box's own NORMAL mode. The bottom line says NORMAL, the caret
+becomes a block, and Vim's keys work on the prompt's text: motions (`w` `b`
+`e` `0` `$` `f` `t` `gg` `G` `%`), operators (`d` `c` `y` `>` `<` `gu` `gU`)
+on motions and text objects (`iw`, `a"`, `ip`), counts, registers, `u` and
+`Ctrl-r`, `.`, and Visual mode (`v`, `V`). Esc again, with nothing half
+typed, leaves the box for the row the cursor was on.
 
 | Key | Does |
 |-----|------|
-| `Ctrl-s` | Send |
-| `Ctrl-p` or `Ctrl-k` | The previous prompt from the history |
+| `Esc` | In INSERT: the prompt's NORMAL mode. In its NORMAL mode: leave the prompt |
+| `Enter` | Send, in INSERT and in NORMAL (Shift+Enter adds a line in INSERT) |
+| `Ctrl-s` | Send, from any mode |
+| `Ctrl-p` or `Ctrl-k` | The previous prompt from the history, in INSERT and NORMAL |
 | `Ctrl-n` or `Ctrl-j` | The next prompt from the history |
-| `ga` | Remove the attachments (in NORMAL) |
+| `:` | In the prompt's NORMAL: the command line; afterwards you are back in the prompt, in NORMAL |
+| `/` `?` | In the prompt's NORMAL: search its text (`n` and `N` go on) |
+| `"+y` `"+p` | Yank to, put from the system clipboard; other yanks stay in Vim's own registers |
+| `Ctrl-v` | Paste, in every mode (images come in this way) |
+| `Ctrl-q` | Blockwise Visual mode |
+| `Ctrl-c` | In the prompt's NORMAL: stop the running turn. In INSERT, with nothing selected: to NORMAL, as in Vim |
+| `ga` | Remove the attachments (in NORMAL, the prompt's too) |
+| `Ctrl-w k` | In the prompt's NORMAL: leave the prompt |
 
-While the `@` or `/` completion list is open, `Ctrl-p` `Ctrl-k` and
-`Ctrl-n` `Ctrl-j` move in the list instead.
+The `@` and `/` completion list opens in INSERT. While it is open, `Ctrl-p`
+`Ctrl-k` and `Ctrl-n` `Ctrl-j` move in the list instead, and Esc closes the
+list first. After a prompt is sent, `u` in the prompt's NORMAL brings its
+text back.
+
+With the Vim keys off, both boxes are plain text boxes; switching the
+setting keeps what you have typed.
 
 ### Changes
 
@@ -309,6 +344,7 @@ arguments.
 | `:usage [period] [by grouping]` | The usage page, for that period (`1d`, `7d`, `30d`, `90d`, `all`) and grouping (`day`, `agent`, `model`, `project`, `session`) |
 | `:telemetry [status\|preview\|log\|on\|off]` | Telemetry settings (on and off ask) |
 | `:theme [light\|dark\|system]` | Theme; without a value, say which it is |
+| `:sidebar [left\|right]` | Put the sidebar on that side; without a side, say which it is on |
 | `:settings [page]` | Settings, at that page |
 | `:keys` or `:help` | The key list |
 | `:restart` | Desktop app: restart the server on this computer that an older version of the app left running (asks first while sessions are at work) |
@@ -347,12 +383,14 @@ this key)`:
 | `Ctrl-w h` `Ctrl-w l` `Ctrl-w w` `Ctrl-w p` | `Ctrl-w` closes the tab | `h` and `l` |
 | `Ctrl-f` `Ctrl-b` | Stay the browser's (find, and so on) | `Ctrl-d` `Ctrl-u` |
 | `Ctrl-n` in the prompt and in pickers | Opens a new window | `Ctrl-j` |
+| `Ctrl-w k` in the prompt's NORMAL | `Ctrl-w` closes the tab | Esc |
+| `Ctrl-q` in the prompt (blockwise Visual) | May quit the browser | `v` or `V` |
 
 Some browsers also switch to their sixth tab on `Ctrl-6`, which the list
 does not mark; there, use `gs` or `]s` `[s` to change sessions.
 
 ## Not there yet
 
-The prompt box has no Vim editing inside it: no NORMAL mode, motions or
-operators on its text. That is planned. There are no mappings of your own,
-and no search inside a conversation.
+There are no mappings of your own, and no search inside a conversation. In
+the prompt, Vim's own `:` commands (`:s`, for one) are not there: `:` is the
+app's command line.
