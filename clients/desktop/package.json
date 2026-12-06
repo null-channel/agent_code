@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Desktop shell around the web UI (Tauri v2): the local server over its Unix socket, ssh servers, the server list in the app's data directory, native notifications",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

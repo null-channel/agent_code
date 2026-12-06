@@ -120,7 +120,7 @@ if [[ "$skip_claude" != 1 ]]; then
   "private": true,
   "type": "module",
   "description": "The Claude agent's driver for agentcode (driver-claude/main.mjs), with its dependencies installed for this user",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "$sdk_version"
   }

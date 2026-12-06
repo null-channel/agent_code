@@ -29,7 +29,7 @@ Approved by the project owner on 2026-11-29.
 |------|-------|
 | `git init` and commit `docs/` | Done. Worktree isolation needs a repository with a commit. |
 | `rust-toolchain.toml` pinning stable | Done: Rust 1.100.1 with rustfmt and clippy. The previous default was a nightly from April 2026. |
-| Apache-2.0 `LICENSE` | Done. |
+| MIT `LICENSE` | Done. |
 | Decisions O1, O2, O3, O5 in architecture.md | Settled. |
 | Confirm `codex` (0.172.0) and `claude` (2.1.332) are signed in | Still to do, by the project owner, before the real-agent smoke tests in phase 3. |
 
@@ -144,7 +144,7 @@ Written into `AGENTS.md` in phase 0.
 9. For Anthropic API shapes, use the `claude-api` skill's reference files, not
    memory. For Codex, ACP and the Agent SDK, use the pinned versions and the
    documentation links in agents.md.
-10. Everything here is Apache-2.0. Manifests say so, and a dependency must
+10. Everything here is MIT-licensed. Manifests say so, and a dependency must
     have a licence that can ship under it: MIT, BSD, ISC, Apache-2.0, Zlib,
     Unicode, or MPL-2.0 used as a library. No GPL, AGPL, LGPL or SSPL code.
 11. No hosted-service code in this repository: no telemetry receiver, no

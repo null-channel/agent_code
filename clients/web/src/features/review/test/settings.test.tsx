@@ -338,7 +338,7 @@ describe("the About page", () => {
       "devbox · agentcode 0.1.0",
     );
     expect(document.querySelector('[data-about="protocol"]')?.textContent).toBe("1");
-    expect(document.querySelector('[data-about="licence"]')?.textContent).toContain("Apache-2.0");
+    expect(document.querySelector('[data-about="licence"]')?.textContent).toContain("MIT");
     // A server that does not say when it was built gets no such line.
     expect(document.querySelector('[data-about="server-built"]')).toBeNull();
   });

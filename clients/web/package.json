@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Web UI, served by the server at `/` and wrapped by the desktop app: React, Vite and Tailwind on @agentcode/client",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

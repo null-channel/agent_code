@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Claude bridge on the official Claude Agent SDK, speaking the stdio driver protocol",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

@@ -113,8 +113,8 @@ export function AboutPage({ connection }: SettingsPageProps) {
       >
         <h3 className="font-semibold">Licence</h3>
         <p data-about="licence">
-          agentcode is free software under the Apache License, Version 2.0 (Apache-2.0). The server,
-          this web UI and every other client are under the same licence.
+          agentcode is free software under the MIT License. The server, this web UI and every other
+          client are under the same licence.
         </p>
         <p className="text-muted">
           This UI contains no telemetry, analytics or error reporting, and loads nothing from other

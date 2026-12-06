@@ -18,7 +18,7 @@ drivers: Codex (`codex app-server`), Claude (a TypeScript bridge on the
 official Claude Agent SDK), any ACP agent, and a native Rust loop. Code outside
 a driver compares drivers by capability, never by name. Sessions get optional
 git worktrees and checkpoints, usage numbers are local, and telemetry is off
-unless the user opts in. Everything is Apache-2.0. The design is in `docs/`;
+unless the user opts in. Everything is MIT-licensed. The design is in `docs/`;
 start with `docs/architecture.md`.
 
 ## Repository map
@@ -120,7 +120,7 @@ your report. The TypeScript tool versions come from the `catalog:` in
 9. For Anthropic API shapes, use the `claude-api` skill's reference files, not
    memory. For Codex, ACP and the Agent SDK, use the pinned versions and the
    documentation links in agents.md.
-10. Everything here is Apache-2.0. Manifests say so, and a dependency must
+10. Everything here is MIT-licensed. Manifests say so, and a dependency must
     have a licence that can ship under it: MIT, MIT-0, BSD, 0BSD, ISC,
     Apache-2.0, Zlib, Unicode, Unlicense, or MPL-2.0 used as a library. No
     GPL, AGPL, LGPL or SSPL code. One exception: the Claude driver depends on

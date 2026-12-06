@@ -1,7 +1,7 @@
 # agentcode: architecture
 
 Status: design agreed with the project owner on 2026-11-29; decisions from the
-review are in section 11. `agentcode` is a working name. Licensed Apache-2.0.
+review are in section 11. `agentcode` is a working name. Licensed MIT.
 
 Companion documents:
 
@@ -351,7 +351,7 @@ files on the server's machine. In the first build the supported way to use
 Neovim with a remote server is to run Neovim on that machine. Editor-aware
 file access (M4) is the path to a local Neovim driving a remote server.
 
-**O5. License. Decided: Apache-2.0** for everything in this repository, the
+**O5. License. Decided: MIT** for everything in this repository, the
 server and all clients. The telemetry receiver, the relay and any other
 service the project owner runs are a separate project. If that project ever
 runs Claude Code for other people, Anthropic's commercial terms for hosting
