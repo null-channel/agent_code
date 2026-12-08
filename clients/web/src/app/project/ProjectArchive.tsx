@@ -1,11 +1,13 @@
 // A project's page: archiving the project, or, for an archived one, saying so plainly with
-// "Unarchive"; and the project's archived sessions, each with "Unarchive".
+// "Unarchive"; and the project's archived sessions, each with "Unarchive". A project with
+// checkouts on several computers is archived and unarchived as one: every checkout.
 //
 // The server store holds no archived sessions (they are not listed at load), so they are
 // listed here when the page shows (`session/list` with `include_archived`). What the store
 // holds is newer than that list: a session archived or unarchived while the page is open
 // arrives as `session.changed` (or as the answer to this page's own call), and it wins.
 
+import type { AgentClient } from "@agentcode/client";
 import type { ProjectId, SessionId, SessionListResult, SessionSummary } from "@agentcode/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../common/components/Button";
@@ -33,12 +35,23 @@ function useCanOperate(): boolean {
   return useConnectionInfo()?.scopes.includes("operate") ?? false;
 }
 
-/** Archive or unarchive the project. */
+/** Archives or unarchives every checkout of a project. */
+export async function archiveAll(
+  call: AgentClient["call"],
+  projectIds: readonly string[],
+  archived: boolean,
+): Promise<void> {
+  await Promise.all(
+    projectIds.map((id) => call("project/update", { project_id: id as ProjectId, archived })),
+  );
+}
+
+/** Archive or unarchive the project (every checkout of it). */
 export function ProjectArchive({
-  projectId,
+  projectIds,
   archived,
 }: {
-  readonly projectId: string;
+  readonly projectIds: readonly string[];
   readonly archived: boolean;
 }) {
   const info = useConnectionInfo();
@@ -53,9 +66,7 @@ export function ProjectArchive({
   // does nothing instead.
   const set = (value: boolean) => {
     if (info === null || action.busy) return;
-    void action.run(() =>
-      info.call("project/update", { project_id: projectId as ProjectId, archived: value }),
-    );
+    void action.run(() => archiveAll(info.call, projectIds, value));
   };
   return (
     <section
@@ -104,8 +115,11 @@ export function ProjectArchive({
   );
 }
 
-/** The project's archived sessions: listed once, then kept right by the server store. */
-export function useArchivedSessions(projectId: string): {
+/**
+ * The archived sessions of a project's checkouts: listed once, then kept right by the
+ * server store.
+ */
+export function useArchivedSessions(projectIds: readonly string[]): {
   readonly sessions: readonly SessionSummary[] | null;
   readonly error: string | null;
 } {
@@ -114,22 +128,26 @@ export function useArchivedSessions(projectId: string): {
   const view = useServerView();
   const [listed, setListed] = useState<readonly SessionSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // One string, so a new array of the same ids does not list again.
+  const idsKey = projectIds.join("\n");
 
   useEffect(() => {
     if (call === undefined) return;
     let live = true;
     (async () => {
       const out: SessionSummary[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < MAX_PAGES; page++) {
-        const r: SessionListResult = await call("session/list", {
-          project_id: projectId as ProjectId,
-          include_archived: true,
-          ...(cursor !== undefined ? { cursor } : {}),
-        });
-        if (Array.isArray(r.items)) out.push(...r.items);
-        if (r.next_cursor === undefined || r.next_cursor === null) break;
-        cursor = r.next_cursor;
+      for (const projectId of idsKey.split("\n")) {
+        let cursor: string | undefined;
+        for (let page = 0; page < MAX_PAGES; page++) {
+          const r: SessionListResult = await call("session/list", {
+            project_id: projectId as ProjectId,
+            include_archived: true,
+            ...(cursor !== undefined ? { cursor } : {}),
+          });
+          if (Array.isArray(r.items)) out.push(...r.items);
+          if (r.next_cursor === undefined || r.next_cursor === null) break;
+          cursor = r.next_cursor;
+        }
       }
       return out;
     })().then(
@@ -145,23 +163,24 @@ export function useArchivedSessions(projectId: string): {
     return () => {
       live = false;
     };
-  }, [call, projectId]);
+  }, [call, idsKey]);
 
-  const held = view.sessionsByProject[projectId as ProjectId];
+  const byProject = view.sessionsByProject;
   const sessions = useMemo(() => {
     if (listed === null) return null;
+    const ids = new Set(idsKey.split("\n"));
     const byId = new Map<string, SessionSummary>();
-    for (const s of listed) if (s.project_id === projectId) byId.set(s.id, s);
-    for (const s of held ?? []) byId.set(s.id, s);
+    for (const s of listed) if (ids.has(s.project_id)) byId.set(s.id, s);
+    for (const id of ids) for (const s of byProject[id as ProjectId] ?? []) byId.set(s.id, s);
     return Array.from(byId.values())
       .filter((s) => s.archived)
       .sort(newestFirst);
-  }, [listed, held, projectId]);
+  }, [listed, byProject, idsKey]);
   return { sessions, error };
 }
 
-export function ArchivedSessions({ projectId }: { readonly projectId: string }) {
-  const { sessions, error } = useArchivedSessions(projectId);
+export function ArchivedSessions({ projectIds }: { readonly projectIds: readonly string[] }) {
+  const { sessions, error } = useArchivedSessions(projectIds);
   const canOperate = useCanOperate();
   const box = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);

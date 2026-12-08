@@ -1,28 +1,36 @@
 // Starting a session: a project, an agent with the model and effort it starts on (when it
-// offers them) and, where the server and project support it, a git worktree. With no
-// project yet, or on request, the project is added right here by its directory. Agents known not to work (not installed, not signed in) are listed but
-// disabled, with the reason and what the server says to do about it. An agent not checked
-// yet, or whose check failed, can still be chosen: the server does not refuse it, and with
-// `--no-probe` (or while the first checks run) every agent is unchecked.
+// offers them), the computer it runs on when there is more than one to choose from and,
+// where the server and project support it, a git worktree. With no project yet, or on
+// request, the project is added right here by its directory. Agents known not to work (not
+// installed, not signed in) are listed but disabled, with the reason and what the server
+// says to do about it. An agent not checked yet, or whose check failed, can still be chosen:
+// the server does not refuse it, and with `--no-probe` (or while the first checks run) every
+// agent is unchecked.
 //
 // No title is asked for: the server names the session from its first prompt, the agent's
 // title follows, and "Rename…" in the session's menu changes it afterwards.
 //
-// The agents are listed as the chosen project sees them (`agent/list` with its id): a
-// trusted project's own agents are included, in place of agents with the same id, and every
-// agent carries a badge saying where it comes from. A project with configuration of its own
-// that is not trusted gets a one-line banner with the trust dialog; a session refused
-// because the project is not trusted says so and offers the same.
+// A project is its repository: checkouts of one repository on several computers are one
+// entry, and "Run on" picks the checkout (or clones it to a computer that has none). The
+// agents are listed as the chosen checkout sees them (`agent/list` with its id): a trusted
+// project's own agents are included, in place of agents with the same id, and every agent
+// carries a badge saying where it comes from. A project with configuration of its own that
+// is not trusted gets a one-line banner with the trust dialog; a session refused because the
+// project is not trusted says so and offers the same.
 
-import type { Project, ProjectId, SessionCreateParams } from "@agentcode/protocol";
+import { projectGroups, type RepoGroup, sessionsOfGroup } from "@agentcode/client";
+import type { Project, ProjectId } from "@agentcode/protocol";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { Dialog } from "../../common/components/Dialog";
 import { SelectField, TextField } from "../../common/components/Field";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
-import { useProjectAgents } from "../../common/trust/agents";
-import { TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
-import { errorMessage, isTrustRefusalFor } from "../../common/trust/trust";
+import { useRunOnAgents } from "../../common/run-on/agents";
+import { RunOnMenu } from "../../common/run-on/RunOnMenu";
+import { groupOfOne, useRunOn } from "../../common/run-on/run-on";
+import { busyLabel, StartErrorView } from "../../common/run-on/StartErrorView";
+import { type StartError, startOn } from "../../common/run-on/start";
+import { TrustBanner } from "../../common/trust/TrustBanner";
 import { navigate, pathOf } from "../router";
 import { AgentChoice, defaultAgent, lastAgent, selectable } from "../session/AgentChoice";
 import { StartPickers, useStartConfig } from "../session/StartPickers";
@@ -44,8 +52,14 @@ export function NewSessionDialog({ open, onClose, projectId, agentId }: NewSessi
   );
 }
 
-/** Why session/create failed: a plain message, or the project's trust. */
-type CreateError = { readonly text: string; readonly trust: boolean };
+/** What the project select says for a project: its name and where it is. */
+function optionLabel(group: RepoGroup): string {
+  const where =
+    group.members.length > 1 && group.remote !== null
+      ? group.remote.url
+      : group.primary.project.root;
+  return `${group.name} (${where})`;
+}
 
 function NewSessionForm({
   onClose,
@@ -68,45 +82,53 @@ function NewSessionForm({
   const [adding, setAdding] = useState(false);
   // Archived projects are not offered. Adding the directory of an archived project brings it
   // back: it counts as added until the server's list has it unarchived.
-  const offered = useMemo(() => view.projects.filter((p) => p.archived !== true), [view.projects]);
-  const listed = added !== null && offered.some((p) => p.id === added.id);
+  const groups = projectGroups(view);
+  const offered = useMemo(() => groups.filter((g) => !g.archived), [groups]);
+  const listed =
+    added !== null && offered.some((g) => g.members.some((m) => m.project.id === added.id));
   useEffect(() => {
     if (listed) setAdded(null);
   }, [listed]);
-  const projects = added !== null && !listed ? [...offered, added] : offered;
-  const project = projects.some((p) => p.id === projectChoice)
-    ? projectChoice
-    : (projects[0]?.id ?? "");
-  const projectAgents = useProjectAgents(project === "" ? null : project);
-  // Until the project's own list arrives, the server-wide list.
-  const agents = projectAgents.agents ?? view.agents;
+  const options = added !== null && !listed ? [...offered, groupOfOne(added)] : offered;
+  const group =
+    options.find((g) => g.members.some((m) => m.project.id === projectChoice)) ?? options[0];
+  // The select's value: the project's first checkout stands for it.
+  const project = group?.primary.project.id ?? "";
+
+  const runOn = useRunOn(group);
+  const choice = runOn.choice;
+  const computer = choice === undefined ? "" : runOn.nameOf(choice);
+  // The checkout the session starts in; none when it is to be cloned first.
+  const target = choice?.member?.project;
+  const { agents, note } = useRunOnAgents(choice, computer);
   const usable = agents.filter(selectable);
   // Unless one is picked: the agent the chosen project's last session used.
   const agent = defaultAgent(
     agents,
     agentChoice,
-    lastAgent(view.sessionsByProject[project as ProjectId]),
+    lastAgent(group === undefined ? undefined : sessionsOfGroup(view, group)),
   );
   const startConfig = useStartConfig(agents.find((a) => a.id === agent));
   const [worktree, setWorktree] = useState(false);
   const [branch, setBranch] = useState("");
-  const [error, setError] = useState<CreateError | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<StartError | null>(null);
+  const [phase, setPhase] = useState<"cloning" | "starting" | null>(null);
+  const busy = phase !== null;
 
-  const chosenProject = projects.find((p) => p.id === project);
   const canWorktree =
-    info?.server.capabilities.workspace.worktrees === true && chosenProject?.git === true;
+    runOn.capabilities?.workspace.worktrees === true &&
+    (target !== undefined ? target.git === true : group?.remote != null);
   const canOperate = info?.scopes.includes("operate") ?? false;
   // A refusal for lack of trust is over once the project is trusted.
-  const chosenTrusted = chosenProject?.trusted === true;
+  const chosenTrusted = target?.trusted === true;
   useEffect(() => {
     if (chosenTrusted) setError((e) => (e?.trust === true ? null : e));
   }, [chosenTrusted]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (info === null) return;
-    if (project === "") {
+    if (info === null || busy) return;
+    if (group === undefined || choice === undefined) {
       setError({ text: "Add a project first: enter its directory above.", trust: false });
       return;
     }
@@ -120,31 +142,44 @@ function NewSessionForm({
       setError({ text: "None of the agents can be started.", trust: false });
       return;
     }
-    const params: SessionCreateParams = {
-      project_id: project as ProjectId,
-      agent_id: agent,
-    };
-    if (canWorktree && worktree) {
-      params.workspace = { mode: "worktree", ...(branch.trim() ? { branch: branch.trim() } : {}) };
-    }
-    const config = startConfig.pickers.config;
-    if (config !== undefined) params.config = config;
-    setBusy(true);
+    setPhase("starting");
     setError(null);
     try {
-      const { session } = await info.call("session/create", params);
+      const result = await startOn({
+        call: info.call,
+        group,
+        choice,
+        computer,
+        capabilities: runOn.capabilities,
+        agentId: agent,
+        config: startConfig.pickers.config,
+        ...(canWorktree && worktree
+          ? {
+              workspace: {
+                mode: "worktree",
+                ...(branch.trim() ? { branch: branch.trim() } : {}),
+              },
+            }
+          : {}),
+        onCloning: () => setPhase("cloning"),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       startConfig.remember();
       onClose();
-      navigate(pathOf("s", session.id));
-    } catch (err) {
-      const trust = await isTrustRefusalFor(info.call, err, chosenProject, agent);
-      setError({ text: errorMessage(err), trust });
+      navigate(pathOf("s", result.session.id));
     } finally {
-      setBusy(false);
+      setPhase(null);
     }
   };
 
   const formId = "new-session-form";
+  const pickers =
+    startConfig.pickers.model !== null ||
+    startConfig.pickers.effort !== null ||
+    runOn.choices.length > 1;
   return (
     <Dialog
       open
@@ -161,15 +196,15 @@ function NewSessionForm({
               busy || info === null || !canOperate || project === "" || agent === "" || adding
             }
           >
-            {busy ? "Starting…" : "Start session"}
+            {busyLabel(phase, computer) ?? "Start session"}
           </Button>
         </>
       }
     >
       <form id={formId} className="flex flex-col gap-3" onSubmit={onSubmit}>
-        {projects.length === 0 || adding ? (
+        {options.length === 0 || adding ? (
           <AddProjectInline
-            first={projects.length === 0}
+            first={options.length === 0}
             onAdded={(p) => {
               setAdded(p);
               setProject(p.id);
@@ -177,7 +212,7 @@ function NewSessionForm({
               setWorktree(false);
               setError(null);
             }}
-            {...(projects.length === 0 ? {} : { onBack: () => setAdding(false) })}
+            {...(options.length === 0 ? {} : { onBack: () => setAdding(false) })}
           />
         ) : (
           <div className="flex flex-col gap-1">
@@ -190,9 +225,9 @@ function NewSessionForm({
                 setError(null);
               }}
             >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.root})
+              {options.map((g) => (
+                <option key={g.key} value={g.primary.project.id}>
+                  {optionLabel(g)}
                 </option>
               ))}
             </SelectField>
@@ -206,23 +241,30 @@ function NewSessionForm({
           </div>
         )}
         {/* Not while another project is being added: "this project" would be one not shown. */}
-        <TrustBanner projectId={adding ? "" : project} className="-mx-1 rounded-md border" />
-        <AgentChoice agents={agents} value={agent} onChange={setAgent} />
-        <StartPickers
-          state={startConfig}
-          disabled={!canOperate || busy}
-          className="flex flex-wrap items-center gap-x-3 gap-y-2"
+        <TrustBanner
+          projectId={adding ? "" : (target?.id ?? "")}
+          className="-mx-1 rounded-md border"
         />
+        <AgentChoice agents={agents} value={agent} onChange={setAgent} />
+        {pickers ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <StartPickers state={startConfig} disabled={!canOperate || busy} />
+            <RunOnMenu
+              runOn={runOn}
+              disabled={!canOperate || busy}
+              onPicked={() => {
+                setError(null);
+                setWorktree(false);
+              }}
+            />
+          </div>
+        ) : null}
         {agents.length > 0 && usable.length === 0 ? (
           <p className="text-sm text-muted" data-testid="no-usable-agent">
             None of these agents can be started on this server yet; each one says why.
           </p>
         ) : null}
-        {projectAgents.error !== null ? (
-          <p className="text-xs text-muted">
-            This project's agents could not be listed ({projectAgents.error}); showing the server's.
-          </p>
-        ) : null}
+        {note !== null ? <p className="text-xs text-muted">{note}</p> : null}
         {canWorktree ? (
           <div className="flex flex-col gap-2">
             <label className="inline-flex items-center gap-2 text-sm">
@@ -249,17 +291,7 @@ function NewSessionForm({
             This connection cannot start sessions (no operate scope).
           </p>
         ) : null}
-        {error?.trust && chosenProject !== undefined ? (
-          <TrustRefusal
-            project={chosenProject}
-            what="The session was not started"
-            message={error.text}
-          />
-        ) : error !== null ? (
-          <p role="alert" className="text-sm text-danger">
-            {error.text}
-          </p>
-        ) : null}
+        <StartErrorView error={error} />
       </form>
     </Dialog>
   );
