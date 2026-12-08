@@ -5,7 +5,8 @@ use ac_protocol::ErrorObject;
 
 /// Exit status for a general failure.
 pub const EXIT_FAILURE: u8 = 1;
-/// Exit status when the server cannot be reached.
+/// Exit status when the server cannot be reached, and when what a command
+/// is for is on another computer that is not connected (`unavailable`).
 pub const EXIT_UNREACHABLE: u8 = 69;
 /// Exit status of `run` when the agent waited for an answer no flag gave.
 pub const EXIT_NEEDS_INPUT: u8 = 3;
@@ -21,15 +22,16 @@ pub struct CliError {
     pub message: String,
     /// The process exit status.
     pub code: u8,
+    /// For `unavailable`: the id of the computer that is not connected.
+    /// The message names it by its id until [`crate::commands::machines`]
+    /// looks up its name.
+    pub machine: Option<String>,
 }
 
 impl CliError {
     /// A failure with status 1.
     pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            code: EXIT_FAILURE,
-        }
+        Self::with_code(message, EXIT_FAILURE)
     }
 
     /// A failure with a chosen status.
@@ -37,6 +39,17 @@ impl CliError {
         Self {
             message: message.into(),
             code,
+            machine: None,
+        }
+    }
+
+    /// What a call was for is on the computer `machine_id`, which is not
+    /// connected.
+    pub fn unavailable(machine_id: &str) -> Self {
+        Self {
+            message: format!("{machine_id} is not connected"),
+            code: EXIT_UNREACHABLE,
+            machine: Some(machine_id.to_owned()),
         }
     }
 
@@ -63,6 +76,9 @@ pub fn rpc_text(e: &ErrorObject) -> String {
 
 impl From<ac_client::CallError> for CliError {
     fn from(e: ac_client::CallError) -> Self {
+        if let Some(id) = e.unavailable_machine() {
+            return Self::unavailable(id);
+        }
         match e {
             ac_client::CallError::Rpc(o) => Self::new(rpc_text(&o)),
             ac_client::CallError::Closed(why) => {

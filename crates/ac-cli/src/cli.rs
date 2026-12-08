@@ -6,6 +6,10 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+mod git;
+
+pub use git::{MachinesArgs, MachinesCommand, PrArgs, ProjectsCreateArgs, PushArgs};
+
 /// agentcode: a coding-agent server that runs where your code lives.
 #[derive(Debug, Parser)]
 #[command(name = "agentcode", version, propagate_version = true)]
@@ -63,9 +67,19 @@ pub enum Command {
     Sessions(SessionsArgs),
     /// List agents.
     Agents(AgentsArgs),
-    /// List projects; archive or unarchive one; trust, untrust or preview
-    /// a project's own configuration (`.agentcode/`).
+    /// List projects; create one from a name or a repository; archive or
+    /// unarchive one; trust, untrust or preview a project's own
+    /// configuration (`.agentcode/`).
     Projects(ProjectsArgs),
+    /// The other computers this server reaches over SSH: list them, add,
+    /// remove, or try one again now.
+    Machines(MachinesArgs),
+    /// Commit what a session changed and push its branch to the project's
+    /// remote (`origin`).
+    Push(PushArgs),
+    /// Push a session's work, then open a pull request for its branch on
+    /// GitHub (with the `gh` program), or show the one already open.
+    Pr(PrArgs),
     /// Usage tables and export.
     Usage(UsageArgs),
     /// Telemetry: status, enable, disable, preview, log, reset-id.
@@ -184,6 +198,14 @@ pub struct RunArgs {
     /// Answer questions this way.
     #[arg(long, value_enum, value_name = "POLICY")]
     pub question: Option<QuestionPolicy>,
+    /// Run the session on this computer (a name or id from `agentcode
+    /// machines`), in its checkout of the project's repository; one is
+    /// cloned there first when it has none.
+    #[arg(long, value_name = "COMPUTER")]
+    pub on: Option<String>,
+    /// Commit and push the session's work after every turn.
+    #[arg(long)]
+    pub auto_push: bool,
 }
 
 /// `sessions`.
@@ -226,6 +248,10 @@ pub struct ProjectsArgs {
 /// `projects ...`.
 #[derive(Debug, Clone, Subcommand)]
 pub enum ProjectsCommand {
+    /// Make a project: a new directory from a name (a git repository by
+    /// default), or a clone of a repository from its address. This can
+    /// take minutes for a large repository.
+    Create(ProjectsCreateArgs),
     /// Show what the project's own configuration (`.agentcode/`) defines,
     /// ask, then trust the project so the server loads it.
     Trust {

@@ -1,5 +1,6 @@
 //! `sessions` and `agents` (`projects` is in [`super::projects`]).
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use ac_protocol::methods::{
@@ -7,7 +8,7 @@ use ac_protocol::methods::{
     SessionList, SessionListParams,
 };
 use ac_protocol::model::{AgentInfo, AgentOrigin, Availability};
-use ac_protocol::{ProjectId, Timestamp};
+use ac_protocol::{MachineId, ProjectId, Timestamp};
 
 use super::Ctx;
 use crate::cli::{AgentsArgs, SessionsArgs};
@@ -48,21 +49,64 @@ pub async fn sessions(ctx: &Ctx, args: SessionsArgs) -> CliResult {
     if ctx.json() {
         return print_json(&items);
     }
-    let mut t = Table::new(["ID", "AGENT", "STATUS", "UPDATED", "TITLE"]);
+    // Which computer, only when some session is on another one. A
+    // session's computer is its project's.
+    let (where_, names) = session_computers(&client).await?;
+    let elsewhere = items
+        .iter()
+        .any(|s| where_.get(&s.project_id).is_some_and(Option::is_some));
+    let mut header = vec!["ID", "AGENT"];
+    if elsewhere {
+        header.push("COMPUTER");
+    }
+    header.extend(["STATUS", "UPDATED", "TITLE"]);
+    let mut t = Table::new(header);
     for s in &items {
         let mut status = s.status.as_str().to_owned();
         if s.archived {
             status.push_str(" (archived)");
         }
-        t.row([
-            s.id.to_string(),
-            s.agent_id.to_string(),
+        let mut row = vec![s.id.to_string(), s.agent_id.to_string()];
+        if elsewhere {
+            let machine = where_.get(&s.project_id).and_then(Option::as_ref);
+            row.push(computer(&names, machine));
+        }
+        row.extend([
             status,
             s.updated_at.to_string(),
             shorten(s.title.as_deref().unwrap_or("-"), 60),
         ]);
+        t.row(row);
     }
     t.print_or("No sessions.")
+}
+
+/// The computer of each project (`None` for this one), and the computers'
+/// names; both empty when the server relays no other computer.
+async fn session_computers(
+    client: &ac_client::Client,
+) -> CliResult<(
+    HashMap<ProjectId, Option<MachineId>>,
+    HashMap<MachineId, String>,
+)> {
+    if !super::capabilities(client).machines {
+        return Ok(Default::default());
+    }
+    let projects = super::projects::all(client)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p.machine_id))
+        .collect();
+    Ok((projects, super::machines::names(client).await?))
+}
+
+/// The COMPUTER cell: the computer's name, `here` for this one, the id of one
+/// no longer listed.
+pub fn computer(names: &HashMap<MachineId, String>, machine: Option<&MachineId>) -> String {
+    match machine {
+        None => "here".to_owned(),
+        Some(id) => names.get(id).cloned().unwrap_or_else(|| id.to_string()),
+    }
 }
 
 /// An agent's availability in words, the same in `agents` and `doctor`. An

@@ -48,6 +48,24 @@ impl CallError {
             _ => None,
         }
     }
+
+    /// True for `unavailable`: what the call is for is on another computer
+    /// the server relays, and that computer is not connected. The same call
+    /// can work later, once `machine.changed` says the computer is back;
+    /// retrying it before then only fails again.
+    pub fn is_unavailable(&self) -> bool {
+        self.code() == Some(ErrorCode::UNAVAILABLE)
+    }
+
+    /// For `unavailable`: the id of the computer that is not connected
+    /// (`data.machine_id`). `None` for any other error, and for an
+    /// `unavailable` from a server that did not name the computer.
+    pub fn unavailable_machine(&self) -> Option<&str> {
+        if !self.is_unavailable() {
+            return None;
+        }
+        self.rpc()?.data.as_ref()?.machine_id.as_deref()
+    }
 }
 
 /// Why a connection could not be established, or why the client stopped

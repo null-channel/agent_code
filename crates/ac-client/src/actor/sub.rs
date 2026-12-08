@@ -29,7 +29,14 @@ pub(super) enum Phase {
     Live,
     /// A resubscribe failed with an error that may pass; the next one
     /// starts at `at`.
-    Retrying { at: Instant },
+    Retrying {
+        at: Instant,
+        /// Set when it failed with `unavailable`: the session is on this
+        /// computer, which is not connected. A `machine.changed` saying it
+        /// is back (or removed) resubscribes at once; `at` is only the
+        /// fallback for a client that does not follow the server feed.
+        machine: Option<String>,
+    },
 }
 
 /// A tracked session subscription.

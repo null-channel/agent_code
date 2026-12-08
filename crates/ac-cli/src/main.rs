@@ -101,7 +101,15 @@ fn dispatch(cli: Cli) -> CliResult {
         other => {
             init_logging("warn");
             let ctx = Ctx { global, dirs };
-            runtime()?.block_on(client_command(&ctx, other))
+            runtime()?.block_on(async {
+                match client_command(&ctx, other).await {
+                    // `unavailable`: name the computer, not its id.
+                    Err(e) if e.machine.is_some() => {
+                        Err(commands::machines::name_unavailable(&ctx, e).await)
+                    }
+                    other => other,
+                }
+            })
         }
     }
 }
@@ -120,6 +128,9 @@ async fn client_command(ctx: &Ctx, command: Command) -> CliResult {
         Command::Sessions(args) => list::sessions(ctx, args).await,
         Command::Agents(args) => list::agents(ctx, args).await,
         Command::Projects(args) => projects::projects(ctx, args).await,
+        Command::Machines(args) => machines::machines(ctx, args).await,
+        Command::Push(args) => push::push(ctx, args).await,
+        Command::Pr(args) => push::pr(ctx, args).await,
         Command::Usage(args) => usage::usage(ctx, args).await,
         Command::Telemetry(cmd) => telemetry::telemetry(ctx, cmd).await,
         Command::Token(cmd) => auth::token(ctx, cmd).await,
