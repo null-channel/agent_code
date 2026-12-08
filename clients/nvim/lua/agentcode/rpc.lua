@@ -252,7 +252,8 @@ function Rpc:request(method, params, cb, opts)
   self.next_id = self.next_id + 1
   local id = self.next_id
   local timeout = (opts and opts.timeout_ms) or self.opts.timeout_ms or 30000
-  local timer = uv.new_timer()
+  -- `timeout_ms = 0`: no time limit (a clone can take minutes).
+  local timer = timeout > 0 and uv.new_timer() or nil
   local entry = { cb = cb, timer = timer, method = method }
   self.pending[id] = entry
   if timer then

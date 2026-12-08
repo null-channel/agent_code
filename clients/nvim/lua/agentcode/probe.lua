@@ -65,10 +65,12 @@ function M.run(calls, cb, opts)
       step()
     end)
   end
-  r:request("initialize", client.initialize_params(), function(ierr)
+  r:request("initialize", client.initialize_params(), function(ierr, iresult)
     if ierr then
       return finish(ierr)
     end
+    -- The handshake's result, for calls that depend on what it says.
+    results.initialize = iresult
     step()
   end)
 end

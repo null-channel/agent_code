@@ -24,6 +24,7 @@ local NOT_FOUND = -32003
 ---@field subscribing boolean
 ---@field resubscribe_after boolean
 ---@field answering table<string, boolean> requests answered here, awaiting the server
+---@field unavailable string|nil the machine id, while the session's computer is not connected
 local Session = {}
 Session.__index = Session
 M.Session = Session
@@ -134,6 +135,23 @@ function Session:subscribe(opts, cb)
     end
     self.subscribing = false
     if err then
+      local machines = require("agentcode.machines")
+      if machines.is_unavailable(err) then
+        -- Its computer is not connected: say so once, and subscribe again
+        -- when `machine.changed` says it is back (agentcode.sessions).
+        local first = self.unavailable == nil
+        self.unavailable = (type(err.data) == "table" and err.data.machine_id)
+          or machines.of_session(self)
+          or "?"
+        if first then
+          notify(tostring(err.message), vim.log.levels.WARN)
+        end
+        -- `machine.changed` comes on the server feed.
+        require("agentcode.feed").start()
+        self:emit("change")
+        finish(err)
+        return
+      end
       if err.code == NOT_FOUND then
         notify("the server does not know session " .. self.id, vim.log.levels.WARN)
         self:emit("gone")
@@ -160,6 +178,7 @@ function Session:subscribe(opts, cb)
     -- replay or the snapshot, not as live events; announce them the same
     -- way. On the first load nothing is announced: the user is opening the
     -- session and sees its requests.
+    self.unavailable = nil
     local was_loaded = self.state.cursor ~= nil
     local open_before = {}
     for _, req in ipairs(self.state:open_requests()) do

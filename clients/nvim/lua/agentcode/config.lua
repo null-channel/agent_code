@@ -19,6 +19,7 @@ local M = {}
 ---@field startup {reopen: string|false}
 ---@field complete {files: boolean, commands: boolean, limit: integer, debounce_ms: integer}
 ---@field usage {since: string}
+---@field pr_register string|false the register :AgentCode pr puts the address in
 M.defaults = {
   bridge = { cmd = { "agentcode", "connect", "--stdio" } },
   server = nil,
@@ -96,6 +97,9 @@ M.defaults = {
   },
   -- How far back :AgentCode usage looks by default: "7d", "30d", "all".
   usage = { since = "30d" },
+  -- The register :AgentCode pr puts the pull request's address in; false
+  -- for none.
+  pr_register = '"',
 }
 
 ---@type agentcode.Config

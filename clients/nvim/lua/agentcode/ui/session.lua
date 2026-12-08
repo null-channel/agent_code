@@ -366,7 +366,19 @@ function View:desired()
     out[#out + 1] = { key = key, render = fn }
   end
   add("header", function()
-    return render.header(st, client.is_disconnected() and "reconnecting" or nil)
+    local conn = client.is_disconnected() and "reconnecting" or nil
+    -- A session on another computer says which, and when that computer
+    -- is not connected, says so in place of its status.
+    local machines = require("agentcode.machines")
+    local mid = session.unavailable or machines.of_session(session)
+    local where
+    if mid then
+      where = "on " .. machines.name(mid)
+      if not conn and (session.unavailable or not machines.connected(mid)) then
+        conn = machines.name(mid) .. " is not connected"
+      end
+    end
+    return render.header(st, conn, where)
   end)
   if st.has_older then
     add("older", function()

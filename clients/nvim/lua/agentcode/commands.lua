@@ -69,9 +69,13 @@ local function ac()
 end
 
 M.register("new", {
-  desc = "New session in the current project: new [agent]",
+  desc = "New session in the current project: new [agent] [on=<computer>]",
   run = function(args)
-    ac().new(args[1])
+    local agent, on = require("agentcode.run_on").parse(args)
+    ac().new(agent, nil, on and { on = on } or nil)
+  end,
+  complete = function(arglead)
+    return M.filter(require("agentcode.run_on").candidates(), arglead)
   end,
 })
 
@@ -300,6 +304,30 @@ M.register("project", {
   desc = "This project's trust and what trusting it would load",
   run = function()
     ac().project()
+  end,
+})
+
+M.register("push", {
+  desc = "Commit the session's changes and push its branch: push [message]",
+  run = function(args)
+    require("agentcode.push").push(table.concat(args, " "))
+  end,
+})
+
+M.register("pr", {
+  desc = "Push, then open a pull request for the session's branch (or find it): pr [title]",
+  run = function(args)
+    require("agentcode.push").pull_request(table.concat(args, " "))
+  end,
+})
+
+M.register("autopush", {
+  desc = "Push after every turn of the current session: autopush [on|off]",
+  run = function(args)
+    require("agentcode.push").autopush(args[1])
+  end,
+  complete = function(arglead)
+    return filter({ "on", "off" }, arglead)
   end,
 })
 

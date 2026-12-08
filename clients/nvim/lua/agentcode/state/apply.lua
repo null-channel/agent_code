@@ -243,6 +243,16 @@ handlers["checkpoint.created"] = function(self, d)
   return "changed"
 end
 
+-- The outcome of the session's last push, asked for or automatic.
+handlers["workspace.pushed"] = function(self, d)
+  if d.branch == nil then
+    return "skipped"
+  end
+  self.last_push = d
+  self.changes.session = true
+  return "changed"
+end
+
 handlers["sync.lost"] = function(self)
   self.sync = "lost"
   self.changes.session = true

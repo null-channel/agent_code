@@ -285,6 +285,16 @@ function M.open(session, opts, cb)
   if not session then
     return fail("no session")
   end
+  if not opts.remote_checked then
+    -- A session on another computer: its files are there; show the diff
+    -- text the server gives instead of comparing with a file here.
+    return require("agentcode.machines").resolve_session(session, function(machine_id)
+      if machine_id then
+        return require("agentcode.ui.remote").open_diff(session, machine_id, opts, cb)
+      end
+      M.open(session, vim.tbl_extend("force", opts, { remote_checked = true }), cb)
+    end)
+  end
   local rel = (opts.path and M.relative_path(session, opts.path)) or M.relative(session, buf)
   if not rel then
     -- Not a workspace file: offer the files the last turn changed.

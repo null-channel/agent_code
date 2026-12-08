@@ -38,6 +38,10 @@ M.listeners = { event = {}, status = {}, ready = {} }
 -- (sent while disconnected, or in flight when the connection dropped).
 M.NOT_CONNECTED = -32000
 
+-- The server's error for a call about a machine it relays that is not
+-- connected (`data.machine_id` names it).
+M.UNAVAILABLE = -32008
+
 -- Callbacks waiting for the connection to be usable again, for a retry.
 M.waiters = {} ---@type fun(ok: boolean)[]
 
@@ -298,6 +302,18 @@ function M.call(method, params, cb, opts)
         notify(method .. ": " .. tostring(err.message), vim.log.levels.ERROR)
       end
     end
+  do
+    -- `unavailable` reads the same everywhere: "<name> is not connected".
+    -- The server's own words stay in `server_message`.
+    local outer = cb
+    cb = function(err, result)
+      if type(err) == "table" and err.code == M.UNAVAILABLE then
+        err.server_message = err.server_message or err.message
+        err.message = require("agentcode.machines").not_connected(err)
+      end
+      outer(err, result)
+    end
+  end
   if type(params) == "table" and params.idempotency_key ~= nil then
     local inner = cb
     cb = function(err, result)

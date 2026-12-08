@@ -41,6 +41,8 @@ local function wire()
   wired = true
   -- Listens for project.changed on the server feed.
   require("agentcode.trust")
+  -- Lists the other computers the server relays, on every connection.
+  local machines = require("agentcode.machines")
   local u = ui()
   u.session.hooks.on_flush = u.requests.update_keys
   u.session.hooks.on_request_opened = u.requests.on_request_opened
@@ -70,6 +72,13 @@ local function wire()
     u.session.get(s)
     require("agentcode.events").attach(s)
     require("agentcode.ui.review").attach(s)
+    require("agentcode.push").attach(s)
+  end)
+  -- A computer connected, lost or removed: headers and the statusline say so.
+  table.insert(machines.listeners, function()
+    for _, view in pairs(u.session.views) do
+      view:schedule()
+    end
   end)
   client.on("status", function()
     for _, view in pairs(u.session.views) do
@@ -107,7 +116,8 @@ M.sessions = {
   --- Creates a session for the current project and opens it (without
   --- showing it). Returns a handle at once; calls on it wait for the
   --- session. `cb(err, session)` runs when it exists.
-  ---@param opts {agent: string|nil, title: string|nil}|nil
+  --- `opts.on` names another computer to run it on.
+  ---@param opts {agent: string|nil, title: string|nil, on: string|nil}|nil
   ---@param cb fun(err: table|nil, session: agentcode.Session|nil)|nil
   ---@return agentcode.Handle
   create = function(opts, cb)
@@ -172,12 +182,15 @@ function M.open_session(id, cb)
   end)
 end
 
---- Starts a session in the current project and shows it.
+--- Starts a session in the current project and shows it. `opts.on` names
+--- another computer to run it on (`:AgentCode new on=<computer>`).
 ---@param agent string|nil
 ---@param cb fun(err: table|nil, session: agentcode.Session|nil)|nil
-function M.new(agent, cb)
+---@param opts {on: string|nil}|nil
+function M.new(agent, cb, opts)
   wire()
-  require("agentcode.sessions").create({ agent = agent }, function(err, s)
+  opts = opts or {}
+  require("agentcode.sessions").create({ agent = agent, on = opts.on }, function(err, s)
     if not err and s then
       ui().panel.open(s)
     end
@@ -219,6 +232,11 @@ end
 --- path relative to the project names the same file in the worktree). Nil
 --- when the file is in neither (the path stays absolute).
 local function selection_root(session, buf)
+  if session and require("agentcode.machines").of_session(session) then
+    -- On another computer: a file here is not one of its files, whatever
+    -- its path (the text still goes along, under its path here).
+    return nil
+  end
   local info = session and session.state.session or {}
   local roots = {}
   if info.workspace and info.workspace.path then
@@ -269,7 +287,14 @@ function M.ask(text, range, opts)
         end
       end
     end
-    if opts.quickfix then
+    local elsewhere = require("agentcode.machines").of_session(session)
+    if opts.quickfix and elsewhere then
+      notify(
+        "the quickfix list names files on this computer; the session runs on "
+          .. require("agentcode.machines").name(elsewhere)
+          .. ", so they are not attached"
+      )
+    elseif opts.quickfix then
       local blocks = context.quickfix(selection_root(session, buf))
       if #blocks == 0 then
         notify("the quickfix list is empty")
@@ -460,6 +485,8 @@ function M.connect(server)
   end
   config.values.server = server
   require("agentcode.projects").cache = {}
+  require("agentcode.projects").by_id = {}
+  require("agentcode.machines")._reset()
   require("agentcode.trust").by_id = {}
   client.restart()
 end
