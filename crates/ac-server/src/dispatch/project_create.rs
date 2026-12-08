@@ -117,7 +117,9 @@ impl Made {
     }
 
     /// Removes what the call made: `target` (or, when it existed before,
-    /// what is in it) and the outermost directory created.
+    /// what is in it), then the directories above it that the call
+    /// created, each only while it is empty: another call may have put
+    /// something in one meanwhile.
     fn undo(&self, target: &Path) {
         if target.exists() {
             let _ = std::fs::remove_dir_all(target);
@@ -125,8 +127,13 @@ impl Made {
                 let _ = std::fs::create_dir(target);
             }
         }
-        if let Some(top) = &self.top {
-            let _ = std::fs::remove_dir_all(top);
+        let Some(top) = &self.top else { return };
+        let mut at = target.parent();
+        while let Some(dir) = at {
+            if !dir.starts_with(top) || std::fs::remove_dir(dir).is_err() {
+                break;
+            }
+            at = dir.parent();
         }
     }
 }
@@ -330,6 +337,35 @@ async fn from_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_removes_only_what_the_call_made_and_nothing_put_there_since() {
+        let tmp = tempfile::tempdir().unwrap();
+        // The projects directory did not exist: the call makes it.
+        let code = tmp.path().join("code");
+        let target = code.join("app");
+        let mut made = Made::default();
+        made.dirs(&target).unwrap();
+        std::fs::write(target.join("half"), "x").unwrap();
+        made.undo(&target);
+        assert!(!code.exists(), "the directory the call made is gone");
+        assert!(tmp.path().exists());
+
+        // Another call put a project beside it meanwhile: that one stays.
+        let mut made = Made::default();
+        made.dirs(&target).unwrap();
+        std::fs::create_dir(code.join("other")).unwrap();
+        made.undo(&target);
+        assert!(!target.exists());
+        assert!(code.join("other").is_dir());
+
+        // Nothing above the target was made by the call: only it goes.
+        let mut made = Made::default();
+        made.dirs(&target).unwrap();
+        made.undo(&target);
+        assert!(!target.exists());
+        assert!(code.is_dir());
+    }
 
     #[test]
     fn names() {
