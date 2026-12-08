@@ -70,7 +70,7 @@ model = "anthropic/claude-opus-5-5"
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `name` | `"agentcode"` | The server's display name, shown to clients. |
+| `name` | the computer's host name | The server's display name, shown to clients; where a session runs is named by it. |
 | `data_dir` | `~/.local/share/agentcode` | Where the database, logs and worktrees live. Must be an absolute path. |
 | `usage_time_zone` | `"local"` | Which time zone `agentcode usage` groups days in: `"local"` (the machine's offset when the server starts), `"utc"`, or a fixed offset such as `"+02:00"`. |
 | `telemetry_endpoint` | the build's default | Where telemetry reports are sent, if telemetry is on. `""` means nowhere. Must be `https`, or `http` to a loopback address. See [chapter 8](08-usage-and-telemetry.md). |

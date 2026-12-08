@@ -207,11 +207,7 @@ impl ServerSetup {
         let server_config = ServerConfig {
             identity: ServerIdentity {
                 id,
-                name: config
-                    .server
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| "agentcode".to_owned()),
+                name: config.server.name.clone().unwrap_or_else(default_name),
                 version: env!("CARGO_PKG_VERSION").to_owned(),
                 built_at,
             },
@@ -272,4 +268,21 @@ pub async fn server_id(store: &Store) -> Result<ServerId, ServerError> {
     let id = ServerId::generate();
     store.set_setting(SERVER_ID, id.to_string()).await?;
     Ok(id)
+}
+
+/// The server's name when `[server] name` is not set: the computer's host
+/// name, so that where a session runs reads as a computer ("Run on" lists
+/// this server by its name beside the machines). `agentcode` when the
+/// computer has none worth showing.
+fn default_name() -> String {
+    #[cfg(unix)]
+    {
+        let uname = rustix::system::uname();
+        let host = uname.nodename().to_string_lossy();
+        let host = host.trim();
+        if !host.is_empty() && host != "localhost" && host != "(none)" {
+            return host.to_owned();
+        }
+    }
+    "agentcode".to_owned()
 }

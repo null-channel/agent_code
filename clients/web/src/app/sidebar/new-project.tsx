@@ -188,6 +188,7 @@ export function useNewProject(): NewProject {
       directory={directory}
       onDirectory={setDirectory}
       machines={view.machines.length > 0 ? machines : null}
+      here={info?.server.server.name ?? "This computer"}
       machineId={machineId}
       onMachine={setMachine}
     />
@@ -217,6 +218,7 @@ function NewProjectOptions({
   directory,
   onDirectory,
   machines,
+  here,
   machineId,
   onMachine,
 }: {
@@ -227,6 +229,8 @@ function NewProjectOptions({
   readonly onDirectory: (dir: string) => void;
   /** The connected computers; null when the server connects to none. */
   readonly machines: readonly { readonly id: MachineId; readonly name: string }[] | null;
+  /** This computer's name: the server's, as "Run on" shows it. */
+  readonly here: string;
   readonly machineId: MachineId | null;
   readonly onMachine: (id: MachineId | null) => void;
 }) {
@@ -238,7 +242,7 @@ function NewProjectOptions({
           value={machineId ?? ""}
           onChange={(e) => onMachine(e.target.value === "" ? null : (e.target.value as MachineId))}
         >
-          <option value="">This computer</option>
+          <option value="">{here}</option>
           {machines.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}

@@ -274,6 +274,7 @@ scripts/install.sh           per-user install; scripts/uninstall.sh removes it
 scripts/e2e.sh               builds (debug) and runs the end-to-end walk on a virtual display
 e2e/small-screens.ts         the web UI in a browser at phone sizes (see Checks and tests)
 e2e/sidebar.ts               the sidebar, session titles and the directory field in a browser
+e2e/machines.ts              two computers and git in a browser: Computers, Run on, Push
 e2e/drag.py                  a drag with the virtual display's own pointer, for sidebar.ts
 ```
 
@@ -364,7 +365,7 @@ system libraries the rest of the repository does not; `just check` does not buil
   home. Seventeen steps: the sidebar on the right of the main area, a project's name drawn
   larger than a session's title in a bar at least 32 px tall, and a click on the bar's empty
   part (not on the name) opening the project's page; the directory field's suggestions (the
-  home directory at once, the
+  home directory once `~/` is typed in the one field, the
   git and "already a project" marks, Escape, Tab, Down and Enter, the next level, Enter adding
   the project with `~/`); a session started from a project's page by a prompt and Enter,
   named by that prompt, and the agent it used offered there next time; a session named by
@@ -376,6 +377,21 @@ system libraries the rest of the repository does not; `just check` does not buil
   X test extension: the WebDriver's pointer starts a drag in WebKitGTK that it cannot drop);
   and at a phone's width the drawer's menus and the suggestions fitting the screen.
   Screenshots go to `e2e/output/sidebar/`. Needs python3 with libX11 and libXtst as well.
+- Two computers and git (`node e2e/machines.ts`, after the same build): the same browser
+  against two servers in the sandbox, the second in directories of its own. `ssh` is a
+  script (`AGENTCODE_SSH`) that runs the given command with the second server's
+  environment, the repository's remote is a bare repository in the sandbox, and `gh` is a
+  script (`[projects] gh`) that makes one more; the sandbox also puts stand-ins that fail
+  for `gh` and `ssh` first on `PATH`, so no walk runs the real ones. Eleven steps: no
+  server switcher in the title bar and Settings > Connection; a computer added by its SSH
+  host in Settings > Computers; a host that does not answer showing what `ssh` said, and
+  removed after a question; a repository's address in the one new-project field cloned to
+  `~/code`; "Run on" beside the agent and a session on this computer; the other computer
+  chosen, the repository cloned there first, and both checkouts under one bar; Push saying
+  what it will do, committing with the session's title and pushing from the other
+  computer; "Push after every turn" pushing when a turn ends; the other computer lost (its
+  session dimmed, "devbox is not connected.") and back; and a name making `~/code/<name>`
+  with a private GitHub repository through `gh`. Screenshots go to `e2e/output/machines/`.
 
 ## Known limits
 

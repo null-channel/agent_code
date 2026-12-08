@@ -246,6 +246,7 @@ dependencies = [
  "getrandom 0.4.3",
  "globset",
  "pretty_assertions",
+ "rustix",
  "serde",
  "serde_json",
  "serde_yaml_ng",

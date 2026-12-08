@@ -122,10 +122,7 @@ describe("the new-project field", () => {
     });
     await user.click(dialog.getByRole("button", { name: "Options" }));
     const computer = dialog.getByLabelText("Computer") as HTMLSelectElement;
-    expect(Array.from(computer.options).map((o) => o.textContent)).toEqual([
-      "This computer",
-      "laptop",
-    ]);
+    expect(Array.from(computer.options).map((o) => o.textContent)).toEqual(["devbox", "laptop"]);
     expect((dialog.getByLabelText("Repository") as HTMLSelectElement).value).toBe("local");
     await user.selectOptions(computer, "mch_a");
     // That computer has gh: GitHub is offered there, and is the default.
