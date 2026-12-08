@@ -115,12 +115,48 @@ function M.hints(st)
   return table.concat(parts, " · ")
 end
 
+--- The line for the session's last push (`workspace.pushed`), or nil.
+---@param push table|nil WorkspacePushedData
+---@return string|nil
+function M.push_line(push)
+  if type(push) ~= "table" then
+    return nil
+  end
+  local branch = tostring(push.branch or "?")
+  if push.error then
+    return (push.automatic and "automatic push" or "push")
+      .. " of "
+      .. branch
+      .. " failed: "
+      .. tostring(push.error)
+  end
+  local commit = type(push.commit) == "string" and push.commit:sub(1, 7) or nil
+  if push.pushed then
+    return "pushed "
+      .. branch
+      .. (commit and (" (" .. commit .. ")") or "")
+      .. (push.automatic and " after the turn" or "")
+  end
+  if commit then
+    return "committed " .. commit .. " on " .. branch
+  end
+  return "nothing to push on " .. branch
+end
+
 ---@param st agentcode.State
 ---@param conn string|nil
+---@param where string|nil the computer the session is on, when not this one
 ---@return table block
-function M.header(st, conn)
+function M.header(st, conn, where)
   local s = st.session or {}
   local lines = { "# " .. (s.title or "Untitled session"), M.summary(st, conn) }
+  if where then
+    lines[#lines + 1] = where
+  end
+  local push = M.push_line(st.last_push)
+  if push then
+    append(lines, M.split(push))
+  end
   -- The quiet trust marker: the project has its own configuration that is
   -- not loaded.
   local marker = s.project_id and require("agentcode.trust").marker(s.project_id)

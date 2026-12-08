@@ -53,6 +53,11 @@ function M.open(id, cb)
     pcall(fn, s)
   end
   s:subscribe(nil, function(err)
+    if require("agentcode.machines").is_unavailable(err) then
+      -- Its computer is not connected: the session is shown as such and
+      -- loads by itself when the computer is back.
+      err = nil
+    end
     if cb then
       cb(err, not err and s or nil)
     end
@@ -64,13 +69,14 @@ end
 ---@param agent string|nil
 ---@param cb fun(agent: string)
 ---@param project_id string|nil the agents as this project sees them
-function M.resolve_agent(agent, cb, project_id)
+---@param machine_id string|nil the agents of this machine (without a project there)
+function M.resolve_agent(agent, cb, project_id, machine_id)
   agent = agent or config.get().default_agent
   if agent and agent ~= "" then
     cb(agent)
     return
   end
-  M.pick_agent(cb, project_id)
+  M.pick_agent(cb, project_id, machine_id)
 end
 
 --- True for an agent a session can be started with: one that is available,
@@ -120,10 +126,14 @@ end
 --- Lets the user pick an available agent with vim.ui.select. With
 --- `project_id` the list is the one that project sees: a trusted project's
 --- own agents are in it (and take the place of one with the same id).
+--- With `machine_id` (and no project) the list is that machine's.
 ---@param cb fun(agent: string)
 ---@param project_id string|nil
-function M.pick_agent(cb, project_id)
-  local params = project_id and { project_id = project_id } or nil
+---@param machine_id string|nil
+function M.pick_agent(cb, project_id, machine_id)
+  local params = project_id and { project_id = project_id }
+    or (machine_id and { machine_id = machine_id })
+    or nil
   client.call("agent/list", params, function(err, result)
     if err then
       notify("could not list agents: " .. tostring(err.message), vim.log.levels.ERROR)
@@ -154,13 +164,46 @@ function M.pick_agent(cb, project_id)
   end)
 end
 
+--- Creates a session in `project` with `agent` and opens it.
+---@param project table
+---@param agent string
+---@param opts {title: string|nil}
+---@param cb fun(err: table|nil, session: agentcode.Session|nil)
+function M.create_in(project, agent, opts, cb)
+  client.call("session/create", {
+    project_id = project.id,
+    agent_id = agent,
+    title = opts.title,
+    idempotency_key = session_mod.idempotency_key(),
+  }, function(err, result)
+    if err or not (result and result.session) then
+      local function fail(message)
+        notify(
+          message or ("could not create a session: " .. tostring(err and err.message)),
+          vim.log.levels.ERROR
+        )
+        cb(err or { message = "no session" }, nil)
+      end
+      require("agentcode.trust").explain_create(err, project.id, agent, fail)
+      return
+    end
+    M.open(result.session.id, cb)
+  end)
+end
+
 --- Creates a session for the current working directory's project and opens
---- it. `opts.agent` picks the agent.
----@param opts {agent: string|nil, title: string|nil}|nil
+--- it. `opts.agent` picks the agent. `opts.on` names another computer (a
+--- machine's name or id): the session starts in the repository's checkout
+--- there, cloned first when it has none (agentcode.run_on).
+---@param opts {agent: string|nil, title: string|nil, on: string|nil}|nil
 ---@param cb fun(err: table|nil, session: agentcode.Session|nil)|nil
 function M.create(opts, cb)
   opts = opts or {}
   cb = cb or function() end
+  if opts.on and opts.on ~= "" then
+    require("agentcode.run_on").create(opts, cb)
+    return
+  end
   projects.ensure(nil, function(perr, project)
     if perr or not project then
       notify(
@@ -171,25 +214,7 @@ function M.create(opts, cb)
       return
     end
     M.resolve_agent(opts.agent, function(agent)
-      client.call("session/create", {
-        project_id = project.id,
-        agent_id = agent,
-        title = opts.title,
-        idempotency_key = session_mod.idempotency_key(),
-      }, function(err, result)
-        if err or not (result and result.session) then
-          local function fail(message)
-            notify(
-              message or ("could not create a session: " .. tostring(err and err.message)),
-              vim.log.levels.ERROR
-            )
-            cb(err or { message = "no session" }, nil)
-          end
-          require("agentcode.trust").explain_create(err, project.id, agent, fail)
-          return
-        end
-        M.open(result.session.id, cb)
-      end)
+      M.create_in(project, agent, opts, cb)
     end, project.id)
   end)
 end
@@ -203,16 +228,18 @@ function M.list(opts, cb)
   opts = opts or {}
   local feed = require("agentcode.feed")
   feed.start(function()
-    client.call("session/list", {
+    -- With machines, their sessions come after this server's: page on.
+    local pages = require("agentcode.machines").any() and 10 or 1
+    feed.list_pages({
       limit = opts.limit or 200,
       include_archived = opts.archived or nil,
       project_id = opts.project_id,
-    }, function(err, result)
+    }, function(err, items)
       if err then
         cb(err, nil)
         return
       end
-      for _, s in ipairs((result and result.items) or {}) do
+      for _, s in ipairs(items or {}) do
         feed.put(s)
       end
       cb(
@@ -222,7 +249,7 @@ function M.list(opts, cb)
             and (not opts.project_id or s.project_id == opts.project_id)
         end)
       )
-    end)
+    end, pages)
   end)
 end
 
@@ -245,14 +272,28 @@ function M.describe(s)
     status = held.state.session.status
   end
   return string.format(
-    "%s %-7s %s · %s%s%s",
+    "%s %-7s %s · %s%s%s%s",
     STATUS_MARK[status] or "?",
     tostring(status or "?"),
     s.title or s.id,
     s.agent_id or "?",
+    M.where(s),
     s.archived and " · archived" or "",
     s.id == M.current_id and " · current" or ""
   )
+end
+
+--- " · on <computer>" for a session on another computer (" · on <computer>,
+--- not connected" when it cannot be reached now); empty for one here.
+---@param s table a SessionSummary or a held session
+---@return string
+function M.where(s)
+  local machines = require("agentcode.machines")
+  local id = machines.of_session(s)
+  if not id then
+    return ""
+  end
+  return " · on " .. machines.name(id) .. (machines.connected(id) and "" or ", not connected")
 end
 
 --- Lists sessions (newest activity first) and lets the user pick one.
@@ -306,12 +347,30 @@ function M.forget(id)
   pcall(vim.cmd.redrawstatus)
 end
 
+-- A machine that is connected again: its sessions held here that could not
+-- load (or lost their sync with it) subscribe again.
+table.insert(require("agentcode.machines").listeners, function(m)
+  if m.status ~= "connected" then
+    return
+  end
+  local machines = require("agentcode.machines")
+  for _, s in pairs(M.by_id) do
+    local waiting = s.unavailable == m.id
+      or (s.state.sync ~= "synced" and machines.of_session(s) == m.id)
+    if waiting then
+      s:subscribe()
+    end
+  end
+end)
+
 --- For tests.
 function M._reset()
   M.by_id = {}
   M.current_id = nil
   projects.cache = {}
+  projects.by_id = {}
   require("agentcode.feed")._reset()
+  require("agentcode.machines")._reset()
 end
 
 return M

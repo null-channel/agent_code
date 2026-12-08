@@ -45,6 +45,24 @@ local real_env = {
   AGENTCODE_SOCKET = vim.env.AGENTCODE_SOCKET,
 }
 
+-- Variables a test may set for the servers it starts (the SSH stand-in,
+-- git kept away from this machine's configuration), restored afterwards to
+-- what they were, absent included.
+local extra_keys = {
+  "AGENTCODE_SSH",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_NOSYSTEM",
+  "GIT_AUTHOR_NAME",
+  "GIT_AUTHOR_EMAIL",
+  "GIT_COMMITTER_NAME",
+  "GIT_COMMITTER_EMAIL",
+  "GIT_TERMINAL_PROMPT",
+}
+local extra_env = {}
+for _, k in ipairs(extra_keys) do
+  extra_env[k] = vim.env[k] or false
+end
+
 local function mkdir(path)
   vim.fn.mkdir(path, "p", tonumber("700", 8))
   uv.fs_chmod(path, tonumber("700", 8))
@@ -76,9 +94,10 @@ end
 ---@return agentcode.TestEnv
 local env_count = 0
 
-function M.new_env()
-  -- Short: the socket path must fit in a sockaddr_un. Under AC_E2E_ROOT
-  -- when scripts/test sets it, so it can stop servers a killed run left.
+--- A fresh root directory for an environment. Short: the socket path must
+--- fit in a sockaddr_un. Under AC_E2E_ROOT when scripts/test sets it, so it
+--- can stop servers a killed run left.
+local function new_root()
   local root
   if vim.env.AC_E2E_ROOT and vim.env.AC_E2E_ROOT ~= "" then
     env_count = env_count + 1
@@ -87,7 +106,90 @@ function M.new_env()
     root = vim.fn.tempname()
   end
   mkdir(root)
-  root = uv.fs_realpath(root) or root
+  return uv.fs_realpath(root) or root
+end
+
+--- Another computer for the test's server to relay: its own home, config,
+--- data and runtime directories (its server is stopped and its directories
+--- removed with the test's), and `ssh`, a script that stands in for the
+--- real program. The script ignores the host and runs the command it is
+--- given (`<agentcode> connect --stdio`) with this computer's environment,
+--- so no real ssh runs. While `down` exists it fails as ssh does when the
+--- host cannot be reached; `ssh_pid` holds the pid of the last connection
+--- it made (the bridge it became).
+---@param env agentcode.TestEnv
+---@return table far
+function M.far_env(env)
+  local root = new_root()
+  local far = {
+    root = root,
+    home = root .. "/home",
+    config = root .. "/config",
+    data = root .. "/data",
+    runtime = root .. "/run",
+    ssh = root .. "/ssh",
+    down = root .. "/down",
+    ssh_pid = root .. "/ssh.pid",
+  }
+  for _, d in ipairs({ far.home, far.config, far.data, far.runtime }) do
+    mkdir(d)
+  end
+  mkdir(far.config .. "/agentcode")
+  vim.fn.writefile(
+    { "[server]", 'telemetry_endpoint = ""' },
+    far.config .. "/agentcode/config.toml"
+  )
+  local function q(s)
+    return "'" .. s:gsub("'", "'\\''") .. "'"
+  end
+  vim.fn.writefile({
+    "#!/bin/sh",
+    "# Stands in for ssh in tests: -T -o BatchMode=yes -- <host> <command...>",
+    'while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done',
+    "shift 2",
+    "if [ -e " .. q(far.down) .. " ]; then",
+    "  echo 'ssh: connect to host far port 22: Connection refused' >&2",
+    "  exit 255",
+    "fi",
+    "echo $$ > " .. q(far.ssh_pid),
+    "export HOME=" .. q(far.home),
+    "export XDG_CONFIG_HOME=" .. q(far.config),
+    "export XDG_DATA_HOME=" .. q(far.data),
+    "export XDG_RUNTIME_DIR=" .. q(far.runtime),
+    "unset AGENTCODE_SSH AGENTCODE_SOCKET",
+    'exec "$@"',
+  }, far.ssh)
+  uv.fs_chmod(far.ssh, tonumber("755", 8))
+  env.others = env.others or {}
+  env.others[#env.others + 1] = far
+  return far
+end
+
+--- Keeps every git the test and its servers run away from this machine's
+--- configuration and credentials, with a fixed identity.
+function M.isolate_git()
+  vim.env.GIT_CONFIG_GLOBAL = "/dev/null"
+  vim.env.GIT_CONFIG_NOSYSTEM = "1"
+  vim.env.GIT_AUTHOR_NAME = "Test"
+  vim.env.GIT_AUTHOR_EMAIL = "test@example.invalid"
+  vim.env.GIT_COMMITTER_NAME = "Test"
+  vim.env.GIT_COMMITTER_EMAIL = "test@example.invalid"
+  vim.env.GIT_TERMINAL_PROMPT = "0"
+end
+
+--- Runs git (anywhere) and fails on error.
+function M.git_at(args)
+  local cmd = { git_path }
+  vim.list_extend(cmd, args)
+  local r = vim.system(cmd, { text = true }):wait()
+  if r.code ~= 0 then
+    error("git " .. table.concat(args, " ") .. ": " .. tostring(r.stderr), 2)
+  end
+  return r.stdout
+end
+
+function M.new_env()
+  local root = new_root()
   local env = {
     root = root,
     home = root .. "/home",
@@ -119,6 +221,7 @@ function M.new_env()
   vim.env.AGENTCODE_CLAUDE_BRIDGE = root .. "/no-such-bridge.mjs"
   vim.env.AGENTCODE_SOCKET = nil
 
+  M.isolate_git()
   M.git(env, { "init", "-q", "-b", "main" })
   M.git(env, { "config", "user.email", "test@example.invalid" })
   M.git(env, { "config", "user.name", "Test" })
@@ -327,11 +430,20 @@ local function cleanup(env)
   -- not take it for its own.
   pcall(vim.fn.setqflist, {}, "f")
   M.stop_pid(M.server_pid(env))
+  for _, other in ipairs(env.others or {}) do
+    M.stop_pid(M.server_pid(other))
+  end
   vim.cmd.cd(t.plugin_dir)
   for k, v in pairs(real_env) do
     vim.env[k] = v
   end
+  for _, k in ipairs(extra_keys) do
+    vim.env[k] = extra_env[k] or nil
+  end
   vim.fn.delete(env.root, "rf")
+  for _, other in ipairs(env.others or {}) do
+    vim.fn.delete(other.root, "rf")
+  end
 end
 
 --- An end-to-end test: `fn(env)` runs in a fresh environment.

@@ -16,8 +16,12 @@
 //! - At a `closed` mark (the server closed the connection) it sends
 //!   `bridge/status` `disconnected` and stops.
 //! - With a cut point it stops at that mark and closes its output.
-//! - Anything the transcript does not expect is answered with an error
-//!   response and reported; the replay then fails.
+//! - `machine/list` and `workspace/status` requests the transcript does not
+//!   expect at that point are answered beside it, as a server with no
+//!   machines and a session outside git would answer (clients ask them
+//!   when the handshake says `capabilities.machines`).
+//! - Anything else the transcript does not expect is answered with an
+//!   error response and reported; the replay then fails.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -115,6 +119,16 @@ pub enum ReplayError {
     Io(#[from] std::io::Error),
 }
 
+/// The answer to a request the replayer answers beside the transcript: a
+/// server that relays no machines, and a session outside git.
+fn aside(method: &str) -> Option<Value> {
+    match method {
+        "machine/list" => Some(json!({"machines": []})),
+        "workspace/status" => Some(json!({"git": false})),
+        _ => None,
+    }
+}
+
 fn bridge_status(state: &str) -> Value {
     json!({"jsonrpc": "2.0", "method": "bridge/status", "params": {"state": state}})
 }
@@ -145,7 +159,9 @@ impl<R: BufRead, W: Write> Player<'_, R, W> {
     }
 
     /// The next non-empty line from the client, or `None` at end of input.
-    fn read(&mut self) -> Result<Option<Value>, ReplayError> {
+    /// A request answered beside the transcript (`aside`) is answered here
+    /// and skipped, unless it is the one `expected`.
+    fn read(&mut self, expected: Option<&str>) -> Result<Option<Value>, ReplayError> {
         loop {
             let mut line = String::new();
             if self.input.read_line(&mut line)? == 0 {
@@ -154,10 +170,18 @@ impl<R: BufRead, W: Write> Player<'_, R, W> {
             if line.trim().is_empty() {
                 continue;
             }
-            return Ok(Some(
-                serde_json::from_str(&line)
-                    .unwrap_or_else(|_| Value::String(line.trim_end().to_owned())),
-            ));
+            let got: Value = serde_json::from_str(&line)
+                .unwrap_or_else(|_| Value::String(line.trim_end().to_owned()));
+            let method = got.get("method").and_then(Value::as_str);
+            if let (Some(m), Some(id)) = (method, got.get("id").filter(|id| !id.is_null()))
+                && expected != Some(m)
+                && let Some(result) = aside(m)
+            {
+                let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
+                self.send(&reply)?;
+                continue;
+            }
+            return Ok(Some(got));
         }
     }
 
@@ -256,7 +280,7 @@ pub fn replay<R: BufRead, W: Write>(
                     continue;
                 }
                 let expected = format!("request `{method}`");
-                let Some(got) = p.read()? else {
+                let Some(got) = p.read(Some(method))? else {
                     return Err(ReplayError::ClientClosed {
                         record: line,
                         expected,
@@ -285,9 +309,56 @@ pub fn replay<R: BufRead, W: Write>(
         }
     }
     if opts.wait_for_eof
-        && let Some(got) = p.read()?
+        && let Some(got) = p.read(None)?
     {
         return Err(p.reject(&got, 0, "nothing (the transcript has ended)".into()));
     }
     Ok(ReplayEnd::Finished)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    #[test]
+    fn machine_list_and_workspace_status_are_answered_beside_the_transcript() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let t = crate::load(&dir, "interrupted_turn").unwrap();
+        // The client's own requests, with `machine/list` and
+        // `workspace/status` slipped in after its first one.
+        let mut input = String::new();
+        let mut n = 0;
+        for (_, m) in t.messages() {
+            if m.client == "a" && m.dir == Direction::ToServer && m.conn == 1 {
+                input.push_str(&canon::compact(&m.message));
+                input.push('\n');
+                n += 1;
+                if n == 1 {
+                    input.push_str(r#"{"jsonrpc":"2.0","id":"m1","method":"machine/list"}"#);
+                    input.push('\n');
+                    input.push_str(
+                        r#"{"jsonrpc":"2.0","id":"w1","method":"workspace/status","params":{"session_id":"ses_1"}}"#,
+                    );
+                    input.push('\n');
+                }
+            }
+        }
+        let opts = ReplayOptions {
+            client: Some("a".into()),
+            ..ReplayOptions::default()
+        };
+        let mut out = Vec::new();
+        replay(&t, &opts, Cursor::new(input), &mut out).unwrap();
+        let out: Vec<Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let answer = |id: &str| out.iter().find(|m| m["id"] == id).cloned().unwrap();
+        assert_eq!(answer("m1")["result"], json!({"machines": []}));
+        assert_eq!(answer("w1")["result"], json!({"git": false}));
+    }
 }

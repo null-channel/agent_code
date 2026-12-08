@@ -31,6 +31,7 @@ CONTENTS                                                  *agentcode-contents*
  15. Health and telemetry ............................. |agentcode-health|
  16. Server text ...................................... |agentcode-security|
  17. Trusting a project ............................... |agentcode-trust|
+ 18. Other computers and push ......................... |agentcode-machines|
 
 ==============================================================================
 1. SETUP                                                     *agentcode-setup*
@@ -96,6 +97,7 @@ The defaults, each one changeable in |agentcode.setup()|: >lua
       startup = { reopen = false },  -- or "ask"; |agentcode-startup|
       complete = { files = true, commands = true, limit = 50, debounce_ms = 60 },
       usage = { since = "30d" },     -- "7d", "30d", "all"
+      pr_register = '"',     -- where :AgentCode pr puts the address; false: none
     })
 <
                                                             *agentcode-picker*
@@ -131,9 +133,13 @@ All commands are subcommands of `:AgentCode`, completed with <Tab>.
 :AgentCode                                                        *:AgentCode*
     Toggle the panel.
 
-:AgentCode new [{agent}]                                      *:AgentCode-new*
+:AgentCode new [{agent}] [on={computer}]                      *:AgentCode-new*
     Start a session for the project of the current directory (the project
-    is added on the server when unknown) and show it.
+    is added on the server when unknown) and show it. With on={computer}
+    the session runs on another computer the server relays, in that
+    computer's checkout of the project's repository, which is cloned there
+    first when it has none. <Tab> completes the connected computers. See
+    |agentcode-run-on|.
 
 :[range]AgentCode ask [--diagnostics] [--quickfix] [{text}]   *:AgentCode-ask*
     Send {text} to the current session (starting one when there is none).
@@ -212,6 +218,20 @@ All commands are subcommands of `:AgentCode`, completed with <Tab>.
 :AgentCode untrust                                        *:AgentCode-untrust*
     Stop trusting the current project, after asking. Its own configuration
     is ignored again. See |agentcode-trust|.
+
+:AgentCode push [{message}]                                  *:AgentCode-push*
+    Commit everything the current session's working directory holds (with
+    {message}, or the session's title) and push its branch to `origin`.
+    Says in one line what happened. See |agentcode-push|.
+
+:AgentCode pr [{title}]                                          *:AgentCode-pr*
+    Push as `push` does, then open a pull request for the session's branch
+    on GitHub, or find the one already open. The address is shown and put
+    in the register `pr_register` (the unnamed register by default).
+
+:AgentCode autopush [on | off]                           *:AgentCode-autopush*
+    Push after every turn of the current session that leaves something to
+    commit or push. Without an argument, says whether it is on.
 
 :AgentCode connect [{server}]                             *:AgentCode-connect*
     Restart the bridge for another server, by its name in servers.toml
@@ -446,7 +466,10 @@ AgentCodeRequestOpened    data: { session_id, request }. Also for a request
 AgentCodeFilesChanged     data: { session_id, turn_id, files, paths }. After a
                           turn that changed files and after a revert. `files`
                           are the server's file diffs (path, change, added,
-                          removed, unified), `paths` absolute paths.
+                          removed, unified), `paths` absolute paths. For a
+                          session on another computer `paths` is empty and
+                          `machine_id` names the computer
+                          (|agentcode-machines|).
 >lua
     vim.api.nvim_create_autocmd("User", {
       pattern = "AgentCodeTurnCompleted",
@@ -690,5 +713,56 @@ agent while the project is not trusted says the same. Trusting needs the
 server's admin scope: a remote server reached with a limited token refuses,
 and the plugin says to trust it on the server's machine instead
 (`agentcode projects trust`).
+
+==============================================================================
+18. OTHER COMPUTERS AND PUSH                               *agentcode-machines*
+
+A server can relay the agentcode servers on other computers (it reaches
+them over SSH; add one with `agentcode machines add <host>`). Their projects
+and sessions are then listed beside this computer's. Nothing here changes
+for someone with no other computers.
+
+The lists ~
+The session picker (|:AgentCode-sessions|) shows "on <computer>" after a
+session on another computer, and "not connected" when that computer cannot
+be reached now. A session's header says which computer it is on. A session
+whose computer is not connected opens with "<computer> is not connected" in
+its header instead of loading, and loads by itself when the computer is
+back. Every error about a computer that is not connected reads the same:
+"<computer> is not connected".
+
+                                                            *agentcode-run-on*
+Where a session runs ~
+`:AgentCode new on=laptop` starts the session on the computer named laptop.
+The repository is the one of the current directory's project (its `origin`
+remote). The session starts in laptop's checkout of it; when laptop has
+none, the plugin says that it is cloning and asks laptop's server to clone
+it first (this can take minutes; the editor is not blocked). The agents
+offered are laptop's. A project without a remote cannot run elsewhere, and
+the plugin says so. From Lua: >lua
+    require("agentcode").sessions.create({ agent = "codex", on = "laptop" })
+<
+Files on another computer ~
+A session on another computer works on that computer's files. The plugin
+never opens, reloads, compares with or writes a file here for it, even one
+with the same path. After a turn, the quickfix list points into a scratch
+buffer (`agentcode://changes/<session>`) holding the diff text the server
+gives, and |:AgentCode-diff| shows that text in a new tab page, saying why in
+one line. `:AgentCode ask --quickfix` attaches nothing for such a session
+(the quickfix list names files here). |AgentCodeFilesChanged| fires with an
+empty `paths` and the computer in `machine_id`.
+
+                                                              *agentcode-push*
+Push ~
+|:AgentCode-push|, |:AgentCode-pr| and |:AgentCode-autopush| act on the
+current session, on whatever computer it runs; each is offered only where
+that computer's server can do it, and says so otherwise (a pull request
+also needs the `gh` program there). The server's error message and detail
+are shown as given. The session header shows the last push ("pushed main
+(1a2b3c4)", "nothing to push on main"). An automatic push that failed is
+shown once as a warning, and stays in the header until the next push.
+
+`:checkhealth agentcode` says whether the server relays other computers and
+lists them with their status.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

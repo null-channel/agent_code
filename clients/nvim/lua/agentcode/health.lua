@@ -110,6 +110,44 @@ local function project_report(h, projects)
   end
 end
 
+--- The other computers the server relays (`machine/list`), with their
+--- status. `relays` is nil when the handshake was not seen.
+local function machines_report(h, relays, list, err)
+  h.start("agentcode: other computers")
+  if relays == false then
+    h.info("this server does not relay other computers")
+    return
+  end
+  if err then
+    h.warn("the list of computers failed: " .. tostring(err.message))
+    return
+  end
+  list = list or {}
+  if #list == 0 then
+    h.info("the server relays other computers; none is added (`agentcode machines add <host>`)")
+    return
+  end
+  local one_line = require("agentcode.text").one_line
+  for _, m in ipairs(list) do
+    local target = type(m.target) == "table" and type(m.target.ssh) == "table" and m.target.ssh
+    local text = tostring(m.name or m.id)
+      .. (target and (" (ssh " .. tostring(target.host) .. ")") or "")
+      .. ": "
+      .. tostring(m.status)
+    if m.detail then
+      text = text .. " · " .. tostring(m.detail)
+    end
+    text = one_line(text)
+    if m.status == "connected" then
+      h.ok(text)
+    elseif m.status == "connecting" then
+      h.info(text)
+    else
+      h.warn(text)
+    end
+  end
+end
+
 function M.check()
   local h = vim.health
   local config = require("agentcode.config")
@@ -123,6 +161,7 @@ function M.check()
 
   h.start("agentcode: server")
   local err, info, agents, projects
+  local relays, machines, merr
   if client.state == "ready" and not client.dropped then
     h.ok("this Neovim is connected")
     err, info = sync_call("server/info", nil)
@@ -135,18 +174,40 @@ function M.check()
       local perr, plist = sync_call("project/list", nil)
       projects = not perr and plist and plist.projects or nil
     end
+    relays = require("agentcode.machines").enabled()
+    if relays and not err then
+      local mlist
+      merr, mlist = sync_call("machine/list", nil)
+      machines = mlist and mlist.machines
+    end
   else
     local results
     err, results = require("agentcode.probe").run_sync({
       { "server/info", vim.empty_dict() },
       { "agent/list", vim.empty_dict() },
       { "project/list", vim.empty_dict() },
+      function(r)
+        local caps = r.initialize and r.initialize.capabilities
+        if type(caps) == "table" and caps.machines then
+          return { "machine/list", vim.empty_dict() }
+        end
+        return nil
+      end,
     }, 8000)
     info = results[1]
     agents = results[2] and results[2].agents
     projects = results[3] and results[3].projects
+    machines = results[4] and results[4].machines
+    local caps = results.initialize and results.initialize.capabilities
+    if results.initialize then
+      relays = type(caps) == "table" and caps.machines == true
+    end
     if err and agents then
-      -- Only the project list failed (an older server): report the rest.
+      -- Only the project or machine list failed (an older server): report
+      -- the rest.
+      if projects and relays then
+        merr = err
+      end
       err = nil
     end
   end
@@ -180,6 +241,9 @@ function M.check()
   end
   agents_report(h, agents or {})
   project_report(h, projects)
+  if relays ~= nil then
+    machines_report(h, relays, machines, merr)
+  end
 end
 
 return M

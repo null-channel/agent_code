@@ -64,6 +64,7 @@ M.ts_key = ts_key
 ---@field has_older boolean
 ---@field sync string|table "empty", "synced", "lost" or {gap={expected,got}}
 ---@field changes agentcode.Changes
+---@field last_push table|nil the last `workspace.pushed` data
 local State = {}
 State.__index = State
 

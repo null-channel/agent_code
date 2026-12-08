@@ -76,8 +76,64 @@ function M.subscribe(cb)
     if err and not client.is_connection_error(err) then
       M.active = false
     end
+    local machines = require("agentcode.machines")
+    if not err and machines.enabled() and not machines.starting_feed then
+      -- A machine added since the list was asked for is only told on the
+      -- feed as it changes: ask for the list now that the feed is on.
+      machines.refresh()
+    end
     for _, fn in ipairs(waiting) do
       fn(err)
+    end
+  end)
+end
+
+--- `cb(err, items)` with every page of `session/list` for `params` (at
+--- most `max_pages`): with machines, this server's sessions come first and
+--- each machine's after them, so one page may not reach them.
+---@param params table
+---@param cb fun(err: table|nil, items: table[]|nil)
+---@param max_pages integer|nil
+function M.list_pages(params, cb, max_pages)
+  local items, pages = {}, 0
+  local function page(cursor)
+    local p = vim.deepcopy(params)
+    p.cursor = cursor
+    client.call("session/list", p, function(err, result)
+      if err then
+        return cb(err, nil)
+      end
+      pages = pages + 1
+      vim.list_extend(items, (result and result.items) or {})
+      local next_cursor = result and result.next_cursor
+      if next_cursor and pages < (max_pages or 10) then
+        return page(next_cursor)
+      end
+      cb(nil, items)
+    end)
+  end
+  page(nil)
+end
+
+--- Lists every session again (after a machine connected, was lost or was
+--- removed) and keeps only those listed.
+---@param cb fun(err: table|nil)|nil
+function M.relist(cb)
+  M.list_pages({ limit = 200, include_archived = true }, function(err, items)
+    if not err then
+      local fresh = {}
+      for _, s in ipairs(items or {}) do
+        if type(s) == "table" and s.id then
+          fresh[s.id] = s
+        end
+      end
+      M.sessions = fresh
+      for _, fn in ipairs(M.listeners) do
+        pcall(fn, { type = "sessions.relisted" })
+      end
+    end
+    if cb then
+      cb(err)
     end
   end)
 end
