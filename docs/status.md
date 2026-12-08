@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-12-05. Pre-alpha. This page says what exists, how each part
+Last updated 2026-12-08. Pre-alpha. This page says what exists, how each part
 was checked, and what is not done. It is the honest counterpart to the design
 documents, which describe intent.
 
@@ -16,6 +16,7 @@ documents, which describe intent.
 | Web UI | `clients/web`, `packages/client` | Built. |
 | Desktop app | `clients/desktop` | A Tauri shell around the web UI. Launched on a virtual display by its builder and again by an independent reviewer, with a 23-step automated walk (connect, the started server's environment, a first project added from the new-session dialog, trust, session, streamed reply, approval, revert, settings, links). Per-user install and uninstall scripts; see its README. Installed and opened once on a real desktop session. |
 | User guide | `docs/guide/` | Written against the code and the real binary. |
+| Other computers and git | `crates/ac-server/src/relay`, `crates/ac-workspace`, every client | Built 2026-12-08 from `docs/machines-and-git.md`. One server lists the projects and sessions of the computers it reaches over SSH beside its own; a project can be made from a name or a repository; projects with the same `origin` are one project; a session is started on any connected computer, cloning there first; a session's work is pushed by a button, after every turn, or into a pull request. In the app, the command line and Neovim. Guide chapter 12. |
 
 About 144,000 lines of Rust, 73,000 of TypeScript and 19,000 of Lua, tests
 included.
@@ -23,8 +24,8 @@ included.
 ## How it was checked
 
 - `just check` passes on the merged tree: formatting, lints with warnings
-  denied, 1,336 Rust tests, 1,080 TypeScript tests, and the Neovim plugin's 195
-  unit tests and 34 end-to-end tests. The desktop app's own Rust tests and its
+  denied, 1,414 Rust tests, 1,182 TypeScript tests, and the Neovim plugin's 212
+  unit tests and 38 end-to-end tests. The desktop app's own Rust tests and its
   walk-through on a virtual display run separately.
 - Two tests failed once each during the build and were fixed at the cause,
   not retried: a server test whose client timed out on a paused clock while
@@ -104,7 +105,32 @@ included.
   independent verifier. See [security-review-1.md](security-review-1.md).
   Project trust had its own security reviews in each round that touched it.
 
+- Other computers and git (2026-12-08) were checked without a second
+  machine, without the network and without GitHub. The server's tests join
+  two servers in one process, and separately through a script standing in
+  for `ssh`; repositories are local bare ones and `gh` is a script. The
+  relay and git were then tested together (a repository cloned on the other
+  server through this one, a session there pushed, the event coming back).
+  A walk in a real browser against two real servers in a sandbox
+  (`clients/desktop/e2e/machines.ts`, eleven steps) adds a computer, clones
+  a repository here and on the other computer where a session starts, sees
+  one bar for both, pushes from there by the button and after a turn, loses
+  the computer and gets it back, and makes a project with a GitHub
+  repository through the stand-in `gh`. The command line and Neovim have the
+  same kind of end-to-end tests. The older walks (the keys, the sidebar,
+  small screens, the desktop app's 23 steps) pass on the merged tree.
+- Two faults were found by reading the relay before it was merged and
+  fixed: a read-only client could have a project's own agent probed on
+  another computer, and a closed connection kept its subscriptions there
+  until the next event.
+
 ## Not verified
+
+- **Other computers and git have not met a real second computer, a real
+  `ssh`, a real remote or GitHub.** A real `ssh` hop, a clone over the
+  network with real credentials, `gh repo create` and `gh pr create`, and a
+  machine running an older agentcode are untried. Expect surprises in what
+  `ssh` and `git` print when they fail.
 
 - The desktop app has been opened on one real desktop session (Arch Linux,
   zsh), and that before the two fixes above; otherwise only on a virtual
@@ -154,6 +180,16 @@ included.
   Anthropic's own terms and is installed by your package manager, never
   bundled.
 
+- A push runs on its session's actor: while it runs (two minutes at
+  most) that session answers nothing else.
+- What a computer last showed is kept in memory. After this server
+  restarts, a computer that is away is listed without its projects and
+  sessions until it is back.
+- A failed automatic push is shown to the clients watching at the time. A
+  client that opens the session later sees that there is work to push, not
+  why the last push failed.
+- Usage is each computer's own; the Usage page shows this server's.
+
 ## Not built
 
 - The hosted relay and web service, and the telemetry receiver. They belong to
@@ -163,8 +199,17 @@ included.
 - Editor-aware file access (a local Neovim driving a remote server).
 - Terminals in the web UI.
 - Installers and packages for distribution.
+- Computers reached by WebSocket and token rather than SSH; a computer's
+  own computers; creating a repository on a host other than GitHub; moving
+  uncommitted work between computers.
 
 ## Open decisions
+
+- The choices in `docs/machines-and-git.md`, section 1, were made while
+  designing and have not been confirmed: above all that Push commits every
+  uncommitted change in the session's directory (for a session started in
+  place, on whatever branch is checked out), and that the server fetches
+  and fast-forwards a clean checkout before each new session.
 
 - The name. `agentcode` is a placeholder in the binary, crate prefix, config
   paths and npm scope.

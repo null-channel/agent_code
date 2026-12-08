@@ -360,7 +360,7 @@ with a different method or different params is `invalid_params`.
 | `server/info` | read | Version, data paths, enabled transports. |
 | `server/subscribe`, `server/unsubscribe` | read | Start and stop the server-wide feed (section 7). |
 | `agent/list` | read | Agents with driver, availability, models, config options, capabilities and origin. With a `project_id`, also that project's own agents when it is trusted. |
-| `agent/probe` | read | Re-check one agent: installed, version, authenticated. |
+| `agent/probe` | read | Re-check one agent: installed, version, authenticated. A project's own agent needs `operate`; so does any probe that names a project on another machine. |
 | `project/create` | operate | A project from a name (a new directory, with a git repository and, when asked, a new GitHub repository made with `gh`) or from a repository's URL (a clone). With a URL it returns the project that is already there instead of failing, so it is also how a client makes sure a repository is a project on a machine. Returns when the work is done. |
 | `project/list`, `project/add`, `project/remove` | read / operate | Manage project roots. `project/list` returns every project, archived ones included, by position, then by name. `project/add` takes an absolute path, or `~` or a path beginning with `~/` for the home directory of the server's user (`$HOME` when the server started; `~name` is `invalid_params`); adding an archived project's directory unarchives it. |
 | `project/update` | operate | `{project_id, archived?}`: archive or unarchive a project. Returns `{project}`. |
