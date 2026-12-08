@@ -175,6 +175,46 @@ async fn token(near: &ac_server::testing::TestServer, scopes: Vec<Scope>) -> Str
         .secret
 }
 
+/// The machine sees the near server's scopes, so what its handler would
+/// refuse a read-only caller is refused on the near server.
+#[tokio::test(start_paused = true)]
+async fn a_read_only_connection_cannot_probe_in_a_project_on_a_machine() {
+    let t = two().await;
+    let p = far_project(&t);
+    let secret = token(&t.near, vec![Scope::Read]).await;
+    let mut ro = t.near.raw_client(PeerInfo::network(None));
+    ro.initialize(Some(&secret)).await.unwrap();
+    let err = ro
+        .request(
+            "agent/probe",
+            json!({"agent_id": "mock", "project_id": p.id}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(&err), ac_protocol::ErrorCode::FORBIDDEN.0);
+    assert_eq!(
+        err.rpc().unwrap().data.clone().unwrap().required_scope,
+        Some(Scope::Operate)
+    );
+    // The machine's own agents, asked for without a project, need `read`.
+    ro.request(
+        "agent/probe",
+        json!({"agent_id": "mock", "machine_id": t.mid}),
+    )
+    .await
+    .unwrap();
+
+    let secret = token(&t.near, vec![Scope::Read, Scope::Operate]).await;
+    let mut op = t.near.raw_client(PeerInfo::network(None));
+    op.initialize(Some(&secret)).await.unwrap();
+    op.request(
+        "agent/probe",
+        json!({"agent_id": "mock", "project_id": p.id}),
+    )
+    .await
+    .unwrap();
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_read_only_connection_cannot_start_a_turn_on_a_machine() {
     let t = two().await;

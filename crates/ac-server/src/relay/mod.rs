@@ -36,6 +36,7 @@ use ac_protocol::{MachineId, ProjectId, SessionId};
 pub use connector::{MachineConnector, MachineTransport, NoConnector, SshConnector};
 use machine::Handle;
 
+use crate::hub::ConnectionId;
 use crate::server::Shared;
 
 /// Whether this server relays other machines (`capabilities.machines`).
@@ -109,6 +110,40 @@ impl Relay {
             .iter()
             .find(|h| h.lock().projects.contains_key(pid))
             .cloned()
+    }
+
+    /// A client connection closed: it no longer receives any relayed
+    /// session's events, and a machine is told to stop sending those of a
+    /// session nobody else receives.
+    pub(crate) fn connection_closed(&self, conn: ConnectionId) {
+        for h in self.handles() {
+            let idle: Vec<SessionId> = {
+                let mut st = h.lock();
+                let mut emptied = Vec::new();
+                st.receivers.retain(|sid, list| {
+                    list.retain(|r| r.conn != conn);
+                    if list.is_empty() {
+                        emptied.push(sid.clone());
+                    }
+                    !list.is_empty()
+                });
+                emptied.retain(|sid| !st.subscribing.contains_key(sid));
+                emptied
+            };
+            if let Some(link) = h.link() {
+                for sid in &idle {
+                    reader::unsubscribe(&link, sid);
+                }
+            }
+        }
+    }
+
+    /// How many connections receive a relayed session's events.
+    pub(crate) fn receivers_of(&self, sid: &SessionId) -> usize {
+        self.handles()
+            .iter()
+            .map(|h| h.lock().receivers.get(sid).map_or(0, Vec::len))
+            .sum()
     }
 
     fn push(&self, h: Arc<Handle>) {

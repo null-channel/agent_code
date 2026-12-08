@@ -375,6 +375,7 @@ async fn run(
             .hub
             .send_live(&sid, Command::Unsubscribe { conn: state.id });
     }
+    shared.relay.connection_closed(state.id);
     shared.feed.unsubscribe(state.id);
     shared.conns.remove(state.id);
 }

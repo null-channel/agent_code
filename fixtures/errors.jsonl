@@ -3,7 +3,7 @@
 {"client":"x","conn":1,"dir":"to_client","message":{"error":{"code":-32001,"message":"the first message must be `initialize`"},"id":1,"jsonrpc":"2.0"},"t":1,"type":"message"}
 {"client":"x","conn":1,"kind":"closed","name":"closed","t":1,"type":"mark"}
 {"client":"a","conn":1,"dir":"to_server","message":{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"capabilities":{},"client":{"kind":"editor","name":"agentcode.nvim","version":"0.1.0"},"protocol":1}},"t":2,"type":"message"}
-{"client":"a","conn":1,"dir":"to_client","message":{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"workspace":{"checkpoints":false,"worktrees":false}},"protocol":1,"scopes":["read","operate","admin"],"server":{"id":"srv_0001","name":"agentcode","version":"0.1.0"}}},"t":2,"type":"message"}
+{"client":"a","conn":1,"dir":"to_client","message":{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"machines":true,"workspace":{"checkpoints":false,"worktrees":false}},"protocol":1,"scopes":["read","operate","admin"],"server":{"id":"srv_0001","name":"agentcode","version":"0.1.0"}}},"t":2,"type":"message"}
 {"client":"a","conn":1,"dir":"to_server","message":{"id":2,"jsonrpc":"2.0","method":"session/frobnicate","params":{}},"t":3,"type":"message"}
 {"client":"a","conn":1,"dir":"to_client","message":{"error":{"code":-32601,"message":"unknown method `session/frobnicate`"},"id":2,"jsonrpc":"2.0"},"t":3,"type":"message"}
 {"client":"a","conn":1,"dir":"to_server","message":{"id":3,"jsonrpc":"2.0","method":"session/get","params":{"session_id":"ses_missing"}},"t":4,"type":"message"}
@@ -15,7 +15,7 @@
 {"client":"a","conn":1,"dir":"to_server","message":{"id":6,"jsonrpc":"2.0","method":"turn/start","params":{"input":[],"session_id":"ses_0001"}},"t":7,"type":"message"}
 {"client":"a","conn":1,"dir":"to_client","message":{"error":{"code":-32602,"data":{"field":"input"},"message":"the prompt is empty"},"id":6,"jsonrpc":"2.0"},"t":7,"type":"message"}
 {"client":"r","conn":1,"dir":"to_server","message":{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"capabilities":{},"client":{"kind":"web","name":"agentcode.web","version":"0.1.0"},"protocol":1,"token":"act_0001"}},"t":8,"type":"message"}
-{"client":"r","conn":1,"dir":"to_client","message":{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"workspace":{"checkpoints":false,"worktrees":false}},"protocol":1,"scopes":["read"],"server":{"id":"srv_0001","name":"agentcode","version":"0.1.0"}}},"t":8,"type":"message"}
+{"client":"r","conn":1,"dir":"to_client","message":{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"machines":true,"workspace":{"checkpoints":false,"worktrees":false}},"protocol":1,"scopes":["read"],"server":{"id":"srv_0001","name":"agentcode","version":"0.1.0"}}},"t":8,"type":"message"}
 {"client":"r","conn":1,"dir":"to_server","message":{"id":2,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"hello","type":"text"}],"session_id":"ses_0001"}},"t":9,"type":"message"}
 {"client":"r","conn":1,"dir":"to_client","message":{"error":{"code":-32002,"data":{"required_scope":"operate"},"message":"this needs the `operate` scope"},"id":2,"jsonrpc":"2.0"},"t":9,"type":"message"}
 {"client":"a","conn":1,"dir":"to_server","message":{"id":7,"jsonrpc":"2.0","method":"session/subscribe","params":{"session_id":"ses_0001"}},"t":10,"type":"message"}

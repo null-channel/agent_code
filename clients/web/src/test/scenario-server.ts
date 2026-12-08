@@ -162,6 +162,13 @@ export class ScenarioServer {
       case "session/list":
         this.reply(server, msg.id, { items: [this.summary] });
         return;
+      // What the app asks beside the recording, of a server with these capabilities.
+      case "machine/list":
+        this.reply(server, msg.id, { machines: [] });
+        return;
+      case "workspace/status":
+        this.reply(server, msg.id, { git: false, changed: 0, published: false });
+        return;
       default:
         if (FEED.has(msg.method)) {
           this.reply(server, msg.id, {});

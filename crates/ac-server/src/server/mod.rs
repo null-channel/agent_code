@@ -414,6 +414,12 @@ impl Server {
         self.shared.repair.wait_all().await;
     }
 
+    /// How many of this server's connections receive the events of a
+    /// session on another machine.
+    pub fn relayed_receivers(&self, session: &ac_protocol::SessionId) -> usize {
+        self.shared.relay.receivers_of(session)
+    }
+
     /// The number of live session actors (for diagnostics and tests).
     pub fn live_sessions(&self) -> usize {
         self.shared.hub.all().len()

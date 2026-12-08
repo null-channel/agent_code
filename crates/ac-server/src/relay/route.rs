@@ -9,6 +9,10 @@
 //! `initialize`, `ping`, `server/*`, `auth/*`, `telemetry/*`, `usage/*`,
 //! `machine/*`.
 //!
+//! The machine sees this server as the caller, with this server's scopes,
+//! not the client's. What the method table asks is checked before routing;
+//! what a handler asks beyond it is asked here ([`beyond_the_table`]).
+//!
 //! A session id this server has not seen is looked for in the local store,
 //! then asked of the connected machines (`session/get`), before the local
 //! handler answers `not_found`.
@@ -16,6 +20,7 @@
 use std::sync::Arc;
 
 use ac_protocol::methods::{SessionListParams, SessionUnsubscribeResult, names};
+use ac_protocol::model::Scope;
 use ac_protocol::{ErrorObject, ProjectId, RpcId, RpcResponse, SessionId};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -75,6 +80,9 @@ pub(crate) async fn route(
     if method == names::SESSION_UNSUBSCRIBE {
         return Some(leave(&handle, conn, &params));
     }
+    if let Some(scope) = beyond_the_table(method, &params, conn) {
+        return Some(Err(ErrorObject::forbidden(scope)));
+    }
     if !connected(&handle) {
         if method == names::SESSION_LIST
             && let Ok(q) = serde_json::from_value::<SessionListParams>(params.clone())
@@ -87,6 +95,19 @@ pub(crate) async fn route(
         .then(|| id_param::<SessionId>(&params, "session_id"))
         .flatten();
     Some(pass_on(&handle, conn, out, id, method, params, sid).await)
+}
+
+/// A scope a handler asks of the caller beyond the method table's.
+///
+/// `agent/probe` with a project may start a program the project's files
+/// name, which needs `operate` (`dispatch::info::agent_probe`). Whether the
+/// agent is the project's own is only known on the machine, so here every
+/// probe that names a project needs it; one that names only the machine
+/// reaches the machine's own agents and passes with `read`.
+fn beyond_the_table(method: &str, params: &Value, conn: &ConnState) -> Option<Scope> {
+    let probes_a_project =
+        method == names::AGENT_PROBE && params.get("project_id").is_some_and(|v| !v.is_null());
+    (probes_a_project && !conn.scopes.contains(&Scope::Operate)).then_some(Scope::Operate)
 }
 
 /// Passes a call on and waits until its answer is queued on the asking

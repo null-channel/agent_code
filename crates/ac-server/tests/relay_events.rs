@@ -219,6 +219,40 @@ async fn the_bridge_losing_its_server_is_a_loss_and_its_return_a_reconnect() {
     assert_eq!(check(&answer, &session_events(&seen, &s.id)), 1);
 }
 
+async fn wait_receivers(t: &Two, sid: &SessionId, n: usize) {
+    for _ in 0..200 {
+        if t.near.server.relayed_receivers(sid) == n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!(
+        "{} receivers, expected {n}",
+        t.near.server.relayed_receivers(sid)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_connection_stops_receiving_without_waiting_for_an_event() {
+    let t = two().await;
+    let mut a = t.near.client().await.unwrap();
+    let s = create_in(&mut a, &far_project(&t)).await;
+    subscribe(&mut a, &s.id, None).await;
+    let mut b = t.near.client().await.unwrap();
+    let answer = subscribe(&mut b, &s.id, None).await;
+    assert_eq!(t.near.server.relayed_receivers(&s.id), 2);
+
+    drop(a);
+    wait_receivers(&t, &s.id, 1).await;
+    // The receiver that stays is not disturbed.
+    start(&mut b, &s.id, "still here").await;
+    let seen = b.until("turn.completed").await.unwrap();
+    assert_eq!(check(&answer, &session_events(&seen, &s.id)), 1);
+
+    drop(b);
+    wait_receivers(&t, &s.id, 0).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_far_feed_is_republished_stamped() {
     let t = two().await;
