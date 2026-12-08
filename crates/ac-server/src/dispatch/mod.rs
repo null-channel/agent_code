@@ -126,6 +126,22 @@ pub(crate) async fn handle(
         out.push_response(RpcResponse::error(Some(id), ErrorObject::forbidden(scope)));
         return;
     }
+    // A call for another machine is passed on as it came, before the local
+    // handlers and the local idempotency record.
+    if let Some(outcome) =
+        crate::relay::route::route(shared, conn, out, &id, &req.method, &raw).await
+    {
+        match outcome {
+            Ok(Reply::Value(v)) => {
+                out.push_response(RpcResponse::success(id, v));
+            }
+            Ok(Reply::Sent | Reply::Pushed(_)) => {}
+            Err(e) => {
+                out.push_response(RpcResponse::error(Some(id), e));
+            }
+        }
+        return;
+    }
     let mut ctx = Ctx {
         shared,
         conn,

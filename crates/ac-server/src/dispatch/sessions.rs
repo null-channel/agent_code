@@ -15,6 +15,10 @@ use crate::actor::Command;
 use crate::hub;
 
 pub(super) async fn list(ctx: &mut Ctx<'_>, p: SessionListParams) -> Result<Reply, ErrorObject> {
+    // With machines, their sessions follow this server's.
+    if let Some(page) = crate::relay::sessions::list(ctx.shared, &p).await {
+        return ok(page?);
+    }
     ok(ctx
         .shared
         .db

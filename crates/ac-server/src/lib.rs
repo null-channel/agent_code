@@ -62,7 +62,7 @@ mod error;
 mod fit;
 mod hub;
 mod maintenance;
-mod relay;
+pub mod relay;
 mod secrets;
 mod server;
 

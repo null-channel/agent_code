@@ -27,6 +27,10 @@ use crate::server::session_agent::settled_project;
 use crate::server::{arrange, browse};
 
 pub(super) async fn project_list(ctx: &mut Ctx<'_>) -> Result<Reply, ErrorObject> {
+    if ctx.shared.relay.is_active() {
+        let projects = crate::relay::order::merged(ctx.shared).await?;
+        return ok(ProjectListResult { projects });
+    }
     let projects = arrange::listed(ctx.shared).await?;
     ok(ProjectListResult { projects })
 }
@@ -56,6 +60,10 @@ pub(super) async fn project_reorder(
     ctx: &mut Ctx<'_>,
     p: ProjectReorderParams,
 ) -> Result<Reply, ErrorObject> {
+    if ctx.shared.relay.is_active() {
+        let projects = crate::relay::order::reorder(ctx.shared, &p.project_ids).await?;
+        return ok(ProjectReorderResult { projects });
+    }
     let projects = arrange::reorder(ctx.shared, &p.project_ids).await?;
     ok(ProjectReorderResult { projects })
 }
