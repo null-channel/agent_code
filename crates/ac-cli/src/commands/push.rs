@@ -17,7 +17,8 @@ use crate::cli::{PrArgs, PushArgs};
 use crate::error::{CliError, CliResult};
 use crate::output::{eprintln_err, print_json, println_out};
 
-const CANNOT: &str = "this server cannot push a session's work (its agentcode is older than this program)";
+const CANNOT: &str =
+    "this server cannot push a session's work (its agentcode is older than this program)";
 
 fn session_id(value: &str) -> CliResult<SessionId> {
     SessionId::parse(value).map_err(|e| {

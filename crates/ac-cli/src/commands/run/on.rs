@@ -54,7 +54,10 @@ pub async fn checkout(client: &Client, project: Project, on: &str) -> CliResult<
         },
     )
     .await?;
-    eprintln_err(&format!("agentcode: cloned into {} on {}", p.root, machine.name));
+    eprintln_err(&format!(
+        "agentcode: cloned into {} on {}",
+        p.root, machine.name
+    ));
     Ok(p)
 }
 

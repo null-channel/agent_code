@@ -67,8 +67,9 @@ pub fn require_create(client: &Client, machine: Option<&Machine>) -> CliResult {
         return Ok(());
     }
     Err(CliError::new(match machine {
-        None => "this server cannot make projects (its agentcode is older than this program)"
-            .to_owned(),
+        None => {
+            "this server cannot make projects (its agentcode is older than this program)".to_owned()
+        }
         Some(m) => format!(
             "{} cannot make projects (its agentcode is older than this program)",
             m.name

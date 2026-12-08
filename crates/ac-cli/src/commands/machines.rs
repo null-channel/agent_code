@@ -123,7 +123,11 @@ pub async fn place(client: &Client, value: &str) -> CliResult<Option<Machine>> {
     require(client)?;
     let machines = all(client).await?;
     let own = server_name(client).is_some_and(|n| n == value);
-    if own && !machines.iter().any(|m| m.name == value || m.id.as_str() == value) {
+    if own
+        && !machines
+            .iter()
+            .any(|m| m.name == value || m.id.as_str() == value)
+    {
         return Ok(None);
     }
     find(&machines, value).cloned().map(Some)
@@ -183,7 +187,10 @@ fn host(m: &Machine) -> String {
             host,
             command: Some(c),
         }) => format!("{host} ({c})"),
-        Some(SshTarget { host, command: None }) => host.clone(),
+        Some(SshTarget {
+            host,
+            command: None,
+        }) => host.clone(),
         None => "-".to_owned(),
     }
 }

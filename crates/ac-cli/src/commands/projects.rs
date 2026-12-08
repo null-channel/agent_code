@@ -2,8 +2,10 @@
 //! configuration (`.agentcode/config.toml`, `.agentcode/agents/*.md`).
 //!
 //! - `projects` lists projects in the server's order, with whether each is
-//!   trusted and has its own configuration. Archived projects are left out
-//!   unless `--all`, which marks them.
+//!   trusted and has its own configuration, and which computer each is on
+//!   when some are on another one. Archived projects are left out unless
+//!   `--all`, which marks them.
+//! - `projects create NAME|URL` is in [`super::create`].
 //! - `projects archive [PATH]` and `projects unarchive [PATH]` set the
 //!   project's archived flag.
 //! - `projects trust [PATH]` shows what trusting loads (the server reads the

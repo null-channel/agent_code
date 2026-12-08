@@ -4,6 +4,8 @@
 //! stopped when the test ends.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod two;
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -32,6 +34,22 @@ while [ $# -gt 0 ]; do\n\
   esac\n\
 done\n\
 exec \"$@\"\n";
+
+/// git without the user's or the system's configuration, with an
+/// identity, never asking.
+const GIT_ENV: &[(&str, &str)] = &[
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GIT_AUTHOR_NAME", "Test"),
+    ("GIT_AUTHOR_EMAIL", "test@example.invalid"),
+    ("GIT_COMMITTER_NAME", "Test"),
+    ("GIT_COMMITTER_EMAIL", "test@example.invalid"),
+];
+
+fn git_env(c: &mut Command) {
+    c.envs(GIT_ENV.iter().copied());
+}
 
 /// One isolated installation.
 pub struct Env {
@@ -121,7 +139,61 @@ impl Env {
             )
             .current_dir(&self.project)
             .stdin(Stdio::null());
+        git_env(&mut c);
         c
+    }
+
+    /// Runs `git` in `dir` with this installation's environment; panics
+    /// when it fails. Returns its stdout, trimmed.
+    pub fn git(&self, dir: &Path, args: &[&str]) -> String {
+        let mut c = Command::new(self.bin.join("git"));
+        c.args(args)
+            .env_clear()
+            .env("HOME", &self.home)
+            .env("PATH", &self.bin)
+            .env("XDG_CONFIG_HOME", &self.config)
+            .current_dir(dir)
+            .stdin(Stdio::null());
+        git_env(&mut c);
+        let o = c.output().unwrap();
+        assert!(
+            o.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).trim().to_owned()
+    }
+
+    /// Writes an executable script into the installation's root.
+    pub fn script(&self, name: &str, body: &str) -> PathBuf {
+        let p = self.root.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    /// Appends to the server's configuration file.
+    pub fn configure(&self, text: &str) {
+        let p = self.config.join("agentcode/config.toml");
+        let mut s = std::fs::read_to_string(&p).unwrap();
+        s.push_str(text);
+        std::fs::write(p, s).unwrap();
+    }
+
+    /// This installation's environment as `VAR='value'` words, for a
+    /// script that runs a command in it (a stand-in `ssh` that reaches
+    /// this installation's server).
+    pub fn env_words(&self) -> String {
+        let mut words = vec![
+            format!("HOME='{}'", s(&self.home)),
+            format!("PATH='{}'", s(&self.bin)),
+            format!("XDG_CONFIG_HOME='{}'", s(&self.config)),
+            format!("XDG_DATA_HOME='{}'", s(&self.data)),
+            format!("XDG_RUNTIME_DIR='{}'", s(&self.runtime)),
+            "AGENTCODE_MOCK_DRIVER=1".to_owned(),
+        ];
+        words.extend(GIT_ENV.iter().map(|(k, v)| format!("{k}='{v}'")));
+        words.join(" ")
     }
 
     /// Runs a command to completion.
