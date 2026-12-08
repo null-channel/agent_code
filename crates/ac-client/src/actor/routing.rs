@@ -211,12 +211,24 @@ impl State {
         let Some(sub) = self.sessions.get_mut(session_id) else {
             return;
         };
-        if sub.first.is_none() && !is_permanent(&e) && self.backoff.allows(sub.retries + 1) {
-            sub.retries += 1;
-            let retry_in = self.backoff.delay(sub.retries);
+        // `unavailable`: the session's computer is not connected. That heals
+        // only when the computer is back, which `machine.changed` announces;
+        // the attempts are not used up meanwhile and the timer is only a
+        // slow fallback (protocol: wait for `machine.changed` instead of
+        // retrying on a timer).
+        let machine = e.unavailable_machine().map(str::to_owned);
+        let allowed = machine.is_some() || self.backoff.allows(sub.retries + 1);
+        if sub.first.is_none() && !is_permanent(&e) && allowed {
+            let retry_in = if machine.is_some() {
+                self.backoff.max
+            } else {
+                sub.retries += 1;
+                self.backoff.delay(sub.retries)
+            };
             tracing::debug!(error = %e, ?retry_in, "session/subscribe failed; retrying");
             sub.phase = Phase::Retrying {
                 at: Instant::now() + retry_in,
+                machine,
             };
             // On overflow the consumer gets the lag marker instead; the
             // retry goes ahead either way.

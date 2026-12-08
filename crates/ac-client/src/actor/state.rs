@@ -165,7 +165,7 @@ impl State {
     /// When the task must next wake to retry a failed resubscribe.
     pub(crate) fn next_retry(&self) -> Option<Instant> {
         let sessions = self.sessions.values().filter_map(|s| match s.phase {
-            Phase::Retrying { at } => Some(at),
+            Phase::Retrying { at, .. } => Some(at),
             _ => None,
         });
         sessions.chain(self.server.retry_at).min()
@@ -176,7 +176,7 @@ impl State {
         let due: Vec<SessionId> = self
             .sessions
             .iter()
-            .filter(|(_, s)| matches!(s.phase, Phase::Retrying { at } if at <= now))
+            .filter(|(_, s)| matches!(s.phase, Phase::Retrying { at, .. } if at <= now))
             .map(|(id, _)| id.clone())
             .collect();
         for id in due {

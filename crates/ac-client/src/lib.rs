@@ -22,7 +22,10 @@
 //!   with the last `seq` seen (the subscription stream then carries the
 //!   replay or snapshot), resubscribe the server feed, retry in-flight calls.
 //!   A resubscribe that fails with an error that may pass is retried with
-//!   backoff.
+//!   backoff. One that fails with `unavailable` (the session is on another
+//!   computer the server relays, and that computer is not connected) waits
+//!   for `machine.changed` to say the computer is back, with the longest
+//!   backoff delay as a fallback ([`CallError::unavailable_machine`]).
 //! - Bounded buffers: a consumer that stops reading never grows memory
 //!   without limit; see the buffering notes on each stream type.
 //! - [`SessionMirror`]: a reducer giving the complete view of a session.

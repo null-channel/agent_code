@@ -2,8 +2,10 @@
 //! configuration (`.agentcode/config.toml`, `.agentcode/agents/*.md`).
 //!
 //! - `projects` lists projects in the server's order, with whether each is
-//!   trusted and has its own configuration. Archived projects are left out
-//!   unless `--all`, which marks them.
+//!   trusted and has its own configuration, and which computer each is on
+//!   when some are on another one. Archived projects are left out unless
+//!   `--all`, which marks them.
+//! - `projects create NAME|URL` is in [`super::create`].
 //! - `projects archive [PATH]` and `projects unarchive [PATH]` set the
 //!   project's archived flag.
 //! - `projects trust [PATH]` shows what trusting loads (the server reads the
@@ -38,6 +40,7 @@ use crate::output::{Table, print_json, println_out};
 pub async fn projects(ctx: &Ctx, args: ProjectsArgs) -> CliResult {
     match args.command {
         None => list(ctx, args.all).await,
+        Some(ProjectsCommand::Create(a)) => super::create::create(ctx, a).await,
         Some(ProjectsCommand::Trust { path, yes }) => trust(ctx, path, yes).await,
         Some(ProjectsCommand::Untrust { path }) => untrust(ctx, path).await,
         Some(ProjectsCommand::Config { path }) => config(ctx, path).await,
@@ -61,25 +64,41 @@ async fn list(ctx: &Ctx, include_archived: bool) -> CliResult {
     if ctx.json() {
         return print_json(&projects);
     }
-    let mut t = Table::new(["ID", "NAME", "GIT", "TRUSTED", "OWN CONFIG", "ROOT"]);
+    // Which computer, only when some project is on another one.
+    let elsewhere = projects.iter().any(|p| p.machine_id.is_some());
+    let names = if elsewhere {
+        super::machines::names(&client).await?
+    } else {
+        Default::default()
+    };
+    let mut header = vec!["ID", "NAME"];
+    if elsewhere {
+        header.push("COMPUTER");
+    }
+    header.extend(["GIT", "TRUSTED", "OWN CONFIG", "ROOT"]);
+    let mut t = Table::new(header);
     for p in &projects {
         let mut name = p.name.clone();
         if p.archived {
             name.push_str(" (archived)");
         }
-        t.row([
-            p.id.to_string(),
-            name,
+        let mut row = vec![p.id.to_string(), name];
+        if elsewhere {
+            row.push(super::list::computer(&names, p.machine_id.as_ref()));
+        }
+        row.extend([
             yes_no(p.git),
             yes_no(p.trusted),
             yes_no(p.local_config),
             p.root.clone(),
         ]);
+        t.row(row);
     }
     t.print_or("No projects.")
 }
 
-async fn all(client: &Client) -> CliResult<Vec<Project>> {
+/// Every project, archived included, in the server's order.
+pub async fn all(client: &Client) -> CliResult<Vec<Project>> {
     Ok(client
         .call::<ProjectList>(ProjectListParams {})
         .await?

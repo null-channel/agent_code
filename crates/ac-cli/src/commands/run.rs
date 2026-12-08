@@ -1,7 +1,9 @@
 //! `agentcode run "prompt"`: one turn without a user interface.
 //!
 //! Uses the project holding the current directory (adding the directory
-//! as a project when none does), creates a session with the chosen agent,
+//! as a project when none does), or with `--on COMPUTER` that computer's
+//! checkout of the project's repository (see [`on`]), creates a session
+//! with the chosen agent (pushing after every turn with `--auto-push`),
 //! sends the prompt and prints the agent's text as it streams, or every
 //! event as a JSON line with `--json`. The exit status says how the turn
 //! ended: 0 completed, 1 failed, 130 interrupted (Ctrl-C interrupts the
@@ -29,6 +31,7 @@ use crate::output::{eprintln_err, stdout_is_terminal};
 
 mod answer;
 mod describe;
+mod on;
 mod printer;
 
 use answer::{Decision, decide};
@@ -45,7 +48,10 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
         .canonicalize()
         .map_err(|e| CliError::new(format!("{}: {e}", dir.display())))?;
     let client = ctx.client().await?;
-    let project = super::projects::holding_or_added(&client, &dir).await?;
+    let mut project = super::projects::holding_or_added(&client, &dir).await?;
+    if let Some(computer) = &args.on {
+        project = on::checkout(&client, project, computer).await?;
+    }
     if project.local_config && !project.trusted {
         eprintln_err(&format!(
             "agentcode: note: this project has its own agent configuration (.agentcode/) that is \
@@ -54,8 +60,9 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
         ));
     }
     let agent = pick_agent(&client, args.agent.as_deref(), &project.id).await?;
-    let config = args.model.clone().map(|m| SessionConfig {
-        model: Some(m),
+    let config = (args.model.is_some() || args.auto_push).then(|| SessionConfig {
+        model: args.model.clone(),
+        auto_push: args.auto_push.then_some(true),
         ..SessionConfig::default()
     });
     let session = client

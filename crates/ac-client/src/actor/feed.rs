@@ -2,13 +2,14 @@
 //! every [`crate::ServerFeed`] handle, restored after reconnects and retried
 //! with backoff when restoring it fails with an error that may pass.
 
-use ac_protocol::ErrorObject;
-use ac_protocol::events::Event;
+use ac_protocol::events::{Event, EventPayload};
+use ac_protocol::model::MachineStatus;
+use ac_protocol::{ErrorObject, SessionId};
 use serde_json::Value;
 use tokio::time::Instant;
 
 use super::state::State;
-use super::sub::is_permanent;
+use super::sub::{Phase, is_permanent};
 use crate::command::SubscribeReply;
 use crate::error::CallError;
 use crate::queue::{Push, QueueTx};
@@ -110,7 +111,31 @@ impl State {
     }
 
     pub(super) fn on_server_event(&mut self, ev: Box<Event>) {
+        if let EventPayload::MachineChanged(d) = &ev.payload
+            && (d.removed || d.machine.status == MachineStatus::Connected)
+        {
+            self.machine_changed(d.machine.id.as_str());
+        }
         self.server.broadcast(&ServerFeedUpdate::Event(ev));
+    }
+
+    /// A computer the server relays is back or was removed: every session
+    /// waiting for it (its resubscribe failed with `unavailable`)
+    /// resubscribes now instead of at its fallback time. A removed one's
+    /// sessions then fail for good, which ends them.
+    fn machine_changed(&mut self, machine_id: &str) {
+        let waiting: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| {
+                matches!(&s.phase, Phase::Retrying { machine: Some(m), .. } if m == machine_id)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in waiting {
+            tracing::debug!(machine_id, "its computer is back; resubscribing");
+            self.subscribe_session(&id);
+        }
     }
 
     pub(super) fn on_server_subscribed(&mut self, id: i64, outcome: Result<Value, ErrorObject>) {
