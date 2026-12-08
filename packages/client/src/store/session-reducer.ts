@@ -17,6 +17,7 @@ import type {
   AnyEvent,
   AnyItem,
   Event,
+  MachineId,
   Request,
   SessionItemsResult,
   SessionReplay,
@@ -84,6 +85,7 @@ export function applySnapshot(view: SessionView, s: SessionSnapshot): Step {
   let next: SessionView = {
     ...emptyView(view.sessionId),
     session: { ...s.session, last_seq: s.last_seq },
+    lastPush: view.lastPush,
   };
   for (const turn of s.turns) next = upsertTurn(next, turn);
   for (const item of s.items) next = upsertItem(next, item);
@@ -103,6 +105,7 @@ export function applySnapshot(view: SessionView, s: SessionSnapshot): Step {
 export function applyReplay(view: SessionView, r: SessionReplay): Step {
   if (view.lastSeq === null) return { view, applied: "not_synced" };
   let next: SessionView = view.sync === "lost" ? { ...view, sync: "synced" } : view;
+  if (next.unreachable !== null) next = { ...next, unreachable: null };
   for (const ev of r.events) {
     const s = applyEvent(next, ev);
     next = s.view;
@@ -241,6 +244,10 @@ function applyPayload(view: SessionView, ev: Event): [SessionView, Applied] {
         })),
       );
     }
+    case "workspace.pushed": {
+      const lastPush = share(view.lastPush, { ...ev.data, at: ev.ts });
+      return changed(view, lastPush === view.lastPush ? view : { ...view, lastPush });
+    }
     case "sync.lost":
       return [{ ...view, sync: "lost" }, "needs_resync"];
     case "session.created":
@@ -303,6 +310,16 @@ export function applyReply(view: SessionView, method: string, result: unknown): 
     return { view, applied: "unchanged" };
   }
   const next = upsertRequest(view, request);
+  return step(view, next, next === view ? "unchanged" : "changed");
+}
+
+/**
+ * Records that the session's machine is not connected (`unavailable`, with the machine's
+ * id or null), or, with undefined, that it can be reached again.
+ */
+export function applyUnreachable(view: SessionView, machineId: MachineId | null | undefined): Step {
+  const unreachable = machineId === undefined ? null : { machineId };
+  const next = share(view, { ...view, unreachable });
   return step(view, next, next === view ? "unchanged" : "changed");
 }
 

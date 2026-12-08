@@ -4,6 +4,7 @@ import type {
   AnyItem,
   Capabilities,
   ItemId,
+  MachineId,
   Request,
   Session,
   SessionConfig,
@@ -12,6 +13,7 @@ import type {
   Turn,
   TurnId,
   Usage,
+  WorkspacePushedData,
 } from "@agentcode/protocol";
 import { isFinalItemStatus } from "@agentcode/protocol";
 import { sameElements } from "./share.js";
@@ -26,6 +28,12 @@ export type SyncState =
   | "lost"
   /** A durable event arrived out of order; durable events wait for a resubscribe. */
   | { readonly gap: { readonly expected: number; readonly got: number } };
+
+/** The last push of a session's work (`workspace.pushed`), and when it happened. */
+export interface LastPush extends WorkspacePushedData {
+  /** The event's `ts`. */
+  readonly at: string;
+}
 
 /** One held turn and its held items in display order. */
 export interface TurnView {
@@ -70,6 +78,20 @@ export interface SessionView {
   readonly runningTurn: Turn | null;
   /** Set when subscribing failed for good (unknown session, missing scope). */
   readonly error: { readonly code: number; readonly message: string } | null;
+  /**
+   * Set when subscribing failed with `unavailable`: the session's machine is not connected.
+   * `machineId` is the machine the error named (null when it named none). Nothing retries
+   * on a timer: the client subscribes again when `machine.changed` says that machine is
+   * connected (the server feed must be running, `client.server()`), or after a reconnect.
+   * What is held stays as it was. Cleared when a subscribe succeeds.
+   */
+  readonly unreachable: { readonly machineId: MachineId | null } | null;
+  /**
+   * The last `workspace.pushed` seen since the view was created, with `error` when that
+   * push failed. Kept across a snapshot (which carries no events), so it may be older than
+   * the server's last push; ask `workspace/status` for the current state.
+   */
+  readonly lastPush: LastPush | null;
 }
 
 /** An empty view: nothing applied yet. */
@@ -90,6 +112,8 @@ export function emptyView(sessionId: SessionId): SessionView {
     openRequests: [],
     runningTurn: null,
     error: null,
+    unreachable: null,
+    lastPush: null,
   };
 }
 

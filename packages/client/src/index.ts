@@ -1,6 +1,7 @@
 // @agentcode/client: the TypeScript client the web UI and the desktop app build on.
 // Transports, typed calls, the handshake, reconnect with resubscribe and idempotent retry,
-// the session and server stores, and usage formatting. No UI and no framework.
+// the session and server stores, machines and projects grouped by repository, and usage
+// formatting. No UI and no framework.
 
 export {
   type Backoff,
@@ -10,6 +11,7 @@ export {
   newIdempotencyKey,
 } from "./backoff.js";
 export type { CallOptions } from "./calls.js";
+export { ensureCheckout } from "./checkout.js";
 export { AgentClient } from "./client.js";
 export {
   ClientError,
@@ -17,10 +19,32 @@ export {
   errorCodeName,
   isClientError,
   isRpcError,
+  isUnavailable,
   RpcError,
+  unavailableMachine,
 } from "./errors.js";
 export type { Handshake } from "./handshake.js";
 export type { CallArgs, ClientOptions, ConnectionStatus } from "./options.js";
+export {
+  type GroupMember,
+  groupByKey,
+  groupKeyOf,
+  groupOfProject,
+  projectGroups,
+  type RepoGroup,
+  reorderGroupsParams,
+  sessionsOfGroup,
+} from "./store/groups.js";
+export {
+  machineById,
+  machineChangeNeedsRelist,
+  machineReachable,
+  projectById,
+  projectMachine,
+  sessionMachine,
+  sessionReachable,
+} from "./store/machines.js";
+export { defaultRunOn, type RunOnChoice, runOnChoices } from "./store/run-on.js";
 export {
   applyServerEvent,
   applyServerReply,
@@ -38,6 +62,7 @@ export {
   applyReply,
   applySnapshot,
   applySubscribeResult,
+  applyUnreachable,
   type Step,
   skipEvent,
 } from "./store/session-reducer.js";
@@ -48,6 +73,7 @@ export {
   getItem,
   getTurn,
   inProgressItems,
+  type LastPush,
   type OrphanGroup,
   oldestItem,
   type SessionView,

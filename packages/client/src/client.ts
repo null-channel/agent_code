@@ -23,10 +23,11 @@ import { type CallOptions, CallTable } from "./calls.js";
 import { ClientError, RpcError } from "./errors.js";
 import { type Handshake, handshake } from "./handshake.js";
 import type { CallArgs, ClientOptions, ConnectionStatus } from "./options.js";
+import { machineChange, ServerFeed } from "./server-feed.js";
 import type { ServerStore } from "./store/server-store.js";
 import type { SessionStore } from "./store/session-store.js";
 import { type ReadableStore, ValueStore } from "./store/store.js";
-import { type Caller, ServerFeed, SessionSubscriptions } from "./subscriptions.js";
+import { type Caller, SessionSubscriptions } from "./subscriptions.js";
 import type { Transport } from "./transport/transport.js";
 
 const MUTATING: ReadonlySet<string> = new Set(
@@ -69,6 +70,10 @@ export class AgentClient {
     const caller: Caller = {
       internalCall: (method, params) => this.request(method, params, false, {}),
       isConnected: () => this.transport !== undefined,
+      serverCapabilities: () => {
+        const s = this.statusStore.getSnapshot();
+        return s.state === "connected" ? s.handshake.initialize.capabilities : undefined;
+      },
       backoff: this.backoff,
       random: options.random ?? Math.random,
     };
@@ -384,8 +389,13 @@ export class AgentClient {
     for (const listener of [...this.notificationListeners]) listener(method, params);
     if (method !== EVENT_METHOD || params === null || typeof params !== "object") return;
     const ev = params as AnyEvent;
-    if (typeof ev.session_id === "string") this.sessions.handleEvent(ev);
-    else this.feed.handleEvent(ev);
+    if (typeof ev.session_id === "string") {
+      this.sessions.handleEvent(ev);
+      return;
+    }
+    this.feed.handleEvent(ev);
+    const change = machineChange(ev);
+    if (change !== undefined) this.sessions.machineChanged(change);
   }
 
   /** The server sends no requests in protocol version 1 (section 9 reserves them). */

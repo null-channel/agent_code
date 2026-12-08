@@ -1,11 +1,13 @@
-// The server store: projects, sessions by project with their status, and agents with
-// their availability, from the list methods and the server-wide feed (`server/subscribe`).
-// Server events are ephemeral, so after a reconnect the client lists everything again.
+// The server store: projects, sessions by project with their status, agents with their
+// availability and the machines this server relays, from the list methods and the
+// server-wide feed (`server/subscribe`). Server events are ephemeral, so after a reconnect
+// the client lists everything again.
 
 import type {
   AgentInfo,
   AnyEvent,
   Event,
+  Machine,
   Project,
   ProjectId,
   Session,
@@ -35,10 +37,23 @@ export interface ServerView {
   readonly sessionsByProject: Readonly<Record<ProjectId, readonly SessionSummary[]>>;
   /** Agents in the order the server lists them; new ones last. */
   readonly agents: readonly AgentInfo[];
+  /**
+   * The machines this server relays, in the order `machine/list` gives (the order they were
+   * added; new ones last), kept current from `machine.changed`. Empty when the server does
+   * not relay machines. This server's own computer is not among them.
+   */
+  readonly machines: readonly Machine[];
 }
 
 export function emptyServerView(): ServerView {
-  return { sync: "empty", projects: [], sessions: [], sessionsByProject: {}, agents: [] };
+  return {
+    sync: "empty",
+    projects: [],
+    sessions: [],
+    sessionsByProject: {},
+    agents: [],
+    machines: [],
+  };
 }
 
 function newestFirst(a: SessionSummary, b: SessionSummary): number {
@@ -140,6 +155,21 @@ function removeBy<T extends { id: string }>(list: readonly T[], id: string): rea
   return out.length === list.length ? list : out;
 }
 
+/** Sets projects and sessions from lists, sharing whatever did not change. */
+function withLists(
+  view: ServerView,
+  lists: { projects: readonly Project[]; sessions: readonly SessionSummary[] },
+): ServerView {
+  const held = new Map(view.sessions.map((s) => [s.id, s]));
+  const sessions = lists.sessions.map((s) => {
+    const h = held.get(s.id);
+    return h === undefined ? s : share(h, s);
+  });
+  const next = withSessions(view, sessions);
+  const projects = sortProjects(share(view.projects, lists.projects));
+  return projects === next.projects ? next : { ...next, projects };
+}
+
 /** Applies one server-scope event. Session events and unknown types change nothing. */
 export function applyServerEvent(view: ServerView, ev: AnyEvent): ServerView {
   if (!isKnownEvent(ev)) return view;
@@ -169,6 +199,13 @@ function applyKnown(view: ServerView, ev: Event): ServerView {
       const sorted = projects === view.projects ? projects : sortProjects(projects);
       return sorted === view.projects ? view : { ...view, projects: sorted };
     }
+    case "machine.changed": {
+      const { machine, removed } = ev.data;
+      const machines = removed
+        ? removeBy(view.machines, machine.id)
+        : upsertBy(view.machines, machine);
+      return machines === view.machines ? view : { ...view, machines };
+    }
     default:
       return view;
   }
@@ -177,8 +214,8 @@ function applyKnown(view: ServerView, ev: Event): ServerView {
 /**
  * Applies the answer to a call that changes what the view holds, so the change shows at
  * once and all together: `project/reorder` (every project, in the new order; its events
- * arrive one project at a time), `project/update` (one project) and `session/update` (one
- * session). The server's events for the same change follow and then change nothing. Any
+ * arrive one project at a time), `project/update` and `project/create` (one project) and
+ * `session/update` (one session). The server's events for the same change follow and then change nothing. Any
  * other method changes nothing.
  */
 export function applyServerReply(view: ServerView, method: string, result: unknown): ServerView {
@@ -191,6 +228,7 @@ export function applyServerReply(view: ServerView, method: string, result: unkno
         const projects = sortProjects(share(view.projects, r.projects as Project[]));
         return projects === view.projects ? view : { ...view, projects };
       }
+      case "project/create":
       case "project/update": {
         if (r.project === null || typeof r.project !== "object") return view;
         const projects = upsertBy(view.projects, r.project as Project);
@@ -246,21 +284,35 @@ export class ServerStore implements ReadableStore<ServerView> {
       projects: readonly Project[];
       sessions: readonly SessionSummary[];
       agents: readonly AgentInfo[];
+      /** Absent: the machines held are kept. */
+      machines?: readonly Machine[];
     },
     after: readonly AnyEvent[] = [],
   ): void {
     this.update((v) => {
-      const held = new Map(v.sessions.map((s) => [s.id, s]));
-      const sessions = lists.sessions.map((s) => {
-        const h = held.get(s.id);
-        return h === undefined ? s : share(h, s);
-      });
-      let next = withSessions(v, sessions);
-      const projects = sortProjects(share(v.projects, lists.projects));
+      let next = withLists(v, lists);
       const agents = share(v.agents, lists.agents);
-      if (projects !== v.projects || agents !== v.agents) next = { ...next, projects, agents };
+      const machines =
+        lists.machines === undefined ? v.machines : share(v.machines, lists.machines);
+      if (agents !== v.agents || machines !== v.machines) next = { ...next, agents, machines };
       for (const ev of after) next = applyServerEvent(next, ev);
       return next.sync === "synced" ? next : { ...next, sync: "synced" };
+    });
+  }
+
+  /**
+   * Replaces the projects and sessions with freshly listed ones, keeping agents, machines
+   * and the sync state: what the client does after a machine connected, stopped being
+   * connected or was removed. `after` are server events that arrived while listing.
+   */
+  relist(
+    lists: { projects: readonly Project[]; sessions: readonly SessionSummary[] },
+    after: readonly AnyEvent[] = [],
+  ): void {
+    this.update((v) => {
+      let next = withLists(v, lists);
+      for (const ev of after) next = applyServerEvent(next, ev);
+      return next;
     });
   }
 

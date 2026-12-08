@@ -1,7 +1,12 @@
 // Errors a call or a connection can end with. Every error the client raises is a
 // `ClientError`; switch on `kind`, then read the fields of that kind.
 
-import { ERROR_CODES, type ErrorCodeName, type ErrorData } from "@agentcode/protocol";
+import {
+  ERROR_CODES,
+  type ErrorCodeName,
+  type ErrorData,
+  type MachineId,
+} from "@agentcode/protocol";
 
 /** What went wrong, for `ClientError.kind`. */
 export type ClientErrorKind =
@@ -18,7 +23,9 @@ export type ClientErrorKind =
   /** The message would be larger than `MAX_MESSAGE_BYTES`. */
   | "too_large"
   /** The server sent something that is not a valid answer (wrong protocol, bad shape). */
-  | "protocol";
+  | "protocol"
+  /** What was asked cannot be done as asked, so nothing was sent (see the message). */
+  | "invalid_request";
 
 /** Base class of every error this package raises. */
 export class ClientError extends Error {
@@ -69,6 +76,24 @@ export function isRpcError(error: unknown, code?: ErrorCodeName | number): error
   if (!(error instanceof RpcError)) return false;
   if (code === undefined) return true;
   return typeof code === "number" ? error.code === code : error.codeName === code;
+}
+
+/**
+ * True when `error` is the server's `unavailable` (-32008): what the call is for is on a
+ * machine that is not connected. `unavailableMachine` names the machine.
+ */
+export function isUnavailable(error: unknown): error is RpcError {
+  return isRpcError(error, "unavailable");
+}
+
+/**
+ * The machine an `unavailable` error names (`data.machine_id`), or undefined when `error`
+ * is not `unavailable` or names none.
+ */
+export function unavailableMachine(error: unknown): MachineId | undefined {
+  if (!isUnavailable(error)) return undefined;
+  const id = error.data?.machine_id;
+  return typeof id === "string" && id.length > 0 ? (id as MachineId) : undefined;
 }
 
 /** True when `error` is a `ClientError` of the given kind. */

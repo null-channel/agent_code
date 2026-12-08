@@ -2,6 +2,7 @@
 
 import type {
   AnyEvent,
+  MachineId,
   SessionId,
   SessionItemsParams,
   SessionItemsResult,
@@ -14,6 +15,7 @@ import {
   applyPage,
   applyReply,
   applySubscribeResult,
+  applyUnreachable,
   type Step,
   skipEvent,
 } from "./session-reducer.js";
@@ -91,6 +93,14 @@ export class SessionStore implements ReadableStore<SessionView> {
   /** Records that subscribing failed for good. */
   setError(code: number, message: string): void {
     this.commit(applyError(this.getSnapshot(), code, message));
+  }
+
+  /**
+   * Records that the session's machine is not connected (the machine's id, or null when
+   * the error named none), or, with undefined, that it can be reached again.
+   */
+  setUnreachable(machineId: MachineId | null | undefined): void {
+    this.commit(applyUnreachable(this.getSnapshot(), machineId));
   }
 
   /**

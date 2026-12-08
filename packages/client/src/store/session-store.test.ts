@@ -169,6 +169,36 @@ describe("session store: rules", () => {
     expect(store.getSnapshot().lastSeq).toBe(13);
   });
 
+  it("keeps the last workspace.pushed, advancing the cursor, and keeps it across a snapshot", () => {
+    const store = synced();
+    expect(store.getSnapshot().lastPush).toBeNull();
+    const failed = { branch: "main", pushed: false, automatic: true, error: "rejected" };
+    expect(store.applyEvent(ev("workspace.pushed", failed, 11))).toBe("changed");
+    expect(store.getSnapshot().lastSeq).toBe(11);
+    expect(store.getSnapshot().lastPush).toEqual({ ...failed, at: TS });
+    const ok = { branch: "main", commit: "abc", pushed: true };
+    expect(store.applyEvent(ev("workspace.pushed", ok, 12))).toBe("changed");
+    expect(store.getSnapshot().lastPush).toEqual({ ...ok, at: TS });
+    store.applySubscribeResult({ mode: "snapshot", ...snapshot({ last_seq: 20 }) });
+    expect(store.getSnapshot().lastPush).toEqual({ ...ok, at: TS });
+    expect(store.getSnapshot().lastSeq).toBe(20);
+  });
+
+  it("marks the session unreachable until a subscribe result arrives", () => {
+    const store = synced();
+    store.setUnreachable("mch_a");
+    expect(store.getSnapshot().unreachable).toEqual({ machineId: "mch_a" });
+    const marked = store.getSnapshot();
+    store.setUnreachable("mch_a");
+    expect(store.getSnapshot()).toBe(marked);
+    store.applySubscribeResult({ mode: "replay", events: [], in_flight: [], last_seq: 10 });
+    expect(store.getSnapshot().unreachable).toBeNull();
+    store.setUnreachable(null);
+    expect(store.getSnapshot().unreachable).toEqual({ machineId: null });
+    store.applySubscribeResult({ mode: "snapshot", ...snapshot() });
+    expect(store.getSnapshot().unreachable).toBeNull();
+  });
+
   it("keeps items of an unknown kind, ignores deltas to them, and replaces them on completion", () => {
     const store = synced();
     const odd = {
