@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::driver::ProbeReport;
-use crate::ids::{AgentId, DriverKind, ProjectId, TokenId};
+use crate::ids::{AgentId, DriverKind, MachineId, ProjectId, TokenId};
 use crate::model::capabilities::{Capabilities, ConfigOption};
 use crate::open_enum;
 use crate::timestamp::Timestamp;
@@ -144,6 +144,36 @@ pub struct Project {
     /// by name. Absent until the projects are arranged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<u32>,
+    /// The project's `origin` remote, when its root is a git repository
+    /// that has one. Computed by the server when it answers, never stored.
+    /// Projects on different machines with the same `remote.key` are
+    /// checkouts of one repository; clients show them as one project.
+    /// Absent when there is none, and from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<ProjectRemote>,
+    /// The machine the project's root is on, when it is not this server's
+    /// own: a relaying server sets it on the projects of the machines it
+    /// relays (`machine/list`). `root` is then a path on that machine.
+    /// Absent for a project on this server's own machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_id: Option<MachineId>,
+}
+
+/// A project's `origin` remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectRemote {
+    /// The remote's URL with any credentials removed: a user name and
+    /// password in an `http` or `https` URL are dropped, and a password in
+    /// any other. It is what another machine clones (`project/create`).
+    pub url: String,
+    /// What identifies the repository, the same for every URL form that
+    /// names it: the host in lower case (with a port that is not the
+    /// scheme's default), `/`, and the path without a leading `/`, a
+    /// trailing `/` or a final `.git`. `git@github.com:me/app.git`,
+    /// `ssh://git@github.com/me/app` and `https://github.com/me/app.git`
+    /// all give `github.com/me/app`. A remote that is a directory gives its
+    /// absolute path, without a final `.git`. Compare only for equality.
+    pub key: String,
 }
 
 /// An agent as `agent/list` describes it.

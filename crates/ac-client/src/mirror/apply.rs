@@ -92,11 +92,15 @@ impl SessionMirror {
                 self.sync = SyncState::Lost;
                 Applied::NeedsResync
             }
+            // Nothing the mirror holds changes: where the work stands
+            // against the remote is asked for with `workspace/status`.
+            EventPayload::WorkspacePushed(_) => Applied::Unchanged,
             EventPayload::SessionCreated(_)
             | EventPayload::SessionChanged(_)
             | EventPayload::SessionDeleted(_)
             | EventPayload::AgentChanged(_)
-            | EventPayload::ProjectChanged(_) => Applied::WrongSession,
+            | EventPayload::ProjectChanged(_)
+            | EventPayload::MachineChanged(_) => Applied::WrongSession,
             EventPayload::Unknown(_) => Applied::Skipped,
         }
     }

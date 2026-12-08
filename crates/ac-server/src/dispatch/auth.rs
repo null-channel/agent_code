@@ -82,6 +82,8 @@ pub(super) async fn initialize(
         scopes,
         capabilities: ServerCapabilities {
             workspace: ctx.shared.services.workspace.capabilities(),
+            projects: super::project_create::capabilities(ctx.shared),
+            machines: crate::relay::enabled(),
         },
     })
 }

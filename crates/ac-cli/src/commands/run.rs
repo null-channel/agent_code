@@ -239,6 +239,7 @@ async fn pick_agent(
 ) -> CliResult<AgentInfo> {
     let agents = client
         .call::<AgentList>(AgentListParams {
+            machine_id: None,
             project_id: Some(project.clone()),
         })
         .await?
@@ -263,6 +264,7 @@ async fn pick_agent(
     {
         let probed = client
             .call::<AgentProbe>(AgentProbeParams {
+                machine_id: None,
                 agent_id: a.id.clone(),
                 project_id: Some(project.clone()),
             })

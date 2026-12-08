@@ -228,13 +228,21 @@ pub struct SessionConfig {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub options: BTreeMap<String, ConfigValue>,
+    /// Push the session's work after every turn: when a turn ends and left
+    /// uncommitted changes or unpushed commits, the server does what
+    /// `workspace/push` does and reports it with a `workspace.pushed`
+    /// event. The server's setting, not the agent's: it is never passed to
+    /// a driver. Absent means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_push: Option<bool>,
 }
 
 impl SessionConfig {
-    /// Sets one key as `session/set_config` does: `model`, `effort` and
-    /// `permission_mode` go to their members, anything else to `options`.
-    /// Returns `false`, changing nothing, when a shared key gets a value of
-    /// the wrong type (not a string).
+    /// Sets one key as `session/set_config` does: `model`, `effort`,
+    /// `permission_mode` and `auto_push` go to their members, anything else
+    /// to `options`. Returns `false`, changing nothing, when a shared key
+    /// gets a value of the wrong type (not a string; for `auto_push`, not a
+    /// boolean).
     pub fn set(&mut self, key: &str, value: ConfigValue) -> bool {
         match key {
             "model" | "effort" | "permission_mode" => {
@@ -246,6 +254,12 @@ impl SessionConfig {
                     "effort" => self.effort = Some(s.to_owned()),
                     _ => self.permission_mode = Some(PermissionMode::parse(s)),
                 }
+            }
+            "auto_push" => {
+                let ConfigValue::Bool(on) = value else {
+                    return false;
+                };
+                self.auto_push = Some(on);
             }
             _ => {
                 self.options.insert(key.to_owned(), value);

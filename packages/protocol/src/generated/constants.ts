@@ -28,6 +28,7 @@ export const ERROR_CODES = {
   unsupported: -32005,
   driver_error: -32006,
   invalid_state: -32007,
+  unavailable: -32008,
 } as const;
 
 /** An error code name. */
@@ -42,8 +43,8 @@ export const OPEN_UNIONS = {
   DriverEvent: { tag: "type", known: ["ready", "turn_started", "item_started", "item_delta", "item_updated", "item_completed", "request_opened", "request_withdrawn", "usage", "rate_limit", "config_changed", "session_title", "turn_completed", "fatal"] },
   DriverItem: { tag: "kind", known: ["user_message", "agent_message", "reasoning", "tool_call", "plan", "notice"] },
   DriverRequest: { tag: "kind", known: ["permission", "question"] },
-  Event: { tag: "type", known: ["session.updated", "turn.started", "turn.completed", "turns.rewound", "item.started", "item.delta", "item.updated", "item.completed", "request.opened", "request.resolved", "usage.updated", "rate_limit.updated", "checkpoint.created", "sync.lost", "session.created", "session.changed", "session.deleted", "agent.changed", "project.changed"] },
-  EventPayload: { tag: "type", known: ["session.updated", "turn.started", "turn.completed", "turns.rewound", "item.started", "item.delta", "item.updated", "item.completed", "request.opened", "request.resolved", "usage.updated", "rate_limit.updated", "checkpoint.created", "sync.lost", "session.created", "session.changed", "session.deleted", "agent.changed", "project.changed"] },
+  Event: { tag: "type", known: ["session.updated", "turn.started", "turn.completed", "turns.rewound", "item.started", "item.delta", "item.updated", "item.completed", "request.opened", "request.resolved", "usage.updated", "rate_limit.updated", "checkpoint.created", "workspace.pushed", "sync.lost", "session.created", "session.changed", "session.deleted", "agent.changed", "project.changed", "machine.changed"] },
+  EventPayload: { tag: "type", known: ["session.updated", "turn.started", "turn.completed", "turns.rewound", "item.started", "item.delta", "item.updated", "item.completed", "request.opened", "request.resolved", "usage.updated", "rate_limit.updated", "checkpoint.created", "workspace.pushed", "sync.lost", "session.created", "session.changed", "session.deleted", "agent.changed", "project.changed", "machine.changed"] },
   Item: { tag: "kind", known: ["user_message", "agent_message", "reasoning", "tool_call", "plan", "notice"] },
   ItemBody: { tag: "kind", known: ["user_message", "agent_message", "reasoning", "tool_call", "plan", "notice"] },
   McpServer: { tag: "transport", known: ["stdio", "http", "sse"] },

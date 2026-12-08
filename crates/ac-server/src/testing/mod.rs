@@ -327,6 +327,8 @@ impl TestServerBuilder {
                     local_config: false,
                     archived: false,
                     position: None,
+                    remote: None,
+                    machine_id: None,
                 };
                 s.insert_project(p.clone()).await?;
                 Ok(p)

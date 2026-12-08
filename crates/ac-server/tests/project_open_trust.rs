@@ -176,6 +176,7 @@ async fn probe(
     project: &ac_protocol::ProjectId,
 ) -> Result<(), ac_server::testing::TestError> {
     c.call::<AgentProbe>(AgentProbeParams {
+        machine_id: None,
         agent_id: AgentId::from(agent),
         project_id: Some(project.clone()),
     })

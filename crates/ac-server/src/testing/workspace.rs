@@ -131,6 +131,7 @@ impl WorkspaceService for FakeWorkspace {
         WorkspaceCapabilities {
             checkpoints: true,
             worktrees: true,
+            push: false,
         }
     }
 

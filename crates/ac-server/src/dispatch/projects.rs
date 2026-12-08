@@ -141,6 +141,8 @@ pub(super) async fn project_add(
         // both on insert).
         archived: false,
         position: None,
+        remote: None,
+        machine_id: None,
     };
     let stored = project.clone();
     ctx.shared

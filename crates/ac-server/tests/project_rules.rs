@@ -279,6 +279,7 @@ async fn a_projects_agent_is_probed_in_the_projects_root() {
     trust(&mut c, &p.id, true).await.unwrap();
     for id in ["helper", "u"] {
         c.call::<AgentProbe>(AgentProbeParams {
+            machine_id: None,
             agent_id: AgentId::from(id),
             project_id: Some(p.id.clone()),
         })
@@ -286,6 +287,7 @@ async fn a_projects_agent_is_probed_in_the_projects_root() {
         .unwrap();
     }
     c.call::<AgentProbe>(AgentProbeParams {
+        machine_id: None,
         agent_id: AgentId::from("u"),
         project_id: None,
     })
@@ -313,6 +315,7 @@ async fn a_probe_that_learns_nothing_is_failing() {
     let mut c = ts.client().await.unwrap();
     let silent = c
         .call::<AgentProbe>(AgentProbeParams {
+            machine_id: None,
             agent_id: AgentId::from("silent"),
             project_id: None,
         })
@@ -330,6 +333,7 @@ async fn a_probe_that_learns_nothing_is_failing() {
     );
     let fine = c
         .call::<AgentProbe>(AgentProbeParams {
+            machine_id: None,
             agent_id: AgentId::from("fine"),
             project_id: None,
         })

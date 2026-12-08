@@ -99,6 +99,11 @@ macro_rules! driver_methods {
         /// A parsed host-to-driver request. A driver dispatches with an
         /// exhaustive `match`.
         #[derive(Debug, Clone, PartialEq)]
+        #[allow(
+            clippy::large_enum_variant,
+            reason = "a call is parsed once and handled at once; the variants that carry a \
+                      project are larger than the rest"
+        )]
         pub enum DriverCall {
             $(
                 #[doc = concat!("`", $name, "`")]

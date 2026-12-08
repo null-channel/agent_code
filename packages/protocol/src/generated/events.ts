@@ -17,6 +17,7 @@ export interface SessionEvents {
   "usage.updated": T.UsageUpdatedData;
   "rate_limit.updated": T.RateLimitUpdatedData;
   "checkpoint.created": T.CheckpointCreatedData;
+  "workspace.pushed": T.WorkspacePushedData;
   "sync.lost": T.SyncLostData;
 }
 
@@ -27,6 +28,7 @@ export interface ServerEvents {
   "session.deleted": T.SessionDeletedData;
   "agent.changed": T.AgentChangedData;
   "project.changed": T.ProjectChangedData;
+  "machine.changed": T.MachineChangedData;
 }
 
 /** Every known event type. */
@@ -116,6 +118,12 @@ export const EVENTS = [
     "scope": "session"
   },
   {
+    "data": "WorkspacePushedData",
+    "durability": "durable",
+    "name": "workspace.pushed",
+    "scope": "session"
+  },
+  {
     "data": "SyncLostData",
     "durability": "ephemeral",
     "name": "sync.lost",
@@ -149,6 +157,12 @@ export const EVENTS = [
     "data": "ProjectChangedData",
     "durability": "ephemeral",
     "name": "project.changed",
+    "scope": "server"
+  },
+  {
+    "data": "MachineChangedData",
+    "durability": "ephemeral",
+    "name": "machine.changed",
     "scope": "server"
   }
 ] as const;

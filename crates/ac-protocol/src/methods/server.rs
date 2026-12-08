@@ -92,6 +92,54 @@ pub struct ServerCapabilities {
     /// Workspace features.
     #[serde(default, deserialize_with = "crate::util::null_default")]
     pub workspace: WorkspaceCapabilities,
+    /// What the server can do to make a project (`project/create`).
+    /// Absent when nothing, and from older servers.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "ProjectCapabilities::is_none"
+    )]
+    pub projects: ProjectCapabilities,
+    /// The server relays other machines (`machine/*`): their projects and
+    /// sessions are listed beside its own and calls for them are passed
+    /// on.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub machines: bool,
+}
+
+/// What a server can do to make a project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectCapabilities {
+    /// `project/create` is there: a project can be made from a name (a new
+    /// directory, with a git repository unless asked otherwise) or from a
+    /// repository's URL (a clone).
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub create: bool,
+    /// The `gh` program was found on the server's machine, so
+    /// `project/create` can make a GitHub repository for a new project and
+    /// `workspace/pull_request` can open a pull request. Whether `gh` is
+    /// signed in is not checked until it is used.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub github: bool,
+}
+
+impl ProjectCapabilities {
+    /// True when no feature is on.
+    pub fn is_none(&self) -> bool {
+        !self.create && !self.github
+    }
 }
 
 /// Workspace features of a server.
@@ -103,6 +151,14 @@ pub struct WorkspaceCapabilities {
     /// Sessions can use git worktrees.
     #[serde(default, deserialize_with = "crate::util::null_default")]
     pub worktrees: bool,
+    /// `workspace/status` and `workspace/push` are there: a session's work
+    /// can be committed and pushed to its project's remote.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub push: bool,
 }
 
 /// Params of `ping`: none.

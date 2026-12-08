@@ -79,6 +79,12 @@
       "scope": "session"
     },
     {
+      "data": "WorkspacePushedData",
+      "durability": "durable",
+      "name": "workspace.pushed",
+      "scope": "session"
+    },
+    {
       "data": "SyncLostData",
       "durability": "ephemeral",
       "name": "sync.lost",
@@ -112,6 +118,12 @@
       "data": "ProjectChangedData",
       "durability": "ephemeral",
       "name": "project.changed",
+      "scope": "server"
+    },
+    {
+      "data": "MachineChangedData",
+      "durability": "ephemeral",
+      "name": "machine.changed",
       "scope": "server"
     }
   ],

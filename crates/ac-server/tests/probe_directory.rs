@@ -27,6 +27,7 @@ fn with_command(id: &str, command: Value) -> AgentDefinition {
 
 async fn probe(c: &mut TestClient, id: &str, project: Option<&ProjectId>) -> AgentInfo {
     c.call::<AgentProbe>(AgentProbeParams {
+        machine_id: None,
         agent_id: AgentId::from(id),
         project_id: project.cloned(),
     })

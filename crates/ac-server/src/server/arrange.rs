@@ -166,6 +166,8 @@ mod tests {
             local_config: false,
             archived: false,
             position,
+            remote: None,
+            machine_id: None,
         }
     }
 

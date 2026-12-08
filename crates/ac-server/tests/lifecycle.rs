@@ -307,6 +307,7 @@ async fn agents_are_listed_and_probed() {
     assert_eq!(list.agents[0].availability, Availability::NotProbed);
     let probed = c
         .call::<AgentProbe>(AgentProbeParams {
+            machine_id: None,
             agent_id: AgentId::from("mock"),
             project_id: None,
         })
@@ -316,6 +317,7 @@ async fn agents_are_listed_and_probed() {
     assert!(!probed.agent.models.is_empty());
     let err = c
         .call::<AgentProbe>(AgentProbeParams {
+            machine_id: None,
             agent_id: AgentId::from("ghost"),
             project_id: None,
         })

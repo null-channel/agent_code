@@ -47,6 +47,10 @@ impl ErrorCode {
     /// The operation is not valid in the current state, for example
     /// responding to a resolved request.
     pub const INVALID_STATE: Self = Self(-32007);
+    /// What the call is for is on a machine this server relays, and that
+    /// machine is not connected. `data.machine_id` names it. The call can
+    /// work later: `machine.changed` says when the machine is back.
+    pub const UNAVAILABLE: Self = Self(-32008);
 
     /// Every code this version defines, with its name.
     pub const ALL: &'static [(Self, &'static str)] = &[
@@ -62,6 +66,7 @@ impl ErrorCode {
         (Self::UNSUPPORTED, "unsupported"),
         (Self::DRIVER_ERROR, "driver_error"),
         (Self::INVALID_STATE, "invalid_state"),
+        (Self::UNAVAILABLE, "unavailable"),
     ];
 
     /// The snake_case name of a code this version defines, or `None`.
@@ -142,6 +147,9 @@ pub struct ErrorData {
     /// For `not_found` (-32003): the identifier that was not found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// For `unavailable` (-32008): the machine that is not connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_id: Option<String>,
     /// For `invalid_params` (-32602): the parameter at fault, as a dotted
     /// path, when known (for example `path` for an `fs/*` path that escapes
     /// its root).
@@ -253,6 +261,19 @@ impl ErrorObject {
     /// `-32007`: invalid state.
     pub fn invalid_state(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::INVALID_STATE, message)
+    }
+
+    /// `-32008`: the machine `machine_id` is not connected.
+    pub fn unavailable(machine_id: impl Into<String>) -> Self {
+        let id = machine_id.into();
+        Self::new(
+            ErrorCode::UNAVAILABLE,
+            format!("the machine `{id}` is not connected"),
+        )
+        .with_data(ErrorData {
+            machine_id: Some(id),
+            ..ErrorData::default()
+        })
     }
 
     /// `-32603`: internal error.

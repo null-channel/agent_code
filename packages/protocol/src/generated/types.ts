@@ -65,6 +65,12 @@ export interface AgentInfo {
 /** Params of `agent/list`. */
 export interface AgentListParams {
   /**
+   * Ask this machine's server instead of this one (`machine/list`). An
+   * unknown machine is `not_found`; one that is not connected is
+   * `unavailable`. Absent: this server's own machine.
+   */
+  machine_id?: MachineId;
+  /**
    * Also list the agents this project's own files (`.agentcode/`) define,
    * when the project is trusted. Those carry `origin: project` and take
    * the place of an agent with the same id in this result only; the
@@ -105,6 +111,12 @@ export type AgentOrigin = "built_in" | "user" | "project" | (string & {});
 export interface AgentProbeParams {
   /** The agent to re-check. */
   agent_id: AgentId;
+  /**
+   * Ask this machine's server instead of this one (`machine/list`). An
+   * unknown machine is `not_found`; one that is not connected is
+   * `unavailable`. Absent: this server's own machine.
+   */
+  machine_id?: MachineId;
   /**
    * Look the agent up as `agent/list` with this `project_id` would: an
    * agent defined by this trusted project's own files is found, and takes
@@ -1036,6 +1048,8 @@ export interface ErrorData {
   field?: string;
   /** For `not_found` (-32003): the identifier that was not found. */
   id?: string;
+  /** For `unavailable` (-32008): the machine that is not connected. */
+  machine_id?: string;
   /** For `forbidden` (-32002): the scope the method needs. */
   required_scope?: Scope;
 }
@@ -1085,12 +1099,14 @@ export type Event = {
   | { data: UsageUpdatedData; type: "usage.updated" }
   | { data: RateLimitUpdatedData; type: "rate_limit.updated" }
   | { data: CheckpointCreatedData; type: "checkpoint.created" }
+  | { data: WorkspacePushedData; type: "workspace.pushed" }
   | { data: SyncLostData; type: "sync.lost" }
   | { data: SessionCreatedData; type: "session.created" }
   | { data: SessionChangedData; type: "session.changed" }
   | { data: SessionDeletedData; type: "session.deleted" }
   | { data: AgentChangedData; type: "agent.changed" }
   | { data: ProjectChangedData; type: "project.changed" }
+  | { data: MachineChangedData; type: "machine.changed" }
 );
 
 /**
@@ -1132,6 +1148,11 @@ export type EventPayload =
   | { data: RateLimitUpdatedData; type: "rate_limit.updated" }
   /** A checkpoint was taken. */
   | { data: CheckpointCreatedData; type: "checkpoint.created" }
+  /**
+   * The session's work was pushed to its project's remote, or a push
+   * was tried and failed.
+   */
+  | { data: WorkspacePushedData; type: "workspace.pushed" }
   /** The client fell behind and must resubscribe with its last `seq`. */
   | { data: SyncLostData; type: "sync.lost" }
   /** A session was created. */
@@ -1143,7 +1164,9 @@ export type EventPayload =
   /** An agent's availability or probe result changed. */
   | { data: AgentChangedData; type: "agent.changed" }
   /** A project was added, changed or removed. */
-  | { data: ProjectChangedData; type: "project.changed" };
+  | { data: ProjectChangedData; type: "project.changed" }
+  /** A relayed machine was added or removed, or its status changed. */
+  | { data: MachineChangedData; type: "machine.changed" };
 
 /**
  * Which feed an event belongs to.
@@ -1662,6 +1685,164 @@ export interface LineRange {
  */
 export type Liveness = "live" | "resumable" | (string & {});
 
+/** Another computer whose server this server relays. */
+export interface Machine {
+  /**
+   * Its server's optional features, from the last successful handshake
+   * (for example whether it can create a project from a repository).
+   * Absent until the first one.
+   */
+  capabilities?: ServerCapabilities;
+  /** When it was added. */
+  created_at: Timestamp;
+  /**
+   * Why it is not connected, in a sentence, when the reason is known
+   * (for example the end of what `ssh` printed). Absent while connected.
+   */
+  detail?: string;
+  /** The machine's id on this server. */
+  id: MachineId;
+  /** Display name; defaults to the host it is reached at. */
+  name: string;
+  /**
+   * Who its server is, from the last successful handshake. Absent until
+   * the first one.
+   */
+  server?: ServerIdentity;
+  /** Whether its server can be reached now. */
+  status: MachineStatus;
+  /** How its server is reached. */
+  target: MachineTarget;
+}
+
+/**
+ * Params of `machine/add`. Needs the `admin` scope: the server will run
+ * `ssh` with this host and command.
+ */
+export interface MachineAddParams {
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /**
+   * Display name. Absent for the host. A name another machine has is
+   * `conflict`.
+   */
+  name?: string;
+  /**
+   * Reach it over SSH. A host that begins with `-`, is empty or holds
+   * white space or control characters is `invalid_params`, and so is such
+   * a command. A machine with the same host and command is returned as
+   * it is instead of being added twice.
+   */
+  ssh: SshTarget;
+}
+
+/** Result of `machine/add`. */
+export interface MachineAddResult {
+  /**
+   * The machine, usually still `connecting`: the call does not wait for
+   * the connection. `machine.changed` events follow on the server feed
+   * as its status changes.
+   */
+  machine: Machine;
+}
+
+/**
+ * Data of `machine.changed`. When a machine connects, stops being
+ * connected or is removed, the projects and sessions this server lists
+ * change with it and no event is sent for each: a client lists projects
+ * and sessions again.
+ */
+export interface MachineChangedData {
+  /**
+   * The machine as `machine/list` would now return it; as it was, when
+   * it was removed.
+   */
+  machine: Machine;
+  /** True when it was removed. */
+  removed: boolean;
+}
+
+/** Params of `machine/connect`. */
+export interface MachineConnectParams {
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /**
+   * The machine to try again now, instead of waiting for the server's
+   * next attempt. Does nothing for one that is connected or connecting.
+   * An unknown machine is `not_found`.
+   */
+  machine_id: MachineId;
+}
+
+/** Result of `machine/connect`. */
+export interface MachineConnectResult {
+  /**
+   * The machine as it is when the call returns; the call does not wait
+   * for the connection.
+   */
+  machine: Machine;
+}
+
+/**
+ * Identifies another computer whose server this server relays
+ * (`machine/*`). Prefix `mch_`. Given by the relaying server and
+ * meaningful only to it. This server's own computer has no id: where a
+ * `machine_id` is optional, absent means here.
+ */
+export type MachineId = `mch_${string}`;
+
+/** Params of `machine/list`: none. */
+export type MachineListParams = Record<string, never>;
+
+/** Result of `machine/list`. Not paged: the list is short. */
+export interface MachineListResult {
+  /**
+   * The machines this server relays, in the order they were added. The
+   * server's own machine is not among them.
+   */
+  machines: Machine[];
+}
+
+/** Params of `machine/remove`. */
+export interface MachineRemoveParams {
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /**
+   * The machine to stop relaying. Its connection is closed and its
+   * projects and sessions leave this server's lists; nothing on that
+   * machine changes. An unknown machine is `not_found`.
+   */
+  machine_id: MachineId;
+}
+
+/** Result of `machine/remove`: empty. */
+export type MachineRemoveResult = Record<string, never>;
+
+/**
+ * Whether a machine's server can be reached.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `connecting`: A connection is being made, for the first time or again after a loss.
+ * - `connected`: Connected: its projects and sessions are current and calls reach it.
+ * - `disconnected`: Not connected and not about to be: the last attempt failed in a way that will not heal by itself (`detail` says how), or the server is waiting before it tries again. Calls for it fail with `unavailable`.
+ */
+export type MachineStatus = "connecting" | "connected" | "disconnected" | (string & {});
+
+/**
+ * How a machine's server is reached. Exactly one member is set. More ways
+ * may be added; a reader that finds none it knows shows the machine and
+ * leaves the target alone.
+ */
+export interface MachineTarget {
+  /**
+   * Over SSH: the relaying server runs `ssh <host> <command> connect
+   * --stdio` and speaks the protocol through it, as `agentcode --ssh`
+   * does.
+   */
+  ssh?: SshTarget;
+}
+
 /** Fields of an `http` (streamable HTTP) MCP server. */
 export interface McpHttpServer {
   /** Extra HTTP headers. */
@@ -1980,6 +2161,13 @@ export interface Project {
    * none was found or the server did not look.
    */
   local_config?: boolean;
+  /**
+   * The machine the project's root is on, when it is not this server's
+   * own: a relaying server sets it on the projects of the machines it
+   * relays (`machine/list`). `root` is then a path on that machine.
+   * Absent for a project on this server's own machine.
+   */
+  machine_id?: MachineId;
   /** Display name; defaults to the root's last path component. */
   name: string;
   /**
@@ -1988,6 +2176,14 @@ export interface Project {
    * by name. Absent until the projects are arranged.
    */
   position?: number;
+  /**
+   * The project's `origin` remote, when its root is a git repository
+   * that has one. Computed by the server when it answers, never stored.
+   * Projects on different machines with the same `remote.key` are
+   * checkouts of one repository; clients show them as one project.
+   * Absent when there is none, and from older servers.
+   */
+  remote?: ProjectRemote;
   /** Absolute path of the root directory. */
   root: string;
   /**
@@ -2004,6 +2200,12 @@ export interface Project {
 export interface ProjectAddParams {
   /** Makes a repeat return the first result. */
   idempotency_key?: string;
+  /**
+   * Add the directory on this machine (`machine/list`): `root` is then a
+   * path there. An unknown machine is `not_found`; one that is not
+   * connected is `unavailable`. Absent: this server's own machine.
+   */
+  machine_id?: MachineId;
   /** Display name. Absent for the root's last path component. */
   name?: string;
   /**
@@ -2039,6 +2241,12 @@ export interface ProjectBrowseParams {
    */
   limit?: number;
   /**
+   * List directories on this machine (`machine/list`). An unknown machine
+   * is `not_found`; one that is not connected is `unavailable`. Absent:
+   * this server's own machine.
+   */
+  machine_id?: MachineId;
+  /**
    * What has been typed. Must be absolute or begin with `~`, the home
    * directory of the server's user (`~` alone reads as `~/`; another
    * user's `~name` is not supported); anything else is `invalid_params`.
@@ -2068,6 +2276,23 @@ export interface ProjectBrowseResult {
   entries: DirectoryEntry[];
   /** True when more entries matched than `limit` allowed. */
   truncated: boolean;
+}
+
+/** What a server can do to make a project. */
+export interface ProjectCapabilities {
+  /**
+   * `project/create` is there: a project can be made from a name (a new
+   * directory, with a git repository unless asked otherwise) or from a
+   * repository's URL (a clone).
+   */
+  create?: boolean;
+  /**
+   * The `gh` program was found on the server's machine, so
+   * `project/create` can make a GitHub repository for a new project and
+   * `workspace/pull_request` can open a pull request. Whether `gh` is
+   * signed in is not checked until it is used.
+   */
+  github?: boolean;
 }
 
 /**
@@ -2334,6 +2559,85 @@ export interface ProjectConfigRule {
   resource: string;
 }
 
+/**
+ * Params of `project/create`: make a project from a name or from a
+ * repository's URL, instead of from a directory that already exists
+ * (`project/add`).
+ *
+ * With `url`, the repository is cloned and the clone becomes the project.
+ * The call is also how a client makes sure a repository is a project on a
+ * machine before starting a session there, so it does not fail when the
+ * work is already done:
+ *
+ * 1. a project on that machine whose `remote.key` is the URL's is returned
+ *    as it is (unarchived when it was archived);
+ * 2. else, when the target directory exists and is a clone of that
+ *    repository, it is added as a project and returned;
+ * 3. else, when the target directory exists and is not empty, the call is
+ *    `conflict`;
+ * 4. else the repository is cloned there, added and returned.
+ *
+ * Without `url`, `name` is required: a new directory of that name is made
+ * and becomes the project, with the repository `repository` asks for. A
+ * directory that already exists is `conflict`.
+ *
+ * The target directory is `directory` (or the machine's projects
+ * directory) followed by the name. The call returns when the work is done,
+ * which for a large clone can take minutes; callers should not give it a
+ * short time limit. When `git` or `gh` fails, the call is `invalid_state`
+ * with the end of what the program printed in `data.detail`, a directory
+ * the call itself made is removed again, and no project is added.
+ */
+export interface ProjectCreateParams {
+  /**
+   * The directory the new one is made in: absolute, or beginning with
+   * `~/`. It is created when it does not exist. Absent for the machine's
+   * projects directory (`projects_dir` in the server's configuration,
+   * `~/code` by default).
+   */
+  directory?: string;
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /**
+   * Make the project on this machine (`machine/list`). An unknown
+   * machine is `not_found`; one that is not connected is `unavailable`.
+   * Absent: this server's own machine.
+   */
+  machine_id?: MachineId;
+  /**
+   * The new directory's name, which is also the project's display name
+   * and, for a GitHub repository, the repository's name. One path
+   * component: not empty, not `.` or `..`, no `/`, no control characters,
+   * not beginning with `-` or `.`, at most 100 bytes. For a GitHub
+   * repository only letters, digits, `.`, `-` and `_`. Anything else is
+   * `invalid_params`. Required without `url`. With `url`, absent for the
+   * last component of the URL's path, without a final `.git`.
+   */
+  name?: string;
+  /**
+   * Without `url`: what backs the new project. Absent for `local`.
+   * Ignored with `url`.
+   */
+  repository?: RepositoryKind;
+  /**
+   * Clone this repository: any URL or path `git clone` takes. A user
+   * name and password in it are used for the clone and are not kept in
+   * the project's `remote.url`.
+   */
+  url?: string;
+  /** For a `github` repository: who can see it. Absent for `private`. */
+  visibility?: RepositoryVisibility;
+}
+
+/** Result of `project/create`. */
+export interface ProjectCreateResult {
+  /**
+   * The project. When it was added, a `project.changed` event with
+   * reason `added` follows on the server feed.
+   */
+  project: Project;
+}
+
 /** Identifies a project (a root directory on the server). Prefix `prj_`. */
 export type ProjectId = `prj_${string}`;
 
@@ -2348,6 +2652,26 @@ export interface ProjectListResult {
    * position, by name.
    */
   projects: Project[];
+}
+
+/** A project's `origin` remote. */
+export interface ProjectRemote {
+  /**
+   * What identifies the repository, the same for every URL form that
+   * names it: the host in lower case (with a port that is not the
+   * scheme's default), `/`, and the path without a leading `/`, a
+   * trailing `/` or a final `.git`. `git@github.com:me/app.git`,
+   * `ssh://git@github.com/me/app` and `https://github.com/me/app.git`
+   * all give `github.com/me/app`. A remote that is a directory gives its
+   * absolute path, without a final `.git`. Compare only for equality.
+   */
+  key: string;
+  /**
+   * The remote's URL with any credentials removed: a user name and
+   * password in an `http` or `https` URL are dropped, and a password in
+   * any other. It is what another machine clones (`project/create`).
+   */
+  url: string;
 }
 
 /** Params of `project/remove`. */
@@ -2572,6 +2896,27 @@ export interface ReasoningItem {
    */
   text: string;
 }
+
+/**
+ * What backs a project made from a name.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `github`: A git repository in the new directory and a new repository on GitHub as its `origin`, made with the `gh` program as the account it is signed in to, with one empty first commit pushed so that other machines can clone it. Needs `projects.github` in the server's capabilities; without it the call is `unsupported`.
+ * - `local`: A git repository in the new directory, with no remote.
+ * - `none`: A plain directory, no git repository: no checkpoints, no worktrees, and the project runs only on this machine.
+ */
+export type RepositoryKind = "github" | "local" | "none" | (string & {});
+
+/**
+ * Who can see a repository made on a hosting service.
+ *
+ * Open enum: readers must accept values not listed here.
+ *
+ * - `private`: Only the account and those it invites.
+ * - `public`: Anyone.
+ */
+export type RepositoryVisibility = "private" | "public" | (string & {});
 
 /**
  * A permission or question the agent is waiting on. Session state, not tied
@@ -2824,6 +3169,17 @@ export interface SelectionBlock {
  * version.
  */
 export interface ServerCapabilities {
+  /**
+   * The server relays other machines (`machine/*`): their projects and
+   * sessions are listed beside its own and calls for them are passed
+   * on.
+   */
+  machines?: boolean;
+  /**
+   * What the server can do to make a project (`project/create`).
+   * Absent when nothing, and from older servers.
+   */
+  projects?: ProjectCapabilities;
   /** Workspace features. */
   workspace: WorkspaceCapabilities;
 }
@@ -2948,6 +3304,14 @@ export interface SessionChangedData {
  * default applies.
  */
 export interface SessionConfig {
+  /**
+   * Push the session's work after every turn: when a turn ends and left
+   * uncommitted changes or unpushed commits, the server does what
+   * `workspace/push` does and reports it with a `workspace.pushed`
+   * event. The server's setting, not the agent's: it is never passed to
+   * a driver. Absent means off.
+   */
+  auto_push?: boolean;
   /** The reasoning effort, from the model's `efforts`. */
   effort?: string;
   /** The model id, from the agent's `models`. */
@@ -3414,6 +3778,21 @@ export interface SlashCommand {
   description?: string;
   /** The command without the leading slash, for example `compact`. */
   name: string;
+}
+
+/** A machine reached over SSH. */
+export interface SshTarget {
+  /**
+   * The `agentcode` program on that machine. Absent for `agentcode` on
+   * the remote `PATH`.
+   */
+  command?: string;
+  /**
+   * The host as `ssh` understands it: a name from `~/.ssh/config`, a
+   * host name or `user@host`. It may not begin with `-` or hold white
+   * space or control characters.
+   */
+  host: string;
 }
 
 /**
@@ -4150,6 +4529,11 @@ export type Workspace =
 export interface WorkspaceCapabilities {
   /** Checkpoints are taken around turns (git is available). */
   checkpoints: boolean;
+  /**
+   * `workspace/status` and `workspace/push` are there: a session's work
+   * can be committed and pushed to its project's remote.
+   */
+  push?: boolean;
   /** Sessions can use git worktrees. */
   worktrees: boolean;
 }
@@ -4185,6 +4569,120 @@ export interface WorkspaceDiffResult {
  * - `worktree`: Work in a new git worktree. Needs the server capability `workspace.worktrees` and a git project.
  */
 export type WorkspaceMode = "in_place" | "worktree" | (string & {});
+
+/**
+ * Params of `workspace/pull_request`: push the session's work as
+ * `workspace/push` does, then open a pull request for its branch on
+ * GitHub with the `gh` program, or find the one that is already open.
+ *
+ * `unsupported` when the server did not find `gh`; `invalid_state` when
+ * the remote is not on `github.com`, when the branch is the repository's
+ * default branch (a pull request needs a branch of its own: start the
+ * session in a worktree), and when `gh` fails (its last lines are in
+ * `data.detail`). The errors of `workspace/push` apply too.
+ */
+export interface WorkspacePullRequestParams {
+  /** The pull request's description. Absent for none. */
+  body?: string;
+  /** Open it as a draft. */
+  draft?: boolean;
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /** The session whose branch the pull request is for. */
+  session_id: SessionId;
+  /**
+   * The pull request's title, and the commit message when there is
+   * something to commit. Absent for the session's title.
+   */
+  title?: string;
+}
+
+/** Result of `workspace/pull_request`. */
+export interface WorkspacePullRequestResult {
+  /**
+   * True when the call opened it; false when one was already open for
+   * the branch.
+   */
+  created: boolean;
+  /** The pull request's address on GitHub. */
+  url: string;
+}
+
+/**
+ * Params of `workspace/push`: commit what the session's working directory
+ * holds and push its branch to `origin`.
+ *
+ * 1. When files have uncommitted changes, all of them are committed
+ *    (`git add -A`, then a commit) with `message`.
+ * 2. The branch that is checked out is pushed to `origin` under its own
+ *    name, and follows it from then on. Nothing is forced.
+ *
+ * For a session in a worktree that is the session's own branch. For a
+ * session working in place it is whatever branch the project's directory
+ * has checked out, and the commit takes every uncommitted change in that
+ * directory, whoever made it.
+ *
+ * `invalid_state` when the working directory is not in a git repository,
+ * has no `origin`, or has no branch checked out, and when `git` fails (its
+ * last lines are in `data.detail`); `conflict` while a turn is running and
+ * when the remote refuses the push because it has commits the branch
+ * lacks. With nothing to commit and nothing to push the call succeeds and
+ * says so.
+ */
+export interface WorkspacePushParams {
+  /** Makes a repeat return the first result. */
+  idempotency_key?: string;
+  /**
+   * The commit message, when there is something to commit. Absent for
+   * the session's title, or `agentcode session` when it has none.
+   */
+  message?: string;
+  /** The session whose work is pushed. */
+  session_id: SessionId;
+}
+
+/**
+ * Result of `workspace/push`. A `workspace.pushed` event follows in the
+ * session.
+ */
+export interface WorkspacePushResult {
+  /** The branch that was pushed. */
+  branch: string;
+  /**
+   * The commit the call made, as a full hash. Absent when there was
+   * nothing to commit.
+   */
+  commit?: string;
+  /**
+   * True when commits went to the remote; false when it already had
+   * everything.
+   */
+  pushed: boolean;
+}
+
+/**
+ * Data of `workspace.pushed`: the outcome of a push of the session's work,
+ * asked for (`workspace/push`, `workspace/pull_request`) or automatic (the
+ * session's `auto_push` setting, after a turn).
+ */
+export interface WorkspacePushedData {
+  /** True when the server did it by itself after a turn. */
+  automatic?: boolean;
+  /** The branch. */
+  branch: string;
+  /**
+   * The commit made for it, as a full hash. Absent when there was
+   * nothing to commit.
+   */
+  commit?: string;
+  /**
+   * Why it failed, in a sentence, with the end of what `git` printed.
+   * Absent when it worked.
+   */
+  error?: string;
+  /** True when commits went to the remote. */
+  pushed: boolean;
+}
 
 /**
  * Params of `workspace/revert`. What happens depends on the driver's
@@ -4246,6 +4744,61 @@ export interface WorkspaceSpec {
   branch?: string;
   /** In place or in a worktree. */
   mode: WorkspaceMode;
+}
+
+/** Params of `workspace/status`. */
+export interface WorkspaceStatusParams {
+  /** The session whose working directory is asked about. */
+  session_id: SessionId;
+}
+
+/**
+ * Result of `workspace/status`: where a session's work stands against its
+ * project's remote. Read from the working directory and the local copy of
+ * the remote's branches; nothing is fetched.
+ */
+export interface WorkspaceStatusResult {
+  /**
+   * Commits on the branch that the remote's copy of it lacks. Absent
+   * when the branch is not `published`: then all of it is unpushed.
+   */
+  ahead?: number;
+  /**
+   * Commits on the remote's copy of the branch that the branch lacks.
+   * Absent when the branch is not `published`.
+   */
+  behind?: number;
+  /**
+   * The branch checked out there. Absent when no branch is (a detached
+   * `HEAD`).
+   */
+  branch?: string;
+  /**
+   * Files with changes that are not committed, untracked files that are
+   * not ignored included.
+   */
+  changed: number;
+  /**
+   * True when the working directory is in a git repository. When false
+   * every other member is absent or zero.
+   */
+  git: boolean;
+  /**
+   * True when the remote has the branch, as far as the local copy of
+   * the remote's branches knows.
+   */
+  published: boolean;
+  /**
+   * True when `workspace/pull_request` can work here: the remote is on
+   * `github.com`, the server found `gh`, and the branch is not the
+   * repository's default branch.
+   */
+  pull_requests?: boolean;
+  /**
+   * The repository's `origin` remote. Absent when it has none; then
+   * nothing can be pushed.
+   */
+  remote?: ProjectRemote;
 }
 
 /** Fields of a `worktree` workspace. */

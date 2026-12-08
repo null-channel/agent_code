@@ -64,6 +64,8 @@ pub fn project() -> Project {
         local_config: false,
         archived: false,
         position: None,
+        remote: None,
+        machine_id: None,
     }
 }
 

@@ -95,6 +95,7 @@ impl WorkspaceService for GitWorkspace {
         WorkspaceCapabilities {
             checkpoints: true,
             worktrees: true,
+            push: false,
         }
     }
 

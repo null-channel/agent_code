@@ -184,6 +184,14 @@ define_id!(
     ServerId,
     "srv_"
 );
+define_id!(
+    /// Identifies another computer whose server this server relays
+    /// (`machine/*`). Prefix `mch_`. Given by the relaying server and
+    /// meaningful only to it. This server's own computer has no id: where a
+    /// `machine_id` is optional, absent means here.
+    MachineId,
+    "mch_"
+);
 
 /// Identifies an agent: the id a person picks when starting a session, for
 /// example `claude`, `codex` or `reviewer` for an agent file `reviewer.md`.

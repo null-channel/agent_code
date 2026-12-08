@@ -137,6 +137,17 @@
     "AgentListParams": {
       "description": "Params of `agent/list`.",
       "properties": {
+        "machine_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Ask this machine's server instead of this one (`machine/list`). An\nunknown machine is `not_found`; one that is not connected is\n`unavailable`. Absent: this server's own machine."
+        },
         "project_id": {
           "anyOf": [
             {
@@ -204,6 +215,17 @@
         "agent_id": {
           "$ref": "#/$defs/AgentId",
           "description": "The agent to re-check."
+        },
+        "machine_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Ask this machine's server instead of this one (`machine/list`). An\nunknown machine is `not_found`; one that is not connected is\n`unavailable`. Absent: this server's own machine."
         },
         "project_id": {
           "anyOf": [
@@ -2336,6 +2358,13 @@
             "null"
           ]
         },
+        "machine_id": {
+          "description": "For `unavailable` (-32008): the machine that is not connected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "required_scope": {
           "anyOf": [
             {
@@ -2603,6 +2632,23 @@
           "type": "object"
         },
         {
+          "description": "The session's work was pushed to its project's remote, or a push\nwas tried and failed.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/WorkspacePushedData"
+            },
+            "type": {
+              "const": "workspace.pushed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The client fell behind and must resubscribe with its last `seq`.",
           "properties": {
             "data": {
@@ -2695,6 +2741,23 @@
             },
             "type": {
               "const": "project.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A relayed machine was added or removed, or its status changed.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/MachineChangedData"
+            },
+            "type": {
+              "const": "machine.changed",
               "type": "string"
             }
           },
@@ -2981,6 +3044,23 @@
           "type": "object"
         },
         {
+          "description": "The session's work was pushed to its project's remote, or a push\nwas tried and failed.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/WorkspacePushedData"
+            },
+            "type": {
+              "const": "workspace.pushed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The client fell behind and must resubscribe with its last `seq`.",
           "properties": {
             "data": {
@@ -3073,6 +3153,23 @@
             },
             "type": {
               "const": "project.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A relayed machine was added or removed, or its status changed.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/MachineChangedData"
+            },
+            "type": {
+              "const": "machine.changed",
               "type": "string"
             }
           },
@@ -4248,6 +4345,244 @@
       "description": "Whether a request survives the driver process. A reader that meets an\nunknown value treats it as `live`.\n\nOpen enum: readers must accept values not listed here.\n\n- `live`: Lost if the driver process dies; it then becomes `expired`.\n- `resumable`: Survives a driver restart and can still be answered.",
       "x-open-enum": true
     },
+    "Machine": {
+      "description": "Another computer whose server this server relays.",
+      "properties": {
+        "capabilities": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ServerCapabilities"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its server's optional features, from the last successful handshake\n(for example whether it can create a project from a repository).\nAbsent until the first one."
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp",
+          "description": "When it was added."
+        },
+        "detail": {
+          "description": "Why it is not connected, in a sentence, when the reason is known\n(for example the end of what `ssh` printed). Absent while connected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/MachineId",
+          "description": "The machine's id on this server."
+        },
+        "name": {
+          "description": "Display name; defaults to the host it is reached at.",
+          "type": "string"
+        },
+        "server": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ServerIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who its server is, from the last successful handshake. Absent until\nthe first one."
+        },
+        "status": {
+          "$ref": "#/$defs/MachineStatus",
+          "description": "Whether its server can be reached now."
+        },
+        "target": {
+          "$ref": "#/$defs/MachineTarget",
+          "description": "How its server is reached."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "target",
+        "status",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "MachineAddParams": {
+      "description": "Params of `machine/add`. Needs the `admin` scope: the server will run\n`ssh` with this host and command.",
+      "properties": {
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Display name. Absent for the host. A name another machine has is\n`conflict`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssh": {
+          "$ref": "#/$defs/SshTarget",
+          "description": "Reach it over SSH. A host that begins with `-`, is empty or holds\nwhite space or control characters is `invalid_params`, and so is such\na command. A machine with the same host and command is returned as\nit is instead of being added twice."
+        }
+      },
+      "required": [
+        "ssh"
+      ],
+      "type": "object"
+    },
+    "MachineAddResult": {
+      "description": "Result of `machine/add`.",
+      "properties": {
+        "machine": {
+          "$ref": "#/$defs/Machine",
+          "description": "The machine, usually still `connecting`: the call does not wait for\nthe connection. `machine.changed` events follow on the server feed\nas its status changes."
+        }
+      },
+      "required": [
+        "machine"
+      ],
+      "type": "object"
+    },
+    "MachineChangedData": {
+      "description": "Data of `machine.changed`. When a machine connects, stops being\nconnected or is removed, the projects and sessions this server lists\nchange with it and no event is sent for each: a client lists projects\nand sessions again.",
+      "properties": {
+        "machine": {
+          "$ref": "#/$defs/Machine",
+          "description": "The machine as `machine/list` would now return it; as it was, when\nit was removed."
+        },
+        "removed": {
+          "default": false,
+          "description": "True when it was removed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "machine",
+        "removed"
+      ],
+      "type": "object"
+    },
+    "MachineConnectParams": {
+      "description": "Params of `machine/connect`.",
+      "properties": {
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "machine_id": {
+          "$ref": "#/$defs/MachineId",
+          "description": "The machine to try again now, instead of waiting for the server's\nnext attempt. Does nothing for one that is connected or connecting.\nAn unknown machine is `not_found`."
+        }
+      },
+      "required": [
+        "machine_id"
+      ],
+      "type": "object"
+    },
+    "MachineConnectResult": {
+      "description": "Result of `machine/connect`.",
+      "properties": {
+        "machine": {
+          "$ref": "#/$defs/Machine",
+          "description": "The machine as it is when the call returns; the call does not wait\nfor the connection."
+        }
+      },
+      "required": [
+        "machine"
+      ],
+      "type": "object"
+    },
+    "MachineId": {
+      "description": "Identifies another computer whose server this server relays\n(`machine/*`). Prefix `mch_`. Given by the relaying server and\nmeaningful only to it. This server's own computer has no id: where a\n`machine_id` is optional, absent means here.",
+      "pattern": "^mch_\\S+$",
+      "type": "string",
+      "x-id-prefix": "mch_"
+    },
+    "MachineListParams": {
+      "description": "Params of `machine/list`: none.",
+      "type": "object"
+    },
+    "MachineListResult": {
+      "description": "Result of `machine/list`. Not paged: the list is short.",
+      "properties": {
+        "machines": {
+          "description": "The machines this server relays, in the order they were added. The\nserver's own machine is not among them.",
+          "items": {
+            "$ref": "#/$defs/Machine"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machines"
+      ],
+      "type": "object"
+    },
+    "MachineRemoveParams": {
+      "description": "Params of `machine/remove`.",
+      "properties": {
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "machine_id": {
+          "$ref": "#/$defs/MachineId",
+          "description": "The machine to stop relaying. Its connection is closed and its\nprojects and sessions leave this server's lists; nothing on that\nmachine changes. An unknown machine is `not_found`."
+        }
+      },
+      "required": [
+        "machine_id"
+      ],
+      "type": "object"
+    },
+    "MachineRemoveResult": {
+      "description": "Result of `machine/remove`: empty.",
+      "type": "object"
+    },
+    "MachineStatus": {
+      "anyOf": [
+        {
+          "enum": [
+            "connecting",
+            "connected",
+            "disconnected"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Whether a machine's server can be reached.\n\nOpen enum: readers must accept values not listed here.\n\n- `connecting`: A connection is being made, for the first time or again after a loss.\n- `connected`: Connected: its projects and sessions are current and calls reach it.\n- `disconnected`: Not connected and not about to be: the last attempt failed in a way that will not heal by itself (`detail` says how), or the server is waiting before it tries again. Calls for it fail with `unavailable`.",
+      "x-open-enum": true
+    },
+    "MachineTarget": {
+      "description": "How a machine's server is reached. Exactly one member is set. More ways\nmay be added; a reader that finds none it knows shows the machine and\nleaves the target alone.",
+      "properties": {
+        "ssh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SshTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Over SSH: the relaying server runs `ssh <host> <command> connect\n--stdio` and speaks the protocol through it, as `agentcode --ssh`\ndoes."
+        }
+      },
+      "type": "object"
+    },
     "McpHttpServer": {
       "description": "Fields of an `http` (streamable HTTP) MCP server.",
       "properties": {
@@ -4891,6 +5226,17 @@
           "description": "True when the root has a `.agentcode/` directory holding a\nconfiguration file or agent files, so there is something that\ntrusting the project would load (`project/config` shows what).\nComputed by the server when it answers, never stored. Absent means\nnone was found or the server did not look.",
           "type": "boolean"
         },
+        "machine_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The machine the project's root is on, when it is not this server's\nown: a relaying server sets it on the projects of the machines it\nrelays (`machine/list`). `root` is then a path on that machine.\nAbsent for a project on this server's own machine."
+        },
         "name": {
           "description": "Display name; defaults to the root's last path component.",
           "type": "string"
@@ -4903,6 +5249,17 @@
             "integer",
             "null"
           ]
+        },
+        "remote": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectRemote"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The project's `origin` remote, when its root is a git repository\nthat has one. Computed by the server when it answers, never stored.\nProjects on different machines with the same `remote.key` are\ncheckouts of one repository; clients show them as one project.\nAbsent when there is none, and from older servers."
         },
         "root": {
           "description": "Absolute path of the root directory.",
@@ -4931,6 +5288,17 @@
             "string",
             "null"
           ]
+        },
+        "machine_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Add the directory on this machine (`machine/list`): `root` is then a\npath there. An unknown machine is `not_found`; one that is not\nconnected is `unavailable`. Absent: this server's own machine."
         },
         "name": {
           "description": "Display name. Absent for the root's last path component.",
@@ -4974,6 +5342,17 @@
             "null"
           ]
         },
+        "machine_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "List directories on this machine (`machine/list`). An unknown machine\nis `not_found`; one that is not connected is `unavailable`. Absent:\nthis server's own machine."
+        },
         "path": {
           "default": "",
           "description": "What has been typed. Must be absolute or begin with `~`, the home\ndirectory of the server's user (`~` alone reads as `~/`; another\nuser's `~name` is not supported); anything else is `invalid_params`.\nEmpty means `~/`.\n\nEverything up to the last `/` is the directory listed; what follows\nis the beginning of a name, which entries must start with. It is\nmatched ignoring case unless it has a capital letter, then exactly.\nNames beginning with `.` are listed only when it begins with `.`.\nFor example `~/code/ag` lists the directories in `~/code` whose\nnames begin with `ag`, `Ag` or `AG`, and `/srv/` every directory in\n`/srv` whose name does not begin with `.`.",
@@ -5007,6 +5386,20 @@
         "entries",
         "truncated"
       ],
+      "type": "object"
+    },
+    "ProjectCapabilities": {
+      "description": "What a server can do to make a project.",
+      "properties": {
+        "create": {
+          "description": "`project/create` is there: a project can be made from a name (a new\ndirectory, with a git repository unless asked otherwise) or from a\nrepository's URL (a clone).",
+          "type": "boolean"
+        },
+        "github": {
+          "description": "The `gh` program was found on the server's machine, so\n`project/create` can make a GitHub repository for a new project and\n`workspace/pull_request` can open a pull request. Whether `gh` is\nsigned in is not checked until it is used.",
+          "type": "boolean"
+        }
+      },
       "type": "object"
     },
     "ProjectChangeReason": {
@@ -5410,6 +5803,86 @@
       ],
       "type": "object"
     },
+    "ProjectCreateParams": {
+      "description": "Params of `project/create`: make a project from a name or from a\nrepository's URL, instead of from a directory that already exists\n(`project/add`).\n\nWith `url`, the repository is cloned and the clone becomes the project.\nThe call is also how a client makes sure a repository is a project on a\nmachine before starting a session there, so it does not fail when the\nwork is already done:\n\n1. a project on that machine whose `remote.key` is the URL's is returned\n   as it is (unarchived when it was archived);\n2. else, when the target directory exists and is a clone of that\n   repository, it is added as a project and returned;\n3. else, when the target directory exists and is not empty, the call is\n   `conflict`;\n4. else the repository is cloned there, added and returned.\n\nWithout `url`, `name` is required: a new directory of that name is made\nand becomes the project, with the repository `repository` asks for. A\ndirectory that already exists is `conflict`.\n\nThe target directory is `directory` (or the machine's projects\ndirectory) followed by the name. The call returns when the work is done,\nwhich for a large clone can take minutes; callers should not give it a\nshort time limit. When `git` or `gh` fails, the call is `invalid_state`\nwith the end of what the program printed in `data.detail`, a directory\nthe call itself made is removed again, and no project is added.",
+      "properties": {
+        "directory": {
+          "description": "The directory the new one is made in: absolute, or beginning with\n`~/`. It is created when it does not exist. Absent for the machine's\nprojects directory (`projects_dir` in the server's configuration,\n`~/code` by default).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "machine_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Make the project on this machine (`machine/list`). An unknown\nmachine is `not_found`; one that is not connected is `unavailable`.\nAbsent: this server's own machine."
+        },
+        "name": {
+          "description": "The new directory's name, which is also the project's display name\nand, for a GitHub repository, the repository's name. One path\ncomponent: not empty, not `.` or `..`, no `/`, no control characters,\nnot beginning with `-` or `.`, at most 100 bytes. For a GitHub\nrepository only letters, digits, `.`, `-` and `_`. Anything else is\n`invalid_params`. Required without `url`. With `url`, absent for the\nlast component of the URL's path, without a final `.git`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepositoryKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Without `url`: what backs the new project. Absent for `local`.\nIgnored with `url`."
+        },
+        "url": {
+          "description": "Clone this repository: any URL or path `git clone` takes. A user\nname and password in it are used for the clone and are not kept in\nthe project's `remote.url`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepositoryVisibility"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For a `github` repository: who can see it. Absent for `private`."
+        }
+      },
+      "type": "object"
+    },
+    "ProjectCreateResult": {
+      "description": "Result of `project/create`.",
+      "properties": {
+        "project": {
+          "$ref": "#/$defs/Project",
+          "description": "The project. When it was added, a `project.changed` event with\nreason `added` follows on the server feed."
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
     "ProjectId": {
       "description": "Identifies a project (a root directory on the server). Prefix `prj_`.",
       "pattern": "^prj_\\S+$",
@@ -5433,6 +5906,24 @@
       },
       "required": [
         "projects"
+      ],
+      "type": "object"
+    },
+    "ProjectRemote": {
+      "description": "A project's `origin` remote.",
+      "properties": {
+        "key": {
+          "description": "What identifies the repository, the same for every URL form that\nnames it: the host in lower case (with a port that is not the\nscheme's default), `/`, and the path without a leading `/`, a\ntrailing `/` or a final `.git`. `git@github.com:me/app.git`,\n`ssh://git@github.com/me/app` and `https://github.com/me/app.git`\nall give `github.com/me/app`. A remote that is a directory gives its\nabsolute path, without a final `.git`. Compare only for equality.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The remote's URL with any credentials removed: a user name and\npassword in an `http` or `https` URL are dropped, and a password in\nany other. It is what another machine clones (`project/create`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "key"
       ],
       "type": "object"
     },
@@ -5852,6 +6343,39 @@
         "summarized"
       ],
       "type": "object"
+    },
+    "RepositoryKind": {
+      "anyOf": [
+        {
+          "enum": [
+            "github",
+            "local",
+            "none"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "What backs a project made from a name.\n\nOpen enum: readers must accept values not listed here.\n\n- `github`: A git repository in the new directory and a new repository on GitHub as its `origin`, made with the `gh` program as the account it is signed in to, with one empty first commit pushed so that other machines can clone it. Needs `projects.github` in the server's capabilities; without it the call is `unsupported`.\n- `local`: A git repository in the new directory, with no remote.\n- `none`: A plain directory, no git repository: no checkpoints, no worktrees, and the project runs only on this machine.",
+      "x-open-enum": true
+    },
+    "RepositoryVisibility": {
+      "anyOf": [
+        {
+          "enum": [
+            "private",
+            "public"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Who can see a repository made on a hosting service.\n\nOpen enum: readers must accept values not listed here.\n\n- `private`: Only the account and those it invites.\n- `public`: Anyone.",
+      "x-open-enum": true
     },
     "Request": {
       "anyOf": [
@@ -6441,6 +6965,14 @@
     "ServerCapabilities": {
       "description": "Optional server features, advertised so clients never infer them from a\nversion.",
       "properties": {
+        "machines": {
+          "description": "The server relays other machines (`machine/*`): their projects and\nsessions are listed beside its own and calls for them are passed\non.",
+          "type": "boolean"
+        },
+        "projects": {
+          "$ref": "#/$defs/ProjectCapabilities",
+          "description": "What the server can do to make a project (`project/create`).\nAbsent when nothing, and from older servers."
+        },
         "workspace": {
           "$ref": "#/$defs/WorkspaceCapabilities",
           "default": {
@@ -6703,6 +7235,13 @@
     "SessionConfig": {
       "description": "A session's configuration. Each member is absent when the driver's\ndefault applies.",
       "properties": {
+        "auto_push": {
+          "description": "Push the session's work after every turn: when a turn ends and left\nuncommitted changes or unpushed commits, the server does what\n`workspace/push` does and reports it with a `workspace.pushed`\nevent. The server's setting, not the agent's: it is never passed to\na driver. Absent means off.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "effort": {
           "description": "The reasoning effort, from the model's `efforts`.",
           "type": [
@@ -7633,6 +8172,26 @@
       },
       "required": [
         "name"
+      ],
+      "type": "object"
+    },
+    "SshTarget": {
+      "description": "A machine reached over SSH.",
+      "properties": {
+        "command": {
+          "description": "The `agentcode` program on that machine. Absent for `agentcode` on\nthe remote `PATH`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host": {
+          "description": "The host as `ssh` understands it: a name from `~/.ssh/config`, a\nhost name or `user@host`. It may not begin with `-` or hold white\nspace or control characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host"
       ],
       "type": "object"
     },
@@ -9216,6 +9775,10 @@
           "description": "Checkpoints are taken around turns (git is available).",
           "type": "boolean"
         },
+        "push": {
+          "description": "`workspace/status` and `workspace/push` are there: a session's work\ncan be committed and pushed to its project's remote.",
+          "type": "boolean"
+        },
         "worktrees": {
           "default": false,
           "description": "Sessions can use git worktrees.",
@@ -9304,6 +9867,153 @@
       ],
       "description": "How a session's workspace is set up.\n\nOpen enum: readers must accept values not listed here.\n\n- `in_place`: Work in the project root. The default.\n- `worktree`: Work in a new git worktree. Needs the server capability `workspace.worktrees` and a git project.",
       "x-open-enum": true
+    },
+    "WorkspacePullRequestParams": {
+      "description": "Params of `workspace/pull_request`: push the session's work as\n`workspace/push` does, then open a pull request for its branch on\nGitHub with the `gh` program, or find the one that is already open.\n\n`unsupported` when the server did not find `gh`; `invalid_state` when\nthe remote is not on `github.com`, when the branch is the repository's\ndefault branch (a pull request needs a branch of its own: start the\nsession in a worktree), and when `gh` fails (its last lines are in\n`data.detail`). The errors of `workspace/push` apply too.",
+      "properties": {
+        "body": {
+          "description": "The pull request's description. Absent for none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "draft": {
+          "description": "Open it as a draft.",
+          "type": "boolean"
+        },
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId",
+          "description": "The session whose branch the pull request is for."
+        },
+        "title": {
+          "description": "The pull request's title, and the commit message when there is\nsomething to commit. Absent for the session's title.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "WorkspacePullRequestResult": {
+      "description": "Result of `workspace/pull_request`.",
+      "properties": {
+        "created": {
+          "default": false,
+          "description": "True when the call opened it; false when one was already open for\nthe branch.",
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The pull request's address on GitHub.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "created"
+      ],
+      "type": "object"
+    },
+    "WorkspacePushParams": {
+      "description": "Params of `workspace/push`: commit what the session's working directory\nholds and push its branch to `origin`.\n\n1. When files have uncommitted changes, all of them are committed\n   (`git add -A`, then a commit) with `message`.\n2. The branch that is checked out is pushed to `origin` under its own\n   name, and follows it from then on. Nothing is forced.\n\nFor a session in a worktree that is the session's own branch. For a\nsession working in place it is whatever branch the project's directory\nhas checked out, and the commit takes every uncommitted change in that\ndirectory, whoever made it.\n\n`invalid_state` when the working directory is not in a git repository,\nhas no `origin`, or has no branch checked out, and when `git` fails (its\nlast lines are in `data.detail`); `conflict` while a turn is running and\nwhen the remote refuses the push because it has commits the branch\nlacks. With nothing to commit and nothing to push the call succeeds and\nsays so.",
+      "properties": {
+        "idempotency_key": {
+          "description": "Makes a repeat return the first result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "The commit message, when there is something to commit. Absent for\nthe session's title, or `agentcode session` when it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId",
+          "description": "The session whose work is pushed."
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "WorkspacePushResult": {
+      "description": "Result of `workspace/push`. A `workspace.pushed` event follows in the\nsession.",
+      "properties": {
+        "branch": {
+          "description": "The branch that was pushed.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "The commit the call made, as a full hash. Absent when there was\nnothing to commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pushed": {
+          "default": false,
+          "description": "True when commits went to the remote; false when it already had\neverything.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "branch",
+        "pushed"
+      ],
+      "type": "object"
+    },
+    "WorkspacePushedData": {
+      "description": "Data of `workspace.pushed`: the outcome of a push of the session's work,\nasked for (`workspace/push`, `workspace/pull_request`) or automatic (the\nsession's `auto_push` setting, after a turn).",
+      "properties": {
+        "automatic": {
+          "description": "True when the server did it by itself after a turn.",
+          "type": "boolean"
+        },
+        "branch": {
+          "description": "The branch.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "The commit made for it, as a full hash. Absent when there was\nnothing to commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Why it failed, in a sentence, with the end of what `git` printed.\nAbsent when it worked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pushed": {
+          "default": false,
+          "description": "True when commits went to the remote.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "branch",
+        "pushed"
+      ],
+      "type": "object"
     },
     "WorkspaceRevertParams": {
       "description": "Params of `workspace/revert`. What happens depends on the driver's\n`rewind` capability (agents.md section 10). On a project without\ncheckpoints this fails with `unsupported` and `data.capability`\n`workspace.checkpoints`.\n\nWhen the conversation is rewound, the undone turns are kept with\n`rewound_at` set and a durable `turns.rewound` event follows.",
@@ -9399,6 +10109,87 @@
       },
       "required": [
         "mode"
+      ],
+      "type": "object"
+    },
+    "WorkspaceStatusParams": {
+      "description": "Params of `workspace/status`.",
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/SessionId",
+          "description": "The session whose working directory is asked about."
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "WorkspaceStatusResult": {
+      "description": "Result of `workspace/status`: where a session's work stands against its\nproject's remote. Read from the working directory and the local copy of\nthe remote's branches; nothing is fetched.",
+      "properties": {
+        "ahead": {
+          "description": "Commits on the branch that the remote's copy of it lacks. Absent\nwhen the branch is not `published`: then all of it is unpushed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "behind": {
+          "description": "Commits on the remote's copy of the branch that the branch lacks.\nAbsent when the branch is not `published`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "branch": {
+          "description": "The branch checked out there. Absent when no branch is (a detached\n`HEAD`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changed": {
+          "default": 0,
+          "description": "Files with changes that are not committed, untracked files that are\nnot ignored included.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "git": {
+          "default": false,
+          "description": "True when the working directory is in a git repository. When false\nevery other member is absent or zero.",
+          "type": "boolean"
+        },
+        "published": {
+          "default": false,
+          "description": "True when the remote has the branch, as far as the local copy of\nthe remote's branches knows.",
+          "type": "boolean"
+        },
+        "pull_requests": {
+          "description": "True when `workspace/pull_request` can work here: the remote is on\n`github.com`, the server found `gh`, and the branch is not the\nrepository's default branch.",
+          "type": "boolean"
+        },
+        "remote": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectRemote"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The repository's `origin` remote. Absent when it has none; then\nnothing can be pushed."
+        }
+      },
+      "required": [
+        "git",
+        "changed",
+        "published"
       ],
       "type": "object"
     },

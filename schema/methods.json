@@ -119,6 +119,15 @@
     },
     {
       "before_initialize": false,
+      "doc": "Make a project from a name (a new directory, with a repository\nunless asked otherwise) or from a repository's URL (a clone).",
+      "mutating": true,
+      "name": "project/create",
+      "params": "ProjectCreateParams",
+      "result": "ProjectCreateResult",
+      "scope": "operate"
+    },
+    {
+      "before_initialize": false,
       "doc": "Mark a project trusted, so its `.agentcode/` files are loaded, or\nuntrusted again.",
       "mutating": true,
       "name": "project/trust",
@@ -290,6 +299,33 @@
     },
     {
       "before_initialize": false,
+      "doc": "Where a session's work stands against its project's remote.",
+      "mutating": false,
+      "name": "workspace/status",
+      "params": "WorkspaceStatusParams",
+      "result": "WorkspaceStatusResult",
+      "scope": "read"
+    },
+    {
+      "before_initialize": false,
+      "doc": "Commit a session's work and push its branch to the remote.",
+      "mutating": true,
+      "name": "workspace/push",
+      "params": "WorkspacePushParams",
+      "result": "WorkspacePushResult",
+      "scope": "operate"
+    },
+    {
+      "before_initialize": false,
+      "doc": "Push a session's work and open a pull request for its branch.",
+      "mutating": true,
+      "name": "workspace/pull_request",
+      "params": "WorkspacePullRequestParams",
+      "result": "WorkspacePullRequestResult",
+      "scope": "operate"
+    },
+    {
+      "before_initialize": false,
       "doc": "List a directory under a project or worktree root.",
       "mutating": false,
       "name": "fs/list",
@@ -314,6 +350,42 @@
       "params": "FsSearchParams",
       "result": "FsSearchResult",
       "scope": "read"
+    },
+    {
+      "before_initialize": false,
+      "doc": "The other machines this server relays.",
+      "mutating": false,
+      "name": "machine/list",
+      "params": "MachineListParams",
+      "result": "MachineListResult",
+      "scope": "read"
+    },
+    {
+      "before_initialize": false,
+      "doc": "Relay another machine's server, reached over SSH.",
+      "mutating": true,
+      "name": "machine/add",
+      "params": "MachineAddParams",
+      "result": "MachineAddResult",
+      "scope": "admin"
+    },
+    {
+      "before_initialize": false,
+      "doc": "Stop relaying a machine. Nothing on that machine changes.",
+      "mutating": true,
+      "name": "machine/remove",
+      "params": "MachineRemoveParams",
+      "result": "MachineRemoveResult",
+      "scope": "admin"
+    },
+    {
+      "before_initialize": false,
+      "doc": "Try a machine that is not connected again now.",
+      "mutating": true,
+      "name": "machine/connect",
+      "params": "MachineConnectParams",
+      "result": "MachineConnectResult",
+      "scope": "operate"
     },
     {
       "before_initialize": false,
@@ -559,6 +631,10 @@
     {
       "code": -32007,
       "name": "invalid_state"
+    },
+    {
+      "code": -32008,
+      "name": "unavailable"
     }
   ],
   "notifications": [

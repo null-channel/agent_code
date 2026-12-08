@@ -15,9 +15,12 @@
 pub(crate) mod auth;
 pub(crate) mod idempotency;
 mod info;
+mod machines;
 pub(crate) mod pairing;
+pub(crate) mod project_create;
 mod project_preview;
 mod projects;
+mod push;
 mod sessions;
 mod sync;
 mod workspace;
@@ -203,6 +206,7 @@ async fn run_call(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObj
         ClientCall::ProjectUpdate(p) => projects::project_update(ctx, p).await,
         ClientCall::ProjectReorder(p) => projects::project_reorder(ctx, p).await,
         ClientCall::ProjectBrowse(p) => projects::project_browse(ctx, p).await,
+        ClientCall::ProjectCreate(p) => project_create::create(ctx, p).await,
         ClientCall::SessionList(p) => sessions::list(ctx, p).await,
         ClientCall::SessionCreate(p) => sessions::create(ctx, p).await,
         ClientCall::SessionGet(p) => sessions::get(ctx, p).await,
@@ -220,9 +224,16 @@ async fn run_call(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObj
         ClientCall::RequestRespond(p) => sessions::respond(ctx, p).await,
         ClientCall::WorkspaceDiff(p) => workspace::diff(ctx, p).await,
         ClientCall::WorkspaceRevert(p) => workspace::revert(ctx, p).await,
+        ClientCall::WorkspaceStatus(p) => push::status(ctx, p).await,
+        ClientCall::WorkspacePush(p) => push::push(ctx, p).await,
+        ClientCall::WorkspacePullRequest(p) => push::pull_request(ctx, p).await,
         ClientCall::FsList(p) => workspace::fs_list(ctx, p).await,
         ClientCall::FsRead(p) => workspace::fs_read(ctx, p).await,
         ClientCall::FsSearch(p) => workspace::fs_search(ctx, p).await,
+        ClientCall::MachineList(_) => machines::list(ctx).await,
+        ClientCall::MachineAdd(p) => machines::add(ctx, p).await,
+        ClientCall::MachineRemove(p) => machines::remove(ctx, p).await,
+        ClientCall::MachineConnect(p) => machines::connect(ctx, p).await,
         ClientCall::UsageSummary(p) => info::usage_summary(ctx, p).await,
         ClientCall::UsageTurns(p) => info::usage_turns(ctx, p).await,
         ClientCall::TelemetryStatus(_) => ok(ctx.shared.services.telemetry.status().await?),

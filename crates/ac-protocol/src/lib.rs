@@ -94,8 +94,8 @@ pub mod timestamp;
 pub use error::{ErrorCode, ErrorData, ErrorObject};
 pub use events::{Event, EventPayload};
 pub use ids::{
-    AgentId, DriverKind, IdError, ItemId, ProjectId, RequestId, ServerId, SessionId, TokenId,
-    TurnId,
+    AgentId, DriverKind, IdError, ItemId, MachineId, ProjectId, RequestId, ServerId, SessionId,
+    TokenId, TurnId,
 };
 pub use jsonrpc::{Message, RpcId, RpcNotification, RpcRequest, RpcResponse};
 pub use methods::{ClientCall, ClientMethod, Method};

@@ -56,6 +56,7 @@ async fn a_project_starts_untrusted_and_its_files_are_not_loaded() {
     assert_eq!(ids(&agents(&mut c, None).await), vec!["mock"]);
     let err = c
         .call::<AgentProbe>(AgentProbeParams {
+            machine_id: None,
             agent_id: AgentId::from("helper"),
             project_id: Some(p.id.clone()),
         })
@@ -395,6 +396,7 @@ async fn project_agents_are_listed_with_their_project_only_and_take_the_place_of
     // Probing with the project finds the project's agent.
     let probed = c
         .call::<AgentProbe>(AgentProbeParams {
+            machine_id: None,
             agent_id: AgentId::from("helper"),
             project_id: Some(pa.id.clone()),
         })

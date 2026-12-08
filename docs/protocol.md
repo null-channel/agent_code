@@ -113,7 +113,7 @@ JSON conventions, applied everywhere:
   next_cursor?}` out.
 
 Identifiers are opaque strings with a type prefix: `prj_`, `ses_`, `trn_`,
-`itm_`, `req_`, `tok_`, `srv_`. Token secrets start with `act_`. Timestamps
+`itm_`, `req_`, `tok_`, `srv_`, `mch_`. Token secrets start with `act_`. Timestamps
 are RFC 3339 UTC strings.
 
 The examples below show the main fields. The complete, authoritative shape of
@@ -135,7 +135,10 @@ turn, `created_at` and `resolved_at` on a request, per-model figures in
   "trusted": true,             // absent when not trusted (project/trust)
   "local_config": true,        // absent when the root has no .agentcode/ files
   "archived": true,            // absent when not archived
-  "position": 0                // absent until the projects are arranged
+  "position": 0,               // absent until the projects are arranged
+  "remote": {"url": "git@github.com:me/app.git", "key": "github.com/me/app"},
+                               // the origin remote; absent when there is none
+  "machine_id": "mch_..."      // absent for a project on this server's own machine
 }
 ```
 
@@ -145,6 +148,41 @@ projects too. Adding its directory again or creating a session in it
 unarchives it. `position` is the project's place among the projects, lowest
 first; projects without one come after those with one, by name.
 `project/list` returns projects in that order.
+
+`remote` is the root's `origin` remote, worked out when the server answers.
+`url` has any credentials removed. `key` identifies the repository whatever
+form the URL has (`git@github.com:me/app.git` and
+`https://github.com/me/app` both give `github.com/me/app`): projects with
+the same key are checkouts of one repository, and a client shows them as
+one project.
+
+### Machine
+
+A server can relay the servers on other computers
+([machines-and-git.md](machines-and-git.md)): their projects and sessions
+are listed beside its own, and calls for them are passed on. Each such
+computer is a machine. The server's own computer is not one and has no id;
+wherever a `machine_id` is optional, absent means here.
+
+```jsonc
+{
+  "id": "mch_...",
+  "name": "devbox",
+  "target": {"ssh": {"host": "devbox", "command": null}},
+  "status": "connected",       // connecting | connected | disconnected
+  "detail": null,              // why it is not connected, when known
+  "server": {"id": "srv_...", "name": "devbox", "version": "0.1.0"},
+  "capabilities": {"workspace": {"checkpoints": true, "worktrees": true}},
+  "created_at": "..."
+}
+```
+
+A project on a machine carries its `machine_id`, and its `root` is a path
+there. A session belongs to its project's machine. A call that names a
+session or a project goes to the machine that has it; a call that takes
+`machine_id` goes to that machine. While a machine is not connected, a call
+for it fails with `unavailable` and its projects and sessions stay listed
+as they were last seen.
 
 ### Session
 
@@ -323,6 +361,7 @@ with a different method or different params is `invalid_params`.
 | `server/subscribe`, `server/unsubscribe` | read | Start and stop the server-wide feed (section 7). |
 | `agent/list` | read | Agents with driver, availability, models, config options, capabilities and origin. With a `project_id`, also that project's own agents when it is trusted. |
 | `agent/probe` | read | Re-check one agent: installed, version, authenticated. |
+| `project/create` | operate | A project from a name (a new directory, with a git repository and, when asked, a new GitHub repository made with `gh`) or from a repository's URL (a clone). With a URL it returns the project that is already there instead of failing, so it is also how a client makes sure a repository is a project on a machine. Returns when the work is done. |
 | `project/list`, `project/add`, `project/remove` | read / operate | Manage project roots. `project/list` returns every project, archived ones included, by position, then by name. `project/add` takes an absolute path, or `~` or a path beginning with `~/` for the home directory of the server's user (`$HOME` when the server started; `~name` is `invalid_params`); adding an archived project's directory unarchives it. |
 | `project/update` | operate | `{project_id, archived?}`: archive or unarchive a project. Returns `{project}`. |
 | `project/reorder` | operate | `{project_ids}`: the listed projects take positions 0, 1, 2… in that order; the others follow in the order they had, and get positions too. An unknown or repeated id is `invalid_params`. Returns `{projects}`: every project, in the new order. |
@@ -335,7 +374,7 @@ with a different method or different params is `invalid_params`.
 | `session/update` | operate | Title, archived flag. |
 | `session/delete` | operate | Removes the session and its worktree, if any. |
 | `session/fork` | operate | New session from a turn. Needs the `fork` capability. |
-| `session/set_config` | operate | `{session_id, key, value}` for model, effort, permission mode and driver-defined options. |
+| `session/set_config` | operate | `{session_id, key, value}` for model, effort, permission mode, `auto_push` (push the session's work after every turn) and driver-defined options. |
 | `session/subscribe` | read | Snapshot or replay, then live events (section 8). |
 | `session/unsubscribe` | read | Stop receiving a session's events. |
 | `session/items` | read | Page older items: `{session_id, before_item, limit}` or `{session_id, before_turn, limit}`. |
@@ -346,6 +385,12 @@ with a different method or different params is `invalid_params`.
 | `request/respond` | operate | `{session_id, request_id, resolution}`. |
 | `workspace/diff` | read | `{session_id, from?, to?}` where each is a turn id or `"start"` / `"now"`. Returns per-file diffs. |
 | `workspace/revert` | operate | `{session_id, to_turn, paths?, files_only?}`. See agents.md for conversation rewind rules. |
+| `workspace/status` | read | `{session_id}`: where the session's work stands against its project's remote: branch, uncommitted files, commits ahead and behind. Nothing is fetched. |
+| `workspace/push` | operate | `{session_id, message?}`: commit what the working directory holds and push its branch to `origin`. Nothing is forced. |
+| `workspace/pull_request` | operate | `{session_id, title?, body?, draft?}`: push, then open a pull request on GitHub with `gh`, or return the one already open. |
+| `machine/list` | read | The machines this server relays. |
+| `machine/add`, `machine/remove` | admin | Relay another machine's server, reached over SSH, or stop relaying it. |
+| `machine/connect` | operate | Try a machine that is not connected again now. |
 | `fs/list`, `fs/read`, `fs/search` | read | Scoped to project and worktree roots. `fs/read` takes an optional `at` to read a file as it was at a checkpoint; a turn id there means the state after that turn. A path that escapes its root is `invalid_params`. |
 | `usage/summary` | read | `{group_by, since?, until?, filter?}`; see metrics.md. |
 | `usage/turns` | read | The per-turn rows behind a summary. |
@@ -405,6 +450,7 @@ Session scope:
 | `usage.updated` | no | live `usage` for the running turn |
 | `rate_limit.updated` | no | the agent's rate-limit state; needs the `rate_limits` capability |
 | `checkpoint.created` | yes | `{turn_id, position}` |
+| `workspace.pushed` | yes | `{branch, commit?, pushed, automatic?, error?}`: the session's work was pushed, or a push failed |
 | `sync.lost` | no | the client must resubscribe |
 
 Server scope (after `server/subscribe`), all ephemeral:
@@ -413,6 +459,7 @@ Server scope (after `server/subscribe`), all ephemeral:
 |------|------|
 | `session.created`, `session.changed`, `session.deleted` | session summary |
 | `agent.changed` | agent availability |
+| `machine.changed` | `{machine, removed}`. When a machine connects, stops being connected or is removed, the client lists projects and sessions again |
 | `project.changed` | project, and an optional `reason`: `added`, `removed`, `trusted`, `untrusted`, `suspended` (a turn changed the project's own configuration), `suspended_unchecked`, `updated` (archived or unarchived), `reordered` (its position changed) |
 
 ## 8. Sync
@@ -474,6 +521,7 @@ Standard JSON-RPC codes, plus:
 | -32005 | `unsupported` | The session's driver lacks the capability. `data.capability` names it. |
 | -32006 | `driver_error` | The agent failed. `data.detail` carries its message. |
 | -32007 | `invalid_state` | For example responding to a resolved request. |
+| -32008 | `unavailable` | What the call is for is on a machine that is not connected. `data.machine_id` names it. |
 
 ## 11. A turn, end to end
 

@@ -112,6 +112,7 @@ pub async fn holding_or_added(client: &Client, dir: &Path) -> CliResult<Project>
     }
     Ok(client
         .call::<ProjectAdd>(ProjectAddParams {
+            machine_id: None,
             root: dir.to_string_lossy().into_owned(),
             name: None,
             idempotency_key: None,

@@ -57,6 +57,7 @@ async fn server(home: &Home, limits: Option<Limits>) -> (TestServer, TestClient)
 
 async fn browse(c: &mut TestClient, path: &str, limit: Option<u32>) -> ProjectBrowseResult {
     c.call::<ProjectBrowse>(ProjectBrowseParams {
+        machine_id: None,
         path: path.to_owned(),
         limit,
     })
@@ -142,6 +143,7 @@ async fn what_cannot_be_read_gives_no_entries_and_bad_paths_are_invalid() {
     for bad in ["code", "./x", "~bob", "~bob/code"] {
         let err = c
             .call::<ProjectBrowse>(ProjectBrowseParams {
+                machine_id: None,
                 path: bad.into(),
                 limit: None,
             })

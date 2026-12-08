@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{ItemId, SessionId, TurnId};
 use crate::model::{
-    AgentInfo, CheckpointPosition, DeltaChannel, Item, ItemPatch, Project, Request, SessionPatch,
-    SessionSummary, Turn, Usage,
+    AgentInfo, CheckpointPosition, DeltaChannel, Item, ItemPatch, Machine, Project, Request,
+    SessionPatch, SessionSummary, Turn, Usage,
 };
 use crate::timestamp::Timestamp;
 use crate::{driver::RateLimitInfo, open_enum, open_union};
@@ -156,6 +156,9 @@ events! {
     RateLimitUpdated = "rate_limit.updated" as RATE_LIMIT_UPDATED, "session", Ephemeral, RateLimitUpdatedData;
     /// A checkpoint was taken.
     CheckpointCreated = "checkpoint.created" as CHECKPOINT_CREATED, "session", Durable, CheckpointCreatedData;
+    /// The session's work was pushed to its project's remote, or a push
+    /// was tried and failed.
+    WorkspacePushed = "workspace.pushed" as WORKSPACE_PUSHED, "session", Durable, WorkspacePushedData;
     /// The client fell behind and must resubscribe with its last `seq`.
     SyncLost = "sync.lost" as SYNC_LOST, "session", Ephemeral, SyncLostData;
     /// A session was created.
@@ -168,6 +171,8 @@ events! {
     AgentChanged = "agent.changed" as AGENT_CHANGED, "server", Ephemeral, AgentChangedData;
     /// A project was added, changed or removed.
     ProjectChanged = "project.changed" as PROJECT_CHANGED, "server", Ephemeral, ProjectChangedData;
+    /// A relayed machine was added or removed, or its status changed.
+    MachineChanged = "machine.changed" as MACHINE_CHANGED, "server", Ephemeral, MachineChangedData;
 }
 
 /// Data of `turn.started`.
@@ -328,6 +333,47 @@ pub struct ProjectChangedData {
     /// as an ordinary change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<ProjectChangeReason>,
+}
+
+/// Data of `machine.changed`. When a machine connects, stops being
+/// connected or is removed, the projects and sessions this server lists
+/// change with it and no event is sent for each: a client lists projects
+/// and sessions again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MachineChangedData {
+    /// The machine as `machine/list` would now return it; as it was, when
+    /// it was removed.
+    pub machine: Machine,
+    /// True when it was removed.
+    #[serde(default, deserialize_with = "crate::util::null_default")]
+    pub removed: bool,
+}
+
+/// Data of `workspace.pushed`: the outcome of a push of the session's work,
+/// asked for (`workspace/push`, `workspace/pull_request`) or automatic (the
+/// session's `auto_push` setting, after a turn).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkspacePushedData {
+    /// The branch.
+    pub branch: String,
+    /// The commit made for it, as a full hash. Absent when there was
+    /// nothing to commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// True when commits went to the remote.
+    #[serde(default, deserialize_with = "crate::util::null_default")]
+    pub pushed: bool,
+    /// True when the server did it by itself after a turn.
+    #[serde(
+        default,
+        deserialize_with = "crate::util::null_default",
+        skip_serializing_if = "crate::util::is_false"
+    )]
+    pub automatic: bool,
+    /// Why it failed, in a sentence, with the end of what `git` printed.
+    /// Absent when it worked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 open_enum! {

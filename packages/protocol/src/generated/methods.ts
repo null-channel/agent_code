@@ -17,6 +17,7 @@ export interface ClientMethods {
   "project/update": { params: T.ProjectUpdateParams; result: T.ProjectUpdateResult };
   "project/reorder": { params: T.ProjectReorderParams; result: T.ProjectReorderResult };
   "project/browse": { params: T.ProjectBrowseParams; result: T.ProjectBrowseResult };
+  "project/create": { params: T.ProjectCreateParams; result: T.ProjectCreateResult };
   "project/trust": { params: T.ProjectTrustParams; result: T.ProjectTrustResult };
   "project/config": { params: T.ProjectConfigParams; result: T.ProjectConfigResult };
   "session/list": { params: T.SessionListParams; result: T.SessionListResult };
@@ -36,9 +37,16 @@ export interface ClientMethods {
   "request/respond": { params: T.RequestRespondParams; result: T.RequestRespondResult };
   "workspace/diff": { params: T.WorkspaceDiffParams; result: T.WorkspaceDiffResult };
   "workspace/revert": { params: T.WorkspaceRevertParams; result: T.WorkspaceRevertResult };
+  "workspace/status": { params: T.WorkspaceStatusParams; result: T.WorkspaceStatusResult };
+  "workspace/push": { params: T.WorkspacePushParams; result: T.WorkspacePushResult };
+  "workspace/pull_request": { params: T.WorkspacePullRequestParams; result: T.WorkspacePullRequestResult };
   "fs/list": { params: T.FsListParams; result: T.FsListResult };
   "fs/read": { params: T.FsReadParams; result: T.FsReadResult };
   "fs/search": { params: T.FsSearchParams; result: T.FsSearchResult };
+  "machine/list": { params: T.MachineListParams; result: T.MachineListResult };
+  "machine/add": { params: T.MachineAddParams; result: T.MachineAddResult };
+  "machine/remove": { params: T.MachineRemoveParams; result: T.MachineRemoveResult };
+  "machine/connect": { params: T.MachineConnectParams; result: T.MachineConnectResult };
   "usage/summary": { params: T.UsageSummaryParams; result: T.UsageSummaryResult };
   "usage/turns": { params: T.UsageTurnsParams; result: T.UsageTurnsResult };
   "telemetry/status": { params: T.TelemetryStatusParams; result: T.TelemetryStatusResult };
@@ -205,6 +213,15 @@ export const CLIENT_METHODS = [
     "name": "project/browse",
     "params": "ProjectBrowseParams",
     "result": "ProjectBrowseResult",
+    "scope": "operate"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Make a project from a name (a new directory, with a repository\nunless asked otherwise) or from a repository's URL (a clone).",
+    "mutating": true,
+    "name": "project/create",
+    "params": "ProjectCreateParams",
+    "result": "ProjectCreateResult",
     "scope": "operate"
   },
   {
@@ -380,6 +397,33 @@ export const CLIENT_METHODS = [
   },
   {
     "before_initialize": false,
+    "doc": "Where a session's work stands against its project's remote.",
+    "mutating": false,
+    "name": "workspace/status",
+    "params": "WorkspaceStatusParams",
+    "result": "WorkspaceStatusResult",
+    "scope": "read"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Commit a session's work and push its branch to the remote.",
+    "mutating": true,
+    "name": "workspace/push",
+    "params": "WorkspacePushParams",
+    "result": "WorkspacePushResult",
+    "scope": "operate"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Push a session's work and open a pull request for its branch.",
+    "mutating": true,
+    "name": "workspace/pull_request",
+    "params": "WorkspacePullRequestParams",
+    "result": "WorkspacePullRequestResult",
+    "scope": "operate"
+  },
+  {
+    "before_initialize": false,
     "doc": "List a directory under a project or worktree root.",
     "mutating": false,
     "name": "fs/list",
@@ -404,6 +448,42 @@ export const CLIENT_METHODS = [
     "params": "FsSearchParams",
     "result": "FsSearchResult",
     "scope": "read"
+  },
+  {
+    "before_initialize": false,
+    "doc": "The other machines this server relays.",
+    "mutating": false,
+    "name": "machine/list",
+    "params": "MachineListParams",
+    "result": "MachineListResult",
+    "scope": "read"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Relay another machine's server, reached over SSH.",
+    "mutating": true,
+    "name": "machine/add",
+    "params": "MachineAddParams",
+    "result": "MachineAddResult",
+    "scope": "admin"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Stop relaying a machine. Nothing on that machine changes.",
+    "mutating": true,
+    "name": "machine/remove",
+    "params": "MachineRemoveParams",
+    "result": "MachineRemoveResult",
+    "scope": "admin"
+  },
+  {
+    "before_initialize": false,
+    "doc": "Try a machine that is not connected again now.",
+    "mutating": true,
+    "name": "machine/connect",
+    "params": "MachineConnectParams",
+    "result": "MachineConnectResult",
+    "scope": "operate"
   },
   {
     "before_initialize": false,

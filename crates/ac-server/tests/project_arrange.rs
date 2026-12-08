@@ -24,6 +24,7 @@ fn code(e: &TestError) -> ErrorCode {
 
 async fn add_named(c: &mut TestClient, root: &Root, name: &str) -> Project {
     c.call::<ProjectAdd>(ProjectAddParams {
+        machine_id: None,
         root: root.root(),
         name: Some(name.into()),
         idempotency_key: None,
@@ -295,6 +296,7 @@ async fn add_reads_a_leading_tilde_as_the_servers_home() {
         .unwrap();
     let mut c = ts.client().await.unwrap();
     let add = |root: &str| ProjectAddParams {
+        machine_id: None,
         root: root.to_owned(),
         name: None,
         idempotency_key: None,
@@ -333,6 +335,7 @@ async fn a_tilde_is_refused_when_the_home_directory_is_not_known() {
     let mut c = ts.client().await.unwrap();
     let err = c
         .call::<ProjectAdd>(ProjectAddParams {
+            machine_id: None,
             root: "~/x".into(),
             name: None,
             idempotency_key: None,
@@ -428,6 +431,7 @@ async fn read_only_clients_cannot_browse_update_or_reorder() {
     };
     refused(
         r.call::<ProjectBrowse>(ProjectBrowseParams {
+            machine_id: None,
             path: "/".into(),
             limit: None,
         })
@@ -444,6 +448,7 @@ async fn read_only_clients_cannot_browse_update_or_reorder() {
     o.initialize(Some(&operate)).await.unwrap();
     let browsed = o
         .call::<ProjectBrowse>(ProjectBrowseParams {
+            machine_id: None,
             path: "~/".into(),
             limit: None,
         })

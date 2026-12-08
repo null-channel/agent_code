@@ -182,6 +182,8 @@ impl Driver for CodexDriver {
                 mode_from_codex(opened.approval_policy.as_ref(), opened.sandbox.as_ref())
             }),
             options: Default::default(),
+            // The server's own setting; it keeps the value itself.
+            auto_push: None,
         };
         let mut usage = if resume.is_some() {
             UsageTracker::resumed()

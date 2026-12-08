@@ -64,6 +64,7 @@ pub fn mock_agent_file(name: &str) -> String {
 
 pub async fn add(c: &mut TestClient, root: &str) -> Project {
     c.call::<ProjectAdd>(ProjectAddParams {
+        machine_id: None,
         root: root.to_owned(),
         name: None,
         idempotency_key: None,
@@ -108,6 +109,7 @@ pub async fn preview(c: &mut TestClient, id: &ProjectId) -> ProjectConfigResult 
 
 pub async fn agents(c: &mut TestClient, project: Option<&ProjectId>) -> Vec<AgentInfo> {
     c.call::<AgentList>(AgentListParams {
+        machine_id: None,
         project_id: project.cloned(),
     })
     .await

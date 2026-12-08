@@ -19,6 +19,7 @@
 
 pub mod agents;
 pub mod auth;
+pub mod machine;
 pub mod project;
 pub mod server;
 pub mod session;
@@ -28,6 +29,7 @@ pub mod workspace;
 
 pub use agents::*;
 pub use auth::*;
+pub use machine::*;
 pub use project::*;
 pub use server::*;
 pub use session::*;
@@ -292,6 +294,10 @@ client_methods! {
     /// a project. Changes nothing.
     ProjectBrowse = "project/browse" as PROJECT_BROWSE,
         scope Operate, mutating false, pre_init false, ProjectBrowseParams => ProjectBrowseResult;
+    /// Make a project from a name (a new directory, with a repository
+    /// unless asked otherwise) or from a repository's URL (a clone).
+    ProjectCreate = "project/create" as PROJECT_CREATE,
+        scope Operate, mutating true, pre_init false, ProjectCreateParams => ProjectCreateResult;
     /// Mark a project trusted, so its `.agentcode/` files are loaded, or
     /// untrusted again.
     ProjectTrust = "project/trust" as PROJECT_TRUST,
@@ -350,6 +356,15 @@ client_methods! {
     /// Revert files, and the conversation where the driver can rewind.
     WorkspaceRevert = "workspace/revert" as WORKSPACE_REVERT,
         scope Operate, mutating true, pre_init false, WorkspaceRevertParams => WorkspaceRevertResult;
+    /// Where a session's work stands against its project's remote.
+    WorkspaceStatus = "workspace/status" as WORKSPACE_STATUS,
+        scope Read, mutating false, pre_init false, WorkspaceStatusParams => WorkspaceStatusResult;
+    /// Commit a session's work and push its branch to the remote.
+    WorkspacePush = "workspace/push" as WORKSPACE_PUSH,
+        scope Operate, mutating true, pre_init false, WorkspacePushParams => WorkspacePushResult;
+    /// Push a session's work and open a pull request for its branch.
+    WorkspacePullRequest = "workspace/pull_request" as WORKSPACE_PULL_REQUEST,
+        scope Operate, mutating true, pre_init false, WorkspacePullRequestParams => WorkspacePullRequestResult;
     /// List a directory under a project or worktree root.
     FsList = "fs/list" as FS_LIST,
         scope Read, mutating false, pre_init false, FsListParams => FsListResult;
@@ -359,6 +374,18 @@ client_methods! {
     /// Search file names or contents under a project or worktree root.
     FsSearch = "fs/search" as FS_SEARCH,
         scope Read, mutating false, pre_init false, FsSearchParams => FsSearchResult;
+    /// The other machines this server relays.
+    MachineList = "machine/list" as MACHINE_LIST,
+        scope Read, mutating false, pre_init false, MachineListParams => MachineListResult;
+    /// Relay another machine's server, reached over SSH.
+    MachineAdd = "machine/add" as MACHINE_ADD,
+        scope Admin, mutating true, pre_init false, MachineAddParams => MachineAddResult;
+    /// Stop relaying a machine. Nothing on that machine changes.
+    MachineRemove = "machine/remove" as MACHINE_REMOVE,
+        scope Admin, mutating true, pre_init false, MachineRemoveParams => MachineRemoveResult;
+    /// Try a machine that is not connected again now.
+    MachineConnect = "machine/connect" as MACHINE_CONNECT,
+        scope Operate, mutating true, pre_init false, MachineConnectParams => MachineConnectResult;
     /// Usage totals grouped by session, project, agent, model or day.
     UsageSummary = "usage/summary" as USAGE_SUMMARY,
         scope Read, mutating false, pre_init false, UsageSummaryParams => UsageSummaryResult;

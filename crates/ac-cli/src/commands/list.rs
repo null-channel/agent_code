@@ -111,6 +111,7 @@ pub async fn agent_list(
 ) -> CliResult<Vec<AgentInfo>> {
     let mut agents = client
         .call::<AgentList>(AgentListParams {
+            machine_id: None,
             project_id: project.cloned(),
         })
         .await?
@@ -119,6 +120,7 @@ pub async fn agent_list(
         for a in &mut agents {
             let r = client
                 .call::<AgentProbe>(AgentProbeParams {
+                    machine_id: None,
                     agent_id: a.id.clone(),
                     project_id: project.cloned(),
                 })
@@ -171,6 +173,7 @@ async fn after_first_probes(
         tokio::time::sleep(FIRST_PROBES_POLL).await;
         agents = client
             .call::<AgentList>(AgentListParams {
+                machine_id: None,
                 project_id: project.cloned(),
             })
             .await?

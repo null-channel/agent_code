@@ -37,6 +37,7 @@ struct Huge;
 impl WorkspaceService for Huge {
     fn capabilities(&self) -> WorkspaceCapabilities {
         WorkspaceCapabilities {
+            push: false,
             checkpoints: true,
             worktrees: false,
         }

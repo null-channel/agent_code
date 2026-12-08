@@ -21,8 +21,10 @@ pub(crate) fn project_from_row(r: &Row<'_>) -> Result<Project> {
         trusted: r.get("trusted")?,
         archived: r.get("archived")?,
         position: r.get("position")?,
-        // Not stored: the server computes it when it answers.
+        // Not stored: the server computes these when it answers.
         local_config: false,
+        remote: None,
+        machine_id: None,
     })
 }
 
