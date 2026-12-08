@@ -95,7 +95,7 @@ project's agents appear in the agent pickers marked `[project]`. See
 | Command | Does |
 |---------|------|
 | `:AgentCode` | Toggle the panel (session buffer above, prompt below) |
-| `:AgentCode new [agent]` | New session in the current directory's project |
+| `:AgentCode new [agent] [on=<computer>]` | New session in the current directory's project; `on=` runs it on another computer the server relays, in that computer's checkout (cloned first when it has none) |
 | `:[range]AgentCode ask [--diagnostics] [--quickfix] [text]` | Send a prompt, with the selection, diagnostics or quickfix list attached |
 | `:AgentCode stop` | Interrupt the running turn |
 | `:AgentCode respond` | Answer the open request from any window |
@@ -112,6 +112,9 @@ project's agents appear in the agent pickers marked `[project]`. See
 | `:AgentCode project` | This project's trust and everything trusting it would load |
 | `:AgentCode trust` | Show what trusting this project loads, ask (No by default), trust only if nothing changed meanwhile |
 | `:AgentCode untrust` | Stop trusting this project's own configuration (asks first) |
+| `:AgentCode push [message]` | Commit the session's changes and push its branch |
+| `:AgentCode pr [title]` | Push, then open the branch's pull request (or find it); the address goes to the unnamed register |
+| `:AgentCode autopush [on\|off]` | Push after every turn of the session |
 | `:AgentCode connect [server]` | Switch server (`servers.toml` name) |
 
 Keys, events (`User AgentCodeTurnStarted`, `AgentCodeTurnCompleted`,
@@ -134,7 +137,10 @@ lua/agentcode/
   handle.lua        the handle sessions.create returns before the session exists
   manage.lua        rename, archive, delete, fork, the manage picker
   feed.lua          the server-wide feed: live session summaries
-  projects.lua      the project for a directory, added when unknown
+  projects.lua      the project for a directory, added when unknown; projects by id
+  machines.lua      the other computers the server relays; where a project or session is
+  run_on.lua        :AgentCode new on=<computer>: the checkout there, cloned first if needed
+  push.lua          :AgentCode push, pr, autopush; workspace.pushed
   events.lua        User autocommands
   switch.lua        model, effort, permission mode
   patch.lua         unified diffs: hunks, undoing a diff
@@ -155,7 +161,9 @@ lua/agentcode/
   ui/requests.lua   request keys, interactive answers, notifications
   ui/prompt.lua     the prompt buffer, attachments, history
   ui/complete.lua   @ file and / command completion
-  ui/review.lua     changed files after a turn, quickfix, revert
+  ui/review.lua     changed files after a turn, quickfix
+  ui/revert.lua     :AgentCode revert
+  ui/remote.lua     a relayed session's changes as diff text, never its files here
   ui/diff.lua       the diff view
   ui/usage.lua      the usage window
   ui/panel.lua      window layout
