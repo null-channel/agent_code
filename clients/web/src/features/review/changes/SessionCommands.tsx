@@ -9,6 +9,8 @@ import { hasScope, navigate, pathOf } from "../../../common";
 import { type Say, useKeys } from "../../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { CHANGES_KEYS } from "../keys";
+import { pullRequest, push, pushStore } from "../push/state";
+import { useOpenOutside, usePushCapable } from "../push/use-push";
 import { changesRequests } from "../shared/requests";
 import { RevertDialog } from "./RevertDialog";
 import { canRevertTo } from "./turns";
@@ -45,9 +47,22 @@ function turnOf(arg: string, turns: readonly Turn[], say: Say): Turn | undefined
 }
 
 export function SessionCommands(props: SessionFeatureProps) {
-  const { view, session, scopes, serverCapabilities } = props;
+  const { view, session, scopes, serverCapabilities, call } = props;
   const [reverting, setReverting] = useState<Turn | null>(null);
   const turns = view.turns.map((t) => t.turn);
+  const canPush = usePushCapable(props);
+  const open = useOpenOutside();
+  const lastAt = view.lastPush?.at ?? null;
+  const idle = (say: Say): boolean => {
+    if (view.runningTurn !== null) say("A turn is running", { error: true });
+    else if (pushStore(session.id).getSnapshot().busy !== null) say("Still busy", { error: true });
+    else return true;
+    return false;
+  };
+  const failed = (say: Say) => {
+    const notice = pushStore(session.id).getSnapshot().notice;
+    say(notice?.kind === "error" ? notice.text : "Failed", { error: true });
+  };
 
   useKeys(CHANGES_KEYS, {
     commands: {
@@ -90,6 +105,30 @@ export function SessionCommands(props: SessionFeatureProps) {
           setReverting(turn);
         },
         complete: (argv) => (argv.length === 1 ? numbers(turns, canRevertTo) : []),
+      },
+      // Their outcome is shown by the Push control, where the changes are; here, in short.
+      push: {
+        when: () => canPush,
+        run: ({ say }) => {
+          if (!idle(say)) return;
+          say("Pushing…");
+          void push(call, session.id, lastAt).then((r) => {
+            if (r === null) failed(say);
+            else if (r.commit === undefined && !r.pushed) say("Nothing to push");
+            else say(`Pushed ${r.branch}`);
+          });
+        },
+      },
+      pr: {
+        when: () => canPush,
+        run: ({ say }) => {
+          if (!idle(say)) return;
+          say("Opening pull request…");
+          void pullRequest(call, session.id, lastAt, open).then((url) => {
+            if (url === null) failed(say);
+            else say(`Pull request: ${url}`);
+          });
+        },
       },
     },
   });

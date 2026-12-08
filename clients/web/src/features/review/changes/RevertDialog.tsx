@@ -15,6 +15,7 @@ import { useState } from "react";
 import { Button, Dialog, hasCapability, ScrollArea } from "../../../common";
 import type { Call } from "../../../extensions/types";
 import { ChangeBadge, LineCounts } from "../diff/DiffView";
+import { touchWorkspace } from "../push/state";
 import { useLoad } from "../shared/load";
 import { ErrorLine, LoadState } from "../shared/ui";
 import { namesOf, turnName, turnRange, turnsUndoneBy } from "./turns";
@@ -61,7 +62,10 @@ export function RevertDialog({
     const params: WorkspaceRevertParams = { session_id: session.id, to_turn: turn.id };
     if (!rewinds) params.files_only = true;
     call("workspace/revert", params).then(
-      (result) => setPhase({ state: "done", result }),
+      (result) => {
+        touchWorkspace(session.id);
+        setPhase({ state: "done", result });
+      },
       (error: unknown) => setPhase({ state: "error", error }),
     );
   };

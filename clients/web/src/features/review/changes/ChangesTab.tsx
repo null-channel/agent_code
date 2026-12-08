@@ -13,6 +13,7 @@ import { paneAttrs, rowAttrs, useKeys } from "../../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { LineCounts } from "../diff/DiffView";
 import { CHANGES_KEYS } from "../keys";
+import { PushControl } from "../push/PushControl";
 import { isNoCheckpoints, useLoad } from "../shared/load";
 import { changesRequests, focusSoon } from "../shared/requests";
 import { LoadState } from "../shared/ui";
@@ -180,11 +181,12 @@ export function ChangesTab(props: SessionFeatureProps) {
         className="flex min-w-0 flex-1 flex-col gap-3 lg:pl-2"
         {...paneAttrs("changes-files")}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="flex-1 text-sm font-semibold">{heading}</h2>
           <Button size="sm" icon="refresh" onClick={reload} disabled={key === null}>
             Refresh
           </Button>
+          <PushControl {...props} />
         </div>
         {pending ? (
           <p className="text-sm text-muted">

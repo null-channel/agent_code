@@ -8,6 +8,7 @@ import type {
   Capabilities,
   FileDiff,
   InitializeResult,
+  Machine,
   Project,
   Scope,
   Session,
@@ -62,6 +63,12 @@ export interface SessionServerOptions {
   readonly turns?: readonly Turn[];
   readonly usage?: Usage;
   readonly agents?: readonly AgentInfo[];
+  /** The handshake says the server can push (`workspace.push`). */
+  readonly push?: boolean;
+  /** The session's config. */
+  readonly config?: Session["config"];
+  /** The project is on this machine, which `machine/list` returns. */
+  readonly machine?: Machine;
   /** Answers every other request; return undefined to stay silent. */
   readonly handle?: (req: Received) => unknown;
 }
@@ -74,11 +81,19 @@ export function sessionServer(options: SessionServerOptions = {}) {
     title: "Review",
     usage: options.usage ?? {},
     capabilities: { ...base.capabilities, ...options.capabilities },
+    ...(options.config !== undefined ? { config: options.config } : {}),
   };
   const init: InitializeResult = {
     ...INIT_RESULT,
     scopes: [...(options.scopes ?? ["read", "operate", "admin"])],
-    capabilities: { workspace: { checkpoints: options.checkpoints ?? true, worktrees: false } },
+    capabilities: {
+      workspace: {
+        checkpoints: options.checkpoints ?? true,
+        worktrees: false,
+        ...(options.push === true ? { push: true } : {}),
+      },
+      ...(options.machine !== undefined ? { machines: true } : {}),
+    },
   };
   const project: Project = {
     id: session.project_id,
@@ -86,6 +101,7 @@ export function sessionServer(options: SessionServerOptions = {}) {
     root: session.workspace.path,
     git: options.checkpoints ?? true,
     created_at: session.created_at,
+    ...(options.machine !== undefined ? { machine_id: options.machine.id } : {}),
   };
   const agent: AgentInfo = {
     id: session.agent_id,
@@ -117,6 +133,8 @@ export function sessionServer(options: SessionServerOptions = {}) {
         return {};
       case "project/list":
         return { projects: [project] };
+      case "machine/list":
+        return { machines: options.machine !== undefined ? [options.machine] : [] };
       case "agent/list":
         return { agents: options.agents ?? [agent] };
       case "session/list":

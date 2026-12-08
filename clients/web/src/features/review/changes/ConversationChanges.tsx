@@ -9,6 +9,7 @@ import { useConnectionInfo } from "../../../common/hooks/app";
 import { rowAttrs } from "../../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { DiffBody, LineCounts } from "../diff/DiffView";
+import { PushControl } from "../push/PushControl";
 import { connectionKey, isNoCheckpoints, useLoad } from "../shared/load";
 import { LoadState, Muted } from "../shared/ui";
 import { turnName } from "./turns";
@@ -67,9 +68,11 @@ export function ConversationChanges(props: SessionFeatureProps) {
   const connection = connectionKey(useConnectionInfo());
   return (
     <div className="flex min-w-0 flex-col gap-3 p-4">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="text-sm font-semibold">Turn changes</h2>
         {latest && <span className="text-xs text-muted">{turnName(latest.turn)}</span>}
+        <span className="flex-1" />
+        <PushControl {...props} />
       </div>
       {latest ? (
         <TurnDiff
