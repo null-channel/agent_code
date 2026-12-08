@@ -40,14 +40,15 @@ background when none is running ([chapter 1](01-install.md)).
 | 0 | Success. |
 | 1 | The command failed (the message says why), or `doctor` found a failing check. |
 | 3 | `run`: the agent asked for permission or asked a question, and no flag said how to answer. `projects trust`: there was no terminal to confirm on and no `--yes`. |
-| 69 | The server could not be reached, or refused the connection. |
+| 69 | The server could not be reached, or refused the connection; or the computer a command needs is not connected. |
 | 130 | `run`: the turn was interrupted. |
 
 ## `agentcode run`: one turn without a user interface
 
 ```sh
 agentcode run [--agent ID] [--model MODEL] [--project DIR] \
-              [--permission allow|deny] [--question decline|first] PROMPT...
+              [--permission allow|deny] [--question decline|first] \
+              [--on COMPUTER] [--auto-push] PROMPT...
 ```
 
 `run` creates a session in the project that holds the current directory (or
@@ -232,6 +233,26 @@ current directory):
 
 [Chapter 10](10-project-trust.md) explains the preview line by line, what
 trusting changes and what happens to sessions when trust is withdrawn.
+
+`agentcode projects create NAME-OR-URL` makes a project from a name or
+clones a repository ([chapter 12](12-computers-and-git.md)).
+
+## `agentcode machines`, `push` and `pr`
+
+```sh
+agentcode machines [add HOST [--name NAME] [--command PATH] | remove COMPUTER | connect COMPUTER]
+agentcode push SESSION [--message TEXT]
+agentcode pr SESSION [--title TEXT] [--body TEXT] [--draft]
+```
+
+`machines` lists the other computers this server reaches over SSH, and
+adds, removes or retries one. `push` commits what a session changed and
+pushes its branch; `pr` pushes, then opens a pull request on GitHub or
+shows the one already open. `agentcode run` takes `--on COMPUTER` to run the
+session on another computer and `--auto-push` to push after every turn.
+When a computer is away, a command that needs it prints
+`agentcode: devbox is not connected` and exits with status 69.
+[Chapter 12](12-computers-and-git.md) explains all of it.
 
 ## `agentcode usage`
 

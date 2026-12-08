@@ -220,6 +220,13 @@ lists them per agent.
 The server keeps the session when you quit Neovim. Open it again later with
 `:AgentCode sessions`.
 
+## Other computers and pushing
+
+When your server reaches other computers, `:AgentCode new on=<computer>`
+starts the session there, and `:AgentCode push`, `:AgentCode pr` and
+`:AgentCode autopush on|off` push a session's work.
+[Chapter 12](12-computers-and-git.md) has the whole picture.
+
 ## A project's own configuration
 
 A repository can carry agents, MCP servers and permission rules of its own

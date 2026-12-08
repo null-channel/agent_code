@@ -150,6 +150,29 @@ agentcode pr ses_01… --title "Fix the tests" --draft
 agentcode run --auto-push "update the changelog"
 ```
 
+## In Neovim
+
+The plugin knows the computers too ([chapter 2](02-neovim.md)):
+
+```vim
+:AgentCode new on=devbox        " a session in devbox's copy of this repository
+:AgentCode new codex on=devbox  " with that agent
+:AgentCode push                 " or :AgentCode push fix the parser
+:AgentCode pr Add retries       " the address goes in the " register
+:AgentCode autopush on          " off, or nothing to say which it is
+```
+
+`on=` completes the connected computers, and clones the repository there
+first when that computer has no copy; the editor stays usable while it
+clones. The session picker says ` · on devbox` for a session that is not on
+this computer, and "not connected" when its computer is away.
+`:checkhealth agentcode` lists the computers and their status.
+
+The files of a session on another computer are not on this one. After a
+turn there, the quickfix list and `:AgentCode diff` show the diff as text
+instead of opening files, and nothing local is reloaded, even when the same
+path exists here.
+
 ## What this does not do yet
 
 - A computer is reached over SSH only, not by WebSocket and token.
