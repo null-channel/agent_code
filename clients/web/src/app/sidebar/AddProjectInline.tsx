@@ -1,13 +1,15 @@
-// Adding a project from inside another form (the new-session dialog): a path and a button,
-// with no dialog of its own. It is not a <form>, because it sits inside one: Enter in the
-// path adds the project instead of submitting the form around it (Enter on a highlighted
+// Adding a project from inside another form (the new-session dialog): the field and a
+// button, with no dialog of its own. Where the server can create projects it is the one
+// new-project field (a name, a repository or a path; `new-project.tsx`) with "Options";
+// elsewhere a path, as before. It is not a <form>, because it sits inside one: Enter in the
+// field adds the project instead of submitting the form around it (Enter on a highlighted
 // suggestion takes the suggestion instead: the field handles that before it gets here).
 
 import type { Project } from "@agentcode/protocol";
-import { type KeyboardEvent, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { Button } from "../../common/components/Button";
-import { PathField } from "../../common/components/PathField";
 import { useConnectionInfo } from "../../common/hooks/app";
+import { Disclosure, NewProjectField, useNewProject } from "./new-project";
 
 export interface AddProjectInlineProps {
   /** No project exists yet: say what one is. */
@@ -20,27 +22,11 @@ export interface AddProjectInlineProps {
 
 export function AddProjectInline({ first, onAdded, onBack }: AddProjectInlineProps) {
   const info = useConnectionInfo();
-  const [root, setRoot] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const p = useNewProject();
 
   const add = async () => {
-    if (info === null || busy) return;
-    const path = root.trim();
-    if (path === "") {
-      setError("Enter the project's directory.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const { project } = await info.call("project/add", { root: path });
-      onAdded(project);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
+    const project = await p.submit();
+    if (project !== null) onAdded(project);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -51,25 +37,28 @@ export function AddProjectInline({ first, onAdded, onBack }: AddProjectInlinePro
 
   return (
     <div className="flex flex-col gap-2" data-testid="add-project-inline">
-      <PathField
-        label={first ? "Project directory" : "New project's directory"}
-        hint={
-          first
-            ? "A session works in a project: a directory on the server's machine. Enter its full path, then add it."
-            : "A directory on the server's machine: its full path."
-        }
-        placeholder="/home/me/code/app"
-        value={root}
-        onValueChange={(next) => {
-          setRoot(next);
-          setError(null);
-        }}
-        onKeyDown={onKeyDown}
-        error={error}
-      />
+      {p.oneField ? (
+        <NewProjectField project={p} label="New project" onKeyDown={onKeyDown} />
+      ) : (
+        <NewProjectField
+          project={p}
+          label={first ? "Project directory" : "New project's directory"}
+          hint={
+            first
+              ? "A session works in a project: a directory on the server's machine. Enter its full path, then add it."
+              : "A directory on the server's machine: its full path."
+          }
+          onKeyDown={onKeyDown}
+        />
+      )}
+      {p.oneField ? <Disclosure label="Options">{p.options}</Disclosure> : null}
       <div className="flex gap-2">
-        <Button type="button" onClick={() => void add()} disabled={busy || info === null}>
-          {busy ? "Adding…" : "Add project"}
+        <Button
+          type="button"
+          onClick={() => void add()}
+          disabled={p.busy !== null || info === null}
+        >
+          {p.busy ?? p.label}
         </Button>
         {onBack !== undefined ? (
           <Button type="button" variant="ghost" onClick={onBack}>
@@ -77,6 +66,11 @@ export function AddProjectInline({ first, onAdded, onBack }: AddProjectInlinePro
           </Button>
         ) : null}
       </div>
+      {p.busy !== null ? (
+        <p className="sr-only" role="status">
+          {p.busy}
+        </p>
+      ) : null}
     </div>
   );
 }

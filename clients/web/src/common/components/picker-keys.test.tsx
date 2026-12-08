@@ -40,15 +40,12 @@ describe("a menu", () => {
     const server = browseServer();
     await openAddDialog(user, server);
     await user.keyboard("{Escape}");
-    const trigger = within(screen.getByRole("banner")).getByRole("button", {
-      name: /^Choose a server/,
-    });
+    const sidebar = within(screen.getByTestId("sidebar"));
+    const trigger = sidebar.getByRole("button", { name: /^Theme:/ });
     trigger.focus();
     await user.keyboard("{ArrowDown}");
     const items = Array.from(
-      within(screen.getByRole("banner"))
-        .getByRole("menu")
-        .querySelectorAll('[role^="menuitem"]:not([disabled])'),
+      sidebar.getByRole("menu").querySelectorAll('[role^="menuitem"]:not([disabled])'),
     );
     expect(document.activeElement).toBe(items[0]);
     await user.keyboard("{Control>}j{/Control}");

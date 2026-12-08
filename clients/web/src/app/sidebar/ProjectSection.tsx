@@ -1,10 +1,15 @@
 // One project's folder in the sidebar: its heading (fold control, name, trust marker, the
-// counts, the menu) and its sessions. The heading is a bar: a click anywhere on it that is
-// not on the fold control or the menu opens the project's page, as its name does, and the
-// bar is marked while that page is shown. The name is larger than a session's title.
+// counts, the menu) and its sessions. A project here is a repository: the bar stands for
+// every checkout of it (`ProjectGroup`), opens the primary checkout's page and lists the
+// sessions of all of them. The heading is a bar: a click anywhere on it that is not on the
+// fold control or the menu opens the project's page, as its name does, and the bar is
+// marked while that page, or a session of the project, is shown. The name is larger than a
+// session's title. A session whose computer is not connected is dimmed.
 // Collapsed, it shows only its name, how many sessions it has and how many need an answer. While a search is typed every match shows, collapsed or
 // not, and the folder's stored state is left as it was.
 
+import { type ServerView, sessionReachable } from "@agentcode/client";
+import type { ProjectId } from "@agentcode/protocol";
 import { type HTMLAttributes, type MouseEvent, useId, useRef } from "react";
 import { cx } from "../../common/components/cx";
 import { Link } from "../../common/components/Link";
@@ -30,6 +35,10 @@ const OWN_CONTROLS = 'a, button, [role="menu"], [role="menuitem"], [data-project
 
 export interface ProjectSectionProps {
   readonly group: ProjectGroup;
+  /** The server view, for whether a session's computer is connected. */
+  readonly view: ServerView;
+  /** The project of the open session: when it is one of the group's, the bar is marked. */
+  readonly activeProjectId: string | null;
   /** The server the folds are kept for; null until connected. */
   readonly server: string | null;
   readonly activeSessionId: string | null;
@@ -37,7 +46,8 @@ export interface ProjectSectionProps {
   readonly canOperate: boolean;
   /** Its place among the projects a person arranges; null for "Other sessions". */
   readonly position: { readonly index: number; readonly count: number } | null;
-  readonly onMove: (projectId: string, delta: -1 | 1) => void;
+  /** Moves the group, by its key. */
+  readonly onMove: (key: string, delta: -1 | 1) => void;
   /** Why moving this project failed. */
   readonly orderError: string | null;
   readonly clearOrderError: () => void;
@@ -56,6 +66,8 @@ export interface ProjectSectionProps {
 
 export function ProjectSection({
   group,
+  view,
+  activeProjectId,
   server,
   activeSessionId,
   searching,
@@ -84,10 +96,12 @@ export function ProjectSection({
   const waiting = group.sessions.filter((s) => s.status === "waiting").length;
   const error = archive.error ?? orderError;
   const path = usePath();
-  // The project's page, or its settings, is what the main area shows.
+  // A checkout's page, or its settings, is what the main area shows.
+  const pageShown = group.members.some(
+    (p) => path === pathOf("p", p.id) || path === pathOf("p", p.id, "settings"),
+  );
   const current =
-    project !== null &&
-    (path === pathOf("p", project.id) || path === pathOf("p", project.id, "settings"));
+    pageShown || (activeProjectId !== null && group.members.some((p) => p.id === activeProjectId));
 
   /** A click on the bar itself: the project's page. Its own controls keep their clicks. */
   const openPage = (e: MouseEvent<HTMLDivElement>) => {
@@ -111,8 +125,14 @@ export function ProjectSection({
     const prev = i > 0 ? sections[i - 1] : undefined;
     const stop = focusWhenGone(el, () => firstControl(next) ?? firstControl(prev));
     clearOrderError();
+    // Every checkout of the repository: the bar goes when the last one is archived.
+    const ids = group.members.map((p) => p.id as ProjectId);
     void archive
-      .run(() => info.call("project/update", { project_id: project.id, archived: true }))
+      .run(() =>
+        Promise.all(
+          ids.map((id) => info.call("project/update", { project_id: id, archived: true })),
+        ),
+      )
       .then((ok) => {
         if (!ok) stop();
       });
@@ -195,7 +215,7 @@ export function ProjectSection({
               <Link
                 to={pathOf("p", project.id)}
                 onClick={onNavigate}
-                aria-current={current ? "page" : undefined}
+                aria-current={pageShown ? "page" : undefined}
                 className="min-w-0 truncate uppercase hover:underline"
               >
                 {/* A project's name is its directory's: drawn with hidden characters marked. */}
@@ -250,13 +270,13 @@ export function ProjectSection({
                         id: "up",
                         label: "Move up",
                         disabled: position.index === 0,
-                        onSelect: () => onMove(project.id, -1),
+                        onSelect: () => onMove(group.key, -1),
                       },
                       {
                         id: "down",
                         label: "Move down",
                         disabled: position.index >= position.count - 1,
-                        onSelect: () => onMove(project.id, 1),
+                        onSelect: () => onMove(group.key, 1),
                       },
                       "separator",
                       {
@@ -299,6 +319,7 @@ export function ProjectSection({
                 session={s}
                 agentName={agents.get(s.agent_id) ?? s.agent_id}
                 active={s.id === activeSessionId}
+                reachable={sessionReachable(view, s)}
                 canOperate={canOperate}
                 {...(onNavigate !== undefined ? { onNavigate } : {})}
               />

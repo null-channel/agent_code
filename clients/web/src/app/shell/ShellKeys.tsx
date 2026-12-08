@@ -1,7 +1,7 @@
 // The shell's keys and commands that hold on every route (docs/keyboard.md 3.1 and 3.10):
 // the session switcher (`gs`, `:sessions`), the next and previous session in the sidebar's
 // order (`]s` `[s`), the session before this one (`<C-^>`), a new session (`gn`, `:new`),
-// switching server (`:connect`), the project's page (`:project`) and its trust (`:trust`,
+// switching server (`:connect`), Settings > Computers (`:computers`), the project's page (`:project`) and its trust (`:trust`,
 // `:untrust`), and which side the sidebar is on (`:sidebar`). On a narrow window, where the
 // sidebar is a drawer, the key towards its side opens it when no pane lies that way: `l`
 // with the sidebar on the right, `h` with it on the left. Mounted once by the frame; it
@@ -40,6 +40,7 @@ export const SHELL_KEYS = defineKeys({
     new: { args: "[agent]", help: "New session, with that agent chosen" },
     sessions: { args: "[text]", help: "The session switcher, filtered" },
     connect: { args: "[server]", help: "Switch to a saved server" },
+    computers: "The other computers this server connects to (Settings)",
     project: "Open the project's page (Ctrl-O to go back)",
     trust: "Trust the project (shows what it would load)",
     untrust: "Withdraw the project's trust (asks first)",
@@ -185,6 +186,11 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
           else servers.setCurrent(server.id);
         },
         complete: (argv) => (argv.length === 1 ? saved.servers.map((s) => s.name) : []),
+      },
+      computers: () => {
+        navigate("/settings/computers");
+        // The keys act on the page, also when the cursor was in the list of pages.
+        focusMainArea();
       },
       project: ({ say }) => {
         const project = here();

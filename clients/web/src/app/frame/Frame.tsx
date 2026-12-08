@@ -18,7 +18,6 @@ import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
 import { BottomLine } from "../../keys/BottomLine";
 import { KEY_ATTRS } from "../../keys/dom";
 import { ConnectionBanner } from "../connection/ConnectionStatus";
-import { ServerPicker } from "../connection/ServerPicker";
 import { ProjectRoute } from "../project/ProjectRoute";
 import { matchPath, usePath } from "../router";
 import { SessionRoute } from "../session/SessionRoute";
@@ -254,7 +253,6 @@ export function Frame() {
           size="sm"
           onClick={() => openDrawer(true)}
         />
-        <ServerPicker />
         {right ? sidebarToggle : null}
       </header>
       <div className="flex min-h-0 flex-1">

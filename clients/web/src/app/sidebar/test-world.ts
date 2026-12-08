@@ -1,14 +1,18 @@
 // Test helper: a scripted server that keeps projects and sessions and answers the methods
 // that change them as the real server does (`project/update`, `project/reorder`,
 // `session/update`), with the same events. Tests can make a method fail, or hold its answer
-// to send it later.
+// to send it later. Given capabilities, it also keeps other computers (`machine/*`, with
+// `machine.changed`) and makes projects (`project/create`, `project/add`).
 
 import { projectOrder } from "@agentcode/client";
 import type {
   AgentInfo,
   Capabilities,
+  Machine,
+  MachineId,
   Project,
   ProjectId,
+  ServerCapabilities,
   Session,
   SessionId,
   SessionSummary,
@@ -87,6 +91,22 @@ function event(type: string, data: unknown) {
 
 export interface WorldOptions {
   readonly scopes?: ("read" | "operate" | "admin")[];
+  /** The server's capabilities in `initialize`; default: none of the optional ones. */
+  readonly capabilities?: ServerCapabilities;
+  /** The other computers it relays (`machine/list`). */
+  readonly machines?: Machine[];
+}
+
+/** Another computer, connected unless `extra` says otherwise. */
+export function machine(id: string, name: string, extra: Partial<Machine> = {}): Machine {
+  return {
+    id: id as MachineId,
+    name,
+    target: { ssh: { host: name } },
+    status: "connected",
+    created_at: TS,
+    ...extra,
+  };
 }
 
 export class World {
@@ -95,8 +115,10 @@ export class World {
   sessions: SessionSummary[];
   /** The agents `agent/list` answers with. */
   agents: AgentInfo[] = [AGENT];
+  /** The other computers (`machine/list`). */
+  machines: Machine[];
   /** Methods that fail: answered with this error instead. */
-  readonly failing = new Map<string, { code: number; message: string }>();
+  readonly failing = new Map<string, { code: number; message: string; data?: unknown }>();
   /** Methods whose answers are held until `release`. */
   readonly holding = new Set<string>();
   private held: { req: Received; result: unknown }[] = [];
@@ -105,13 +127,17 @@ export class World {
   constructor(projects: Project[], sessions: SessionSummary[], options: WorldOptions = {}) {
     this.projects = projects;
     this.sessions = sessions;
-    if (options.scopes !== undefined) {
-      const scopes = options.scopes;
+    this.machines = options.machines ?? [];
+    if (options.scopes !== undefined || options.capabilities !== undefined) {
+      const scopes = options.scopes ?? ["read", "operate", "admin"];
+      const capabilities = options.capabilities ?? {
+        workspace: { checkpoints: false, worktrees: false },
+      };
       this.server.handshake = () => ({
         protocol: 1,
         server: { id: "srv_0001", name: "devbox", version: "0.1.0" },
         scopes,
-        capabilities: { workspace: { checkpoints: false, worktrees: false } },
+        capabilities,
       });
     }
     this.server.handler = (req) => this.answer(req);
@@ -212,6 +238,60 @@ export class World {
           session: this.fullSession(s),
           turns: [],
         };
+      }
+      case "machine/list":
+        return { machines: this.machines };
+      case "machine/add": {
+        const ssh = p.ssh as { host: string; command?: string };
+        const made = machine(`mch_${this.machines.length + 1}`, (p.name as string) ?? ssh.host, {
+          target: { ssh },
+          status: "connecting",
+        });
+        this.machines.push(made);
+        this.emit("machine.changed", { machine: made, removed: false });
+        return { machine: made };
+      }
+      case "machine/remove": {
+        const held = this.machines.find((m) => m.id === p.machine_id);
+        if (held === undefined) throw { code: -32004, message: "no such machine" };
+        this.machines = this.machines.filter((m) => m !== held);
+        this.emit("machine.changed", { machine: held, removed: true });
+        return {};
+      }
+      case "machine/connect": {
+        const i = this.machines.findIndex((m) => m.id === p.machine_id);
+        const held = this.machines[i];
+        if (held === undefined) throw { code: -32004, message: "no such machine" };
+        const { detail: _gone, ...rest } = held;
+        const next: Machine = { ...rest, status: "connecting" };
+        this.machines[i] = next;
+        this.emit("machine.changed", { machine: next, removed: false });
+        return { machine: next };
+      }
+      case "project/browse":
+        return { entries: [], truncated: false };
+      case "project/create":
+      case "project/add": {
+        const url = typeof p.url === "string" ? p.url : null;
+        const root =
+          typeof p.root === "string"
+            ? p.root
+            : `${(p.directory as string | undefined) ?? "~/code"}/${
+                (p.name as string | undefined) ??
+                (url ?? "")
+                  .replace(/\.git$/, "")
+                  .split(/[/:]/)
+                  .pop()
+              }`;
+        const name = (p.name as string | undefined) ?? root.split("/").pop() ?? root;
+        const made = project(`prj_new${this.projects.length + 1}`, name, {
+          root,
+          ...(typeof p.machine_id === "string" ? { machine_id: p.machine_id as MachineId } : {}),
+          ...(url !== null ? { remote: { url, key: url } } : {}),
+        });
+        this.projects.push(made);
+        this.emit("project.changed", { project: made, removed: false, reason: "added" });
+        return { project: made };
       }
       case "project/update": {
         const i = this.projects.findIndex((x) => x.id === p.project_id);

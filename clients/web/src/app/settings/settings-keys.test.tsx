@@ -86,7 +86,7 @@ describe("the settings pages", () => {
     const user = await render("#/settings/servers");
     await user.keyboard("j");
     const rows = Array.from(
-      screen.getByRole("region", { name: "Servers" }).querySelectorAll("[data-keys-row]"),
+      screen.getByRole("region", { name: "Connection" }).querySelectorAll("[data-keys-row]"),
     ).map((r) => r.getAttribute("data-keys-row"));
     expect(rows.at(-1)).toBe("add-server");
     await user.keyboard("G");

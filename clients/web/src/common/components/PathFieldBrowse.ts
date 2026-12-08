@@ -2,9 +2,10 @@
 // directory field. It asks only while the field has the focus, after a short pause in typing
 // (at once when asked to), never lets an older answer replace a newer one, and stops asking
 // a connection that cannot answer: a server older than the method, or a read-only client.
+// With a machine (`machine_id`) it lists that computer's directories, through this server.
 
 import { isRpcError } from "@agentcode/client";
-import type { DirectoryEntry, InitializeResult } from "@agentcode/protocol";
+import type { DirectoryEntry, InitializeResult, MachineId } from "@agentcode/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConnectionInfo } from "../hooks/app";
 import { effectivePath, fitting, splitPath } from "./PathFieldText";
@@ -15,12 +16,25 @@ export const BROWSE_PAUSE_MS = 120;
 export const BROWSE_LIMIT = 200;
 
 /**
- * Connections (by their handshake, so a reconnect to an upgraded server asks again) whose
- * server does not know `project/browse` or does not let this client use it.
+ * Per connection (by its handshake, so a reconnect to an upgraded server asks again), the
+ * computers (`""` for the server's own) that do not know `project/browse` or do not let this
+ * client use it.
  */
-const cannotBrowse = new WeakSet<InitializeResult>();
+const cannotBrowse = new WeakMap<InitializeResult, Set<string>>();
+
+function blocked(server: InitializeResult, machine: string): boolean {
+  return cannotBrowse.get(server)?.has(machine) ?? false;
+}
+
+function block(server: InitializeResult, machine: string): void {
+  const set = cannotBrowse.get(server) ?? new Set<string>();
+  set.add(machine);
+  cannotBrowse.set(server, set);
+}
 
 interface Answer {
+  /** The computer asked (`""`: the server's own). */
+  readonly machine: string;
   /** The text asked about (`effectivePath`). */
   readonly asked: string;
   /** Its directory part, for keeping the entries while the name is typed further. */
@@ -54,8 +68,10 @@ export function useDirectorySuggestions(
   value: string,
   active: boolean,
   immediate: { current: boolean },
+  machineId: MachineId | null = null,
 ): Suggestions {
   const info = useConnectionInfo();
+  const machine = machineId ?? "";
   const asked = effectivePath(value);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [notAPath, setNotAPath] = useState<string | null>(null);
@@ -69,7 +85,7 @@ export function useDirectorySuggestions(
   const available =
     info !== null &&
     server !== null &&
-    !cannotBrowse.has(server) &&
+    !blocked(server, machine) &&
     (info.scopes.includes("operate") || info.scopes.includes("admin"));
 
   useEffect(() => {
@@ -82,12 +98,17 @@ export function useDirectorySuggestions(
     const ask = () => {
       now.current = null;
       info
-        .call("project/browse", { path: asked, limit: BROWSE_LIMIT })
+        .call("project/browse", {
+          path: asked,
+          limit: BROWSE_LIMIT,
+          ...(machine !== "" ? { machine_id: machine as MachineId } : {}),
+        })
         .then((result) => {
           if (id < applied.current) return;
           applied.current = id;
           const entries = Array.isArray(result?.entries) ? result.entries : [];
           setAnswer({
+            machine,
             asked,
             dir: splitPath(asked).dir,
             entries,
@@ -106,7 +127,7 @@ export function useDirectorySuggestions(
           } else if (isRpcError(error, "method_not_found") || isRpcError(error, "forbidden")) {
             // An older server, or a client that may not list directories: the field works
             // without suggestions from now on, and says nothing about it.
-            cannotBrowse.add(info.server);
+            block(info.server, machine);
             setBlocked((n) => n + 1);
           }
           // Anything else: no suggestions and no error here; adding the project says what
@@ -125,7 +146,7 @@ export function useDirectorySuggestions(
       clearTimeout(timer);
       now.current = null;
     };
-  }, [active, available, info, asked, immediate]);
+  }, [active, available, info, asked, immediate, machine]);
 
   const askNow = useCallback(() => {
     const run = now.current;
@@ -135,7 +156,7 @@ export function useDirectorySuggestions(
   }, []);
 
   const { dir, name } = splitPath(asked);
-  const usable = available && answer !== null && answer.dir === dir;
+  const usable = available && answer !== null && answer.machine === machine && answer.dir === dir;
   const current = usable && answer.asked === asked;
   return {
     entries: usable ? fitting(answer.entries, name) : [],

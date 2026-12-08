@@ -11,6 +11,14 @@ const local = savedServer();
 const remote = { id: "remote", name: "Remote", url: "ssh://remote" };
 const saved = [local, remote];
 
+/**
+ * Lets the session just shown settle: an empty session puts the caret in its prompt a
+ * moment after its heading shows, which would take the keys pressed next.
+ */
+async function settle() {
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+}
+
 function machine(id: string, title: string) {
   return new World([project("prj", "Project")], [summary(id, "prj", title)]);
 }
@@ -26,6 +34,7 @@ describe("the session on each computer", () => {
     });
     const user = userEvent.setup();
     await screen.findByRole("heading", { name: "Local work" });
+    await settle();
     screen.getByRole("main").focus();
     await user.keyboard("]m");
     const sidebar = within(screen.getByTestId("sidebar"));
@@ -39,6 +48,7 @@ describe("the session on each computer", () => {
     screen.getByRole("main").focus();
     await user.keyboard("]m");
     await screen.findByRole("heading", { name: "Local work" });
+    await settle();
     screen.getByRole("main").focus();
     await user.keyboard("[[m");
     await screen.findByRole("heading", { name: "Remote work" });
@@ -64,11 +74,13 @@ describe("the session on each computer", () => {
     });
     const user = userEvent.setup();
     await screen.findByRole("heading", { name: "Local work" });
+    await settle();
     screen.getByRole("main").focus();
     await user.keyboard("]m");
     const sidebar = within(screen.getByTestId("sidebar"));
     await user.click(await sidebar.findByRole("link", { name: /Remote work/ }));
     await screen.findByRole("heading", { name: "Remote work" });
+    await settle();
     screen.getByRole("main").focus();
     await user.keyboard("[[m");
     await screen.findByRole("heading", { name: "Local work" });
@@ -95,8 +107,7 @@ describe("the session on each computer", () => {
     const linked = renderApp(options);
     const user = userEvent.setup();
     await screen.findByRole("button", { name: "Use" });
-    await user.click(await screen.findByRole("button", { name: /^Choose a server/ }));
-    await user.click(screen.getByRole("menuitemradio", { name: remote.name }));
+    await user.click(await screen.findByRole("button", { name: "Use" }));
     expect(b.calls("session/subscribe")).toEqual([]);
     a.failing.set("session/subscribe", { code: ERROR_CODES.not_found, message: "Gone" });
     act(() => linked.services.servers.setCurrent(local.id));
