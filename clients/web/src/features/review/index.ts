@@ -8,6 +8,8 @@
 // - The Vim keys of these screens (`keys.ts`), and the commands `:diff` and `:revert` (on
 //   every tab of a session, from a header action that draws nothing), `:usage` and
 //   `:telemetry` (app-wide).
+// - The Push button on a session's changes (`push/`), with "Push after every turn" and "Open
+//   pull request" behind its menu, and the commands `:push` and `:pr`.
 
 import { hasScope } from "../../common";
 import { defineFeature } from "../../extensions/types";
