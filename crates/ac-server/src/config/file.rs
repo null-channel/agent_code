@@ -35,11 +35,17 @@
 //!
 //! [permissions]                     # rules for every native session
 //! rules = [{ action = "execute", resource = "git push*", effect = "deny" }]
+//!
+//! [projects]                        # see [`super::projects`]
+//! dir = "~/code"
+//! gh = "gh"
+//! fetch = true
 //! ```
 //!
 //! Every other top-level table (`providers`, `listen`, ...) is kept and
 //! handed back in [`LoadedConfig::other`] untouched. An unknown key inside
-//! `server`, `server.limits`, an `mcp` entry, `usage` or `permissions`, and
+//! `server`, `server.limits`, an `mcp` entry, `usage`, `projects` or
+//! `permissions`, and
 //! a malformed permission rule, is an error naming the file and the key
 //! (see [`super::rules`]). In an agent table, keys other than the ones above
 //! are the driver's settings, passed through without interpretation.
@@ -204,9 +210,11 @@ pub fn load(paths: ConfigPaths) -> Result<LoadedConfig, ConfigError> {
             ));
         }
     };
+    let mut limits = limits(&from("server.limits"), lim)?;
+    limits.projects = super::projects::read(&from("projects"), &merged)?;
     let settings = ServerSettings {
         name: opt_str(&sfile, server, "name", "server")?,
-        limits: limits(&from("server.limits"), lim)?,
+        limits,
         usage_time_zone,
         telemetry_endpoint: opt_str(&sfile, server, "telemetry_endpoint", "server")?,
         usage_keep_after_delete: keep,

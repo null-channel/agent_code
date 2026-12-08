@@ -66,6 +66,7 @@
 //! [`ErrorObject`]: ac_protocol::ErrorObject
 
 mod blob;
+mod branch;
 mod checkpoint;
 mod diff;
 mod error;
@@ -73,12 +74,27 @@ mod fs;
 mod git;
 mod gitlink;
 mod harden;
+mod make;
+mod net;
+mod origin;
+mod pull;
+mod remote_error;
+mod remote_git;
+pub mod remote_url;
 mod repo;
 mod revert;
 mod service;
 mod share;
 mod snapshot;
 mod worktree;
+
+pub use branch::{BranchStatus, Forward, PushAttempt};
+pub use make::FIRST_COMMIT_MESSAGE;
+pub use net::find_program;
+pub use origin::{NOT_A_REPO_TTL, OriginCache};
+pub use pull::PullRequestSpec;
+pub use remote_error::RemoteError;
+pub use remote_git::{NetLimits, RemoteGit};
 
 pub use checkpoint::{Checkpoint, Point, Side, is_checkpoint_ref};
 pub use error::{CHECKPOINTS_CAPABILITY, GitError, Result, RevertBlock, WorkspaceError};

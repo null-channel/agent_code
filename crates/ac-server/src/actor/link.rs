@@ -130,6 +130,9 @@ pub(crate) async fn open(
     resume: Option<ResumeToken>,
     title: Option<String>,
 ) -> Result<Opened, DriverError> {
+    // The server's own settings (`auto_push`) never reach a driver; the
+    // callers put them back on what the driver reports.
+    let config = super::push::for_driver(config);
     let limits = &shared.config.limits;
     let (tx, mut rx) = mpsc::channel(limits.driver_event_buffer.max(1));
     let (utx, urx) = mpsc::unbounded_channel();

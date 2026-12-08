@@ -418,8 +418,11 @@ impl ProjectAgents {
     }
 }
 
-/// `projects` with `local_config` worked out from their roots (on a
-/// blocking thread).
+/// `projects` with `local_config` and `remote` worked out from their roots
+/// (on a blocking thread). Neither is stored. The remote is cached while
+/// the repository's configuration file is unchanged, so this stays quick
+/// with many projects. A project relayed from another machine keeps what
+/// that machine said.
 pub(crate) async fn with_local_config(projects: Vec<Project>) -> Vec<Project> {
     let fallback = projects.clone();
     tokio::task::spawn_blocking(move || {
@@ -427,6 +430,9 @@ pub(crate) async fn with_local_config(projects: Vec<Project>) -> Vec<Project> {
             .into_iter()
             .map(|mut p| {
                 p.local_config = has_project_config(Path::new(&p.root));
+                if p.machine_id.is_none() {
+                    p.remote = crate::services::remote::project_remote(&p.root);
+                }
                 p
             })
             .collect()

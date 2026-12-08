@@ -456,5 +456,10 @@ impl Actor {
         {
             tracing::warn!(error = %e, "reopening the driver after a config change failed");
         }
+        // `auto_push`: after a turn that completed, not one that was
+        // interrupted or failed.
+        if status == TurnStatus::Completed {
+            self.auto_push().await;
+        }
     }
 }

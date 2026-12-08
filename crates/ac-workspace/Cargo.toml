@@ -12,9 +12,15 @@ ac-protocol = { path = "../ac-protocol" }
 base64 = { workspace = true }
 ignore = { workspace = true }
 regex = { workspace = true }
+# Reading `gh`'s JSON output (pull requests).
+serde_json = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# Stopping a timed-out `git` or `gh` with its whole process group.
+nix = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

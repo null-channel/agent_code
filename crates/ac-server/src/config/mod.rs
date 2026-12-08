@@ -23,6 +23,7 @@ pub mod file;
 pub mod paths;
 pub mod project;
 pub mod project_agents;
+pub mod projects;
 pub mod rules;
 mod tables;
 
@@ -36,6 +37,7 @@ pub use file::{ConfigError, LoadedConfig, ServerSettings, load};
 pub use paths::{ConfigPaths, UsageTimeZone};
 pub use project::{ProjectConfig, ProjectFileLimits, has_project_config, read_project};
 pub use project_agents::{ProjectAgent, resolve_project_agents};
+pub use projects::ProjectsSettings;
 pub use rules::PermissionRule;
 pub use tables::McpServerConfig;
 
@@ -196,6 +198,18 @@ pub struct Limits {
     /// outlives its time limit keeps its place until the read returns, so
     /// hung reads cannot pile up threads.
     pub browse_concurrent: usize,
+    /// The `[projects]` table: where new projects go, the `gh` program,
+    /// and whether to fetch before a session. Carried with the limits so
+    /// it reaches the server with them.
+    pub projects: ProjectsSettings,
+    /// The longest a `git clone` for `project/create` may take before it
+    /// is stopped.
+    pub git_clone_timeout: Duration,
+    /// The longest the fetch before a session may take; the session starts
+    /// either way.
+    pub git_fetch_timeout: Duration,
+    /// The longest a commit, a `git push` or a `gh` command may take.
+    pub git_push_timeout: Duration,
 }
 
 impl Default for Limits {
@@ -230,6 +244,10 @@ impl Default for Limits {
             browse_entries: 10_000,
             browse_timeout: Duration::from_secs(2),
             browse_concurrent: 4,
+            projects: ProjectsSettings::default(),
+            git_clone_timeout: Duration::from_secs(15 * 60),
+            git_fetch_timeout: Duration::from_secs(10),
+            git_push_timeout: Duration::from_secs(120),
         }
     }
 }

@@ -92,7 +92,9 @@ impl Actor {
             | Command::Update { reply, .. }
             | Command::Delete { reply }
             | Command::Fork { reply, .. }
-            | Command::Revert { reply, .. } => reply.answer::<()>(Err(e)),
+            | Command::Revert { reply, .. }
+            | Command::Push { reply, .. }
+            | Command::PullRequest { reply, .. } => reply.answer::<()>(Err(e)),
             Command::Shutdown { reply } => drop(reply.send(())),
         }
     }
