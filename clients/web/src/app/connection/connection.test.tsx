@@ -2,9 +2,9 @@
 // the stored token refused at start-up, and the status while reconnecting.
 
 import { ERROR_CODES } from "@agentcode/protocol";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeServer, INIT_RESULT, rpcError } from "../../test/fake-server";
 import { renderApp, savedServer } from "../../test/render";
 
@@ -53,9 +53,12 @@ function authServer(): FakeServer {
   return server;
 }
 
-/** The status line in the sidebar column. */
+/** The active server and its connection status share the same control. */
 function indicator(): HTMLElement {
-  return within(screen.getByTestId("sidebar")).getByTestId("connection-indicator");
+  const picker = within(screen.getByRole("banner")).getByRole("button", {
+    name: /^Choose a server/,
+  });
+  return within(picker).getByTitle(/.+/);
 }
 
 async function openAddDialog(user: ReturnType<typeof userEvent.setup>) {
@@ -65,6 +68,42 @@ async function openAddDialog(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("connecting", () => {
+  it("shows the selected remote as connecting until its handshake answers", async () => {
+    const local = authServer();
+    const remote = new FakeServer();
+    remote.handshake = () => undefined;
+    const user = userEvent.setup();
+    renderApp({
+      saved: [savedServer("act_good"), { id: "remote", name: "Remote", url: "ssh://remote" }],
+      connectorFor: (url) => (url === "ssh://remote" ? remote.connector : local.connector),
+    });
+    await waitFor(() => expect(indicator().dataset.state).toBe("connected"));
+    await user.click(screen.getByRole("button", { name: /^Choose a server/ }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Remote" }));
+    expect(indicator().title).toBe("Connecting to Remote…");
+    expect(indicator().dataset.state).toBe("connecting");
+
+    await waitFor(() => expect(remote.requests("initialize")).toHaveLength(1));
+    remote.send({ jsonrpc: "2.0", id: remote.requests("initialize")[0]?.id, result: INIT_RESULT });
+    await waitFor(() => expect(indicator().dataset.state).toBe("connected"));
+  });
+
+  it("keeps a silent handshake in the connecting state until it times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const remote = new FakeServer();
+      remote.handshake = () => undefined;
+      renderApp({ saved: [savedServer()], connectorFor: remote.connectorFor });
+      await act(() => vi.advanceTimersByTimeAsync(9_999));
+      expect(indicator().dataset.state).toBe("connecting");
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(indicator().dataset.state).toBe("disconnected");
+      expect(indicator().title).toMatch(/timed out/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("adds a server with a token and keeps the token only in local storage", async () => {
     const server = authServer();
     const user = userEvent.setup();

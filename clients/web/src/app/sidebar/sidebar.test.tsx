@@ -177,14 +177,16 @@ describe("sidebar", () => {
     renderApp({ connectorFor: server.connectorFor, saved: [savedServer("act_good")] });
     const nav = await sidebar().findByRole("navigation", { name: "Projects and sessions" });
     await within(nav).findByRole("link", { name: /Add dark mode/ });
-    await user.type(sidebar().getByRole("searchbox", { name: "Search sessions" }), "retry");
-    expect(within(nav).queryByRole("link", { name: /Add dark mode/ })).toBeNull();
-    expect(within(nav).getByRole("link", { name: /Fix the retry test/ })).toBeTruthy();
-    await user.clear(sidebar().getByRole("searchbox", { name: "Search sessions" }));
-    await user.type(
-      sidebar().getByRole("searchbox", { name: "Search sessions" }),
-      "nothing like it",
-    );
+    const search = within(screen.getByRole("banner")).getByRole("searchbox", {
+      name: "Search sessions",
+    });
+    await user.click(screen.getByRole("button", { name: "Hide project sidebar" }));
+    expect(screen.queryByTestId("sidebar")).toBeNull();
+    await user.type(search, "retry");
+    expect(sidebar().queryByRole("link", { name: /Add dark mode/ })).toBeNull();
+    expect(sidebar().getByRole("link", { name: /Fix the retry test/ })).toBeTruthy();
+    await user.clear(search);
+    await user.type(search, "nothing like it");
     expect(sidebar().getByText("Nothing matches.")).toBeTruthy();
     expect(sidebar().queryByRole("link", { name: /Fix the retry test/ })).toBeNull();
   });

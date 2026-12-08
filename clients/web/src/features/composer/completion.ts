@@ -4,8 +4,32 @@
 import type { SessionId, SlashCommand } from "@agentcode/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { Call } from "../../extensions/types";
-import type { CompletionToken } from "./blocks";
 import { describeError } from "./errors";
+
+/** The completion the caret is in: `@query` anywhere, or `/query` at the start of the prompt. */
+export interface CompletionToken {
+  readonly kind: "mention" | "command";
+  /** The text after `@` or `/`. */
+  readonly query: string;
+  /** Where the token starts (the `@` or `/`). */
+  readonly start: number;
+  /** Where it ends (the caret). */
+  readonly end: number;
+}
+
+/** Finds the completion token ending at `caret`, if any. */
+export function completionAt(text: string, caret: number): CompletionToken | null {
+  let start = caret;
+  while (start > 0 && !/\s/.test(text[start - 1] ?? "")) start -= 1;
+  const word = text.slice(start, caret);
+  if (word.startsWith("@")) {
+    return { kind: "mention", query: word.slice(1), start, end: caret };
+  }
+  if (word.startsWith("/") && start === 0) {
+    return { kind: "command", query: word.slice(1), start, end: caret };
+  }
+  return null;
+}
 
 /** One entry in the completion list. */
 export interface CompletionOption {

@@ -18,24 +18,16 @@ import {
 } from "../../common";
 import type { VimMode } from "../../common/editor";
 import { useKeyEngine, useKeysEnabled } from "../../common/hooks/keys";
+import { AttachmentList } from "../../common/prompt/AttachmentList";
+import { isAttachableImage, pastedImages, readImages } from "../../common/prompt/attachments";
+import { draftBlocks, draftBytes, formatBytes, PROMPT_BUDGET } from "../../common/prompt/blocks";
+import { type Draft, EMPTY_DRAFT, isEmptyDraft } from "../../common/prompt/draft";
 import type { SessionFeatureProps } from "../../extensions/types";
-import { AttachmentList } from "./AttachmentList";
-import { isAttachableImage, readImages } from "./attachments";
-import { completionAt, draftBlocks, draftBytes, formatBytes, PROMPT_BUDGET } from "./blocks";
 import { CompletionList, optionDomId } from "./CompletionList";
 import { ComposerBar } from "./ComposerBar";
-import { type CompletionOption, useCompletion } from "./completion";
+import { type CompletionOption, completionAt, useCompletion } from "./completion";
 import { useComposerKeys } from "./composer-keys";
-import {
-  type Draft,
-  EMPTY_DRAFT,
-  isEmptyDraft,
-  loadDraft,
-  removeMention,
-  saveDraft,
-  withoutAttachments,
-  withoutSent,
-} from "./draft";
+import { loadDraft, removeMention, saveDraft, withoutAttachments, withoutSent } from "./draft";
 import { describeError } from "./errors";
 import { pushHistory, useHistoryBrowse } from "./history";
 import { PromptBox, type PromptBoxHandle } from "./PromptBox";
@@ -217,9 +209,8 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   useEffect(() => {
     const first = takeFirstPrompt(sessionId);
     if (first === null) return;
-    const queued: Draft = { ...EMPTY_DRAFT, text: first };
-    setDraft(queued);
-    void sendDraft(queued);
+    setDraft(first);
+    void sendDraft(first);
   }, []);
 
   const interrupt = async () => {
@@ -270,12 +261,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   };
 
   const onPaste = (e: ClipboardEvent) => {
-    const data = e.clipboardData;
-    if (data === null) return;
-    const files = Array.from(data.files).filter(isAttachableImage);
-    if (files.length === 0) return;
-    // A screenshot comes as a file alone; copied web content brings text along: keep it.
-    if (data.getData("text/plain") === "") e.preventDefault();
+    const files = pastedImages(e);
     void attach(files);
   };
 
@@ -308,7 +294,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop zone for images; the file picker is the keyboard path.
     <div
-      className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-3 short:gap-1.5 short:py-2"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 py-3 short:gap-1.5 short:py-2"
       data-testid="composer"
       data-dragging={dragging || undefined}
       onDragOver={(e) => {
@@ -330,7 +316,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
         }
         onRemoveMention={(path) => setDraft((d) => removeMention(d, path))}
       />
-      <div className="relative">
+      <div className="ac-prompt-field relative">
         {completing ? (
           <CompletionList
             id={listId}

@@ -118,7 +118,9 @@ describe("the sidebar's rows", () => {
     const user = userEvent.setup();
     await intoSidebar(user);
     await user.keyboard("j/");
-    const search = sidebar().getByRole("searchbox", { name: "Search sessions" });
+    const search = within(screen.getByRole("banner")).getByRole("searchbox", {
+      name: "Search sessions",
+    });
     expect(active()).toBe(search);
     await user.keyboard("guide");
     await waitFor(() =>

@@ -19,15 +19,19 @@ import { type EditorKey, PromptEditor, type PromptEditorHandle } from "../../com
 import { queueFirstPrompt } from "../../common/first-prompt";
 import { useAction } from "../../common/hooks/action";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { focusMainArea } from "../../common/hooks/focus";
 import { paneAttrs, promptAttrs, rowAttrs, useKeysEnabled } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
+import { AttachmentList } from "../../common/prompt/AttachmentList";
+import { pastedImages } from "../../common/prompt/attachments";
+import { isEmptyDraft } from "../../common/prompt/draft";
 import { Revealed } from "../../common/text/Revealed";
 import { revealPlain } from "../../common/text/reveal";
 import { useProjectAgents } from "../../common/trust/agents";
 import { Exact } from "../../common/trust/ConfigPreview";
 import { OriginBadge, TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
 import { errorMessage, isTrustRefusalFor } from "../../common/trust/trust";
-import { navigate, pathOf } from "../router";
+import { navigate, pathOf, routeFocusesMain } from "../router";
 import {
   AgentChoice,
   availabilityNote,
@@ -37,13 +41,10 @@ import {
 } from "../session/AgentChoice";
 import { StartPickers, useStartConfig } from "../session/StartPickers";
 import { ProjectArchive } from "./ProjectArchive";
+import { forgetProjectPrompt, useProjectPrompt } from "./project-prompt";
 
 /** The tallest the prompt grows before it scrolls, in pixels (as in a session). */
 const MAX_HEIGHT = 320;
-
-/** What was typed on a project's page, kept while the app is open: leaving and coming back
- * finds it. */
-const drafts = new Map<string, string>();
 
 /** Why session/create failed: a plain message, or the project's trust. */
 type CreateError = { readonly text: string; readonly trust: boolean };
@@ -57,7 +58,8 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   // With the Vim keys on the box is the prompt editor (docs/keyboard.md 8).
   const vim = useKeysEnabled();
   const editor = useRef<PromptEditorHandle>(null);
-  const [text, setTextState] = useState(() => drafts.get(project.id) ?? "");
+  const prompt = useProjectPrompt(project.id);
+  const { text, images } = prompt.draft;
   const [agentChoice, setAgent] = useState("");
   const [worktree, setWorktree] = useState(false);
   const [error, setError] = useState<CreateError | null>(null);
@@ -71,6 +73,12 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   const agent = defaultAgent(agents, agentChoice, lastAgent(sessions));
   const chosen = agents.find((a) => a.id === agent);
   const startConfig = useStartConfig(chosen);
+  // The probe describes the default model. With another model or an unknown capability,
+  // the opened session checks the attachments before sending.
+  const rejectsImages =
+    chosen?.probe?.capabilities?.images === false &&
+    startConfig.pickers.config?.model === undefined;
+  const incompatibleImages = images.length > 0 && rejectsImages;
   const canOperate = info?.scopes.includes("operate") ?? false;
   const canWorktree =
     info?.server.capabilities.workspace.worktrees === true && project.git === true;
@@ -80,9 +88,10 @@ export function ProjectStart({ project }: { readonly project: Project }) {
     if (trusted) setError((e) => (e?.trust === true ? null : e));
   }, [trusted]);
 
-  // The page is for typing a prompt: the box has the focus when it opens.
+  // :project is a navigation command. Keep its history entry in app Normal mode.
   useEffect(() => {
     if (box.current !== null) box.current.focus({ preventScroll: true });
+    else if (routeFocusesMain()) focusMainArea();
     else editor.current?.focus();
   }, []);
 
@@ -96,13 +105,23 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   }, [text, vim]);
 
   const setText = (value: string) => {
-    setTextState(value);
-    if (value === "") drafts.delete(project.id);
-    else drafts.set(project.id, value);
+    prompt.update({ ...prompt.draft, text: value });
+  };
+
+  const onPaste = (event: ClipboardEvent) => {
+    if (!canOperate || busy) return;
+    const files = pastedImages(event);
+    if (files.length === 0) return;
+    if (rejectsImages) {
+      setError({ text: "This agent does not accept images.", trust: false });
+      return;
+    }
+    setError(null);
+    prompt.attach(files);
   };
 
   const start = async () => {
-    if (info === null || busy || !canOperate) return;
+    if (info === null || busy || !canOperate || incompatibleImages) return;
     if (agent === "") {
       setError({ text: "None of the agents can be started.", trust: false });
       return;
@@ -117,11 +136,17 @@ export function ProjectStart({ project }: { readonly project: Project }) {
     setBusy(true);
     setError(null);
     try {
+      if (prompt.pending !== null) {
+        await prompt.pending;
+        if (prompt.problems.length > 0) return;
+      }
+      const first = prompt.draft;
+      if (first.images.length > 0 && rejectsImages) return;
       const { session } = await info.call("session/create", params);
       startConfig.remember();
       // The session's prompt box sends it when it appears.
-      queueFirstPrompt(session.id, text);
-      drafts.delete(project.id);
+      queueFirstPrompt(session.id, first);
+      forgetProjectPrompt(project.id);
       navigate(pathOf("s", session.id));
     } catch (err) {
       const trust = await isTrustRefusalFor(info.call, err, project, agent);
@@ -140,7 +165,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
     const enter = k.key === "Enter" && !k.shiftKey && !k.altKey && !k.ctrlKey && !k.metaKey;
     if (!ctrlS && (vims || !enter)) return false;
     // An empty box starts nothing by accident; the button does, on purpose.
-    if (text.trim() !== "") void start();
+    if (!isEmptyDraft(prompt.draft) || prompt.pending !== null) void start();
     return true;
   };
 
@@ -150,7 +175,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
     if (e.nativeEvent.isComposing) return;
     e.preventDefault();
     // An empty box starts nothing by accident; the button does, on purpose.
-    if (text.trim() !== "") void start();
+    if (!isEmptyDraft(prompt.draft) || prompt.pending !== null) void start();
   };
 
   return (
@@ -193,8 +218,9 @@ export function ProjectStart({ project }: { readonly project: Project }) {
               attributes={{ id: boxId }}
               className="block w-full rounded-md border border-line bg-surface focus-within:outline-2 focus-within:outline-accent"
               placeholder="What should the agent do in this project?"
-              disabled={!canOperate}
+              disabled={!canOperate || busy}
               onChange={(value) => setText(value)}
+              onPaste={onPaste}
               onKey={onEditorKey}
             />
           </>
@@ -211,12 +237,30 @@ export function ProjectStart({ project }: { readonly project: Project }) {
               className="block w-full resize-none rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-fg placeholder:text-muted focus:outline-2 focus:outline-accent"
               placeholder="What should the agent do in this project?"
               value={text}
-              disabled={!canOperate}
+              disabled={!canOperate || busy}
               onChange={(e) => setText(e.target.value)}
+              onPaste={(e) => onPaste(e.nativeEvent)}
               onKeyDown={onKeyDown}
             />
           </>
         )}
+        <AttachmentList
+          draft={prompt.draft}
+          disabled={busy || !canOperate}
+          onRemoveImage={(id) =>
+            prompt.update({ ...prompt.draft, images: images.filter((image) => image.id !== id) })
+          }
+        />
+        {prompt.problems.length > 0 ? (
+          <p role="status" className="text-xs text-warn">
+            {prompt.problems.join(" ")}
+          </p>
+        ) : null}
+        {incompatibleImages ? (
+          <p role="alert" className="text-xs text-danger">
+            This agent does not accept images. Remove the attachments or choose another agent.
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {usable.length > 0 ? (
             <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -226,7 +270,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
               <select
                 id={`${boxId}-agent`}
                 value={agent}
-                disabled={!canOperate}
+                disabled={!canOperate || busy}
                 className={cx(
                   "h-7 max-w-56 rounded-md border border-line bg-surface px-1.5 text-xs text-fg",
                   "focus:outline-2 focus:outline-accent",
@@ -256,7 +300,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
               <input
                 type="checkbox"
                 checked={worktree}
-                disabled={!canOperate}
+                disabled={!canOperate || busy}
                 onChange={(e) => setWorktree(e.target.checked)}
               />
               New git worktree
@@ -267,7 +311,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
               variant="primary"
               icon="send"
               type="submit"
-              disabled={busy || info === null || !canOperate || agent === ""}
+              disabled={busy || info === null || !canOperate || agent === "" || incompatibleImages}
             >
               {busy ? "Starting…" : "Start session"}
             </Button>

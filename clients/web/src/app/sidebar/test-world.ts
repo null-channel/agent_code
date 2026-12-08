@@ -81,10 +81,6 @@ export function summary(
   };
 }
 
-export function fullSession(s: SessionSummary): Session {
-  return { ...s, capabilities: CAPS, config: {}, usage: {}, last_seq: 0 } as Session;
-}
-
 function event(type: string, data: unknown) {
   return { scope: "server", ts: TS, type, data };
 }
@@ -119,6 +115,11 @@ export class World {
       });
     }
     this.server.handler = (req) => this.answer(req);
+  }
+
+  private fullSession(s: SessionSummary): Session {
+    const capabilities = this.agents.find((agent) => agent.id === s.agent_id)?.capabilities ?? CAPS;
+    return { ...s, capabilities, config: {}, usage: {}, last_seq: 0 } as Session;
   }
 
   /** Renders the app against this server. */
@@ -186,7 +187,9 @@ export class World {
         ) as SessionSummary;
         this.sessions.push(next);
         this.emit("session.changed", { session: next });
-        return { session: fullSession(next) };
+        return {
+          session: this.fullSession(next),
+        };
       }
       case "session/list": {
         const items = this.sessions.filter(
@@ -206,7 +209,7 @@ export class World {
           items: [],
           last_seq: this.seqs.get(s.id) ?? 0,
           requests: [],
-          session: fullSession(s),
+          session: this.fullSession(s),
           turns: [],
         };
       }
@@ -243,7 +246,9 @@ export class World {
         this.sessions[i] = next;
         this.emit("session.changed", { session: next });
         this.emitSession(next.id, "session.updated", patch);
-        return { session: fullSession(next) };
+        return {
+          session: this.fullSession(next),
+        };
       }
       default:
         return {};

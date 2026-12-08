@@ -58,6 +58,8 @@ export interface SessionFeatureProps {
 
 /** The fixed places in the session route that one feature fills. */
 export interface SessionSlots {
+  /** Turn changes beside the conversation. Owner: features/review. */
+  readonly changes?: ComponentType<SessionFeatureProps>;
   /** The conversation: items by turn. Owner: `features/timeline`. */
   readonly timeline?: ComponentType<SessionFeatureProps>;
   /** Open requests (approval and question cards), above the composer. Owner: `features/composer`. */

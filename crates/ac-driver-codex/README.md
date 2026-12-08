@@ -26,14 +26,16 @@ Codex extends (statuses, efforts, plan types) are kept as strings. To move to
 a newer Codex, regenerate the schema, diff it against the vendored file and
 update `src/wire/` where a field the driver uses changed.
 
-The driver does not opt into `experimentalApi`.
+The driver uses the stable API. Resume and fork omit `excludeTurns` because
+some Codex versions gate it behind `experimentalApi`. The driver ignores
+the turn history returned with the thread.
 
 ## Mapping
 
 | Ours | Codex app-server |
 |------|------------------|
 | open | `initialize`, `initialized`, `account/read`, `model/list`, `thread/start` |
-| resume | the same, then `thread/resume` (`excludeTurns: true`) |
+| resume | the same handshake, then `thread/resume` with the saved thread ID |
 | start turn | `turn/start` with `model`, `effort`, `approvalPolicy`, `sandboxPolicy` |
 | steer | `turn/steer` with `expectedTurnId` |
 | interrupt | `turn/interrupt`; the turn ends with Codex's `turn/completed` (`interrupted`) |

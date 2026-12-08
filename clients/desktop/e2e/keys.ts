@@ -23,7 +23,7 @@ import { sessionSteps } from "./keys/session-steps.ts";
 import { shellSteps } from "./keys/shell-steps.ts";
 import { makeWalk, sleep, text } from "./keys/walk.ts";
 import { type Sandbox, startSandbox } from "./sandbox.ts";
-import { Keys, Session } from "./webdriver.ts";
+import { CONNECTED_SERVER, Keys, Session } from "./webdriver.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const webDist = resolve(here, "../../web/dist");
@@ -94,7 +94,7 @@ async function main(): Promise<void> {
     await session.click(await session.waitFor(text("Change token", "button"), "Change token"));
     const token = await session.waitFor("//*[@role='dialog']//input[@type='password']", "token");
     await session.type(token, readFileSync(tokenFile, "utf8").trim() + Keys.enter);
-    await session.waitFor(text("Connected to agentcode"), "connected", 30_000);
+    await session.waitFor(CONNECTED_SERVER, "connected", 30_000);
     // From here on, keys only (but for one click, in plain-steps.ts).
     await engineSteps(w);
     await shellSteps(w);

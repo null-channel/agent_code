@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { Link } from "../../common/components/Link";
+import { PanelDivider } from "../../common/components/PanelDivider";
 import { useApp, useConnectionInfo } from "../../common/hooks/app";
 import { tabbables } from "../../common/hooks/focus";
 import {
@@ -88,9 +89,10 @@ export function SettingsRoute({ page }: { readonly page: string | undefined }) {
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
       <nav
+        id="settings-pages"
         ref={list}
         aria-label="Settings"
-        className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-surface p-2 md:w-52 md:flex-col md:border-r md:border-b-0"
+        className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-surface p-2 md:w-[var(--panel-settings,13rem)] md:flex-col md:border-r md:border-b-0"
         {...paneAttrs("settings-pages")}
       >
         <h1 className="hidden px-2 py-1 text-sm font-semibold md:block">Settings</h1>
@@ -109,6 +111,15 @@ export function SettingsRoute({ page }: { readonly page: string | undefined }) {
           </div>
         ))}
       </nav>
+      <PanelDivider
+        panel="settings"
+        controls="settings-pages"
+        label="Resize settings navigation"
+        edge="right"
+        minPx={128}
+        maxPercent={45}
+        className="hidden md:block"
+      />
       <section
         ref={section}
         className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6"

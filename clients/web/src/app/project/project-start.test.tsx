@@ -2,7 +2,7 @@
 // and send the prompt as its first turn; the agent is the one the project last used; what
 // can be set about the project is behind its menu.
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { boxDisabled, boxText } from "../../common/editor/testing";
@@ -64,6 +64,94 @@ describe("a project's page", () => {
     const prompt = (await screen.findByRole("combobox", { name: "Prompt" })) as HTMLElement;
     await waitFor(() => expect(boxText(prompt)).toBe(""));
     expect(w.calls("turn/start")).toHaveLength(1);
+  });
+
+  it.each(["on", "off"])("sends a pasted image alone with Vim keys %s", async (keys) => {
+    window.localStorage.setItem("agentcode.web.keys.enabled", keys);
+    const user = userEvent.setup();
+    const w = await open({
+      setup: (world) => {
+        world.agents = [{ ...AGENT, capabilities: { ...AGENT.capabilities, images: true } }];
+      },
+    });
+    const file = new File(["screenshot"], "screen.png", { type: "image/png" });
+    fireEvent.paste(box(), {
+      clipboardData: {
+        files: [],
+        items: [{ kind: "file", getAsFile: () => file }],
+        getData: () => "",
+      },
+    });
+    // Submit immediately, even while the clipboard file is being read.
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(w.calls("turn/start").map((call) => call.input)).toEqual([
+        [{ type: "image", media_type: "image/png", data: btoa("screenshot") }],
+      ]),
+    );
+  });
+
+  it("keeps text and images through a failed first turn, and lets the user retry", async () => {
+    const user = userEvent.setup();
+    const w = await open({
+      setup: (world) => {
+        world.agents = [{ ...AGENT, capabilities: { ...AGENT.capabilities, images: true } }];
+      },
+    });
+    w.failing.set("turn/start", { code: -32000, message: "try again" });
+    await user.type(box(), "What is in this screenshot?");
+    const files = ["keep.png", "remove.png"].map(
+      (name) => new File([name], name, { type: "image/png" }),
+    );
+    fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
+    await user.click(await main().findByRole("button", { name: "Remove remove.png" }));
+    await user.click(main().getByRole("button", { name: "Start session" }));
+    expect(await screen.findByText(/Not sent: .*try again/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove keep.png" })).toBeTruthy();
+    w.failing.delete("turn/start");
+    await user.click(screen.getByRole("combobox", { name: "Prompt" }));
+    await user.keyboard("{Enter}");
+    const input = [
+      { type: "text", text: "What is in this screenshot?" },
+      { type: "image", media_type: "image/png", data: btoa("keep.png") },
+    ];
+    await waitFor(() =>
+      expect(w.calls("turn/start").map((call) => call.input)).toEqual([input, input]),
+    );
+  });
+
+  it("keeps the pasted image when switching projects or choosing a text-only agent", async () => {
+    const user = userEvent.setup();
+    const w = await open({
+      setup: (world) => {
+        world.agents = [
+          { ...AGENT, capabilities: { ...AGENT.capabilities, images: true } },
+          {
+            ...AGENT,
+            id: "text",
+            probe: { installed: true, models: [], config: [], capabilities: AGENT.capabilities },
+          },
+        ];
+      },
+    });
+    const file = new File(["screenshot"], "screen.png", { type: "image/png" });
+    fireEvent.paste(box(), { clipboardData: { files: [file], getData: () => "" } });
+    window.location.hash = "#/p/prj_2";
+    await main().findByRole("heading", { level: 1, name: /other/ });
+    expect(main().queryByRole("list", { name: "Attachments" })).toBeNull();
+    window.location.hash = "#/p/prj_1";
+    await main().findByRole("button", { name: "Remove screen.png" });
+    await user.selectOptions(main().getByLabelText("Agent"), "text");
+    expect(main().getByRole("alert").textContent).toContain("does not accept images");
+    await user.click(main().getByRole("button", { name: "Start session" }));
+    expect(w.calls("session/create")).toHaveLength(0);
+    await user.selectOptions(main().getByLabelText("Agent"), "helper");
+    await user.click(main().getByRole("button", { name: "Start session" }));
+    await waitFor(() =>
+      expect(w.calls("turn/start")[0]?.input).toEqual([
+        { type: "image", media_type: "image/png", data: btoa("screenshot") },
+      ]),
+    );
   });
 
   it("adds a line on Shift+Enter, and starts nothing from an empty box on Enter", async () => {

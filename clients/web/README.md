@@ -85,13 +85,21 @@ with a console warning.
 
 ### Session slots and their props
 
-The session route (`#/s/<session id>`) mounts, top to bottom: the header (title, agent,
-status, header actions, and the session's own menu: "Rename…" and "Archive", or for an
-archived session an "Archived" marker with "Unarchive"), the tab bar when any feature adds a tab, on the "Conversation"
-tab the **timeline** (scrolls, fills the space), the **requests** (above the composer)
-and the **composer**, and last, on every tab, the usage strip: the six usage numbers
-behind a "Usage" button that hides and shows them. The choice is kept in the browser
+The full-width title bar holds the session title and its actions, session search and the server
+picker. The session menu offers Rename and Archive, or Unarchive for an archived session.
+Search filters the project sidebar. On phones the search button opens the drawer with the
+search field focused.
+
+The session's tab bar holds the agent, model, changes toggle and live status alongside
+Conversation and any feature tabs. On Conversation, the **timeline** scrolls above the
+**requests** and **composer**. The usage strip appears below every tab. Its Usage button
+shows or hides the six usage numbers. The browser remembers that choice
 (`agentcode.web.session.usage.v1`).
+
+Drag the border of the project sidebar, turn changes, or prompt box to resize it.
+The navigation panes in Settings and Changes resize the same way. Sizes are saved on
+this device. Focus a divider and use the arrow keys for keyboard resizing, or
+double-click it or press Enter to restore its default size.
 
 In the prompt box Enter sends and Shift+Enter adds a line. That is not a setting, and
 nothing on the screen says it: there is no line of help under a prompt box, in a session
@@ -282,6 +290,20 @@ End and Escape (docs/keyboard.md, round 0). The pieces that keep it so:
 The Vim keys build on this: see "Keyboard: the Vim keys" below.
 
 ## Keyboard: the Vim keys
+
+Press `?` in app Normal mode for navigation and panel shortcuts at the top of the searchable reference.
+
+Use `:project` to open the current session’s project. Press `Ctrl-O` to jump back to
+the previous page, or `i` to start writing a project prompt. In app Normal mode,
+`Ctrl-I` moves forward through the same history.
+
+In Conversation, press `gc` in app Normal mode to show or hide the current turn’s diff.
+It opens on the left on wide windows (1280px and up). From the conversation, `h` moves
+into changes and `l` moves back from changes to the conversation. On narrower windows
+it starts closed and opens below the conversation. Use `gb` to show or hide the project
+sidebar on any page. On a phone this opens or closes the drawer. The header and sidebar
+also have buttons for these actions. The app remembers explicit changes-pane and sidebar
+column choices. From the prompt, press Esc twice to use these keys while typing.
 
 The design is `docs/keyboard.md`. The engine is `src/keys/` (K1); views and features reach
 it only through **`src/common/hooks/keys.ts`** (import from `"../../common/hooks/keys"`,
@@ -736,9 +758,17 @@ never into a URL. Each change to the list is made to what storage holds at that 
 and changes made in another tab are picked up (`storage` events), so tabs never undo each
 other's servers; the current server is each tab's own.
 
-The status is always visible: a line in the sidebar (and the top bar on phones), and a
-banner over the main area while not connected, with the reason, the countdown to the next
-attempt, and Retry (and Change token when the server refused).
+In Normal mode, press `]` then `m` for the next saved computer, or `[` then `m` for
+the previous one. Both wrap around in server-picker order. Switching back opens the last
+session you viewed on that computer. Opening the app again also resumes that session.
+An explicit link opens its own destination.
+
+The title bar shows connection status on the server icon and name. Muted green means
+connected, cycling colors mean connecting, and red means the connection failed. With
+reduced motion, connecting uses a steady accent color. Hover over the name for the status
+in words. While disconnected, a banner above the main area
+shows the reason, the countdown to the next attempt, and Retry. It offers Change token
+when the server refuses the token.
 
 ## Embedding (desktop)
 

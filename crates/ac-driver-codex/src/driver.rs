@@ -158,7 +158,6 @@ impl Driver for CodexDriver {
                     sandbox: policy.map(|p| p.sandbox_mode.to_owned()),
                     developer_instructions: instructions,
                     config: mcp,
-                    exclude_turns: true,
                 };
                 ("thread/resume", conn.rpc.call("thread/resume", &p).await)
             }

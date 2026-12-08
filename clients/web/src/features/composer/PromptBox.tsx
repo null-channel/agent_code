@@ -86,8 +86,11 @@ export function PromptBox(p: PromptBoxProps) {
   useEffect(() => {
     const el = area.current;
     if (el === null) return;
+    // Measure its natural height even when the resized panel stretches the field.
+    el.style.flex = "none";
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
+    el.style.removeProperty("flex");
   }, [p.text, p.vim]);
 
   const combobox = {

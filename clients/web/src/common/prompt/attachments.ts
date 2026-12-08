@@ -67,3 +67,21 @@ export function previewUrl(image: ImageAttachment): string | null {
     ? `data:${image.mediaType};base64,${image.data}`
     : null;
 }
+
+/** Takes pasted images and lets the editor insert any accompanying plain text. */
+export function pastedImages(event: ClipboardEvent): File[] {
+  const data = event.clipboardData;
+  if (!data) return [];
+  // Some clipboards expose the file only through their item list.
+  const files = Array.from(data.files ?? []);
+  if (files.length === 0) {
+    for (const item of Array.from(data.items ?? [])) {
+      if (item.kind !== "file") continue;
+      const file = item.getAsFile();
+      if (file !== null) files.push(file);
+    }
+  }
+  const images = files.filter((file) => file.type.startsWith("image/"));
+  if (images.length > 0 && data.getData("text/plain") === "") event.preventDefault();
+  return images;
+}

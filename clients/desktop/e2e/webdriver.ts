@@ -5,6 +5,9 @@
 /** WebDriver's key for an element reference in JSON. */
 const ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf";
 
+/** The server picker once its selected server is connected. */
+export const CONNECTED_SERVER = "//header//button[.//*[@data-state='connected']]";
+
 /** Keys for `type` (WebDriver's code points). */
 export const Keys = {
   enter: "",

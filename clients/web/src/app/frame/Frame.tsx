@@ -9,13 +9,16 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconButton } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
+import { PanelDivider } from "../../common/components/PanelDivider";
 import { useApp, useConnectionInfo, useServerView, useStore } from "../../common/hooks/app";
 import { useRouteFocus } from "../../common/hooks/focus";
 import { useFocusTrap } from "../../common/hooks/focus-trap";
+import { useKeyEngine } from "../../common/hooks/keys";
 import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
 import { BottomLine } from "../../keys/BottomLine";
 import { KEY_ATTRS } from "../../keys/dom";
-import { ConnectionBanner, ConnectionIndicator } from "../connection/ConnectionStatus";
+import { ConnectionBanner } from "../connection/ConnectionStatus";
+import { ServerPicker } from "../connection/ServerPicker";
 import { ProjectRoute } from "../project/ProjectRoute";
 import { matchPath, usePath } from "../router";
 import { SessionRoute } from "../session/SessionRoute";
@@ -23,10 +26,15 @@ import { SettingsRoute } from "../settings/SettingsRoute";
 import { ShellKeys } from "../shell/ShellKeys";
 import { Sidebar } from "../sidebar/Sidebar";
 import { EmptyState } from "./EmptyState";
+import { SessionSearch } from "./SessionSearch";
 import { WaitingBar } from "./WaitingBar";
 
 /** What the main area shows for a path. */
-function useMain(path: string): { node: ReactNode; sessionId: SessionId | null } {
+function useMain(
+  path: string,
+  serverKey: string,
+  titleSlot: HTMLDivElement | null,
+): { node: ReactNode; sessionId: SessionId | null } {
   const { registry } = useApp();
   const connection = useConnectionInfo();
   const serverView = useServerView();
@@ -35,7 +43,14 @@ function useMain(path: string): { node: ReactNode; sessionId: SessionId | null }
   if (session !== null) {
     const id = session.sessionId as SessionId;
     return {
-      node: <SessionRoute key={id} sessionId={id} tab={session.tab} />,
+      node: (
+        <SessionRoute
+          key={`${serverKey}:${id}`}
+          sessionId={id}
+          tab={session.tab}
+          titleSlot={titleSlot}
+        />
+      ),
       sessionId: id,
     };
   }
@@ -76,10 +91,20 @@ function useMain(path: string): { node: ReactNode; sessionId: SessionId | null }
 }
 
 export function Frame() {
-  const { registry, layout } = useApp();
-  const right = useStore(layout).sidebar === "right";
+  const { registry, layout, servers } = useApp();
+  const saved = useStore(servers);
+  const server = saved.servers.find((s) => s.id === saved.currentId);
+  const serverKey = JSON.stringify([server?.id, server?.url]);
+  const { sidebar, sidebarVisible } = useStore(layout);
+  const right = sidebar === "right";
   const path = usePath();
-  const { node, sessionId } = useMain(path);
+  const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
+  const { node, sessionId } = useMain(path, serverKey, titleSlot);
+  const keys = useKeyEngine();
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const drawerSearch = useRef<HTMLInputElement>(null);
+  const focusSearchOnOpen = useRef(false);
   const connection = useConnectionInfo();
   const serverView = useServerView();
   const [drawer, setDrawer] = useState(false);
@@ -96,7 +121,7 @@ export function Frame() {
   // Focus moves into the open drawer and stays there; Escape closes it, back to its button.
   useFocusTrap(drawer && !wide, drawerPanel, {
     onEscape: () => setDrawer(false),
-    initialFocus: () => drawerPanel.current,
+    initialFocus: () => (focusSearchOnOpen.current ? drawerSearch.current : drawerPanel.current),
   });
 
   // Close the drawer on navigation.
@@ -113,23 +138,67 @@ export function Frame() {
   }, [path, sessionId, registry.routes]);
 
   // Wider screens: the sidebar as a column.
-  const column = (
+  const sidebarColumn = useRef<HTMLElement>(null);
+  const toggleColumn = () => {
+    const focused = document.activeElement;
+    if (
+      sidebarColumn.current?.contains(focused) ||
+      focused?.getAttribute("aria-controls") === "project-sidebar"
+    )
+      main.current?.focus();
+    layout.setSidebarVisible(!sidebarVisible);
+  };
+  const column = sidebarVisible ? (
     <aside
+      id="project-sidebar"
+      ref={sidebarColumn}
       key="sidebar"
       aria-label="Sidebar"
       className={cx(
-        "hidden w-72 shrink-0 border-line md:block lg:w-80",
+        "hidden shrink-0 border-line md:block md:w-[var(--panel-sidebar,18rem)] lg:w-[var(--panel-sidebar,20rem)]",
         right ? "border-l" : "border-r",
       )}
       data-testid="sidebar"
       data-side={right ? "right" : "left"}
       {...{ [KEY_ATTRS.pane]: "sidebar" }}
     >
-      <Sidebar activeSessionId={sessionId} />
+      <Sidebar activeSessionId={sessionId} search={search} query={query} onQuery={setQuery} />
     </aside>
-  );
-  const openSidebar = (
-    <IconButton icon="menu" label="Open sidebar" onClick={() => setDrawer(true)} />
+  ) : null;
+  const sidebarDivider = sidebarVisible ? (
+    <PanelDivider
+      key="sidebar-divider"
+      panel="sidebar"
+      label="Resize project sidebar"
+      controls="project-sidebar"
+      edge={right ? "left" : "right"}
+      minPx={180}
+      maxPercent={45}
+      className="hidden md:block"
+    />
+  ) : null;
+  const openDrawer = (focusSearch = false) => {
+    focusSearchOnOpen.current = focusSearch;
+    setDrawer(true);
+  };
+  const sidebarToggle = (
+    <>
+      <IconButton
+        icon="menu"
+        label="Open sidebar"
+        className="md:hidden"
+        size="sm"
+        onClick={() => openDrawer()}
+      />
+      <IconButton
+        icon="menu"
+        label={sidebarVisible ? "Hide project sidebar" : "Show project sidebar"}
+        className="hidden md:inline-flex"
+        aria-expanded={sidebarVisible}
+        size="sm"
+        onClick={toggleColumn}
+      />
+    </>
   );
   const mainArea = (
     <main
@@ -140,13 +209,6 @@ export function Frame() {
       {...{ [KEY_ATTRS.pane]: "main" }}
       className="flex min-w-0 flex-1 flex-col outline-none"
     >
-      {/* Phones: the sidebar's button is on the side its drawer opens from. */}
-      <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 md:hidden">
-        {right ? null : openSidebar}
-        <span className="text-sm font-semibold">agentcode</span>
-        <ConnectionIndicator className="ml-auto max-w-[50%]" />
-        {right ? openSidebar : null}
-      </div>
       <ConnectionBanner />
       <WaitingBar openSessionId={sessionId} />
       <div ref={content} className="min-h-0 flex-1 overflow-y-auto">
@@ -161,6 +223,40 @@ export function Frame() {
     // The bottom line (the Vim keys' mode and messages) runs under everything; with the keys
     // off it is not drawn.
     <div className="flex h-full min-h-0 flex-col bg-bg text-fg">
+      <header className="flex shrink-0 items-center gap-1 border-b border-line bg-surface px-2 py-1 sm:gap-2 sm:px-3">
+        {right ? null : sidebarToggle}
+        <div ref={setTitleSlot} className="flex min-w-0 flex-1 items-center gap-1">
+          {sessionId === null ? (
+            <span className="truncate px-1 text-sm font-semibold">agentcode</span>
+          ) : null}
+        </div>
+        <div className="hidden w-44 md:block lg:w-56">
+          <SessionSearch
+            input={search}
+            query={query}
+            onQuery={setQuery}
+            onFocus={() => {
+              if (!sidebarVisible) layout.setSidebarVisible(true);
+            }}
+            {...(keys.enabled
+              ? {
+                  onLeave: () => {
+                    if (sidebarColumn.current) keys.enterPane(sidebarColumn.current);
+                  },
+                }
+              : {})}
+          />
+        </div>
+        <IconButton
+          icon="search"
+          label="Search sessions"
+          className="md:hidden"
+          size="sm"
+          onClick={() => openDrawer(true)}
+        />
+        <ServerPicker />
+        {right ? sidebarToggle : null}
+      </header>
       <div className="flex min-h-0 flex-1">
         {/* Phones: the sidebar as a drawer. */}
         <div
@@ -183,6 +279,9 @@ export function Frame() {
           >
             {drawer ? (
               <Sidebar
+                query={query}
+                search={drawerSearch}
+                onQuery={setQuery}
                 activeSessionId={sessionId}
                 onNavigate={() => setDrawer(false)}
                 onClose={() => setDrawer(false)}
@@ -191,8 +290,14 @@ export function Frame() {
           </aside>
         </div>
         {/* The column and the main area, in the order they are seen. */}
-        {right ? [mainArea, column] : [column, mainArea]}
-        <ShellKeys openSessionId={sessionId} drawer={drawer} setDrawer={setDrawer} />
+        {right ? [mainArea, sidebarDivider, column] : [column, sidebarDivider, mainArea]}
+        <ShellKeys
+          key={serverKey}
+          openSessionId={sessionId}
+          drawer={drawer}
+          setDrawer={(open) => (open ? openDrawer() : setDrawer(false))}
+          toggleColumn={toggleColumn}
+        />
         {registry.global.map((Global, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed at build time.
           <ErrorBoundary key={i} label="A global component" fallback={null}>

@@ -42,6 +42,7 @@
   --ac-danger: #c62a2a;
   --ac-warn: #a75c00;
   --ac-ok: #1d7f45;
+  --ac-signal-lightness: 45%;
 }
 
 :root.dark {
@@ -57,6 +58,7 @@
   --ac-danger: #ff7a7a;
   --ac-warn: #f2b24c;
   --ac-ok: #5cd08d;
+  --ac-signal-lightness: 78%;
 }
 
 html,
@@ -71,6 +73,46 @@ body {
   color: var(--ac-fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+.ac-server-identity {
+  color: var(--ac-muted);
+}
+.ac-server-identity[data-state="connected"] {
+  color: color-mix(in srgb, var(--ac-ok) 60%, var(--ac-muted));
+}
+.ac-server-identity[data-state="disconnected"] {
+  color: var(--ac-danger);
+}
+.ac-server-identity[data-state="connecting"] {
+  color: var(--ac-accent);
+}
+@media not (forced-colors: active) {
+  .ac-server-identity[data-state="connecting"] .ac-server-name {
+    /* Each half is a whole rainbow, visible even during a short handshake. */
+    background-image: repeating-linear-gradient(
+      90deg,
+      oklch(var(--ac-signal-lightness) 0.14 265) 0%,
+      oklch(var(--ac-signal-lightness) 0.14 325) 10%,
+      oklch(var(--ac-signal-lightness) 0.14 55) 20%,
+      oklch(var(--ac-signal-lightness) 0.14 140) 30%,
+      oklch(var(--ac-signal-lightness) 0.14 205) 40%,
+      oklch(var(--ac-signal-lightness) 0.14 265) 50%
+    );
+    background-size: 200% 100%;
+    background-clip: text;
+    color: transparent;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ac-server-identity[data-state="connecting"] .ac-server-name {
+      animation: ac-connecting 2s linear infinite;
+    }
+  }
+}
+@keyframes ac-connecting {
+  to {
+    background-position: 100% 0;
+  }
 }
 
 /* Markdown from agents: readable defaults without a typography plugin. */
@@ -200,4 +242,61 @@ body {
 .dark .ac-code .hljs-comment,
 .dark .ac-code .hljs-quote {
   color: #8b949e;
+}
+
+/* The grab target straddles the border without taking space from either pane. */
+.panel-divider {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  align-self: stretch;
+  touch-action: none;
+  user-select: none;
+  outline-offset: -2px;
+}
+.panel-divider[aria-orientation="vertical"] {
+  width: 10px;
+  margin-inline: -5px;
+  cursor: col-resize;
+}
+.panel-divider[aria-orientation="horizontal"] {
+  height: 10px;
+  margin-block: -5px;
+  cursor: row-resize;
+}
+.panel-divider::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+}
+.panel-divider[aria-orientation="vertical"]::after {
+  inset: 0 4px;
+}
+.panel-divider[aria-orientation="horizontal"]::after {
+  inset: 4px 0;
+}
+.panel-divider:is(:hover, :focus-visible, :active)::after {
+  background: var(--ac-accent);
+}
+
+/* A manually sized prompt gives its extra room to the editor. Completion menus can still
+   open above the panel, and attachments and the send controls retain their own height. */
+[data-slot="composer"][data-resized] .ac-prompt-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 2.5rem;
+}
+[data-slot="composer"][data-resized] .ac-prompt-field > textarea {
+  flex: 1;
+  min-height: 2.5rem;
+}
+[data-slot="composer"][data-resized] .ac-prompt-field > .ac-editor {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+}
+[data-slot="composer"][data-resized] .ac-editor .cm-editor {
+  min-height: 0;
+  max-height: none;
 }

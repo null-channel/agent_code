@@ -20,7 +20,7 @@ import { makeProject } from "./project.ts";
 import { PROMPT_BOX, SESSION_PROMPT } from "./prompt.ts";
 import { type Sandbox, startSandbox } from "./sandbox.ts";
 import { multiLinePermission, scriptPrompt } from "./scripts.ts";
-import { Keys, Session, xpathLiteral } from "./webdriver.ts";
+import { CONNECTED_SERVER, Keys, Session, xpathLiteral } from "./webdriver.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const webDist = resolve(here, "../../web/dist");
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
     const field = await session.waitFor("//*[@role='dialog']//input[@type='password']", "token");
     await session.type(field, readFileSync(tokenFile, "utf8").trim());
     await session.click(await session.waitFor(`//*[@role='dialog']${text("Connect", "button")}`));
-    await session.waitFor(text("Connected to agentcode"), "connected", 30_000);
+    await session.waitFor(CONNECTED_SERVER, "connected", 30_000);
     const root = makeProject(sb.env.HOME ?? "", sb.env);
     await session.click(await session.waitFor(text("Add project", "button")));
     await session.type(

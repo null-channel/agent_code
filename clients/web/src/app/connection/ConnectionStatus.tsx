@@ -1,5 +1,4 @@
-// The connection status, shown at all times: a compact line in the sidebar, and a banner
-// over the main area while not connected, with the reason and a retry.
+// Connection descriptions for the title bar and the reconnect banner.
 
 import type { ConnectionStatus } from "@agentcode/client";
 import { useEffect, useState } from "react";
@@ -26,19 +25,6 @@ export function describeStatus(status: ConnectionStatus, serverName: string | nu
   }
 }
 
-function dotClass(status: ConnectionStatus): string {
-  switch (status.state) {
-    case "connected":
-      return "bg-ok";
-    case "connecting":
-      return "bg-warn animate-pulse";
-    case "disconnected":
-      return "bg-danger";
-    default:
-      return "bg-muted";
-  }
-}
-
 /** Seconds until the next attempt, counting down. */
 function useCountdown(status: ConnectionStatus): number | null {
   const retryInMs = status.state === "disconnected" ? status.retryInMs : null;
@@ -55,26 +41,6 @@ function useCountdown(status: ConnectionStatus): number | null {
     return () => clearInterval(timer);
   }, [retryInMs]);
   return left;
-}
-
-/** The compact status line for the sidebar. */
-export function ConnectionIndicator({ className }: { readonly className?: string }) {
-  const { servers } = useApp();
-  const status = useConnectionStatus();
-  const state = useStore(servers);
-  const server = state.servers.find((s) => s.id === state.currentId) ?? null;
-  const text = describeStatus(status, server?.name ?? null);
-  return (
-    <div
-      className={cx("flex min-w-0 items-center gap-2 text-xs text-muted", className)}
-      data-testid="connection-indicator"
-      data-state={status.state}
-      title={text}
-    >
-      <span aria-hidden="true" className={cx("h-2 w-2 shrink-0 rounded-full", dotClass(status))} />
-      <span className="truncate">{text}</span>
-    </div>
-  );
 }
 
 /** The banner over the main area while not connected. Renders nothing when connected. */

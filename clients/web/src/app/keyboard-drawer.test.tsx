@@ -139,17 +139,18 @@ describe("Escape in the drawer", () => {
     expect(drawerIsOpen()).toBe(false);
   });
 
-  it("closes the server menu first too", async () => {
+  it("opens the drawer with its search focused from the title bar", async () => {
     feed();
     const user = userEvent.setup();
-    const panel = await openDrawer(user);
-    const servers = within(panel).getByRole("button", { name: "Choose a server" });
-    servers.focus();
-    await user.keyboard("{ArrowDown}");
-    await user.keyboard("{Escape}");
-    expect(within(panel).queryByRole("menu")).toBeNull();
-    expect(drawerIsOpen()).toBe(true);
-    expect(document.activeElement).toBe(servers);
+    const titleBar = within(screen.getByRole("banner"));
+    const trigger = titleBar.getByRole("button", { name: "Search sessions" });
+    await user.click(trigger);
+    const panel = within(screen.getByTestId("sidebar-drawer"));
+    const search = panel.getByRole("searchbox", { name: "Search sessions" });
+    expect(document.activeElement).toBe(search);
+    await user.keyboard("retry{Escape}{Escape}");
+    expect(drawerIsOpen()).toBe(false);
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("clears the search first when it has text", async () => {

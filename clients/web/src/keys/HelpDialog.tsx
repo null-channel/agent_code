@@ -1,13 +1,12 @@
-// The help (`?`, `g?`, `:help`, `:keys`): the keys for where the cursor is, then all the
-// others, with a filter. Built from what is defined and registered, nothing written here.
+// Shortcut essentials and the searchable reference, ordered by where help was opened.
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Dialog } from "../common/components/Dialog";
 import { useStore } from "../common/hooks/app";
 import { ANYWHERE_KEYS, DIALOG_KEYS, MOVING_KEYS } from "./builtin";
 import type { KeyEngine } from "./engine";
-import { filterSections, helpSections } from "./help";
-import { KeyFilter, KeyList } from "./KeyList";
+import { helpSections } from "./help";
+import { KeyFilter, ShortcutReference } from "./KeyList";
 
 /** The engine's own maps, whose commands a view's map may stand in for. */
 export const OWN_MAPS: ReadonlySet<number> = new Set([
@@ -46,7 +45,7 @@ function HelpBody({
     <Dialog open onClose={() => engine.closeHelp()} title="Keys" wide>
       <div className="flex flex-col gap-3">
         <KeyFilter value={filter} onChange={setFilter} autoFocus />
-        <KeyList sections={filterSections(sections, filter)} />
+        <ShortcutReference sections={sections} filter={filter} />
       </div>
     </Dialog>
   );

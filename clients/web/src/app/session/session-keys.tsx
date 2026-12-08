@@ -31,6 +31,7 @@ import {
 export const SESSION_KEYS = defineKeys({
   section: "Session",
   keys: {
+    gc: "Show or hide changes beside the conversation",
     gt: "Next tab of the session; 2gt goes to the second",
     gT: "Previous tab of the session",
     "<C-c>": "Stop the running turn (with text selected it copies, as always)",

@@ -174,6 +174,7 @@ async fn resume_fork_and_rewind_use_thread_methods() {
     let fork = s.s().fork(None).await.unwrap();
     let forked = world.calls("thread/fork").pop().unwrap();
     assert_eq!(forked["lastTurnId"], json!(second));
+    assert!(forked.get("excludeTurns").is_none());
     assert_eq!(world.calls("thread/unsubscribe").len(), 1);
 
     s.s().rewind(&second).await.unwrap();
@@ -201,7 +202,7 @@ async fn resume_fork_and_rewind_use_thread_methods() {
     }
     let resumed = world.calls("thread/resume");
     assert_eq!(resumed.len(), 2);
-    assert_eq!(resumed[0]["excludeTurns"], json!(true));
+    assert!(resumed.iter().all(|p| p.get("excludeTurns").is_none()));
     assert_ne!(resumed[0]["threadId"], resumed[1]["threadId"]);
     assert_eq!(
         world.launches.load(Ordering::SeqCst),

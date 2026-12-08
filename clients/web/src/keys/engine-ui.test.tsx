@@ -205,7 +205,7 @@ describe("the command line", () => {
 });
 
 describe("the help", () => {
-  it("lists the keys for where the cursor is first, then the rest, with a filter", async () => {
+  it("leads with navigation and panels, then lists the local keys and searchable reference", async () => {
     renderKeysApp();
     await ready();
     const user = userEvent.setup();
@@ -214,7 +214,15 @@ describe("the help", () => {
     const sections = within(dialog)
       .getAllByRole("region")
       .map((s) => [s.getAttribute("aria-label"), s.hasAttribute("data-here")]);
-    expect(sections[0]).toEqual(["Demo list", true]);
+    expect(sections.slice(0, 3)).toEqual([
+      ["Navigation", false],
+      ["Panels and tabs", false],
+      ["Demo list", true],
+    ]);
+    const panels = within(dialog).getByRole("region", { name: "Panels and tabs" });
+    for (const key of ["h", "l", "gb", "gc", "gt", "gT"]) {
+      expect(within(panels).getByText(key)).toBeTruthy();
+    }
     expect(sections).toContainEqual(["Anywhere", true]);
     expect(sections).toContainEqual(["Moving in any pane", true]);
     expect(sections).toContainEqual(["In a dialog", false]);
@@ -225,6 +233,10 @@ describe("the help", () => {
     ).toBeGreaterThanOrEqual(6);
     const filter = within(dialog).getByTestId("key-filter");
     expect(active()).toBe(filter);
+    await user.keyboard("navigation");
+    expect(within(dialog).getByRole("region", { name: "Navigation" })).toBeTruthy();
+    expect(within(dialog).queryByText("No keys match.")).toBeNull();
+    await user.clear(filter);
     await user.keyboard("theme");
     expect(
       within(dialog)

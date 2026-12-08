@@ -3,7 +3,7 @@
 
 import { Fragment, useId } from "react";
 import { inputClass } from "../common/components/Field";
-import type { HelpSection } from "./help";
+import { filterSections, type HelpSection } from "./help";
 
 export function KeyFilter({
   value,
@@ -43,7 +43,87 @@ function Keys({ keys }: { readonly keys: string }) {
   );
 }
 
-export function KeyList({ sections }: { readonly sections: readonly HelpSection[] }) {
+// Keep this first screen short. Each row names its source section so a key reused in
+// another context (notably h, l and Enter) cannot supply the wrong binding.
+const ESSENTIALS = [
+  {
+    title: "Navigation",
+    rows: [
+      { section: "Moving in any pane", keys: ["j", "k"], label: "Next / previous row" },
+      { section: "Moving in any pane", keys: ["Enter"], label: "Open the selected row" },
+      { section: "Anywhere", keys: ["i"], label: "Focus the prompt or text field" },
+      { section: "Sessions", keys: ["gs"], label: "Switch sessions" },
+      { section: "Sessions", keys: ["]m", "[m"], label: "Next / previous computer" },
+    ],
+  },
+  {
+    title: "Panels and tabs",
+    rows: [
+      { section: "Anywhere", keys: ["h", "l"], label: "Move to the left / right pane" },
+      { section: "Sessions", keys: ["gb"], label: "Show / hide the project sidebar" },
+      { section: "Session", keys: ["gc"], label: "Show / hide conversation changes" },
+      { section: "Session", keys: ["gt", "gT"], label: "Next / previous session tab" },
+    ],
+  },
+];
+
+export function ShortcutReference({
+  sections,
+  filter,
+}: {
+  readonly sections: readonly HelpSection[];
+  readonly filter: string;
+}) {
+  const query = filter.trim().toLowerCase();
+  const results = filterSections(sections, filter);
+  // An ordinary search goes straight to the complete reference. Searching for one of
+  // the group names also finds its shortcuts (for example, "navigation").
+  const groups = ESSENTIALS.map((group) => ({
+    ...group,
+    rows: group.rows.filter(
+      (row) =>
+        (group.title.toLowerCase().includes(query) ||
+          (results.length === 0 && row.label.toLowerCase().includes(query))) &&
+        sections.some(
+          (s) =>
+            s.title === row.section &&
+            row.keys.every((key) => s.keys.some((entry) => entry.keys === key)),
+        ),
+    ),
+  })).filter((group) => group.rows.length > 0);
+  return (
+    <>
+      {groups.length > 0 && (
+        <div className="grid gap-x-6 gap-y-3 border-b border-line pb-3 sm:grid-cols-2">
+          {groups.map((group) => (
+            <section key={group.title} aria-label={group.title}>
+              <h3 className="mb-2 text-sm font-semibold">{group.title}</h3>
+              <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-2 text-sm">
+                {group.rows.map((row) => (
+                  <Fragment key={row.label}>
+                    <dt className="flex items-center gap-1">
+                      {row.keys.map((key, index) => (
+                        <Fragment key={key}>
+                          {index > 0 && <span className="text-xs text-muted">/</span>}
+                          <Keys keys={key} />
+                        </Fragment>
+                      ))}
+                    </dt>
+                    <dd>{row.label}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
+      )}
+      {query === "" && <h3 className="text-base font-semibold">All shortcuts</h3>}
+      {(results.length > 0 || groups.length === 0) && <KeyList sections={results} />}
+    </>
+  );
+}
+
+function KeyList({ sections }: { readonly sections: readonly HelpSection[] }) {
   if (sections.length === 0) {
     return <p className="text-sm text-muted">No keys match.</p>;
   }

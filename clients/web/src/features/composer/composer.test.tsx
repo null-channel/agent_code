@@ -7,11 +7,11 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { boxPlaceholder, boxText, setBoxCaret } from "../../common/editor/testing";
+import { PROMPT_BUDGET } from "../../common/prompt/blocks";
 import { rpcError } from "../../test/fake-server";
 import { loadTranscript } from "../../test/fixtures";
 import { renderApp, savedServer } from "../../test/render";
 import { ScenarioServer } from "../../test/scenario-server";
-import { PROMPT_BUDGET } from "./blocks";
 import { withoutSent } from "./Composer";
 import { BARE_CAPS, CAPS, openSession, resetComposerState, runningTurn } from "./test-session";
 

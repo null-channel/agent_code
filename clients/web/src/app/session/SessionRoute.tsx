@@ -5,14 +5,24 @@
 // (rename, archive, and unarchive for an archived one).
 
 import type { SessionView } from "@agentcode/client";
-import type { SessionId } from "@agentcode/protocol";
-import { useEffect, useMemo } from "react";
+import { ERROR_CODES, type SessionId } from "@agentcode/protocol";
+import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
+import { Button } from "../../common/components/Button";
+import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
+import { PanelDivider } from "../../common/components/PanelDivider";
 import { StatusBadge } from "../../common/components/StatusBadge";
 import { TabPanel, Tabs } from "../../common/components/Tabs";
-import { useApp, useConnectionInfo, useServerView, useSessionView } from "../../common/hooks/app";
-import { useBottomLineSlot } from "../../common/hooks/keys";
+import {
+  useApp,
+  useConnectionInfo,
+  useServerView,
+  useSessionView,
+  useStore,
+} from "../../common/hooks/app";
+import { paneAttrs, useBottomLineSlot, useKeys } from "../../common/hooks/keys";
+import { useMediaQuery } from "../../common/hooks/media";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
@@ -20,7 +30,7 @@ import { TrustBanner } from "../../common/trust/TrustBanner";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
 import { SessionActions } from "./SessionActions";
-import { useSessionKeys } from "./session-keys";
+import { SESSION_KEYS, useSessionKeys } from "./session-keys";
 import { UsageStrip } from "./UsageStrip";
 
 const CONVERSATION = "conversation";
@@ -35,11 +45,22 @@ export function turnCount(view: SessionView): number {
 export function SessionRoute({
   sessionId,
   tab,
+  titleSlot,
 }: {
+  readonly titleSlot: HTMLDivElement | null;
   readonly sessionId: SessionId;
   readonly tab: string | undefined;
 }) {
+  const { servers, serverSessions } = useApp();
+  const server = servers.current();
   const view = useSessionView(sessionId);
+  const opened = view.session?.id;
+  const errorCode = view.error?.code;
+  useEffect(() => {
+    if (!server || server !== servers.current()) return;
+    if (errorCode === ERROR_CODES.not_found) serverSessions.missing(server, sessionId);
+    else if (opened === sessionId) serverSessions.opened(server, sessionId);
+  }, [serverSessions, servers, server, sessionId, opened, errorCode]);
   const info = useConnectionInfo();
 
   useEffect(() => {
@@ -70,11 +91,19 @@ export function SessionRoute({
     scopes: info.scopes,
     serverCapabilities: info.server.capabilities,
   };
-  return <SessionLayout props={props} tab={tab} />;
+  return <SessionLayout props={props} tab={tab} titleSlot={titleSlot} />;
 }
 
-function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string | undefined }) {
-  const { registry } = useApp();
+function SessionLayout({
+  props,
+  tab,
+  titleSlot,
+}: {
+  props: SessionFeatureProps;
+  tab: string | undefined;
+  titleSlot: HTMLDivElement | null;
+}) {
+  const { registry, layout } = useApp();
   const server = useServerView();
   const { session, view } = props;
   // The agent's name as the session's project sees the agents.
@@ -88,6 +117,27 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
   const Timeline = registry.slots.timeline;
   const Requests = registry.slots.requests;
   const Composer = registry.slots.composer;
+  const Changes = registry.slots.changes;
+  const wide = useMediaQuery("(min-width: 80rem)");
+  const showChanges = useStore(layout).changesVisible ?? wide;
+  const changesPane = useRef<HTMLElement>(null);
+  const changesButton = useRef<HTMLButtonElement>(null);
+  const toggleChanges = () => {
+    const focused = document.activeElement;
+    if (
+      changesPane.current?.contains(focused) ||
+      focused?.getAttribute("aria-controls") === `${idBase}-turn-changes`
+    )
+      changesButton.current?.focus();
+    layout.setChangesVisible(!showChanges);
+  };
+  useKeys(
+    SESSION_KEYS,
+    { keys: { gc: toggleChanges } },
+    {
+      enabled: selected === CONVERSATION && Changes !== undefined,
+    },
+  );
   const keysDialog = useSessionKeys({
     session,
     view,
@@ -110,78 +160,171 @@ function SessionLayout({ props, tab }: { props: SessionFeatureProps; tab: string
     };
   }, [session.title]);
 
+  // The keyboard follows DOM order: left of the timeline when split, below it when stacked.
+  const turnChanges =
+    Changes !== undefined && showChanges ? (
+      <aside
+        key="turn-changes"
+        id={`${idBase}-turn-changes`}
+        ref={changesPane}
+        aria-label="Turn changes"
+        {...paneAttrs("conversation-changes")}
+        tabIndex={-1}
+        className="h-(--panel-changesHeight) max-h-[var(--panel-changesHeight,32%)] xl:h-auto min-h-0 min-w-0 overflow-auto border-t border-line xl:max-h-none xl:w-(--changes-width) xl:border-t-0 xl:border-r"
+      >
+        <ErrorBoundary label="The turn changes">
+          <Changes {...props} />
+        </ErrorBoundary>
+      </aside>
+    ) : null;
+
+  const changesDivider = turnChanges && (
+    <PanelDivider
+      key={wide ? "changes-width" : "changes-height"}
+      panel={wide ? "changesWidth" : "changesHeight"}
+      label="Resize turn changes"
+      controls={`${idBase}-turn-changes`}
+      edge={wide ? "right" : "top"}
+      minPx={wide ? 180 : 52}
+      maxPercent={wide ? 62 : 42}
+      scope="[data-session-layout]"
+    />
+  );
+
   return (
     // Never shorter than what the conversation, a request and the prompt box need together:
     // below that (a phone on its side) the whole view scrolls, the prompt box last.
-    <div className="flex h-full min-h-[28rem] flex-col" data-testid="session-view">
-      <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-3 short:gap-1 short:py-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">
-            {session.title ?? "Untitled session"}
-          </h1>
-          <StatusBadge status={session.status} />
-          {registry.headerActions.map((a) => (
-            <ErrorBoundary key={a.id} label={`The "${a.id}" action`} fallback={null}>
-              <a.component {...props} />
-            </ErrorBoundary>
-          ))}
-          <SessionActions session={session} view={view} />
-        </div>
-        <p className="text-xs text-muted">
-          <span data-testid="session-agent">
-            {/* A project's agent is named by its files: drawn with hidden characters marked. */}
-            <Revealed exact breaks text={agentNames.get(session.agent_id) ?? session.agent_id} />
-          </span>
-          {session.config.model !== undefined && session.config.model !== null
-            ? ` · ${session.config.model}`
-            : ""}
-          {session.workspace.mode === "worktree" ? ` · worktree ${session.workspace.branch}` : ""}
-        </p>
-      </header>
-      <TrustBanner projectId={session.project_id} />
-      {tabs.length > 0 ? (
-        <Tabs
-          className="border-b border-line bg-surface px-2"
-          label="Session views"
-          idBase={idBase}
-          selected={selected}
-          tabs={[{ id: CONVERSATION, label: "Conversation" }, ...tabs]}
-          onSelect={(id) =>
-            navigate(id === CONVERSATION ? pathOf("s", session.id) : pathOf("s", session.id, id), {
-              replace: true,
-            })
-          }
-        />
-      ) : null}
-      {selected === CONVERSATION ? (
-        <TabPanel idBase={idBase} id={CONVERSATION} className="flex min-h-0 flex-1 flex-col">
-          {/* Keeps a usable height whatever is below it: the request cards give way first. */}
-          <div
-            className="min-h-[clamp(4rem,22dvh,10rem)] flex-1 overflow-y-auto"
-            data-slot="timeline"
-          >
-            {Timeline !== undefined ? (
-              <ErrorBoundary label="The timeline">
-                <Timeline {...props} />
+    <div
+      className={cx(
+        "flex h-full min-h-[28rem] flex-col [--changes-width:0%]",
+        selected === CONVERSATION &&
+          turnChanges !== null &&
+          "xl:[--changes-width:var(--panel-changesWidth,46%)]",
+      )}
+      data-session-layout=""
+      data-testid="session-view"
+    >
+      {titleSlot !== null &&
+        createPortal(
+          <>
+            <h1
+              title={session.title ?? "Untitled session"}
+              className="min-w-0 flex-1 truncate px-1 text-sm font-semibold"
+            >
+              {session.title ?? "Untitled session"}
+            </h1>
+            {registry.headerActions.map((a) => (
+              <ErrorBoundary key={a.id} label={`The "${a.id}" action`} fallback={null}>
+                <a.component {...props} />
               </ErrorBoundary>
+            ))}
+            <SessionActions session={session} view={view} />
+          </>,
+          titleSlot,
+        )}
+      <div className="@container shrink-0 border-b border-line bg-surface">
+        {/* The three equal tracks after the changes pane belong to the conversation.
+            Its middle track centers the model over the messages as either sidebar toggles. */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center @min-[42rem]:grid-cols-[var(--changes-width)_repeat(3,minmax(0,1fr))]">
+          {tabs.length > 0 ? (
+            <Tabs
+              className="col-span-2 row-start-1 min-w-0 px-2"
+              label="Session views"
+              idBase={idBase}
+              selected={selected}
+              tabs={[{ id: CONVERSATION, label: "Conversation" }, ...tabs]}
+              onSelect={(id) =>
+                navigate(
+                  id === CONVERSATION ? pathOf("s", session.id) : pathOf("s", session.id, id),
+                  {
+                    replace: true,
+                  },
+                )
+              }
+            />
+          ) : null}
+          <p className="col-start-1 min-w-0 truncate px-3 py-1 text-xs text-muted @min-[42rem]:col-start-3 @min-[42rem]:row-start-1 @min-[42rem]:text-center">
+            <span data-testid="session-agent">
+              {/* A project's agent is named by its files: drawn with hidden characters marked. */}
+              <Revealed exact breaks text={agentNames.get(session.agent_id) ?? session.agent_id} />
+            </span>
+            {session.config.model !== undefined && session.config.model !== null
+              ? ` · ${session.config.model}`
+              : ""}
+            {session.workspace.mode === "worktree" ? ` · worktree ${session.workspace.branch}` : ""}
+          </p>
+          <div className="col-start-2 flex flex-wrap items-center justify-end gap-x-2 px-2 py-1 @min-[42rem]:col-start-4 @min-[42rem]:row-start-1">
+            {selected === CONVERSATION && Changes !== undefined ? (
+              <Button
+                ref={changesButton}
+                size="sm"
+                variant="ghost"
+                icon="edit"
+                aria-expanded={showChanges}
+                aria-controls={showChanges ? `${idBase}-turn-changes` : undefined}
+                onClick={toggleChanges}
+              >
+                {showChanges ? "Hide changes" : "Show changes"}
+              </Button>
+            ) : null}
+            <StatusBadge status={session.status} />
+          </div>
+        </div>
+      </div>
+      <TrustBanner projectId={session.project_id} />
+      {selected === CONVERSATION ? (
+        <TabPanel
+          idBase={idBase}
+          id={CONVERSATION}
+          className="flex min-h-0 flex-1 flex-col xl:flex-row"
+        >
+          {wide ? turnChanges : null}
+          {wide ? changesDivider : null}
+          <div key="conversation" className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {/* Keeps a usable height whatever is below it: the request cards give way first. */}
+            <div
+              className="min-h-[clamp(4rem,22dvh,10rem)] flex-1 overflow-y-auto"
+              data-slot="timeline"
+            >
+              {Timeline !== undefined ? (
+                <ErrorBoundary label="The timeline">
+                  <Timeline {...props} />
+                </ErrorBoundary>
+              ) : null}
+            </div>
+            {Requests !== undefined ? (
+              // Shrinks (its content scrolls) before the composer gives way: a tall request
+              // card must never push the prompt box off the screen.
+              <div data-slot="requests" className="flex min-h-0 flex-col">
+                <ErrorBoundary label="The request cards">
+                  <Requests {...props} />
+                </ErrorBoundary>
+              </div>
+            ) : null}
+            {Composer !== undefined && props.scopes.includes("operate") ? (
+              <PanelDivider
+                panel="composer"
+                controls={`${idBase}-composer`}
+                label="Resize prompt panel"
+                edge="top"
+                minPx={88}
+                maxPercent={48}
+              />
+            ) : null}
+            {Composer !== undefined ? (
+              <div
+                id={`${idBase}-composer`}
+                data-slot="composer"
+                className="grid min-h-(--panel-composer) shrink-0 border-t border-line bg-surface"
+              >
+                <ErrorBoundary label="The composer">
+                  <Composer {...props} />
+                </ErrorBoundary>
+              </div>
             ) : null}
           </div>
-          {Requests !== undefined ? (
-            // Shrinks (its content scrolls) before the composer gives way: a tall request
-            // card must never push the prompt box off the screen.
-            <div data-slot="requests" className="flex min-h-0 flex-col">
-              <ErrorBoundary label="The request cards">
-                <Requests {...props} />
-              </ErrorBoundary>
-            </div>
-          ) : null}
-          {Composer !== undefined ? (
-            <div data-slot="composer" className="shrink-0 border-t border-line bg-surface">
-              <ErrorBoundary label="The composer">
-                <Composer {...props} />
-              </ErrorBoundary>
-            </div>
-          ) : null}
+          {wide ? null : changesDivider}
+          {wide ? null : turnChanges}
         </TabPanel>
       ) : (
         <TabPanel idBase={idBase} id={selected} className="min-h-0 flex-1 overflow-y-auto">

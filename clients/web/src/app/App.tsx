@@ -8,6 +8,7 @@ import { TrustProvider } from "../common/trust/context";
 import { loadRegistry, type Registry } from "../extensions/registry";
 import { KEYBOARD_SETTINGS, KeyEngine, KeysRoot } from "../keys";
 import { Connection, type ConnectorFor } from "./connection/connection";
+import { ServerSessions } from "./connection/server-sessions";
 import { type HostAddresses, pageServer, type SavedServer, ServerList } from "./connection/servers";
 import { AppContext, type AppServices } from "./context";
 import { Frame } from "./frame/Frame";
@@ -75,6 +76,8 @@ export function createServices(options: AppOptions = {}): AppServices {
     options.initialServers ?? [],
     options.addresses ?? {},
   );
+  // Move the route before the replacement client can subscribe to a session.
+  const serverSessions = new ServerSessions(storage, servers);
   const connection = new Connection({
     servers,
     ...(options.connectorFor !== undefined ? { connectorFor: options.connectorFor } : {}),
@@ -90,6 +93,7 @@ export function createServices(options: AppOptions = {}): AppServices {
   return {
     servers,
     connection,
+    serverSessions,
     theme,
     layout: new LayoutStore(storage),
     registry: withKeyboardPage(options.registry ?? loadRegistry()),
@@ -113,6 +117,7 @@ function withKeyboardPage(registry: Registry): Registry {
 
 export function disposeServices(services: AppServices): void {
   services.keys.dispose();
+  services.serverSessions.dispose();
   services.connection.dispose();
   services.servers.dispose();
   services.theme.dispose();

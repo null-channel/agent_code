@@ -80,7 +80,9 @@ describe("collapsing a project", () => {
     await user.click(within(webapp).getByRole("button", { name: "Sessions in webapp" }));
     const before = window.localStorage.getItem(FOLDS_KEY);
 
-    const search = sidebar().getByRole("searchbox", { name: "Search sessions" });
+    const search = within(screen.getByRole("banner")).getByRole("searchbox", {
+      name: "Search sessions",
+    });
     await user.type(search, "dark");
     const found = await waitFor(() => region("webapp"));
     expect(within(found).getByRole("link", { name: /Add dark mode/ })).toBeTruthy();

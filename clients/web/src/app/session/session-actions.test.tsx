@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { project, summary, World } from "../sidebar/test-world";
 
 function header() {
-  return within(screen.getByTestId("session-view").querySelector("header") as HTMLElement);
+  return within(screen.getByRole("banner"));
 }
 
 async function open(archived = false): Promise<World> {

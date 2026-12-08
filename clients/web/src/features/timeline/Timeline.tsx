@@ -180,7 +180,7 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
         className="relative h-full min-h-0"
         data-testid="timeline"
         data-session={sessionId}
-        {...paneAttrs("conversation")}
+        {...paneAttrs("conversation", { primary: true })}
       >
         <VirtualList
           items={list}

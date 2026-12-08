@@ -352,7 +352,6 @@ impl DriverSession for CodexSession {
         let params = ThreadForkParams {
             thread_id: sh.thread_id.clone(),
             last_turn_id: last,
-            exclude_turns: true,
         };
         let resp: ThreadOpenResponse = match sh.rpc.call("thread/fork", &params).await {
             Ok(r) => r,

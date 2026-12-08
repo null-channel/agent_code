@@ -9,7 +9,7 @@
 import type { SessionView } from "@agentcode/client";
 import { type RefObject, useEffect, useRef } from "react";
 import { defineKeys, useKeyEngine, useKeys, useKeysEnabled } from "../../common/hooks/keys";
-import type { Draft } from "./draft";
+import type { Draft } from "../../common/prompt/draft";
 
 export const PROMPT_KEYS = defineKeys({
   section: "Prompt",

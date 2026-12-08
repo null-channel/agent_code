@@ -7,11 +7,13 @@ import type { HostIntegration } from "../common/host";
 import type { Registry } from "../extensions/registry";
 import type { KeyEngine } from "../keys/engine";
 import type { Connection } from "./connection/connection";
+import type { ServerSessions } from "./connection/server-sessions";
 import type { ServerList } from "./connection/servers";
 import type { LayoutStore } from "./layout";
 import type { ThemeStore } from "./theme";
 
 export interface AppServices {
+  readonly serverSessions: ServerSessions;
   readonly servers: ServerList;
   readonly connection: Connection;
   readonly theme: ThemeStore;

@@ -170,12 +170,19 @@ describe(":connect", () => {
 });
 
 describe(":project, :trust and :untrust", () => {
-  it(":project opens the session's project", async () => {
+  it("Ctrl-o returns from :project immediately, and Ctrl-i revisits the project", async () => {
     window.location.hash = "#/s/ses_3";
     world().render();
     const user = await ready();
     await command(user, "project");
-    await waitFor(() => expect(window.location.hash).toBe("#/p/prj_b"));
+    await screen.findByRole("heading", { name: "beta" });
+    await user.keyboard("{Control>}o{/Control}");
+    await opened(user, "#/s/ses_3");
+    await user.keyboard("{Control>}i{/Control}");
+    await screen.findByRole("heading", { name: "beta" });
+    expect(screen.getByTestId("key-mode").textContent).toBe("NORMAL");
+    await user.keyboard("i");
+    expect(active()).toBe(screen.getByRole("textbox", { name: "New session" }));
   });
 
   it(":trust opens the trust dialog for a project with configuration of its own", async () => {

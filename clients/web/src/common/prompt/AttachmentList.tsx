@@ -1,7 +1,7 @@
 // What goes with the prompt besides its text: image previews and file references, each
 // removable before sending.
 
-import { IconButton } from "../../common";
+import { IconButton } from "../components/Button";
 import { previewUrl } from "./attachments";
 import { formatBytes, mentionsPath } from "./blocks";
 import type { Draft } from "./draft";
@@ -15,7 +15,7 @@ export function AttachmentList({
   readonly draft: Draft;
   readonly disabled: boolean;
   readonly onRemoveImage: (id: string) => void;
-  readonly onRemoveMention: (path: string) => void;
+  readonly onRemoveMention?: (path: string) => void;
 }) {
   const mentions = draft.mentions.filter((p) => mentionsPath(draft.text, p));
   if (draft.images.length === 0 && mentions.length === 0) return null;
@@ -59,7 +59,7 @@ export function AttachmentList({
             size="sm"
             label={`Remove ${path}`}
             disabled={disabled}
-            onClick={() => onRemoveMention(path)}
+            onClick={() => onRemoveMention?.(path)}
           />
         </li>
       ))}

@@ -12,6 +12,7 @@ import { defineKeys, KEY_ATTRS, useKeys } from "../../common/hooks/keys";
 export const SIDEBAR_KEYS = defineKeys({
   section: "Sidebar",
   keys: {
+    gb: "Show or hide the project sidebar",
     l: "Open the session; on a project, its page",
     h: "On a narrow window with the sidebar on the right: close it",
     "/": "Search the sessions",
@@ -68,6 +69,7 @@ export function useSidebarKeys(
     SIDEBAR_KEYS,
     {
       keys: {
+        gb: { when: () => drawer, run: () => onClose?.() },
         l: ({ row }) => {
           const link = row?.querySelector<HTMLElement>("a[href]") ?? null;
           if (link !== null) {

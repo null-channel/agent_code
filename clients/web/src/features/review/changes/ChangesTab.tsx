@@ -8,6 +8,7 @@
 import type { Turn, TurnId } from "@agentcode/protocol";
 import { useEffect, useRef, useState } from "react";
 import { Button, cx, hasScope, useStore } from "../../../common";
+import { PanelDivider } from "../../../common/components/PanelDivider";
 import { paneAttrs, rowAttrs, useKeys } from "../../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { LineCounts } from "../diff/DiffView";
@@ -87,11 +88,12 @@ export function ChangesTab(props: SessionFeatureProps) {
       : `Changes in ${turnName(turn).toLowerCase()}`;
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4 p-4 lg:flex-row">
+    <div className="mx-auto flex max-w-6xl flex-col gap-4 p-4 lg:flex-row lg:gap-0">
       <nav
+        id="review-turns"
         ref={turnsPane}
         aria-label="Turns"
-        className="flex shrink-0 flex-col gap-1 lg:w-72"
+        className="flex shrink-0 flex-col gap-1 min-w-0 lg:w-[var(--panel-turns,18rem)] lg:border-r lg:border-line lg:pr-2"
         {...paneAttrs("changes-turns")}
       >
         <button
@@ -163,10 +165,19 @@ export function ChangesTab(props: SessionFeatureProps) {
           <p className="px-2 text-xs text-muted">Older turns are not loaded.</p>
         ) : null}
       </nav>
+      <PanelDivider
+        panel="turns"
+        controls="review-turns"
+        label="Resize turn list"
+        edge="right"
+        minPx={136}
+        maxPercent={45}
+        className="hidden lg:block"
+      />
 
       <section
         aria-label={heading}
-        className="flex min-w-0 flex-1 flex-col gap-3"
+        className="flex min-w-0 flex-1 flex-col gap-3 lg:pl-2"
         {...paneAttrs("changes-files")}
       >
         <div className="flex items-center gap-2">

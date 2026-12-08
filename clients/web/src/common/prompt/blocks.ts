@@ -79,31 +79,6 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** The completion the caret is in: `@query` anywhere, or `/query` at the start of the prompt. */
-export interface CompletionToken {
-  readonly kind: "mention" | "command";
-  /** The text after `@` or `/`. */
-  readonly query: string;
-  /** Where the token starts (the `@` or `/`). */
-  readonly start: number;
-  /** Where it ends (the caret). */
-  readonly end: number;
-}
-
-/** Finds the completion token ending at `caret`, if any. */
-export function completionAt(text: string, caret: number): CompletionToken | null {
-  let start = caret;
-  while (start > 0 && !/\s/.test(text[start - 1] ?? "")) start -= 1;
-  const word = text.slice(start, caret);
-  if (word.startsWith("@")) {
-    return { kind: "mention", query: word.slice(1), start, end: caret };
-  }
-  if (word.startsWith("/") && start === 0) {
-    return { kind: "command", query: word.slice(1), start, end: caret };
-  }
-  return null;
-}
-
 /** Reads a file as base64 (without the `data:` prefix). */
 export function readBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

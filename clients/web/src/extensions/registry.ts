@@ -23,6 +23,7 @@ import type {
 
 /** Which directory owns which slot. */
 export const SLOT_OWNERS: Readonly<Record<keyof SessionSlots, string>> = {
+  changes: "review",
   timeline: "timeline",
   requests: "composer",
   composer: "composer",

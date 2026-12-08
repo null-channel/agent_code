@@ -12,6 +12,7 @@
 import { hasScope } from "../../common";
 import { defineFeature } from "../../extensions/types";
 import { ChangesTab } from "./changes/ChangesTab";
+import { ConversationChanges } from "./changes/ConversationChanges";
 import { SessionCommands } from "./changes/SessionCommands";
 import { ReviewCommands } from "./commands";
 import { AboutPage } from "./settings/AboutPage";
@@ -24,6 +25,7 @@ import { UsagePage } from "./usage/UsagePage";
 export const feature = defineFeature({
   id: "review",
   session: {
+    changes: ConversationChanges,
     tabs: [
       // Always shown: on a project without checkpoints the tab says so.
       { id: "changes", label: "Changes", order: 10, component: ChangesTab },

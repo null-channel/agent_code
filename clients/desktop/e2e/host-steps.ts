@@ -10,7 +10,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { type Sandbox, SHELL_MARK, serverEnvironments } from "./sandbox.ts";
 import { scriptPrompt } from "./scripts.ts";
-import { type Session, xpathLiteral } from "./webdriver.ts";
+import { CONNECTED_SERVER, type Session, xpathLiteral } from "./webdriver.ts";
 
 /** What the walk gives these steps. */
 export interface Walk {
@@ -238,14 +238,14 @@ export async function webSocketThroughTheShell(w: Walk): Promise<void> {
     const added = list.servers.find((x) => x.url === url);
     check(added !== undefined && list.currentId === added.id, "it is saved and current");
     await sleep(1000);
-    await s.waitFor(text("Connected to agentcode"), "connected to it", 20_000);
+    await s.waitFor(CONNECTED_SERVER, "connected to it", 20_000);
     await w.shot("websocket-server");
     // Back to this computer for the rest of the walk.
     await w.click(
       `//li[.//*[normalize-space()='local://this-computer']]${text("Use", "button")}`,
       "Use this computer",
     );
-    await s.waitFor(text("Connected to agentcode"), "connected to this computer", 20_000);
+    await s.waitFor(CONNECTED_SERVER, "connected to this computer", 20_000);
   } finally {
     server.kill("SIGTERM");
   }

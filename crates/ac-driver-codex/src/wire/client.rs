@@ -107,8 +107,6 @@ pub struct ThreadResumeParams {
     /// Config overrides.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config: Option<Map<String, Value>>,
-    /// Do not send the history back: the server already has it.
-    pub exclude_turns: bool,
 }
 
 /// `thread/fork` params.
@@ -120,8 +118,6 @@ pub struct ThreadForkParams {
     /// Fork through this turn, inclusive. Absent for the whole thread.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_turn_id: Option<String>,
-    /// Do not send the history back.
-    pub exclude_turns: bool,
 }
 
 /// `thread/revert` params.

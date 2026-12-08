@@ -40,13 +40,13 @@ describe("a menu", () => {
     const server = browseServer();
     await openAddDialog(user, server);
     await user.keyboard("{Escape}");
-    const trigger = within(screen.getByTestId("sidebar")).getByRole("button", {
-      name: "Choose a server",
+    const trigger = within(screen.getByRole("banner")).getByRole("button", {
+      name: /^Choose a server/,
     });
     trigger.focus();
     await user.keyboard("{ArrowDown}");
     const items = Array.from(
-      within(screen.getByTestId("sidebar"))
+      within(screen.getByRole("banner"))
         .getByRole("menu")
         .querySelectorAll('[role^="menuitem"]:not([disabled])'),
     );

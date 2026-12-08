@@ -18,7 +18,14 @@ import { makeProject } from "./project.ts";
 import { FOCUS_IN_PROMPT, PROMPT, PROMPT_TEXT, SESSION_PROMPT } from "./prompt.ts";
 import { type Sandbox, startSandbox } from "./sandbox.ts";
 import { scriptPrompt } from "./scripts.ts";
-import { type Element, Keys, Session, WebDriverError, xpathLiteral } from "./webdriver.ts";
+import {
+  CONNECTED_SERVER,
+  type Element,
+  Keys,
+  Session,
+  WebDriverError,
+  xpathLiteral,
+} from "./webdriver.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const webDist = resolve(here, "../../web/dist");
@@ -128,7 +135,7 @@ async function main(): Promise<void> {
          return JSON.stringify(got) === ${JSON.stringify(JSON.stringify(want))};`,
         what,
       );
-    const connected = () => session.waitFor(text("Connected to agentcode"), "connected", 30_000);
+    const connected = () => session.waitFor(CONNECTED_SERVER, "connected", 30_000);
     const raw = session as unknown as {
       call(method: string, path: string, body?: unknown): Promise<unknown>;
     };

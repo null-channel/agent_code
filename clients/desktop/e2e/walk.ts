@@ -34,7 +34,7 @@ import {
   streamed,
 } from "./scripts.ts";
 import { MEASURE, type Measure, problems } from "./small-screens.ts";
-import { Keys, Session, WebDriverError, xpathLiteral } from "./webdriver.ts";
+import { CONNECTED_SERVER, Keys, Session, WebDriverError, xpathLiteral } from "./webdriver.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const app = resolve(process.argv[2] ?? join(here, "../src-tauri/target/debug/agentcode-desktop"));
@@ -152,7 +152,7 @@ async function startOlderServer(): Promise<void> {
 }
 
 step("the window opens and connects to this computer without a token", async () => {
-  await s.waitFor(text("Connected to agentcode"), "the connection line", 30_000);
+  await s.waitFor(CONNECTED_SERVER, "the connected server picker", 30_000);
   const list = await invoke<{ servers: { url: string; token?: string }[] }>("servers_load");
   check(list.servers.length === 1, "one server");
   check(list.servers[0]?.url === "local://this-computer", "it is this computer");
@@ -432,7 +432,7 @@ step("the window stays on the app's page", async () => {
   await sleep(1000);
   const now = await s.run<string>("return location.origin");
   check(now === origin, `still on ${origin} (now ${now})`);
-  await s.waitFor(text("Connected to agentcode"), "the app, still running");
+  await s.waitFor(CONNECTED_SERVER, "the app, still running");
   // A new window (a link in agent output opens in one) is refused as well.
   check((await s.run<unknown>("return window.open('http://127.0.0.1:9/')")) === null, "no window");
 });
@@ -470,7 +470,7 @@ step("the window at its smallest size (480 x 560)", async () => {
 step("a second launch does not ask again and finds the running server", async () => {
   await s.end();
   s = await Session.start(sb.driver, app);
-  await s.waitFor(text("Connected to agentcode"), "the connection line", 30_000);
+  await s.waitFor(CONNECTED_SERVER, "the connected server picker", 30_000);
   await s.waitFor(containing("walk-project"), "the project");
   await sleep(1500);
   check((await s.find("//*[@data-desktop-telemetry-question]")) === null, "no question");

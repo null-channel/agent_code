@@ -25,6 +25,27 @@ describe("the layout store", () => {
     off();
   });
 
+  it("restores panel sizes independently and clears the preference on reset", () => {
+    const storage = window.localStorage;
+    const layout = new LayoutStore(storage);
+    layout.setPanelSize("changesWidth", 36);
+    layout.setPanelSize("changesHeight", 25);
+    const reopened = new LayoutStore(storage);
+    expect(reopened.panelSize("changesWidth")).toBe(36);
+    expect(reopened.panelSize("changesHeight")).toBe(25);
+    reopened.setPanelSize("changesWidth", null);
+    expect(new LayoutStore(storage).panelSize("changesWidth")).toBeNull();
+    expect(reopened.panelSize("changesHeight")).toBe(25);
+  });
+
+  it("keeps resized panels for this page when storage is unavailable", () => {
+    const layout = new LayoutStore(null);
+    layout.setPanelSize("sidebar", 20);
+    expect(layout.panelSize("sidebar")).toBe(20);
+    layout.setPanelSize("sidebar", null);
+    expect(layout.panelSize("sidebar")).toBeNull();
+  });
+
   it("takes anything else in the storage, or no storage, for the default", () => {
     window.localStorage.setItem(SIDEBAR_SIDE_KEY, "top");
     expect(new LayoutStore(window.localStorage).getSnapshot().sidebar).toBe("right");

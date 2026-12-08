@@ -5,8 +5,8 @@ import { useId, useMemo, useState } from "react";
 import { useApp, useStore } from "../common/hooks/app";
 import type { SettingsPage } from "../extensions/types";
 import { OWN_MAPS } from "./HelpDialog";
-import { filterSections, helpSections } from "./help";
-import { KeyFilter, KeyList } from "./KeyList";
+import { helpSections } from "./help";
+import { KeyFilter, ShortcutReference } from "./KeyList";
 
 function Switch({
   label,
@@ -64,7 +64,7 @@ function KeyboardPage() {
       <div className="flex flex-col gap-3">
         <h3 className="text-base font-semibold">Keys</h3>
         <KeyFilter value={filter} onChange={setFilter} />
-        <KeyList sections={filterSections(sections, filter)} />
+        <ShortcutReference sections={sections} filter={filter} />
       </div>
     </div>
   );

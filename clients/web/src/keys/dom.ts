@@ -49,6 +49,7 @@ const CONTROL_ROLES = new Set([
   "menuitemradio",
   "menuitemcheckbox",
   "slider",
+  "separator",
   "spinbutton",
   "combobox",
   "treeitem",

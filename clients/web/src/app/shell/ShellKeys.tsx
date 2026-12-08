@@ -11,7 +11,7 @@ import type { ServerView } from "@agentcode/client";
 import type { Project, ProjectId } from "@agentcode/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useApp, useServerView, useStore } from "../../common/hooks/app";
-import { isRendered } from "../../common/hooks/focus";
+import { focusMainArea, isRendered } from "../../common/hooks/focus";
 import { defineKeys, KEY_ATTRS, useKeys } from "../../common/hooks/keys";
 import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
 import { useTrust } from "../../common/trust/context";
@@ -25,6 +25,9 @@ import { sidebarOrder, stepSession } from "./sessions";
 export const SHELL_KEYS = defineKeys({
   section: "Sessions",
   keys: {
+    gb: "Show or hide the project sidebar",
+    "]m": "Switch to the next saved computer",
+    "[m": "Switch to the previous saved computer",
     gs: "Session switcher: type to filter, Enter opens",
     "]s": "Next session in the sidebar",
     "[s": "Previous session in the sidebar",
@@ -37,7 +40,7 @@ export const SHELL_KEYS = defineKeys({
     new: { args: "[agent]", help: "New session, with that agent chosen" },
     sessions: { args: "[text]", help: "The session switcher, filtered" },
     connect: { args: "[server]", help: "Switch to a saved server" },
-    project: "The project's page",
+    project: "Open the project's page (Ctrl-O to go back)",
     trust: "Trust the project (shows what it would load)",
     untrust: "Withdraw the project's trust (asks first)",
     sidebar: { args: "[left|right]", help: "Which side the sidebar is on" },
@@ -49,6 +52,7 @@ export interface ShellKeysProps {
   readonly openSessionId: string | null;
   /** Whether the phone's sidebar drawer is open. */
   readonly drawer: boolean;
+  readonly toggleColumn: () => void;
   readonly setDrawer: (open: boolean) => void;
 }
 
@@ -88,7 +92,7 @@ type Opened =
   | { readonly kind: "untrust"; readonly project: Project }
   | null;
 
-export function ShellKeys({ openSessionId, drawer, setDrawer }: ShellKeysProps) {
+export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: ShellKeysProps) {
   const { servers, layout } = useApp();
   const saved = useStore(servers);
   const side = useStore(layout).sidebar;
@@ -112,6 +116,13 @@ export function ShellKeys({ openSessionId, drawer, setDrawer }: ShellKeysProps) 
     if (next === null) say("No sessions");
     else if (next.id !== openSessionId) navigate(pathOf("s", next.id));
   };
+  const stepMachine = (offset: number, say: (message: string) => void) => {
+    const { servers: list, currentId } = saved;
+    if (list.length < 2) return say("No other saved computer");
+    const index = list.findIndex((s) => s.id === currentId);
+    const next = list.at((index + offset) % list.length);
+    if (next) servers.setCurrent(next.id);
+  };
   const here = () => projectHere(path, view);
   const newSession = (agent: string | null) =>
     setOpened({ kind: "new", agent, project: here()?.id ?? null });
@@ -128,6 +139,9 @@ export function ShellKeys({ openSessionId, drawer, setDrawer }: ShellKeysProps) 
 
   useKeys(SHELL_KEYS, {
     keys: {
+      gb: () => (wide ? toggleColumn() : setDrawer(!drawer)),
+      "]m": ({ count, say }) => stepMachine(count ?? 1, say),
+      "[m": ({ count, say }) => stepMachine(-(count ?? 1), say),
       gs: () => setOpened({ kind: "switcher", query: "" }),
       "]s": ({ count, say }) => step(count ?? 1, say),
       "[s": ({ count, say }) => step(-(count ?? 1), say),
@@ -175,7 +189,10 @@ export function ShellKeys({ openSessionId, drawer, setDrawer }: ShellKeysProps) 
       project: ({ say }) => {
         const project = here();
         if (project === null) say("No project here", { error: true });
-        else navigate(pathOf("p", project.id));
+        else {
+          focusMainArea();
+          navigate(pathOf("p", project.id), { focusMain: true });
+        }
       },
       trust: ({ say }) => {
         const project = here();

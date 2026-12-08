@@ -68,13 +68,28 @@ export function usePath(): string {
   return useSyncExternalStore(subscribe, snapshot, () => "/");
 }
 
+/** Whether this history entry should open with page navigation focused. */
+export function routeFocusesMain(): boolean {
+  return window.history.state?.focusMain === true;
+}
+
 /** Goes to an in-app path. */
-export function navigate(path: string, options: { replace?: boolean } = {}): void {
+export function navigate(
+  path: string,
+  options: { replace?: boolean; focusMain?: boolean } = {},
+): void {
   const href = hrefOf(path);
   if (options.replace === true) {
-    window.history.replaceState(window.history.state, "", href);
+    const state = window.history.state;
+    window.history.replaceState(
+      options.focusMain ? { ...state, focusMain: true } : state,
+      "",
+      href,
+    );
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   } else if (window.location.hash !== href) {
     window.location.hash = href;
+    // The new hash already has its own history entry. Set its focus before hashchange renders it.
+    if (options.focusMain) window.history.replaceState({ focusMain: true }, "");
   }
 }
