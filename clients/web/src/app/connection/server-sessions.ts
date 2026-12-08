@@ -1,4 +1,4 @@
-// The last session opened on each saved computer. Browser tabs keep their own place
+// The last session opened on each saved server. Browser tabs keep their own place
 // while open. A fresh window starts from the persisted session unless opened at a link.
 
 import { navigate, pathFromHash, pathOf } from "../router";

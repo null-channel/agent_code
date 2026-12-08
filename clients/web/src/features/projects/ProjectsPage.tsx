@@ -5,6 +5,7 @@
 // own with "Unarchive": this is where an archived project is found again. With the Vim keys
 // each control is a row (`rows.tsx`).
 
+import { groupOfProject, machineById } from "@agentcode/client";
 import type { Project } from "@agentcode/protocol";
 import { useRef } from "react";
 import {
@@ -99,16 +100,27 @@ function ProjectRow({
 }) {
   const { openTrust, lost } = useTrust();
   const info = useConnectionInfo();
+  const view = useServerView();
   const action = useAction();
   const how = lost.get(project.id);
   const archived = project.archived === true;
   const canOperate = info?.scopes.includes("operate") ?? false;
+  // A project on another computer says which; one on this computer says nothing.
+  const computer =
+    project.machine_id === undefined
+      ? null
+      : (machineById(view, project.machine_id)?.name ?? project.machine_id);
   const toggle = () => {
     // Not disabled while the call is out (a disabled button drops the focus).
     if (info === null || action.busy) return;
     onToggled(project.id);
+    // A repository's checkouts are one project in the sidebar: they are archived together.
+    const members = groupOfProject(view, project.id)?.members.map((m) => m.project) ?? [project];
+    const changing = members.filter((p) => (p.archived === true) === archived);
     void action.run(() =>
-      info.call("project/update", { project_id: project.id, archived: !archived }),
+      Promise.all(
+        changing.map((p) => info.call("project/update", { project_id: p.id, archived: !archived })),
+      ),
     );
   };
   return (
@@ -127,6 +139,11 @@ function ProjectRow({
             </Link>
           </ControlRow>
           <Exact text={project.root} className="text-muted" />
+          {computer !== null ? (
+            <span className="text-xs text-muted" data-testid="project-computer">
+              {computer}
+            </span>
+          ) : null}
         </div>
         <span className="text-xs text-muted" data-testid="project-trust-status">
           {status(project)}

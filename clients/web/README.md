@@ -784,7 +784,7 @@ never into a URL. Each change to the list is made to what storage holds at that 
 and changes made in another tab are picked up (`storage` events), so tabs never undo each
 other's servers; the current server is each tab's own.
 
-In Normal mode, press `]` then `m` for the next saved computer, or `[` then `m` for
+In Normal mode, press `]` then `m` for the next saved server, or `[` then `m` for
 the previous one. Both wrap around in the order of Settings > Connection. Switching back
 opens the last session you viewed on that computer. Opening the app again also resumes
 that session.

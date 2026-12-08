@@ -26,8 +26,8 @@ export const SHELL_KEYS = defineKeys({
   section: "Sessions",
   keys: {
     gb: "Show or hide the project sidebar",
-    "]m": "Switch to the next saved computer",
-    "[m": "Switch to the previous saved computer",
+    "]m": "Switch to the next saved server",
+    "[m": "Switch to the previous saved server",
     gs: "Session switcher: type to filter, Enter opens",
     "]s": "Next session in the sidebar",
     "[s": "Previous session in the sidebar",
@@ -119,7 +119,7 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
   };
   const stepMachine = (offset: number, say: (message: string) => void) => {
     const { servers: list, currentId } = saved;
-    if (list.length < 2) return say("No other saved computer");
+    if (list.length < 2) return say("No other saved server");
     const index = list.findIndex((s) => s.id === currentId);
     const next = list.at((index + offset) % list.length);
     if (next) servers.setCurrent(next.id);
