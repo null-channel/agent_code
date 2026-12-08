@@ -20,11 +20,8 @@ use crate::output::eprintln_err;
 /// first when there is none.
 pub async fn checkout(client: &Client, project: Project, on: &str) -> CliResult<Project> {
     let Some(machine) = machines::place(client, on).await? else {
-        // The server's own computer.
-        if project.machine_id.is_none() {
-            return Ok(project);
-        }
-        return here(client, project).await;
+        // The server's own computer, where `run` found the project.
+        return Ok(project);
     };
     if project.machine_id.as_ref() == Some(&machine.id) {
         return Ok(project);
@@ -59,33 +56,6 @@ pub async fn checkout(client: &Client, project: Project, on: &str) -> CliResult<
         p.root, machine.name
     ));
     Ok(p)
-}
-
-/// The server's own checkout of a project from another computer.
-async fn here(client: &Client, project: Project) -> CliResult<Project> {
-    let remote = project.remote.clone().ok_or_else(|| no_remote(&project))?;
-    let found = projects::all(client)
-        .await?
-        .into_iter()
-        .filter(|p| p.machine_id.is_none())
-        .filter(|p| p.remote.as_ref().is_some_and(|r| r.key == remote.key))
-        .min_by_key(|p| p.archived);
-    if let Some(p) = found {
-        return Ok(p);
-    }
-    create::require_create(client, None)?;
-    eprintln_err(&format!(
-        "agentcode: no checkout of {} here yet; cloning it (this can take a while)",
-        remote.url
-    ));
-    create::call(
-        client,
-        ProjectCreateParams {
-            url: Some(remote.url),
-            ..ProjectCreateParams::default()
-        },
-    )
-    .await
 }
 
 fn no_remote(project: &Project) -> CliError {
