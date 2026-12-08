@@ -1,6 +1,6 @@
-// Project drafts live across navigation. Serialize clipboard reads so consecutive pastes
+// Project drafts live across navigation, one per repository (the key of its group, so every
+// checkout's page shows the same draft). Serialize clipboard reads so consecutive pastes
 // use the remaining size budget and appear in the order they were pasted.
-import type { ProjectId } from "@agentcode/protocol";
 import { useSyncExternalStore } from "react";
 import { readImages } from "../../common/prompt/attachments";
 import { type Draft, EMPTY_DRAFT } from "../../common/prompt/draft";
@@ -35,9 +35,9 @@ class ProjectPrompt {
   }
 }
 
-const prompts = new Map<ProjectId, ProjectPrompt>();
+const prompts = new Map<string, ProjectPrompt>();
 
-export function useProjectPrompt(id: ProjectId) {
+export function useProjectPrompt(id: string) {
   let prompt = prompts.get(id);
   if (prompt === undefined) {
     prompt = new ProjectPrompt();
@@ -47,6 +47,6 @@ export function useProjectPrompt(id: ProjectId) {
   return prompt;
 }
 
-export function forgetProjectPrompt(id: ProjectId) {
+export function forgetProjectPrompt(id: string) {
   prompts.delete(id);
 }

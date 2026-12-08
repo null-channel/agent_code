@@ -3,34 +3,36 @@
 // as its first turn (the session's own prompt box sends it, so a failure shows there with the
 // text kept); "Start session" with an empty box opens an empty session. The agent is the one
 // the project's last session used, when it can still be started; beside it the model and
-// effort it starts on, when the agent offers them. Below are the project's sessions. What
-// can be set or looked up about the project (trust, archiving, archived sessions) is in its
-// settings, reached from the menu here and in the sidebar.
+// effort it starts on, when the agent offers them, and "Run on", the computer, when there is
+// more than one to choose from. Below are the sessions of every checkout of the project.
+// What can be set or looked up about the project (trust, archiving, archived sessions) is in
+// its settings, reached from the menu here and in the sidebar.
+//
+// The page is the repository's: any checkout's id opens it. A session started on a computer
+// without a checkout clones the repository there first.
 
-import type { Project, ProjectId, SessionCreateParams } from "@agentcode/protocol";
+import { type RepoGroup, sessionsOfGroup } from "@agentcode/client";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
-import { Link } from "../../common/components/Link";
-import { Menu, type MenuItem } from "../../common/components/Menu";
-import { RelativeTime } from "../../common/components/RelativeTime";
-import { StatusDot } from "../../common/components/StatusBadge";
 import { type EditorKey, PromptEditor, type PromptEditorHandle } from "../../common/editor";
 import { queueFirstPrompt } from "../../common/first-prompt";
-import { useAction } from "../../common/hooks/action";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { focusMainArea } from "../../common/hooks/focus";
-import { paneAttrs, promptAttrs, rowAttrs, useKeysEnabled } from "../../common/hooks/keys";
+import { paneAttrs, promptAttrs, useKeysEnabled } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { AttachmentList } from "../../common/prompt/AttachmentList";
 import { pastedImages } from "../../common/prompt/attachments";
 import { isEmptyDraft } from "../../common/prompt/draft";
+import { useRunOnAgents } from "../../common/run-on/agents";
+import { RunOnMenu } from "../../common/run-on/RunOnMenu";
+import { memberOf, useRunOn } from "../../common/run-on/run-on";
+import { busyLabel, StartErrorView } from "../../common/run-on/StartErrorView";
+import { type StartError, startOn } from "../../common/run-on/start";
 import { Revealed } from "../../common/text/Revealed";
 import { revealPlain } from "../../common/text/reveal";
-import { useProjectAgents } from "../../common/trust/agents";
 import { Exact } from "../../common/trust/ConfigPreview";
-import { OriginBadge, TrustBanner, TrustRefusal } from "../../common/trust/TrustBanner";
-import { errorMessage, isTrustRefusalFor } from "../../common/trust/trust";
+import { OriginBadge, TrustBanner } from "../../common/trust/TrustBanner";
 import { navigate, pathOf, routeFocusesMain } from "../router";
 import {
   AgentChoice,
@@ -41,15 +43,21 @@ import {
 } from "../session/AgentChoice";
 import { StartPickers, useStartConfig } from "../session/StartPickers";
 import { ProjectArchive } from "./ProjectArchive";
+import { ProjectMenu } from "./ProjectMenu";
+import { ProjectSessions } from "./ProjectSessions";
 import { forgetProjectPrompt, useProjectPrompt } from "./project-prompt";
 
 /** The tallest the prompt grows before it scrolls, in pixels (as in a session). */
 const MAX_HEIGHT = 320;
 
-/** Why session/create failed: a plain message, or the project's trust. */
-type CreateError = { readonly text: string; readonly trust: boolean };
-
-export function ProjectStart({ project }: { readonly project: Project }) {
+export function ProjectStart({
+  group,
+  projectId,
+}: {
+  readonly group: RepoGroup;
+  /** The checkout the page was opened for. */
+  readonly projectId: string;
+}) {
   const view = useServerView();
   const info = useConnectionInfo();
   const ids = useId();
@@ -58,17 +66,21 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   // With the Vim keys on the box is the prompt editor (docs/keyboard.md 8).
   const vim = useKeysEnabled();
   const editor = useRef<PromptEditorHandle>(null);
-  const prompt = useProjectPrompt(project.id);
+  const prompt = useProjectPrompt(group.key);
   const { text, images } = prompt.draft;
   const [agentChoice, setAgent] = useState("");
   const [worktree, setWorktree] = useState(false);
-  const [error, setError] = useState<CreateError | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<StartError | null>(null);
+  const [phase, setPhase] = useState<"cloning" | "starting" | null>(null);
+  const busy = phase !== null;
 
-  const sessions = (view.sessionsByProject[project.id] ?? []).filter((s) => !s.archived);
-  const projectAgents = useProjectAgents(project.id);
-  // Until the project's own list arrives, the server-wide list.
-  const agents = projectAgents.agents ?? view.agents;
+  const runOn = useRunOn(group);
+  const choice = runOn.choice;
+  const computer = choice === undefined ? "" : runOn.nameOf(choice);
+  // The checkout the session starts in; none when it is to be cloned first.
+  const target = choice?.member?.project;
+  const sessions = sessionsOfGroup(view, group).filter((s) => !s.archived);
+  const { agents, note } = useRunOnAgents(choice, computer);
   const usable = agents.filter(selectable);
   const agent = defaultAgent(agents, agentChoice, lastAgent(sessions));
   const chosen = agents.find((a) => a.id === agent);
@@ -81,9 +93,10 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   const incompatibleImages = images.length > 0 && rejectsImages;
   const canOperate = info?.scopes.includes("operate") ?? false;
   const canWorktree =
-    info?.server.capabilities.workspace.worktrees === true && project.git === true;
+    runOn.capabilities?.workspace.worktrees === true &&
+    (target !== undefined ? target.git === true : group.remote !== null);
   // A refusal for lack of trust is over once the project is trusted.
-  const trusted = project.trusted === true;
+  const trusted = target?.trusted === true;
   useEffect(() => {
     if (trusted) setError((e) => (e?.trust === true ? null : e));
   }, [trusted]);
@@ -121,19 +134,12 @@ export function ProjectStart({ project }: { readonly project: Project }) {
   };
 
   const start = async () => {
-    if (info === null || busy || !canOperate || incompatibleImages) return;
+    if (info === null || busy || !canOperate || incompatibleImages || choice === undefined) return;
     if (agent === "") {
       setError({ text: "None of the agents can be started.", trust: false });
       return;
     }
-    const params: SessionCreateParams = {
-      project_id: project.id as ProjectId,
-      agent_id: agent,
-    };
-    if (canWorktree && worktree) params.workspace = { mode: "worktree" };
-    const config = startConfig.pickers.config;
-    if (config !== undefined) params.config = config;
-    setBusy(true);
+    setPhase("starting");
     setError(null);
     try {
       if (prompt.pending !== null) {
@@ -142,17 +148,28 @@ export function ProjectStart({ project }: { readonly project: Project }) {
       }
       const first = prompt.draft;
       if (first.images.length > 0 && rejectsImages) return;
-      const { session } = await info.call("session/create", params);
+      const result = await startOn({
+        call: info.call,
+        group,
+        choice,
+        computer,
+        capabilities: runOn.capabilities,
+        agentId: agent,
+        config: startConfig.pickers.config,
+        ...(canWorktree && worktree ? { workspace: { mode: "worktree" } } : {}),
+        onCloning: () => setPhase("cloning"),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       startConfig.remember();
       // The session's prompt box sends it when it appears.
-      queueFirstPrompt(session.id, first);
-      forgetProjectPrompt(project.id);
-      navigate(pathOf("s", session.id));
-    } catch (err) {
-      const trust = await isTrustRefusalFor(info.call, err, project, agent);
-      setError({ text: errorMessage(err), trust });
+      queueFirstPrompt(result.session.id, first);
+      forgetProjectPrompt(group.key);
+      navigate(pathOf("s", result.session.id));
     } finally {
-      setBusy(false);
+      setPhase(null);
     }
   };
 
@@ -178,6 +195,12 @@ export function ProjectStart({ project }: { readonly project: Project }) {
     if (!isEmptyDraft(prompt.draft) || prompt.pending !== null) void start();
   };
 
+  // Where the page's project lives: its directory, or with several checkouts the repository.
+  const where =
+    group.members.length > 1 && group.remote !== null
+      ? group.remote.url
+      : memberOf(group, projectId).project.root;
+
   return (
     <div
       className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-6"
@@ -188,14 +211,16 @@ export function ProjectStart({ project }: { readonly project: Project }) {
           <h1 className="flex items-center gap-2 text-lg font-semibold">
             <Icon name="folder" />
             <span className="min-w-0 break-words">
-              <Revealed exact breaks text={project.name} />
+              <Revealed exact breaks text={group.name} />
             </span>
           </h1>
-          <Exact text={project.root} className="text-muted" />
+          <Exact text={where} className="text-muted" />
         </div>
-        <ProjectMenu project={project} canOperate={canOperate} />
+        <ProjectMenu group={group} projectId={projectId} canOperate={canOperate} />
       </header>
-      {project.archived === true ? <ProjectArchive projectId={project.id} archived /> : null}
+      {group.archived ? (
+        <ProjectArchive projectIds={group.members.map((m) => m.project.id)} archived />
+      ) : null}
       <form
         aria-label="New session"
         className="flex flex-col gap-2"
@@ -204,7 +229,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
           void start();
         }}
       >
-        <TrustBanner projectId={project.id} className="rounded-md border" />
+        <TrustBanner projectId={target?.id ?? ""} className="rounded-md border" />
         {vim ? (
           <>
             <span id={`${boxId}-label`} className="text-sm font-semibold">
@@ -281,11 +306,11 @@ export function ProjectStart({ project }: { readonly project: Project }) {
                 }}
               >
                 {agents.map((a) => {
-                  const note = availabilityNote(a);
+                  const why = availabilityNote(a);
                   return (
                     <option key={a.id} value={a.id} disabled={!selectable(a)}>
                       {revealPlain(a.name)}
-                      {note !== null ? ` (${note})` : ""}
+                      {why !== null ? ` (${why})` : ""}
                     </option>
                   );
                 })}
@@ -295,6 +320,14 @@ export function ProjectStart({ project }: { readonly project: Project }) {
             </span>
           ) : null}
           <StartPickers state={startConfig} disabled={!canOperate || busy} />
+          <RunOnMenu
+            runOn={runOn}
+            disabled={!canOperate || busy}
+            onPicked={() => {
+              setError(null);
+              setWorktree(false);
+            }}
+          />
           {canWorktree ? (
             <label className="inline-flex items-center gap-1.5 text-xs text-muted">
               <input
@@ -313,7 +346,7 @@ export function ProjectStart({ project }: { readonly project: Project }) {
               type="submit"
               disabled={busy || info === null || !canOperate || agent === "" || incompatibleImages}
             >
-              {busy ? "Starting…" : "Start session"}
+              {busyLabel(phase, computer) ?? "Start session"}
             </Button>
           </div>
         </div>
@@ -331,99 +364,15 @@ export function ProjectStart({ project }: { readonly project: Project }) {
             <Revealed text={chosen.probe.message} />
           </p>
         ) : null}
-        {projectAgents.error !== null ? (
-          <p className="text-xs text-muted">
-            This project's agents could not be listed ({projectAgents.error}); showing the server's.
-          </p>
-        ) : null}
+        {note !== null ? <p className="text-xs text-muted">{note}</p> : null}
         {!canOperate && info !== null ? (
           <p className="text-sm text-muted">
             This connection cannot start sessions (no operate scope).
           </p>
         ) : null}
-        {error?.trust ? (
-          <TrustRefusal project={project} what="The session was not started" message={error.text} />
-        ) : error !== null ? (
-          <p role="alert" className="text-sm text-danger">
-            {error.text}
-          </p>
-        ) : null}
+        <StartErrorView error={error} />
       </form>
-      <section aria-label="Sessions" className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold">Sessions ({sessions.length})</h2>
-        {sessions.length === 0 ? (
-          <p className="text-sm text-muted">No sessions yet.</p>
-        ) : (
-          <ul className="flex flex-col">
-            {sessions.map((s) => (
-              <li key={s.id} {...rowAttrs(s.id, { copy: s.title ?? "Untitled session" })}>
-                <Link
-                  to={pathOf("s", s.id)}
-                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-raised"
-                >
-                  <StatusDot status={s.status} />
-                  <span className="min-w-0 flex-1 truncate">
-                    <Revealed text={s.title ?? "Untitled session"} />
-                  </span>
-                  <span className="shrink-0 text-xs text-muted">
-                    <RelativeTime ts={s.updated_at ?? s.created_at} />
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
-  );
-}
-
-/** The project's menu on its page: its settings, and archiving it. */
-function ProjectMenu({
-  project,
-  canOperate,
-}: {
-  readonly project: Project;
-  readonly canOperate: boolean;
-}) {
-  const info = useConnectionInfo();
-  const archive = useAction();
-  const items: (MenuItem | "separator")[] = [
-    {
-      id: "settings",
-      label: "Project settings",
-      icon: "settings",
-      onSelect: () => navigate(pathOf("p", project.id, "settings")),
-    },
-  ];
-  if (canOperate && project.archived !== true) {
-    items.push("separator", {
-      id: "archive",
-      label: "Archive project",
-      icon: "archive",
-      disabled: archive.busy,
-      onSelect: () => {
-        if (info === null || archive.busy) return;
-        void archive.run(() =>
-          info.call("project/update", { project_id: project.id as ProjectId, archived: true }),
-        );
-      },
-    });
-  }
-  return (
-    <div className="flex shrink-0 flex-col items-end gap-1">
-      <Menu
-        label={<Icon name="more" />}
-        ariaLabel={`More actions for ${project.name}`}
-        align="end"
-        triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-        items={items}
-      />
-      {archive.error !== null ? (
-        <p role="alert" className="max-w-60 text-right text-xs text-danger">
-          {archive.error}
-        </p>
-      ) : null}
+      <ProjectSessions group={group} />
     </div>
   );
 }

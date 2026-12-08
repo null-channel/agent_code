@@ -1,0 +1,159 @@
+// A project's trust on its settings page: trusted or not and why, the trust dialog or
+// revoking trust, and, when trusted, what is loaded from the project's own configuration (its
+// files as they are now, read again whenever the project changes, and the agents it sees).
+
+import type { Project, ProjectConfigResult, ProjectId } from "@agentcode/protocol";
+import { useEffect, useState } from "react";
+import { Button } from "../../common/components/Button";
+import { ControlRow } from "../../common/components/ControlRow";
+import { useConnectionInfo } from "../../common/hooks/app";
+import { Icon } from "../../common/icons/icons";
+import { Revealed } from "../../common/text/Revealed";
+import { useProjectAgents } from "../../common/trust/agents";
+import { ConfigPreview, Exact } from "../../common/trust/ConfigPreview";
+import { useTrust } from "../../common/trust/context";
+import {
+  lostText,
+  OriginBadge,
+  RevokeTrustButton,
+  reviewLabel,
+} from "../../common/trust/TrustBanner";
+import { errorMessage, needsTrust } from "../../common/trust/trust";
+
+/** The project's trust and, when trusted, what is loaded from it. */
+export function ProjectTrust({
+  project,
+  rowPrefix = "",
+}: {
+  readonly project: Project;
+  /** Before the ids of its rows, when the page shows the trust of several checkouts. */
+  readonly rowPrefix?: string;
+}) {
+  const { openTrust, lost } = useTrust();
+  const how = lost.get(project.id);
+  if (project.trusted === true) {
+    return (
+      <section aria-label="Trust" className="flex flex-col gap-3" data-testid="project-trust">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="flex min-w-60 flex-1 items-start gap-1.5 text-sm">
+            <Icon name="shield" className="mt-0.5 shrink-0 text-ok" />
+            <span>
+              Trusted: the server loads this project's own configuration (<code>.agentcode/</code>)
+              for its sessions.
+            </span>
+          </p>
+          <ControlRow id={`${rowPrefix}revoke-trust`}>
+            <RevokeTrustButton project={project} />
+          </ControlRow>
+        </div>
+        <Loaded project={project} />
+      </section>
+    );
+  }
+  return (
+    <section aria-label="Trust" className="flex flex-col gap-2" data-testid="project-trust">
+      {how !== undefined ? (
+        <p
+          role="status"
+          className={how === "here" ? "text-sm text-muted" : "text-sm text-warn"}
+          data-testid="project-trust-lost"
+          data-trust-lost={how}
+        >
+          {lostText(how)}
+        </p>
+      ) : null}
+      {needsTrust(project) ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-60 flex-1 text-sm">
+            Not trusted: this project has its own configuration (<code>.agentcode/</code>), which
+            the server ignores until you trust the project.
+          </p>
+          <ControlRow id={`${rowPrefix}review-trust`}>
+            <Button icon="shield" onClick={() => openTrust(project.id)}>
+              {reviewLabel(how)}
+            </Button>
+          </ControlRow>
+        </div>
+      ) : (
+        <p className="text-sm text-muted">
+          Not trusted. This project has no configuration of its own (<code>.agentcode/</code>), so
+          there is nothing to trust.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** What a trusted project loads: its files as they are now, and the agents it sees. */
+function Loaded({ project }: { readonly project: Project }) {
+  const info = useConnectionInfo();
+  const call = info?.call;
+  const [preview, setPreview] = useState<ProjectConfigResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { agents, error: agentsError } = useProjectAgents(project.id);
+  // Read again whenever the project changes: a new project from the feed, or any
+  // `project.changed` event for it (its files may have changed with nothing else).
+  const revision = useTrust().changes.get(project.id) ?? 0;
+
+  useEffect(() => {
+    void project;
+    void revision;
+    if (call === undefined) return;
+    let live = true;
+    call("project/config", { project_id: project.id as ProjectId }).then(
+      (r) => {
+        if (!live) return;
+        setPreview(r);
+        setError(null);
+      },
+      (err: unknown) => {
+        if (live) setError(errorMessage(err));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [call, project, revision]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <section aria-label="Agents in this project" className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold">Agents in this project</h2>
+        {agentsError !== null ? (
+          <p role="alert" className="text-sm text-danger">
+            {agentsError}
+          </p>
+        ) : agents === null ? (
+          <p role="status" className="text-sm text-muted">
+            Loading…
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {agents.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <Revealed exact breaks text={a.name} />
+                <Exact text={a.id} className="text-muted" />
+                <OriginBadge origin={a.origin} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-label="Loaded from this project" className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold">Loaded from this project's files</h2>
+        <p className="text-xs text-muted">As the files are now.</p>
+        {error !== null ? (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        ) : preview === null ? (
+          <p role="status" className="text-sm text-muted">
+            Loading…
+          </p>
+        ) : (
+          <ConfigPreview preview={preview} loaded />
+        )}
+      </section>
+    </div>
+  );
+}

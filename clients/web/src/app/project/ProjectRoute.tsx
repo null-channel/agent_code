@@ -1,7 +1,10 @@
 // A project's pages. `#/p/<project id>` starts a session in the project: a prompt box, the
 // agent, and the project's sessions (ProjectStart). `#/p/<project id>/settings` holds what
-// can be set or looked up about the project (ProjectSettings).
+// can be set or looked up about the project (ProjectSettings). A project is its repository:
+// the id of any checkout of it opens the same pages, with every checkout's sessions.
 
+import { groupOfProject } from "@agentcode/client";
+import type { ProjectId } from "@agentcode/protocol";
 import { useEffect } from "react";
 import { useServerView } from "../../common/hooks/app";
 import { ProjectSettings } from "./ProjectSettings";
@@ -16,19 +19,19 @@ export function ProjectRoute({
   readonly page?: string | undefined;
 }) {
   const view = useServerView();
-  const project = view.projects.find((p) => p.id === projectId);
+  const group = groupOfProject(view, projectId as ProjectId);
   const settings = page === "settings";
 
   useEffect(() => {
     const previous = document.title;
-    const name = project?.name ?? "Project";
+    const name = group?.name ?? "Project";
     document.title = `${settings ? `${name} settings` : name} · agentcode`;
     return () => {
       document.title = previous;
     };
-  }, [project?.name, settings]);
+  }, [group?.name, settings]);
 
-  if (project === undefined) {
+  if (group === undefined) {
     return (
       <div className="p-6">
         <h1 className="text-lg font-semibold">Project</h1>
@@ -38,5 +41,9 @@ export function ProjectRoute({
       </div>
     );
   }
-  return settings ? <ProjectSettings project={project} /> : <ProjectStart project={project} />;
+  return settings ? (
+    <ProjectSettings group={group} projectId={projectId} />
+  ) : (
+    <ProjectStart group={group} projectId={projectId} />
+  );
 }
