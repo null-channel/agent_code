@@ -25,7 +25,6 @@ export function machine(id: string, name: string, extra: Partial<Machine> = {}):
 }
 
 export class MachineWorld extends World {
-  machines: Machine[];
   /** The agents `agent/list {machine_id}` answers with, by machine. */
   readonly machineAgents = new Map<string, AgentInfo[]>();
   /** Holds `project/create` until `finishClone`. */
