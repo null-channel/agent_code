@@ -88,10 +88,11 @@ impl Actor {
             }
             DriverEvent::ConfigChanged(c) => {
                 let mut batch = self.batch();
+                let config = self.keep_server_settings(c.config);
                 self.add_patch(
                     &mut batch,
                     SessionPatch {
-                        config: Some(c.config),
+                        config: Some(config),
                         capabilities: c.capabilities,
                         ..SessionPatch::default()
                     },
@@ -118,11 +119,12 @@ impl Actor {
     async fn on_ready(&mut self, r: ReadyEvent) {
         let mut batch = self.batch();
         batch.set_resume_token(r.resume_token);
-        if r.config != self.session.config || r.capabilities.is_some() {
+        let config = self.keep_server_settings(r.config);
+        if config != self.session.config || r.capabilities.is_some() {
             self.add_patch(
                 &mut batch,
                 SessionPatch {
-                    config: Some(r.config),
+                    config: Some(config),
                     capabilities: r.capabilities,
                     ..SessionPatch::default()
                 },

@@ -95,8 +95,12 @@ impl WorkspaceService for GitWorkspace {
         WorkspaceCapabilities {
             checkpoints: true,
             worktrees: true,
-            push: false,
+            push: true,
         }
+    }
+
+    fn git(&self) -> Option<ac_workspace::GitConfig> {
+        Some(self.options.git.clone())
     }
 
     async fn inspect_project(&self, root: &str) -> Result<ProjectFacts, WorkspaceError> {

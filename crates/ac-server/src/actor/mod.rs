@@ -12,8 +12,9 @@
 //! events), [`watch`] (a turn changing its project's own configuration),
 //! [`requests`], [`manage`] (config, update, delete, reopening the
 //! driver), [`naming`] and [`title`] (automatic session titles), [`subscribe`] (sync), [`revert`], [`create`] (new sessions),
-//! [`fork`] (forks, with shared checkpoints), [`recovery`] (repair after a
-//! crash) and [`reload`] (after a failed commit).
+//! [`fork`] (forks, with shared checkpoints), [`push`] (pushing the
+//! session's work, `auto_push`), [`recovery`] (repair after a crash) and
+//! [`reload`] (after a failed commit).
 
 mod answer;
 pub(crate) mod create;
@@ -24,6 +25,7 @@ pub(crate) mod link;
 mod manage;
 mod naming;
 mod publish;
+pub(crate) mod push;
 pub(crate) mod recovery;
 mod reload;
 mod requests;
@@ -38,7 +40,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ac_protocol::methods::{SessionForkParams, SessionSubscribeParams, WorkspaceRevertParams};
+use ac_protocol::methods::{
+    SessionForkParams, SessionSubscribeParams, WorkspacePullRequestParams, WorkspaceRevertParams,
+};
 use ac_protocol::model::{
     ConfigValue, ContentBlock, Item, Project, Request, Resolution, ResolvedBy, Session, Turn, Usage,
 };
@@ -120,6 +124,16 @@ pub(crate) enum Command {
     },
     Revert {
         params: WorkspaceRevertParams,
+        reply: Responder,
+    },
+    /// `workspace/push`.
+    Push {
+        message: Option<String>,
+        reply: Responder,
+    },
+    /// `workspace/pull_request`.
+    PullRequest {
+        params: WorkspacePullRequestParams,
         reply: Responder,
     },
     Shutdown {
@@ -502,6 +516,14 @@ impl Actor {
             }
             Command::Revert { params, reply } => {
                 let r = self.revert(params).await;
+                self.answer(reply, r);
+            }
+            Command::Push { message, reply } => {
+                let r = self.push_work(message, false).await;
+                self.answer(reply, r);
+            }
+            Command::PullRequest { params, reply } => {
+                let r = self.pull_request(params).await;
                 self.answer(reply, r);
             }
             other => self.refuse(other),

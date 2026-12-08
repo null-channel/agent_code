@@ -79,7 +79,14 @@ impl McpServerConfig {
     }
 }
 
-pub(super) const OWNED: &[&str] = &["server", "agents", "mcp", "usage", "permissions"];
+pub(super) const OWNED: &[&str] = &[
+    "server",
+    "agents",
+    "mcp",
+    "usage",
+    "permissions",
+    super::projects::PROJECTS_TABLE,
+];
 const SERVER_KEYS: &[&str] = &[
     "name",
     "data_dir",
@@ -187,6 +194,7 @@ pub(super) fn check_keys(file: &Path, t: &Table) -> Result<(), ConfigError> {
             }
         }
     }
+    super::projects::check_keys(file, t)?;
     for table in ["agents", "mcp"] {
         if let Some(x) = sub_table(file, t, table)? {
             for (name, v) in x {

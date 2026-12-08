@@ -62,6 +62,8 @@ pub enum Forward {
 /// failed, so a failure can still name the commit it made.
 #[derive(Debug)]
 pub struct PushAttempt {
+    /// The directory is in a git repository (else nothing was tried).
+    pub git: bool,
     /// The branch, when one is checked out.
     pub branch: Option<String>,
     /// The commit made, as a full hash, when there was something to commit
@@ -257,11 +259,13 @@ impl RemoteGit {
     /// [`RemoteError::Conflict`].
     pub fn push(&self, dir: &Path, message: &str) -> PushAttempt {
         let mut attempt = PushAttempt {
+            git: false,
             branch: None,
             commit: None,
             result: Ok(false),
         };
-        attempt.result = self.push_inner(dir, message, &mut attempt.branch, &mut attempt.commit);
+        let r = self.push_inner(dir, message, &mut attempt);
+        attempt.result = r;
         attempt
     }
 
@@ -269,21 +273,22 @@ impl RemoteGit {
         &self,
         dir: &Path,
         message: &str,
-        branch_out: &mut Option<String>,
-        commit_out: &mut Option<String>,
+        attempt: &mut PushAttempt,
     ) -> Result<bool, RemoteError> {
+        let commit_out = &mut attempt.commit;
         let st = self.status(dir)?;
         if !st.git {
             return Err(RemoteError::State(
                 "the working directory is not in a git repository".to_owned(),
             ));
         }
+        attempt.git = true;
         let Some(branch) = st.branch.clone() else {
             return Err(RemoteError::State(
                 "no branch is checked out (a detached HEAD)".to_owned(),
             ));
         };
-        *branch_out = Some(branch.clone());
+        attempt.branch = Some(branch.clone());
         if st.remote.is_none() {
             return Err(RemoteError::State(
                 "the repository has no `origin` remote".to_owned(),

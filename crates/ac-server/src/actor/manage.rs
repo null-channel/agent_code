@@ -65,13 +65,14 @@ impl Actor {
         self.restart_pending = false;
         let mut batch = self.batch();
         batch.set_resume_token(opened.ready.resume_token);
-        let config_changed = opened.ready.config != self.session.config;
+        let config = self.keep_server_settings(opened.ready.config);
+        let config_changed = config != self.session.config;
         let caps_changed = opened.capabilities != self.session.capabilities;
         if config_changed || caps_changed {
             self.add_patch(
                 &mut batch,
                 SessionPatch {
-                    config: config_changed.then_some(opened.ready.config),
+                    config: config_changed.then_some(config),
                     capabilities: caps_changed.then_some(opened.capabilities),
                     ..SessionPatch::default()
                 },
@@ -85,6 +86,10 @@ impl Actor {
         key: String,
         value: ConfigValue,
     ) -> Result<SessionSetConfigResult, ErrorObject> {
+        // The server's own setting: never passed to the driver.
+        if key == "auto_push" {
+            return self.set_auto_push(value).await;
+        }
         let mut config = self.session.config.clone();
         if !config.set(&key, value.clone()) {
             return Err(ErrorObject::invalid_param(

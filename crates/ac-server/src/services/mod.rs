@@ -10,6 +10,7 @@
 
 pub mod git;
 pub mod project_drivers;
+pub mod remote;
 pub mod telemetry;
 pub mod usage;
 pub mod workspace;

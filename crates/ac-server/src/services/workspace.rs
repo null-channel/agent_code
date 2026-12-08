@@ -284,6 +284,14 @@ pub trait WorkspaceService: Send + Sync {
         Err(WorkspaceError::unsupported(FS))
     }
 
+    /// How this service runs git, for the work against a project's remote
+    /// (`project/create`, the fetch before a session, `workspace/status`,
+    /// `workspace/push`, `workspace/pull_request`). `None`, the default,
+    /// when it has no git: those answer `unsupported`.
+    fn git(&self) -> Option<ac_workspace::GitConfig> {
+        None
+    }
+
     /// The services a session's driver may use, scoped to its workspace.
     /// The default is a [`LocalHost`] rooted at the workspace path (or a
     /// host that refuses everything when the path cannot be opened).

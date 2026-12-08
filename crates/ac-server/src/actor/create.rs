@@ -38,6 +38,9 @@ fn merge_config(base: &SessionConfig, over: Option<SessionConfig>) -> SessionCon
         if o.permission_mode.is_some() {
             c.permission_mode = o.permission_mode;
         }
+        if o.auto_push.is_some() {
+            c.auto_push = o.auto_push;
+        }
         c.options.extend(o.options);
     }
     c
@@ -175,7 +178,10 @@ async fn start(shared: &Arc<Shared>, n: NewSession) -> Result<Session, ErrorObje
             return Err(e);
         }
     }
+    // What the driver reports, with the server's own settings kept.
+    let auto_push = session.config.auto_push;
     session.config = opened.ready.config.clone();
+    session.config.auto_push = auto_push;
     session.capabilities = opened.capabilities.clone();
     let mut batch = SessionBatch::create(session.clone());
     batch.set_resume_token(opened.ready.resume_token.clone());
@@ -261,6 +267,10 @@ pub(crate) async fn create_session(
         crate::server::session_agent::for_new_session(shared, &project, &p.agent_id).await?;
     let bind_to = own.then(|| project.id.clone());
     let config = merge_config(&agent.def.default_config, p.config);
+    // Choice 6 of docs/machines-and-git.md: bring the checkout up to date
+    // first, so a worktree branches from what the remote has. Never fails
+    // the session.
+    crate::services::remote::fetch_before_session(shared, &project).await;
     let sid = SessionId::generate();
     let workspace = make_workspace(shared, &project, &sid, p.workspace).await?;
     let session = blank_session(
