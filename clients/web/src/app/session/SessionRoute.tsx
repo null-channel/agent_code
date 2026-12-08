@@ -2,9 +2,11 @@
 // status) and mounts the feature areas: the timeline, the request cards and the composer on
 // the "Conversation" tab, and any feature tabs beside it. The six usage numbers are a strip
 // along the bottom, which the person can hide. The header has the session's own actions
-// (rename, archive, and unarchive for an archived one).
+// (rename, archive, and unarchive for an archived one). A session on another computer that
+// is not connected says so in one line (`Unreachable`), in place of "Loading session…" or
+// above the conversation it last showed, until the session is back.
 
-import type { SessionView } from "@agentcode/client";
+import { machineById, type SessionView } from "@agentcode/client";
 import { ERROR_CODES, type SessionId } from "@agentcode/protocol";
 import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -42,6 +44,25 @@ export function turnCount(view: SessionView): number {
   return last.turn.index + 1;
 }
 
+/** One line saying the session's computer is not connected, naming it when it is known. */
+function Unreachable({ view, className }: { view: SessionView; className?: string }) {
+  const server = useServerView();
+  if (view.unreachable === null) return null;
+  const id = view.unreachable.machineId;
+  const machine = id === null ? undefined : machineById(server, id);
+  return (
+    <p
+      className={cx("text-sm text-muted", className)}
+      role="status"
+      data-testid="session-unreachable"
+    >
+      {machine !== undefined
+        ? `${machine.name} is not connected.`
+        : "This session's computer is not connected."}
+    </p>
+  );
+}
+
 export function SessionRoute({
   sessionId,
   tab,
@@ -76,6 +97,7 @@ export function SessionRoute({
     );
   }
   if (view.session === null || view.capabilities === null || info === null) {
+    if (view.unreachable !== null) return <Unreachable view={view} className="p-6" />;
     return (
       <div className="p-6 text-sm text-muted" role="status">
         Loading session…
@@ -271,6 +293,7 @@ function SessionLayout({
           </div>
         </div>
       </div>
+      <Unreachable view={view} className="border-b border-line bg-surface px-3 py-1.5" />
       <TrustBanner projectId={session.project_id} />
       {selected === CONVERSATION ? (
         <TabPanel

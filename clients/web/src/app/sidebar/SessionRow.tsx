@@ -26,6 +26,8 @@ export interface SessionRowProps {
   readonly session: SessionSummary;
   readonly agentName: string;
   readonly active: boolean;
+  /** False when the session's computer is not connected: the row is dimmed. */
+  readonly reachable?: boolean;
   readonly canOperate: boolean;
   readonly onNavigate?: () => void;
 }
@@ -34,6 +36,7 @@ export function SessionRow({
   session,
   agentName,
   active,
+  reachable = true,
   canOperate,
   onNavigate,
 }: SessionRowProps) {
@@ -77,8 +80,12 @@ export function SessionRow({
       aria-current={active ? "page" : undefined}
       data-session-id={session.id}
       data-status={session.status}
+      data-unreachable={reachable ? undefined : ""}
       onClick={onNavigate}
-      className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-3 text-sm"
+      className={cx(
+        "flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-3 text-sm",
+        !reachable && "opacity-50",
+      )}
     >
       <StatusDot status={session.status} />
       <span className="min-w-0 flex-1">
@@ -87,7 +94,10 @@ export function SessionRow({
           <Revealed exact breaks text={agentName} /> · <RelativeTime ts={session.updated_at} />
         </span>
       </span>
-      <span className="sr-only">{statusLabel(session.status)}</span>
+      <span className="sr-only">
+        {statusLabel(session.status)}
+        {reachable ? "" : ", its computer is not connected"}
+      </span>
       {waiting ? (
         <span
           className="shrink-0 rounded-full bg-warn px-1.5 py-0.5 text-[10px] font-semibold text-bg"

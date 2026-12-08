@@ -163,8 +163,9 @@ settings: [{ id: "telemetry", title: "Telemetry", order: 40, component: Telemetr
 ```
 
 Reached at `#/settings/<id>`. `component` receives `SettingsPageProps`: `connection`
-(null while not connected). The frame's own pages, Servers (order 0) and Appearance (10),
-come first; a feature page reusing their ids is dropped. `visible: (props) => boolean`
+(null while not connected). The frame's own pages, Connection (id `servers`, order 0),
+Computers (`computers`, 5, listed only where the server relays other computers) and
+Appearance (10), come first; a feature page reusing their ids is dropped. `visible: (props) => boolean`
 leaves a page out (Access without the `admin` scope); its address then says it is not
 available.
 
@@ -199,7 +200,9 @@ Import from `src/common/index.ts`:
   suggestions from `project/browse` (Down and Up choose, Enter or Tab takes, Tab alone
   completes as far as the suggestions agree, Esc closes the list). Both add-project forms
   use it. Against a server without `project/browse`, or without the `operate` scope, it is
-  a plain text field.
+  a plain text field, and so it is while `suggest` is false. `machineId` lists another
+  computer's directories (`project/browse {machine_id}`), and marks that computer's
+  projects.
 - `VirtualList`: measured, variable row heights; `follow` keeps the end in view while it
   is there; `onAtEndChange(atEnd)`; `handleRef` gives `scrollToEnd()`, `isAtEnd()` and the
   scroll `element`; rows added or removed above keep the reader's place (anchored on a
@@ -671,7 +674,17 @@ follow the eye. The phone's drawer opens from the same side; the key towards it 
 (`l` on the right, `h` on the left) and the key towards the main area closes it.
 
 The sidebar (`src/app/sidebar`) lists the projects in the server's order (`position`, then
-name; `ServerView.projects` is kept in it) with their sessions, newest first. A project's
+name; `ServerView.projects` is kept in it) with their sessions, newest first. A project
+there is a repository (`projectGroups` from `@agentcode/client`): checkouts with the same
+`remote.key`, on this computer or others, are one bar (`section[data-project-section]`
+holds the primary checkout's id), with the sessions of all of them and no computer named; a
+project without a remote is a bar of its own, so against a server without machines nothing
+changes. A session whose computer is not connected (`sessionReachable`) is dimmed (its link
+has `data-unreachable`); opened, it says so in one line (`data-testid="session-unreachable"`)
+instead of loading, and above what it last showed, until the computer is back. The bar opens
+the primary checkout's page and is marked while a checkout's page or a session of any
+checkout shows; moving a bar (`project/reorder` with `reorderGroupsParams`) moves every
+checkout, and "Archive project" archives every checkout. A project's
 heading is a bar (`data-testid="project-heading"`): a click anywhere on it that is not on the
 fold button, the name's link or the menu opens the project's page, and the bar is marked
 (with `aria-current="page"` on the name's link, which is where the keys' cursor then enters
@@ -694,6 +707,19 @@ project is offered; Settings > Projects lists them in a section of their own wit
   shown until the call settles, so the server's one-by-one `reordered` events cannot make the
   sidebar jump; the client applies the answer to the store (`applyServerReply`). After a
   move the focus stays on the project's menu button.
+- **Adding a project** ("Add project" in the sidebar, the start page, and the new-session
+  dialog's form; `new-project.tsx`). Where the server says `projects.create`, one field
+  takes a name (`project/create {name, repository}`), something `git clone` takes
+  (`https://`, `ssh://`, `git@host:path`, `file://`: `project/create {url}`) or a path
+  (`/`, `~`: `project/add {root}`, with directory suggestions), told apart by
+  `readProjectInput` (`project-input.ts`). "Options", closed at first, has the computer
+  (this one and the connected others; shown only when there are others), the repository
+  (GitHub private or public where that computer's capabilities say `projects.github`, the
+  default there; else local git; or none) and the directory (empty: the computer's
+  default). The chosen computer's `machine_id` goes on the call and on `project/browse`.
+  `project/create` runs without a time limit; the button says "Creating…" or "Cloning…",
+  and the dialog can be closed meanwhile. A failure shows the server's message and
+  `data.detail`. Elsewhere the dialog is the path and name of before.
 - **Archiving a project**: "Archive project" in the same menu (`project/update`). The focus
   goes to the next project's heading, the one before, or the main area. The menu's first
   item, "Project settings", opens the project's settings; a connection without the
@@ -759,16 +785,26 @@ and changes made in another tab are picked up (`storage` events), so tabs never 
 other's servers; the current server is each tab's own.
 
 In Normal mode, press `]` then `m` for the next saved computer, or `[` then `m` for
-the previous one. Both wrap around in server-picker order. Switching back opens the last
-session you viewed on that computer. Opening the app again also resumes that session.
+the previous one. Both wrap around in the order of Settings > Connection. Switching back
+opens the last session you viewed on that computer. Opening the app again also resumes
+that session.
 An explicit link opens its own destination.
 
-The title bar shows connection status on the server icon and name. Muted green means
-connected, cycling colors mean connecting, and red means the connection failed. With
-reduced motion, connecting uses a steady accent color. Hover over the name for the status
-in words. While disconnected, a banner above the main area
-shows the reason, the countdown to the next attempt, and Retry. It offers Change token
-when the server refuses the token.
+The title bar has no server switcher: which server the window talks to is Settings >
+Connection (`:connect`), where the current server's row says how its connection is doing
+(`data-testid="connection-state"`: muted green connected, cycling colours connecting, red
+failed; with reduced motion, connecting is a steady accent colour). The frame's root
+carries the state as `data-connection` for the browser walks. While disconnected, a banner
+above the main area shows the reason, the countdown to the next attempt, and Retry. It
+offers Change token when the server refuses the token.
+
+Settings > Computers (`app/settings/computers.tsx`, `:computers`) lists the other computers
+the server keeps a connection to (`ServerView.machines`): name, host, status (connected,
+connecting, or not connected with its `detail`), "Try again" (`machine/connect`) for one
+that is not connected, Remove (`machine/remove`, asked first) and adding one by its SSH host
+(`machine/add`), with the name and the program's path behind "More". Adding and removing
+need the `admin` scope. A server without `capabilities.machines` does not list the page,
+and its address says it is not available.
 
 ## Embedding (desktop)
 
@@ -788,7 +824,7 @@ const unmount = mount(element, {
 ```
 
 With `addresses`, the server dialog accepts the host's forms, and for an address that
-needs no token it asks for none; the Servers page and the connection banner offer no
+needs no token it asks for none; the Connection page and the connection banner offer no
 token controls for it.
 
 Two more options let the host take over what would be wrong inside it:
@@ -807,7 +843,7 @@ mount(element, {
 });
 ```
 
-Without them nothing changes: links open in a new tab, and the Servers page and server
+Without them nothing changes: links open in a new tab, and the Connection page and server
 dialog say tokens are kept in this browser's local storage (`DEFAULT_WORDING`).
 
 ## Tests

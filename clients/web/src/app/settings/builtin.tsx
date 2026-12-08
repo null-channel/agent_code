@@ -1,17 +1,37 @@
-// The settings pages the frame owns: the servers this browser knows, and appearance.
-// Features add their own pages through `Feature.settings`.
+// The settings pages the frame owns: Connection (which server this window talks to, among
+// the ones this browser knows, and how that connection is doing), the computers the server
+// relays (`computers.tsx`), and appearance. Features add their own pages through
+// `Feature.settings`.
 
 import { useState } from "react";
 import { Button } from "../../common/components/Button";
 import { ControlRow } from "../../common/components/ControlRow";
 import { Dialog } from "../../common/components/Dialog";
-import { useApp, useStore } from "../../common/hooks/app";
+import { useApp, useConnectionStatus, useStore } from "../../common/hooks/app";
 import { useWording } from "../../common/host";
 import type { SettingsPage } from "../../extensions/types";
+import { describeStatus } from "../connection/ConnectionStatus";
 import { ServerDialog } from "../connection/ServerDialog";
 import { PAGE_SERVER_ID, type SavedServer } from "../connection/servers";
 import type { SidebarSide } from "../layout";
 import type { ThemePreference } from "../theme";
+import { COMPUTERS_PAGE } from "./computers";
+
+/** How the window's connection is doing, in words, coloured by its state. */
+function ConnectionState({ name }: { readonly name: string }) {
+  const status = useConnectionStatus();
+  const description = describeStatus(status, name);
+  return (
+    <p
+      className="ac-server-identity truncate text-xs"
+      data-state={status.state}
+      data-testid="connection-state"
+      title={description}
+    >
+      <span className="ac-server-name">{description}</span>
+    </p>
+  );
+}
 
 function ServersPage() {
   const { servers } = useApp();
@@ -39,6 +59,7 @@ function ServersPage() {
                 ) : null}
               </p>
               <p className="truncate font-mono text-xs text-muted">{s.url}</p>
+              {s.id === state.currentId ? <ConnectionState name={s.name} /> : null}
               <p className="text-xs text-muted">
                 {s.id === PAGE_SERVER_ID ? "Served this page · " : ""}
                 {!servers.needsToken(s.url)
@@ -199,6 +220,7 @@ function AppearancePage() {
 }
 
 export const BUILTIN_SETTINGS: readonly SettingsPage[] = [
-  { id: "servers", title: "Servers", order: 0, component: ServersPage },
+  { id: "servers", title: "Connection", order: 0, component: ServersPage },
+  COMPUTERS_PAGE,
   { id: "appearance", title: "Appearance", order: 10, component: AppearancePage },
 ];

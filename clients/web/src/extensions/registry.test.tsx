@@ -154,7 +154,7 @@ describe("a feature's contributions in the frame", () => {
       within(nav)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Servers", "Appearance", "Keyboard", "Demo settings"]);
+    ).toEqual(["Connection", "Appearance", "Keyboard", "Demo settings"]);
 
     window.location.hash = "#/nowhere";
     expect(await screen.findByText("Not found")).toBeTruthy();
@@ -199,7 +199,7 @@ describe("a feature that throws", () => {
     expect(alert.textContent).toContain("feature bug");
     // The rest of the frame still works: navigating away recovers the main area.
     await user.click(sidebar.getByRole("link", { name: "Settings" }));
-    expect(await screen.findByRole("heading", { name: "Servers" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Connection" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(error).toHaveBeenCalled();
     error.mockRestore();

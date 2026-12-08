@@ -4,11 +4,23 @@
 // session shows its agent's display name as its project sees the agents (a trusted
 // project's own agents by the names its files give them).
 //
+// One bar per repository (`projectGroups` from the client): checkouts of one repository on
+// several computers are one project here, with the sessions of all of them, newest first,
+// and no computer named. A session whose computer is not connected is dimmed. A project
+// without a remote is a group of its own, so against a server without machines every
+// project is its own bar, as before.
+//
 // The projects are in the server's order, which a person changes by dragging a heading or
-// with "Move up" and "Move down" in its menu (`project-order.ts`). Archived projects are
-// left out with their sessions. Each folder collapses (`folds.ts`, kept in this browser).
+// with "Move up" and "Move down" in its menu (`project-order.ts`); a group moves with all its
+// checkouts. Archived projects are left out with their sessions. Each folder collapses
+// (`folds.ts`, kept in this browser).
 
-import type { ServerView } from "@agentcode/client";
+import {
+  projectGroups,
+  reorderGroupsParams,
+  type ServerView,
+  sessionsOfGroup,
+} from "@agentcode/client";
 import type { Project, SessionSummary } from "@agentcode/protocol";
 import { type DragEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConnectionInfo } from "../../common/hooks/app";
@@ -21,41 +33,53 @@ function sessionText(s: SessionSummary, agentName: string | undefined): string {
 }
 
 export interface ProjectGroup {
+  /** The project the bar opens: the group's primary checkout; null for "Other sessions". */
   readonly project: Project | null;
+  /** That project's id (the folds are kept by it), or the unknown project's. */
   readonly projectId: string;
+  /** Stable for the group: its repository's (`groupKeyOf`), or `orphan:<project id>`. */
+  readonly key: string;
+  /** Every checkout shown under the bar (not archived); empty for "Other sessions". */
+  readonly members: readonly Project[];
   readonly sessions: readonly SessionSummary[];
 }
 
 /**
- * Groups sessions by project, filtered by `query`. Archived sessions are left out, and so
- * are archived projects with all their sessions.
+ * Groups sessions by repository, filtered by `query`. Archived sessions are left out, and
+ * so are archived projects with all their sessions.
  */
 export function groupSessions(view: ServerView, query: string): ProjectGroup[] {
   const q = query.trim().toLowerCase();
   const agents = new Map(view.agents.map((a) => [a.id, a.name]));
   const groups: ProjectGroup[] = [];
   const seen = new Set<string>();
-  const matchProject = (p: Project | null) =>
-    p !== null && q !== "" && `${p.name} ${p.root}`.toLowerCase().includes(q);
+  const matchProject = (p: Project) => q !== "" && `${p.name} ${p.root}`.toLowerCase().includes(q);
   const filter = (list: readonly SessionSummary[], projectMatches: boolean) =>
     list.filter(
       (s) =>
         !s.archived &&
         (q === "" || projectMatches || sessionText(s, agents.get(s.agent_id)).includes(q)),
     );
-  for (const project of view.projects) {
-    seen.add(project.id);
-    if (project.archived === true) continue;
-    const pm = matchProject(project);
-    const sessions = filter(view.sessionsByProject[project.id] ?? [], pm);
+  for (const g of projectGroups(view)) {
+    for (const m of g.members) seen.add(m.project.id);
+    if (g.archived) continue;
+    const members = g.members.map((m) => m.project).filter((p) => p.archived !== true);
+    const primary = g.primary.project.archived === true ? members[0] : g.primary.project;
+    if (primary === undefined) continue;
+    const ids = new Set<string>(members.map((p) => p.id));
+    const all = sessionsOfGroup(view, g);
+    const own =
+      members.length === g.members.length ? all : all.filter((s) => ids.has(s.project_id));
+    const pm = members.some(matchProject);
+    const sessions = filter(own, pm);
     if (q !== "" && !pm && sessions.length === 0) continue;
-    groups.push({ project, projectId: project.id, sessions });
+    groups.push({ project: primary, projectId: primary.id, key: g.key, members, sessions });
   }
   for (const [projectId, list] of Object.entries(view.sessionsByProject)) {
     if (seen.has(projectId)) continue;
-    const sessions = filter(list, false);
+    const sessions = filter(list ?? [], false);
     if (sessions.length === 0) continue;
-    groups.push({ project: null, projectId, sessions });
+    groups.push({ project: null, projectId, key: `orphan:${projectId}`, members: [], sessions });
   }
   return groups;
 }
@@ -88,10 +112,16 @@ export function ProjectTree({
   const searching = query.trim() !== "";
   const canOperate = info?.scopes.includes("operate") ?? false;
   const server = info?.server.server.id ?? null;
-  // The projects a person arranges: those shown when nothing is searched for.
-  const movable = useMemo(
-    () => ordered.projects.filter((p) => p.archived !== true).map((p) => p.id as string),
-    [ordered.projects],
+  // The groups a person arranges, by key: those shown when nothing is searched for.
+  const all = projectGroups(ordered);
+  const movable = useMemo(() => all.filter((g) => !g.archived).map((g) => g.key), [all]);
+  // The project the open session belongs to: its bar is marked.
+  const activeProjectId = useMemo(
+    () =>
+      activeSessionId === null
+        ? null
+        : (view.sessions.find((s) => s.id === activeSessionId)?.project_id ?? null),
+    [view.sessions, activeSessionId],
   );
   const nav = useRef<HTMLElement>(null);
 
@@ -109,19 +139,38 @@ export function ProjectTree({
   });
 
   const { reorder } = order;
+  /**
+   * Asks for the groups in the order `keys`, every checkout of a group together; `key` is
+   * the one moved, and the failure is shown on its bar. Archived projects are not named,
+   * so they keep their place after the others, as before groups.
+   */
+  const reorderGroups = useCallback(
+    (keys: readonly string[], key: string) => {
+      const group = all.find((g) => g.key === key);
+      if (group === undefined) return;
+      const archived = new Set<string>(
+        all.filter((g) => g.archived).flatMap((g) => g.members.map((m) => m.project.id)),
+      );
+      const ids = reorderGroupsParams(ordered, keys).filter((id) => !archived.has(id));
+      const primary = groups.find((g) => g.key === key)?.projectId ?? group.primary.project.id;
+      reorder(ids, primary);
+      return primary;
+    },
+    [all, ordered, groups, reorder],
+  );
   const move = useCallback(
-    (projectId: string, delta: -1 | 1) => {
-      const from = movable.indexOf(projectId);
+    (key: string, delta: -1 | 1) => {
+      const from = movable.indexOf(key);
       const next = moveTo(movable, from, delta < 0 ? from - 1 : from + 2);
       if (next === null) return;
-      focusMenuOf.current = projectId;
-      reorder(next, projectId);
+      const primary = reorderGroups(next, key);
+      if (primary !== undefined) focusMenuOf.current = primary;
     },
-    [movable, reorder],
+    [movable, reorderGroups],
   );
 
-  // Dragging a heading with the pointer: `dragging` is the project's id, `gap` where it would
-  // go (before the project at that index of `movable`; its length is after the last).
+  // Dragging a heading with the pointer: `dragging` is the group's key, `gap` where it would
+  // go (before the group at that index of `movable`; its length is after the last).
   const [dragging, setDragging] = useState<string | null>(null);
   const [gap, setGap] = useState<number | null>(null);
   const endDrag = () => {
@@ -131,7 +180,7 @@ export function ProjectTree({
   const drop = () => {
     if (dragging !== null && gap !== null) {
       const next = moveTo(movable, movable.indexOf(dragging), gap);
-      if (next !== null) reorder(next, dragging);
+      if (next !== null) reorderGroups(next, dragging);
     }
     endDrag();
   };
@@ -165,7 +214,7 @@ export function ProjectTree({
       }}
     >
       {groups.map((g) => {
-        const index = g.project === null ? -1 : movable.indexOf(g.projectId);
+        const index = g.project === null ? -1 : movable.indexOf(g.key);
         const dragProps =
           canDrag && dragging !== null
             ? {
@@ -184,8 +233,10 @@ export function ProjectTree({
             : {};
         return (
           <ProjectSection
-            key={g.projectId}
+            key={g.key}
             group={g}
+            activeProjectId={activeProjectId}
+            view={view}
             server={server}
             activeSessionId={activeSessionId}
             searching={searching}
@@ -206,8 +257,8 @@ export function ProjectTree({
             drag={
               canDrag && g.project !== null
                 ? {
-                    dragging: dragging === g.projectId,
-                    onStart: () => setDragging(g.projectId),
+                    dragging: dragging === g.key,
+                    onStart: () => setDragging(g.key),
                     onEnd: endDrag,
                   }
                 : null

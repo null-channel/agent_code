@@ -152,7 +152,7 @@ async function startOlderServer(): Promise<void> {
 }
 
 step("the window opens and connects to this computer without a token", async () => {
-  await s.waitFor(CONNECTED_SERVER, "the connected server picker", 30_000);
+  await s.waitFor(CONNECTED_SERVER, "the app, connected", 30_000);
   const list = await invoke<{ servers: { url: string; token?: string }[] }>("servers_load");
   check(list.servers.length === 1, "one server");
   check(list.servers[0]?.url === "local://this-computer", "it is this computer");
@@ -470,7 +470,7 @@ step("the window at its smallest size (480 x 560)", async () => {
 step("a second launch does not ask again and finds the running server", async () => {
   await s.end();
   s = await Session.start(sb.driver, app);
-  await s.waitFor(CONNECTED_SERVER, "the connected server picker", 30_000);
+  await s.waitFor(CONNECTED_SERVER, "the app, connected", 30_000);
   await s.waitFor(containing("walk-project"), "the project");
   await sleep(1500);
   check((await s.find("//*[@data-desktop-telemetry-question]")) === null, "no question");

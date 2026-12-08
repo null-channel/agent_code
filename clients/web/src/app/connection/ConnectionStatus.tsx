@@ -1,4 +1,4 @@
-// Connection descriptions for the title bar and the reconnect banner.
+// Connection descriptions for Settings > Connection and the reconnect banner.
 
 import type { ConnectionStatus } from "@agentcode/client";
 import { useEffect, useState } from "react";

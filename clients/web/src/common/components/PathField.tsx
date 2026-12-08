@@ -12,9 +12,12 @@
 //   level at once.
 // - Escape closes an open list (and goes no further, so a dialog stays open); typing opens it.
 //
-// Against a server that cannot answer (older, or a read-only client) it is a plain field.
+// Against a server that cannot answer (older, or a read-only client) it is a plain field, and
+// so it is while `suggest` is false (the new-project field, holding a name or a URL).
+// `machineId` lists the directories of that computer instead of the server's own.
 
-import type { DirectoryEntry } from "@agentcode/protocol";
+import { projectMachine } from "@agentcode/client";
+import type { DirectoryEntry, MachineId } from "@agentcode/protocol";
 import {
   type FocusEvent,
   type InputHTMLAttributes,
@@ -44,6 +47,10 @@ export interface PathFieldProps
   readonly value: string;
   /** The new text: typed, or completed from a suggestion. */
   readonly onValueChange: (value: string) => void;
+  /** Suggest directories (default true); false makes it a plain field for now. */
+  readonly suggest?: boolean;
+  /** The computer whose directories are suggested; absent or null for the server's own. */
+  readonly machineId?: MachineId | null;
 }
 
 /** What the screen reader hears once an answer settles: the count, not every key. */
@@ -64,6 +71,8 @@ export function PathField({
   onKeyDown,
   onFocus,
   onBlur,
+  suggest = true,
+  machineId = null,
   ...rest
 }: PathFieldProps) {
   const auto = useId();
@@ -76,12 +85,18 @@ export function PathField({
   /** Tab was pressed while the answer for this text was on its way: complete when it comes. */
   const [tabWaiting, setTabWaiting] = useState<string | null>(null);
   const immediate = useRef(false);
-  const s = useDirectorySuggestions(value, focused, immediate);
+  const s = useDirectorySuggestions(value, focused && suggest, immediate, machineId);
   const vimKeys = useKeysEnabled();
   const asked = effectivePath(value);
 
   const { projects: known } = useServerView();
-  const projects = useMemo(() => new Set(known.map((p) => withoutSlash(p.root))), [known]);
+  const projects = useMemo(
+    () =>
+      new Set(
+        known.filter((p) => projectMachine(p) === machineId).map((p) => withoutSlash(p.root)),
+      ),
+    [known, machineId],
+  );
 
   const shown = focused && open && s.entries.length > 0;
   const active = activePath === null ? -1 : s.entries.findIndex((e) => e.path === activePath);
@@ -247,7 +262,11 @@ export function PathField({
         </p>
       ) : null}
       {error !== undefined && error !== null ? (
-        <p id={`${fieldId}-error`} role="alert" className="text-xs text-danger">
+        <p
+          id={`${fieldId}-error`}
+          role="alert"
+          className="text-xs break-words whitespace-pre-wrap text-danger"
+        >
           {error}
         </p>
       ) : null}

@@ -10,7 +10,13 @@ import { IconButton } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { PanelDivider } from "../../common/components/PanelDivider";
-import { useApp, useConnectionInfo, useServerView, useStore } from "../../common/hooks/app";
+import {
+  useApp,
+  useConnectionInfo,
+  useConnectionStatus,
+  useServerView,
+  useStore,
+} from "../../common/hooks/app";
 import { useRouteFocus } from "../../common/hooks/focus";
 import { useFocusTrap } from "../../common/hooks/focus-trap";
 import { useKeyEngine } from "../../common/hooks/keys";
@@ -18,7 +24,6 @@ import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
 import { BottomLine } from "../../keys/BottomLine";
 import { KEY_ATTRS } from "../../keys/dom";
 import { ConnectionBanner } from "../connection/ConnectionStatus";
-import { ServerPicker } from "../connection/ServerPicker";
 import { ProjectRoute } from "../project/ProjectRoute";
 import { matchPath, usePath } from "../router";
 import { SessionRoute } from "../session/SessionRoute";
@@ -106,6 +111,8 @@ export function Frame() {
   const drawerSearch = useRef<HTMLInputElement>(null);
   const focusSearchOnOpen = useRef(false);
   const connection = useConnectionInfo();
+  // The connection's state, on the frame for whoever drives the page (the browser walks).
+  const connectionState = useConnectionStatus().state;
   const serverView = useServerView();
   const [drawer, setDrawer] = useState(false);
   const main = useRef<HTMLElement>(null);
@@ -222,7 +229,7 @@ export function Frame() {
   return (
     // The bottom line (the Vim keys' mode and messages) runs under everything; with the keys
     // off it is not drawn.
-    <div className="flex h-full min-h-0 flex-col bg-bg text-fg">
+    <div className="flex h-full min-h-0 flex-col bg-bg text-fg" data-connection={connectionState}>
       <header className="flex shrink-0 items-center gap-1 border-b border-line bg-surface px-2 py-1 sm:gap-2 sm:px-3">
         {right ? null : sidebarToggle}
         <div ref={setTitleSlot} className="flex min-w-0 flex-1 items-center gap-1">
@@ -254,7 +261,6 @@ export function Frame() {
           size="sm"
           onClick={() => openDrawer(true)}
         />
-        <ServerPicker />
         {right ? sidebarToggle : null}
       </header>
       <div className="flex min-h-0 flex-1">

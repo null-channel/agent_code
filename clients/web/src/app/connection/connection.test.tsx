@@ -1,10 +1,11 @@
 // The connection flow: adding a server with a token or a pairing code, a refused token,
-// the stored token refused at start-up, and the status while reconnecting.
+// the stored token refused at start-up, and the status while reconnecting. The status is
+// read where it is shown, on Settings > Connection, which every test here starts on.
 
 import { ERROR_CODES } from "@agentcode/protocol";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeServer, INIT_RESULT, rpcError } from "../../test/fake-server";
 import { renderApp, savedServer } from "../../test/render";
 
@@ -53,12 +54,13 @@ function authServer(): FakeServer {
   return server;
 }
 
-/** The active server and its connection status share the same control. */
+beforeEach(() => {
+  window.history.replaceState(null, "", "#/settings/servers");
+});
+
+/** The current server's connection status, on Settings > Connection. */
 function indicator(): HTMLElement {
-  const picker = within(screen.getByRole("banner")).getByRole("button", {
-    name: /^Choose a server/,
-  });
-  return within(picker).getByTitle(/.+/);
+  return screen.getByTestId("connection-state");
 }
 
 async function openAddDialog(user: ReturnType<typeof userEvent.setup>) {
@@ -78,8 +80,7 @@ describe("connecting", () => {
       connectorFor: (url) => (url === "ssh://remote" ? remote.connector : local.connector),
     });
     await waitFor(() => expect(indicator().dataset.state).toBe("connected"));
-    await user.click(screen.getByRole("button", { name: /^Choose a server/ }));
-    await user.click(screen.getByRole("menuitemradio", { name: "Remote" }));
+    await user.click(screen.getByRole("button", { name: "Use" }));
     expect(indicator().title).toBe("Connecting to Remote…");
     expect(indicator().dataset.state).toBe("connecting");
 
@@ -213,7 +214,9 @@ describe("connecting", () => {
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(server.connections.length).toBeGreaterThan(before));
 
-    await user.click(await screen.findByRole("button", { name: "Change token" }));
+    await user.click(
+      within(await screen.findByRole("status")).getByRole("button", { name: "Change token" }),
+    );
     const dialog = await screen.findByRole("dialog", { name: "Connect to devbox" });
     await user.type(within(dialog).getByLabelText("Token"), "act_good");
     await user.click(within(dialog).getByRole("button", { name: "Connect" }));

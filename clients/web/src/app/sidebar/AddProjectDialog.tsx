@@ -1,12 +1,14 @@
-// Adding a project: the path of a directory on the server's machine, absolute or from `~/`,
-// with the directories there suggested while it is typed.
+// Adding a project. Where the server can create projects: one field (a name, a repository
+// or a path; `new-project.tsx`) with the repository, the directory and the computer behind
+// "Options". Elsewhere, as before: the path of a directory on the server's machine, absolute
+// or from `~/`, with the directories there suggested while it is typed, and a name.
 
-import { type FormEvent, useState } from "react";
+import type { FormEvent } from "react";
 import { Button } from "../../common/components/Button";
 import { Dialog } from "../../common/components/Dialog";
 import { TextField } from "../../common/components/Field";
-import { PathField } from "../../common/components/PathField";
 import { useConnectionInfo } from "../../common/hooks/app";
+import { Disclosure, NewProjectField, useNewProject } from "./new-project";
 
 export function AddProjectDialog({
   open,
@@ -21,29 +23,12 @@ export function AddProjectDialog({
 
 function AddProjectForm({ onClose }: { onClose: () => void }) {
   const info = useConnectionInfo();
-  const [root, setRoot] = useState("");
-  const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const p = useNewProject();
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (info === null) return;
-    const path = root.trim();
-    if (path === "") {
-      setError("Enter the project's directory.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await info.call("project/add", { root: path, ...(name.trim() ? { name: name.trim() } : {}) });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
+    const project = await p.submit();
+    if (project !== null) onClose();
   };
 
   const formId = "add-project-form";
@@ -51,32 +36,43 @@ function AddProjectForm({ onClose }: { onClose: () => void }) {
     <Dialog
       open
       onClose={onClose}
-      title="Add a project"
-      description="A directory on the server's machine."
+      title={p.oneField ? "New project" : "Add a project"}
+      {...(p.oneField ? {} : { description: "A directory on the server's machine." })}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form={formId} disabled={busy || info === null}>
-            {busy ? "Adding…" : "Add project"}
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            disabled={p.busy !== null || info === null}
+          >
+            {p.busy ?? p.label}
           </Button>
         </>
       }
     >
       <form id={formId} className="flex flex-col gap-3" onSubmit={onSubmit}>
-        <PathField
-          label="Path"
-          placeholder="/home/me/code/app"
-          value={root}
-          onValueChange={setRoot}
-          error={error}
+        <NewProjectField
+          project={p}
+          label={p.oneField ? "Name, repository or path" : "Path"}
           required
         />
-        <TextField
-          label="Name"
-          placeholder="Optional; defaults to the directory's name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
+        {p.oneField ? (
+          <Disclosure label="Options">{p.options}</Disclosure>
+        ) : (
+          <TextField
+            label="Name"
+            placeholder="Optional; defaults to the directory's name"
+            value={p.name}
+            onChange={(e) => p.setName(e.target.value)}
+          />
+        )}
+        {p.busy !== null ? (
+          <p className="sr-only" role="status">
+            {p.busy}
+          </p>
+        ) : null}
       </form>
     </Dialog>
   );
