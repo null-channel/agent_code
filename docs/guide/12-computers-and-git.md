@@ -62,11 +62,16 @@ The app's **Add project** has one field. What you type decides what happens:
 | a repository, such as `git@github.com:you/app.git` or `https://…` | it is cloned to `~/code/app` |
 | a path, such as `~/work/app` | that existing directory is added, as before |
 
-Behind **Options** are the repository for a new project (GitHub private,
-GitHub public, local git, or none), the directory it goes in, and the
-computer. GitHub is offered, and is the default, on a computer that has the
-`gh` program; agentcode runs `gh repo create` and never reads `gh`'s token,
-so `gh auth login` must have been done there.
+Under the field, on a computer that has the `gh` program, is **Create
+GitHub repository**. Checked, the new project gets a private repository on
+your GitHub account as its `origin`. Unchecked, it is a git repository on
+that computer only, with no remote. The box starts unchecked and stays as
+you last left it. agentcode runs `gh repo create` and never reads `gh`'s
+token, so `gh auth login` must have been done there.
+
+Behind **Options** are whether that repository is private or public (or,
+without it, whether the directory gets git at all), the directory the
+project goes in, and the computer.
 
 From a terminal:
 
@@ -120,8 +125,9 @@ off ([chapter 4](04-configuration.md)).
 A session's **Changes** have a Push button when its directory is in a git
 repository with an `origin`. Its label says what it will do:
 
-- **Commit 3 files and push**: everything uncommitted is committed, with
-  the session's title as the message, and the branch is pushed.
+- **Commit 3 files and push**: the session changed files and nothing has
+  committed them yet. The button makes one commit of them, with the
+  session's title as the message, and then pushes the branch.
 - **Push**: there are commits the remote does not have.
 - **Pushed**: nothing to do.
 

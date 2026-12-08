@@ -205,11 +205,12 @@ included.
 
 ## Open decisions
 
-- The choices in `docs/machines-and-git.md`, section 1, were made while
-  designing and have not been confirmed: above all that Push commits every
-  uncommitted change in the session's directory (for a session started in
-  place, on whatever branch is checked out), and that the server fetches
-  and fast-forwards a clean checkout before each new session.
+- Some choices in `docs/machines-and-git.md`, section 1, were made while
+  designing and have not been confirmed. The one that matters most: Push
+  first makes a commit of every file changed in the session's directory
+  that is not committed yet, then pushes. For a session started in place
+  that is the branch that is checked out, and the commit also takes files
+  changed there by hand.
 
 - The name. `agentcode` is a placeholder in the binary, crate prefix, config
   paths and npm scope.

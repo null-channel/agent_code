@@ -711,11 +711,13 @@ project is offered; Settings > Projects lists them in a section of their own wit
   takes a name (`project/create {name, repository}`), something `git clone` takes
   (`https://`, `ssh://`, `git@host:path`, `file://`: `project/create {url}`) or a path
   (`/`, `~`: `project/add {root}`, with directory suggestions), told apart by
-  `readProjectInput` (`project-input.ts`). "Options", closed at first, has the computer
-  (this one and the connected others; shown only when there are others), the repository
-  (GitHub private or public where that computer's capabilities say `projects.github`, the
-  default there; else local git; or none) and the directory (empty: the computer's
-  default). The chosen computer's `machine_id` goes on the call and on `project/browse`.
+  `readProjectInput` (`project-input.ts`). Under the field, where the chosen computer's
+  capabilities say `projects.github` and the field is not a path or a URL, is a "Create
+  GitHub repository" checkbox: off until checked, then as it was last left
+  (`create-repo.ts`, local storage). "Options", closed at first, has the computer (this one
+  and the connected others; shown only when there are others), for a new project the
+  repository's visibility (private or public) when the box is checked or else the
+  repository (local git or none), and the directory (empty: the computer's default). The chosen computer's `machine_id` goes on the call and on `project/browse`.
   `project/create` runs without a time limit; the button says "Creating…" or "Cloning…",
   and the dialog can be closed meanwhile. A failure shows the server's message and
   `data.detail`. Elsewhere the dialog is the path and name of before.

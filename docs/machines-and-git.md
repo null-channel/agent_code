@@ -24,7 +24,8 @@ action, with a way to make it automatic.
 
 ## 1. Choices to check
 
-Made while designing, not yet confirmed by the owner.
+Made while designing. On 2026-12-08 the owner changed choice 3 and
+confirmed choice 6; the others are not yet confirmed.
 
 1. **Other computers are reached over SSH only**, for now: the server runs
    `ssh <host> agentcode connect --stdio`, as `agentcode --ssh` does. A
@@ -32,10 +33,13 @@ Made while designing, not yet confirmed by the owner.
    without changing the shape (`MachineTarget` has room).
 2. **New projects go in `~/code`** unless `[projects] dir` says otherwise.
    Each computer has its own setting.
-3. **A new project from a name gets a private GitHub repository by default
-   in the app**, when `gh` is on that computer. The protocol's own default
-   is a local git repository with no remote, so nothing is published by a
-   caller that did not ask.
+3. **A new project from a name gets a GitHub repository when "Create
+   GitHub repository" is checked** (changed 2026-12-08: the first build made
+   a private one by default in the app). The box sits under the field where
+   that computer has `gh`, starts unchecked, and stays as it was last left.
+   Unchecked, the project is a local git repository with no remote, which
+   is also the protocol's and the command line's default, so nothing is
+   published by a caller that did not ask.
 4. **Push commits everything.** When the session's working directory has
    uncommitted changes, Push commits all of them with the session's title as
    the message, then pushes the branch. For a session in a worktree that is
@@ -45,7 +49,7 @@ Made while designing, not yet confirmed by the owner.
 5. **Automatic push is a setting of the session** (`auto_push`), not of the
    project. The app remembers the last choice and starts new sessions with
    it.
-6. **Before a session starts, the server fetches**, and fast-forwards the
+6. **Before a session starts, the server fetches** (confirmed 2026-12-08), and fast-forwards the
    project's checkout when that is clean and only behind. It waits at most
    10 seconds and never fails the session over it. `[projects] fetch =
    false` turns it off.
@@ -251,9 +255,10 @@ In `ac-protocol`; the store and the driver interface do not change.
   are that computer's.
 - New project: one field. A name makes a new project; something `git clone`
   would take (a URL, `git@…`) clones it; a path (`/…`, `~/…`) adds the
-  existing directory with suggestions as today. Behind `⋯`: the repository
-  (GitHub private, GitHub public, local git, none), the directory, the
-  computer.
+  existing directory with suggestions as today. Under it, a "Create
+  GitHub repository" checkbox (section 1, choice 3). Behind `⋯`: private or
+  public for that repository, or local git or none without it; the
+  directory; the computer.
 - A session's changes get a Push button. Behind its `⋯`: "Push after every
   turn" and "Open pull request". The button says what it will do ("Commit 3
   files and push") and shows a failed push.
@@ -366,6 +371,9 @@ building.
   on and the new-project options show for this computer.
 - The one new-project field suggests directories once a path is typed, not
   while it is empty.
+- "Create GitHub repository" and the repository option behind Options are
+  shown only while the field could be a new project's name, not for a path
+  or a repository to clone.
 - Settings > Computers is listed only when the server relays.
 - Settings > Projects still lists each checkout (trust is per checkout),
   with its computer; archiving one there archives the repository's other

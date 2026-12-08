@@ -58,6 +58,7 @@ function AddProjectForm({ onClose }: { onClose: () => void }) {
           label={p.oneField ? "Name, repository or path" : "Path"}
           required
         />
+        {p.createRepo}
         {p.oneField ? (
           <Disclosure label="Options">{p.options}</Disclosure>
         ) : (

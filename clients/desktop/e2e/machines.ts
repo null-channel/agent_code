@@ -432,13 +432,22 @@ exec sh -c "$*"`,
     await click(text("Add project", "button"));
     await session.type(await session.waitFor(NEW_PROJECT, "the new-project field"), "fresh-app");
     await session.waitFor(`${NEW_PROJECT}[@data-kind='name']`, "the field reading a name");
+    // Nothing is made on GitHub until the box is checked.
+    const CREATE_REPO = "//input[@data-testid='new-project-create-repo']";
+    await session.waitFor(CREATE_REPO, "the Create GitHub repository box, where gh is there");
+    await session.waitUntil(
+      `return document.querySelector("[data-testid='new-project-create-repo']").checked === false;`,
+      "the box unchecked at first",
+    );
+    await click(CREATE_REPO);
     await click(inDialog("New project", text("Options", "button")));
     await session.waitUntil(
       `const selects = [...document.querySelectorAll("[data-testid='new-project-options'] select")];
-       const repo = selects.find((x) => [...x.options].some((o) => o.textContent.includes("GitHub")));
-       return repo !== undefined && repo.selectedOptions[0].textContent.includes("GitHub")
-         && selects.some((x) => [...x.options].some((o) => o.textContent === "devbox"));`,
-      "GitHub chosen where gh is there, and the computer offered",
+       const texts = (x) => [...x.options].map((o) => o.textContent);
+       return document.querySelector("[data-testid='new-project-create-repo']").checked
+         && selects.some((x) => texts(x).join() === "Private,Public" && x.value === "private")
+         && selects.some((x) => texts(x).includes("devbox"));`,
+      "the box checked, private chosen, and the computer offered",
     );
     await shot("7-new-project");
     await click(inDialog("New project", text("Create project", "button")));
