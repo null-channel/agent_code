@@ -71,6 +71,8 @@ pub(crate) struct Shared {
     pub arrange: tokio::sync::Mutex<()>,
     /// The places `project/browse` reads directories in.
     pub browse: browse::BrowseGate,
+    /// The other machines this server relays.
+    pub relay: crate::relay::Relay,
     next_conn: AtomicU64,
 }
 
@@ -125,9 +127,17 @@ pub struct ServerBuilder {
     maintenance: bool,
     background_repair: bool,
     tasks: Vec<tokio::task::JoinHandle<()>>,
+    machines: Option<Arc<dyn crate::relay::MachineConnector>>,
 }
 
 impl ServerBuilder {
+    /// How the relayed machines are reached (default: SSH,
+    /// [`crate::relay::SshConnector`]).
+    pub fn machine_connector(mut self, c: Arc<dyn crate::relay::MachineConnector>) -> Self {
+        self.machines = Some(c);
+        self
+    }
+
     /// Repairs sessions interrupted by the last stop in the background
     /// instead of before [`ServerBuilder::start`] returns (default: off).
     /// Connections work at once; a session repair may still change makes
@@ -297,6 +307,10 @@ impl ServerBuilder {
             turn_digests: turn_digests::TurnDigests::default(),
             arrange: tokio::sync::Mutex::new(()),
             browse,
+            relay: crate::relay::Relay::new(
+                self.machines
+                    .unwrap_or_else(|| Arc::new(crate::relay::SshConnector::default())),
+            ),
             next_conn: AtomicU64::new(0),
         });
         if self.background_repair {
@@ -321,6 +335,7 @@ impl ServerBuilder {
             shared.repair.finish();
             r?;
         }
+        crate::relay::start(&shared).await;
         if self.maintenance {
             let task = crate::maintenance::spawn(&shared);
             shared
@@ -350,6 +365,7 @@ impl Server {
             maintenance: true,
             background_repair: false,
             tasks: Vec::new(),
+            machines: None,
         }
     }
 

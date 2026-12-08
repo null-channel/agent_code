@@ -13,6 +13,7 @@
 //! as soon as nothing else can happen.
 
 mod client;
+mod machines;
 mod workspace;
 
 use std::collections::BTreeMap;
@@ -27,6 +28,7 @@ use ac_store::Store;
 use serde_json::{Map, Value};
 
 pub use client::{TestClient, TestError};
+pub use machines::MemoryMachines;
 pub use workspace::FakeWorkspace;
 
 use crate::config::{AgentDefinition, Limits, ServerConfig};
@@ -74,6 +76,7 @@ pub struct TestServerBuilder {
     user_rules: Vec<crate::config::PermissionRule>,
     project_drivers: Option<Arc<dyn ProjectDrivers>>,
     home_dir: Option<String>,
+    machines: Option<Arc<dyn crate::relay::MachineConnector>>,
 }
 
 /// The home directory a test server has unless told otherwise: a fixed
@@ -85,6 +88,14 @@ impl TestServerBuilder {
     /// one in [`TestServerBuilder::server_config`] too.
     pub fn home_dir(mut self, home: impl Into<String>) -> Self {
         self.home_dir = Some(home.into());
+        self
+    }
+
+    /// How relayed machines are reached (default:
+    /// [`crate::relay::NoConnector`], which never connects, so no test runs
+    /// `ssh`). See [`MemoryMachines`].
+    pub fn machine_connector(mut self, c: Arc<dyn crate::relay::MachineConnector>) -> Self {
+        self.machines = Some(c);
         self
     }
 
@@ -308,6 +319,10 @@ impl TestServerBuilder {
         if let Some(t) = self.telemetry {
             b = b.telemetry(t);
         }
+        b = b.machine_connector(
+            self.machines
+                .unwrap_or_else(|| Arc::new(crate::relay::NoConnector)),
+        );
         let server = b.start().await?;
         let root = self
             .project_root

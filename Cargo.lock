@@ -235,6 +235,7 @@ version = "0.1.0"
 dependencies = [
  "ac-driver-api",
  "ac-llm",
+ "ac-net",
  "ac-protocol",
  "ac-store",
  "ac-telemetry",

@@ -11,6 +11,9 @@ publish = false
 ac-driver-api = { path = "../ac-driver-api" }
 ac-protocol = { path = "../ac-protocol" }
 ac-llm = { path = "../ac-llm" }
+# The child-process transport (its process group stopped as a whole) for
+# the machines the relay reaches over SSH.
+ac-net = { path = "../ac-net" }
 ac-store = { path = "../ac-store" }
 ac-telemetry = { path = "../ac-telemetry" }
 ac-usage = { path = "../ac-usage" }
@@ -29,7 +32,7 @@ serde_yaml_ng = "0.10.0"
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "fs"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "fs", "process"] }
 toml = { workspace = true }
 tracing = { workspace = true }
 
