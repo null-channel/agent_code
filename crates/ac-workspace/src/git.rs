@@ -115,6 +115,13 @@ impl<'a> Git<'a> {
         self
     }
 
+    /// Lists no filter drivers, for a command that reads configuration or
+    /// refs only and so never runs a filter (`config --get`, `rev-parse`).
+    pub(crate) fn no_filters(mut self) -> Self {
+        self.filters = Filters::Skip;
+        self
+    }
+
     /// The filter drivers the configuration seen from `dir` defines.
     pub(crate) fn filter_drivers(config: &GitConfig, dir: &Path) -> Result<Vec<Vec<u8>>, GitError> {
         let mut list = Git::new(config, dir).args(harden::LIST_FILTERS);
