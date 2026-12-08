@@ -1,7 +1,9 @@
 # One list: computers, repositories, push
 
-Status: designed 2026-12-07; the contract (section 6) is in; packages M1 to
-M8 (section 8) are being built.
+Status: designed 2026-12-07; built and merged 2026-12-08 (packages M0 to
+M8, section 8). Section 10 says where what was built differs from the plan
+and what was left for later. The user's guide is
+[chapter 12](guide/12-computers-and-git.md).
 
 What was asked for, in the owner's words: "I don't love 'switching between
 computers' that I want to run on. I want to make this application git and
@@ -308,3 +310,80 @@ walks, the guide, the status page.
   works with the user's own git credentials.
 - Moving uncommitted work between computers.
 - Installing agentcode on a machine from here.
+
+## 10. As built
+
+Where the code differs from the sections above, and what was found while
+building.
+
+**The relay.**
+
+- A machine sees this server as the caller, with this server's scopes. The
+  method table is checked before a call is passed on; `agent/probe` also
+  asks for `operate` inside its handler when the agent is the project's
+  own, so a probe that names a project on another machine needs `operate`
+  here. One that names only the machine passes with `read`.
+- Section 3 took several subscribes over the one connection to be free.
+  They are not: every `session/subscribe` makes the machine's server drop
+  the events it had queued for this server. When a later subscribe is
+  answered, a receiver that is behind the answer's `last_seq` gets
+  `sync.lost` and resubscribes; the others get the answer's items in
+  progress as `item.updated` with their whole body. Durable events are
+  still sent once.
+- A client connection that closes stops receiving at once, and the machine
+  is told to stop sending a session nobody else receives.
+- `machine/remove`: the receivers of its sessions get `sync.lost`, and calls
+  waiting on it get `unavailable`. A machine whose server is this server is
+  refused.
+- `project/reorder` writes the merged index as the local store's positions.
+  A `project.changed` this server publishes for its own project still
+  carries the store's position; answers and the relay's own events carry
+  the merged one.
+- A session id this server has not seen is looked for in its own store,
+  then asked of the connected machines, before `not_found`.
+
+**Git.**
+
+- The `[projects]` table is read into the server's limits
+  (`config.limits.projects`), with the three time limits beside it.
+- A `local` project gets no first commit; a `github` one does, because `gh`
+  needs something to push.
+- The pull request open for a branch is found with `gh pr list --state
+  open`, not `gh pr view`, which also returns closed ones.
+- The automatic push runs after a turn that completed, not one that was
+  interrupted or failed. A push refused before it ran (a turn is running,
+  the directory is not a repository) leaves no `workspace.pushed`.
+- Network git runs with the user's own configuration, hooks and filters
+  (Git LFS needs them). Only reading a project's remote for `Project.remote`
+  runs with them off. A clone that is not of a directory is limited to the
+  `file`, `git`, `http`, `https` and `ssh` transports.
+- A failed `project/create` removes its target and then the directories
+  above it that it created, each only while empty.
+
+**The app.**
+
+- The server's default name is the computer's host name, which is what Run
+  on and the new-project options show for this computer.
+- The one new-project field suggests directories once a path is typed, not
+  while it is empty.
+- Settings > Computers is listed only when the server relays.
+- Settings > Projects still lists each checkout (trust is per checkout),
+  with its computer; archiving one there archives the repository's other
+  checkouts with it, as the bar's menu does.
+- A project's settings page offers Remove per checkout when there are
+  several. `project/remove` refuses a checkout that has sessions, and the
+  app has no way to delete those yet.
+
+**Left for later.**
+
+- The last push is not in a session's snapshot or in `workspace/status`. An
+  automatic push that failed while no client was watching is not shown when
+  the session is opened later; the button still says there is work to push.
+  An optional `last_push` on `WorkspaceStatusResult` would cover it.
+- `SessionSummary` has no `machine_id`; clients join through the project.
+- A machine's `agent.changed` is not relayed, so the agents listed for
+  another computer are as of the last time they were asked for.
+- A push runs on the session's actor: while it runs (two minutes at most)
+  the session answers nothing else.
+- The status cannot tell "ahead and behind" before a push: the button
+  offers Push and the server's refusal is shown.

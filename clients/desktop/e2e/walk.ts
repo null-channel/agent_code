@@ -204,7 +204,7 @@ step("a new session with no project yet takes the project's directory right ther
   projectRoot = makeProject(sb.env.HOME ?? "", sb.env);
   await click(text("New session", "button"));
   const path = await s.waitFor(
-    inDialog("New session", "//input[@placeholder='/home/me/code/app']"),
+    inDialog("New session", "//input[@data-testid='new-project-field']"),
     "the project directory field",
   );
   const startDisabled = () =>
