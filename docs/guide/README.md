@@ -22,6 +22,7 @@ order the first time; later, use them as a reference.
 | [9. Troubleshooting](09-troubleshooting.md) | The problems a first-time user hits, the message you see, and the fix |
 | [10. A project's own configuration, and trusting it](10-project-trust.md) | What a repository's `.agentcode/` may define, reading the preview and its permission rules, trusting exactly what was shown, `untrust`, what happens when the files change while you work, what trust covers for Claude and what it does not protect against, doing it all from Neovim and the web UI, and when to trust a project |
 | [11. The keyboard in the web UI and the desktop app](11-keyboard.md) | The Vim keys: turning them off, the bottom line, a session without the pointer, modes, panes and the cursor, counts, the `:` command line, hint mode, every key and command by screen, the safety rules for answering requests, what a browser keeps for itself |
+| [12. Other computers and git](12-computers-and-git.md) | Adding a computer your server reaches over SSH and what must be true of it, a project from a name or a repository, one project for every copy of a repository, choosing where a session runs, the Push button, pushing after every turn, pull requests, and what is not there yet |
 
 [`examples/`](examples/) holds the example programs from chapters 5 and 6:
 a minimal ACP agent (`echo_acp.py`), a driver in Python (`hello_driver.py`)

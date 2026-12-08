@@ -322,7 +322,8 @@ arguments.
 |---------|------|
 | `:new [agent]` | New session, with that agent chosen |
 | `:sessions [text]` | The session switcher, filtered |
-| `:connect [server]` | Switch to a saved server (without a name: Settings, Servers) |
+| `:connect [server]` | Switch to a saved server (without a name: Settings, Connection) |
+| `:computers` | Settings, Computers: the other computers this server reaches |
 | `:project` | The project's page |
 | `:trust` | Trust the project (shows what it would load) |
 | `:untrust` | Withdraw the project's trust (asks first) |
@@ -341,6 +342,8 @@ arguments.
 | `:delete` | Delete the session (asks first) |
 | `:diff [turn]` | The Changes tab, at that turn |
 | `:revert [turn]` | Revert to before a turn (shows what changes, asks); without a turn, the latest one |
+| `:push` | Commit the session's changes and push its branch, as the Push button does |
+| `:pr` | Push, then open a pull request for the branch (or show the one already open) |
 | `:usage [period] [by grouping]` | The usage page, for that period (`1d`, `7d`, `30d`, `90d`, `all`) and grouping (`day`, `agent`, `model`, `project`, `session`) |
 | `:telemetry [status\|preview\|log\|on\|off]` | Telemetry settings (on and off ask) |
 | `:theme [light\|dark\|system]` | Theme; without a value, say which it is |

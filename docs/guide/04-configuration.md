@@ -43,7 +43,7 @@ When the server was being started in the background by a command, that
 command shows the same message, taken from the server's log.
 
 Unknown keys are errors in `[server]`, `[server.limits]`, `[usage]`,
-`[permissions]` and the `[mcp.*]` tables. Top-level tables agentcode does not use are ignored without
+`[projects]`, `[permissions]` and the `[mcp.*]` tables. Top-level tables agentcode does not use are ignored without
 a warning, so check the spelling of table names (`[providers]`, not
 `[provider]`).
 
@@ -106,6 +106,22 @@ these; they exist for unusual setups.
 The value is stored in the database when the server starts with the key set.
 Removing the key later keeps the stored value; set it to `false` to turn it
 off again.
+
+## `[projects]`
+
+Where new projects go, and how the server works with their git
+repositories ([chapter 12](12-computers-and-git.md)).
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `dir` | `"~/code"` | Where a new project or a clone is put, when no directory is given. Absolute, or beginning with `~/`. |
+| `gh` | `"gh"` | The GitHub CLI: a name looked up on `PATH`, or a path. The server runs it to create a GitHub repository and to open a pull request, and never reads its token or configuration. Where it is not found, those two are not offered. |
+| `fetch` | `true` | Before each new session, fetch `origin` (10 seconds at most) and fast-forward a checkout that has no changes of its own and is only behind. `false` turns this off. |
+
+Git runs with your own git configuration, credentials, SSH settings and
+hooks, and never asks a question: anything that would need a password or a
+host-key answer fails with git's message. A clone is given 15 minutes, a
+push 2 minutes.
 
 ## `[agents.<id>]`
 

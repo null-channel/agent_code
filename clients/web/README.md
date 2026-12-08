@@ -85,8 +85,7 @@ with a console warning.
 
 ### Session slots and their props
 
-The full-width title bar holds the session title and its actions, session search and the server
-picker. The session menu offers Rename and Archive, or Unarchive for an archived session.
+The full-width title bar holds the session title and its actions and session search. The session menu offers Rename and Archive, or Unarchive for an archived session.
 Search filters the project sidebar. On phones the search button opens the drawer with the
 search field focused.
 

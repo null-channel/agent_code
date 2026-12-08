@@ -319,11 +319,13 @@ Neovim plugin's `:AgentCode` subcommands.
 | `:delete` | Delete the current session (asks; new) |
 | `:diff [turn]` | The Changes tab |
 | `:revert [turn]` | Revert (shows what changes, asks) |
+| `:push` `:pr` | Push the session's work; open a pull request (where the session's computer can) |
 | `:usage [1d\|7d\|30d\|90d\|all] [by day\|agent\|model\|project\|session]` | The usage page |
 | `:attach` | Choose images to attach |
 | `:attachments` | Remove what is attached |
 | `:project` `:trust` `:untrust` | The session's project and its trust |
 | `:connect [server]` | Switch server |
+| `:computers` | Settings, Computers |
 | `:telemetry [status\|preview\|log\|on\|off]` | Telemetry |
 | `:theme [light\|dark\|system]` | Theme |
 | `:settings [page]` | Settings |

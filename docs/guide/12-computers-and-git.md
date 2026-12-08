@@ -1,0 +1,159 @@
+# 12. Other computers and git
+
+One agentcode server can show the work on your other computers beside its
+own, and a project can be a git repository rather than a directory on one
+computer. Together they mean you add a repository once and then choose,
+when you start a session, which computer it runs on. If that computer has no
+copy of the repository yet, it is cloned there first.
+
+Nothing here is required. A project can still be a plain directory, and a
+server with no other computers works as before.
+
+## Other computers
+
+A *computer* here is another machine that has agentcode installed and that
+this one can reach with `ssh`. Your server keeps a connection to each and
+lists its projects and sessions with its own. You do not switch between
+them: there is one list.
+
+Add one in the app under **Settings > Computers** (the SSH host is all it
+needs), or from a terminal:
+
+```sh
+agentcode machines add devbox
+agentcode machines                 # the computers and whether each is connected
+agentcode machines connect devbox  # try again now, when one is not connected
+agentcode machines remove devbox
+```
+
+The host is anything `ssh` takes: a name from `~/.ssh/config`, a host name,
+or `user@host`. `--name` gives it another name to show. Removing a computer
+changes nothing on it; its projects and sessions leave your lists.
+
+What has to be true of the other computer:
+
+- **SSH works without a question.** Your server runs
+  `ssh -T -o BatchMode=yes -- <host> agentcode connect --stdio`, so a
+  password prompt or an unknown host key is a failure, shown as what `ssh`
+  said. Use a key, and connect once by hand so the host is known.
+- **`agentcode` is installed there**, and on the `PATH` of a non-interactive
+  SSH command, which often differs from your login shell's. If it is not,
+  give its path: "Program on that computer" behind **More** in the app, or
+  `agentcode machines add devbox --command ~/.cargo/bin/agentcode`.
+- Its server does not need to be running: the connection starts it.
+
+When a computer cannot be reached, its sessions stay in the list, dimmed,
+and opening one says "devbox is not connected." Your server keeps trying
+(at once, then after 1 second, doubling to a minute), and everything comes
+back by itself when the computer does. What it remembers of a computer that
+is away lasts until your own server restarts.
+
+Each computer keeps its own sessions, agents, configuration, credentials and
+project trust. Trusting a project on one computer says nothing about its
+checkout on another.
+
+## Projects from a name or a repository
+
+The app's **Add project** has one field. What you type decides what happens:
+
+| You type | What happens |
+|----------|--------------|
+| a name, such as `notes` | a new directory `~/code/notes` with a git repository in it |
+| a repository, such as `git@github.com:you/app.git` or `https://…` | it is cloned to `~/code/app` |
+| a path, such as `~/work/app` | that existing directory is added, as before |
+
+Behind **Options** are the repository for a new project (GitHub private,
+GitHub public, local git, or none), the directory it goes in, and the
+computer. GitHub is offered, and is the default, on a computer that has the
+`gh` program; agentcode runs `gh repo create` and never reads `gh`'s token,
+so `gh auth login` must have been done there.
+
+From a terminal:
+
+```sh
+agentcode projects create notes                       # git, no remote
+agentcode projects create app --github                # and a private GitHub repository
+agentcode projects create app --github --public
+agentcode projects create scratch --none --dir ~/tmp  # a plain directory
+agentcode projects create git@github.com:you/app.git  # clone
+agentcode projects create git@github.com:you/app.git --on devbox
+```
+
+Cloning a repository that is already a project on that computer clones
+nothing: you get that project. A directory that exists and is something else is
+refused. If `git` or `gh` fails, what it printed is shown and nothing is
+left behind.
+
+Git runs as you, with your own configuration, SSH keys and credential
+helpers on that computer, and it never asks a question: a repository that
+needs a password typed fails with git's message.
+
+## One project, wherever its copies are
+
+Projects whose `origin` is the same repository are one project in the app:
+one bar in the sidebar, with the sessions of every copy under it, newest
+first. The bar does not say which computer a session is on.
+
+Where a session is started (a project's page, the new-session dialog) there
+is **Run on** beside the agent and model, listing this computer and the
+connected ones. It starts at the computer the project's last session ran
+on. A computer without a copy says "(will clone)": choosing it clones the
+repository there, then starts the session. The agents offered are that
+computer's. With no other computers, Run on is not shown.
+
+```sh
+agentcode run --on devbox "fix the failing tests"
+```
+
+run from a checkout here starts the session in the same repository on
+`devbox`, cloning it there first if needed. A project with no remote runs
+only where its directory is.
+
+Before a session starts, the server fetches `origin` and, when the checkout
+has no changes of its own and is only behind, fast-forwards it, so a session
+on another computer starts from what you pushed. It waits at most 10
+seconds and never fails the session; `[projects] fetch = false` turns it
+off ([chapter 4](04-configuration.md)).
+
+## Pushing a session's work
+
+A session's **Changes** have a Push button when its directory is in a git
+repository with an `origin`. Its label says what it will do:
+
+- **Commit 3 files and push**: everything uncommitted is committed, with
+  the session's title as the message, and the branch is pushed.
+- **Push**: there are commits the remote does not have.
+- **Pushed**: nothing to do.
+
+A push is never forced. If the remote has commits the branch lacks, it is
+refused and says so; bring them in, then push again. It cannot run while a
+turn is running. A session in a git worktree pushes its own branch; a
+session started in place pushes the branch that is checked out, which may
+be `main`.
+
+Behind the button's `⋯`:
+
+- **Push after every turn** does the same when a turn completes. It is a
+  setting of the session; the app starts your next sessions with your last
+  choice. A push that fails is shown where the button is.
+- **Open pull request** pushes, then opens a pull request for the branch on
+  GitHub (or the one already open) through `gh`. It needs a remote on
+  github.com and a branch that is not the default one, so start the session
+  in a worktree.
+
+The commands `:push` and `:pr` do the same in a session, and `:computers`
+opens Settings > Computers ([chapter 11](11-keyboard.md)). From a terminal:
+
+```sh
+agentcode push ses_01…                    # --message "Fix the tests"
+agentcode pr ses_01… --title "Fix the tests" --draft
+agentcode run --auto-push "update the changelog"
+```
+
+## What this does not do yet
+
+- A computer is reached over SSH only, not by WebSocket and token.
+- Usage numbers are each computer's own; the Usage page shows this one's.
+- A computer's computers are not shown: one step only.
+- Uncommitted work does not move between computers. Push it.
+- agentcode is not installed on the other computer for you.
