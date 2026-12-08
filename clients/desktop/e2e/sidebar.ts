@@ -49,7 +49,7 @@ const menuItem = (label: string) =>
   `//*[@role='menu']//*[@role='menuitem'][normalize-space()=${xpathLiteral(label)}]`;
 const option = (name: string) =>
   `//*[@role='listbox']//*[@role='option'][contains(normalize-space(), ${xpathLiteral(name)})]`;
-const PATH_FIELD = inDialog("Add a project", "//input[@role='combobox']");
+const PATH_FIELD = inDialog("New project", "//input[@role='combobox']");
 
 const ORDER = `return [...document.querySelectorAll("[data-project-section]")]
   .map((e) => e.getAttribute("aria-label"));`;
@@ -201,21 +201,22 @@ async function main(): Promise<void> {
     // --- The directory field -------------------------------------------------------------
     await click(text("Add project", "button"));
     let field: Element = await session.waitFor(PATH_FIELD, "the path field");
-    await session.click(field);
+    // The one field takes a name, a repository or a path: a path is what gets suggestions.
+    await session.type(field, "~/");
     const alpha = await session.textOf(option("alpha-proj/"), "the home directory's suggestions");
     await session.waitFor(option("beta-proj/"), "beta-proj suggested");
     if (!/\bgit\b/.test(alpha)) throw new Error(`alpha-proj is not marked git: ${alpha}`);
     const beta = await session.textOf(option("beta-proj/"));
     if (/\bgit\b/.test(beta)) throw new Error(`beta-proj is marked git: ${beta}`);
     await shot("1-suggestions");
-    done("an empty field suggests the home directory's directories; a repository is marked");
+    done("~/ suggests the home directory's directories; a repository is marked");
 
     await session.type(field, Keys.escape);
     await session.waitGone("//*[@role='listbox']", "the list closed by Escape");
     await session.waitFor(PATH_FIELD, "the dialog still open after Escape");
     done("Escape closes the list and leaves the dialog open");
 
-    await session.type(field, "~/al");
+    await session.type(field, "al");
     await session.waitUntil(
       `return document.querySelectorAll("[role=listbox] [role=option]").length === 1;`,
       "one suggestion for ~/al",
@@ -234,13 +235,13 @@ async function main(): Promise<void> {
 
     await click(text("Add project", "button"));
     field = await session.waitFor(PATH_FIELD, "the path field again");
-    await session.click(field);
+    await session.type(field, "~/");
     const again = await session.textOf(option("alpha-proj/"), "the suggestions again");
     if (!again.includes("already a project")) {
       throw new Error(`alpha-proj is not marked as a project: ${again}`);
     }
     await shot("2-already-a-project");
-    await session.type(field, "~/be");
+    await session.type(field, "be");
     await session.waitUntil(
       `return document.querySelectorAll("[role=listbox] [role=option]").length === 1;`,
       "one suggestion for ~/be",
@@ -252,14 +253,14 @@ async function main(): Promise<void> {
       "Enter taking the chosen suggestion",
     );
     await session.waitFor(option("inner/"), "the next level suggested at once");
-    await click(inDialog("Add a project", text("Add project", "button")));
+    await click(inDialog("New project", text("Add project", "button")));
     await session.waitFor(section("beta-proj"), "beta-proj in the sidebar");
     done("Down and Enter take a suggestion, the next level is suggested, the button adds it");
 
     await click(text("Add project", "button"));
     field = await session.waitFor(PATH_FIELD, "the path field a third time");
     await session.type(field, walkRoot);
-    await click(inDialog("Add a project", text("Add project", "button")));
+    await click(inDialog("New project", text("Add project", "button")));
     await session.waitFor(section("walk-project"), "walk-project in the sidebar");
     await order(["alpha-proj", "beta-proj", "walk-project"], "the projects by name");
     done("a full path typed and the button still add a project; projects are listed by name");
@@ -556,7 +557,7 @@ async function main(): Promise<void> {
     await session.type(await session.waitFor(menuItem("Archive project")), Keys.escape);
     await click(text("Add project", "button"));
     field = await session.waitFor(PATH_FIELD, "the path field on a phone");
-    await session.click(field);
+    await session.type(field, "~/");
     await session.waitFor(option("beta-proj/"), "suggestions on a phone");
     const fits = await session.run<{ over: number; list: number; height: number }>(
       `const list = document.querySelector("[role=listbox]").getBoundingClientRect();

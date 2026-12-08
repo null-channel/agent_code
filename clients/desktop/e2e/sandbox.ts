@@ -8,7 +8,8 @@
 //   notification server of the person's is reached (or started); a stand-in notification
 //   server (notifications.py) runs on it when python3 with PyGObject is there;
 // - WebKitWebDriver on a free local port, which starts the app with automation on;
-// - stand-ins for the agent programs (codex, claude) first on PATH, so no real agent runs;
+// - stand-ins for the agent programs (codex, claude) and for `gh` and `ssh` first on PATH, so
+//   no real agent runs and nothing reaches GitHub or another computer;
 // - a stand-in for `xdg-open` and `open` first on PATH that records what it was asked to
 //   open (`openedLog`), so a link clicked in the app never reaches a real browser;
 // - a stand-in login shell (`SHELL`), so the app asks it for its environment and nobody's
@@ -56,8 +57,12 @@ const BUS_CONFIG = (dir: string) => `<!DOCTYPE busconfig PUBLIC
 </busconfig>
 `;
 
-/** Agent programs the server's built-in drivers would find on PATH and check. */
-const AGENT_PROGRAMS = ["codex", "claude"];
+/**
+ * Programs the server would find on PATH and run: the agents its built-in drivers check, and
+ * `gh` and `ssh`, which it runs to make a GitHub repository and to reach another computer.
+ * None of the real ones runs in a walk.
+ */
+const AGENT_PROGRAMS = ["codex", "claude", "gh", "ssh"];
 const STAND_IN = '#!/bin/sh\necho "not available in the end-to-end walk" >&2\nexit 127\n';
 
 /** What the stand-in login shell's "startup file" sets, as it reads in an environment. */

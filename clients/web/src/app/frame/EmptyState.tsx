@@ -37,7 +37,11 @@ export function EmptyState() {
     // No projects, or only archived ones: adding a directory again brings one back.
     body = (
       <>
-        <p className="text-sm text-muted">Add a project: a directory on the server's machine.</p>
+        <p className="text-sm text-muted">
+          {info.server.capabilities.projects?.create === true
+            ? "Add a project: a name, a repository or a directory."
+            : "Add a project: a directory on the server's machine."}
+        </p>
         <Button variant="primary" icon="folder" onClick={() => setDialog("project")}>
           Add project
         </Button>

@@ -175,12 +175,9 @@ async function main(): Promise<void> {
     await session.waitFor(CONNECTED_SERVER, "connected", 30_000);
     const root = makeProject(sb.env.HOME ?? "", sb.env);
     await session.click(await session.waitFor(text("Add project", "button")));
-    await session.type(
-      await session.waitFor(inDialog("Add a project", "//input[@required]")),
-      root,
-    );
+    await session.type(await session.waitFor(inDialog("New project", "//input[@required]")), root);
     await session.click(
-      await session.waitFor(inDialog("Add a project", text("Add project", "button"))),
+      await session.waitFor(inDialog("New project", text("Add project", "button"))),
     );
     await session.waitFor(containing("walk-project"), "the project");
     await session.click(await session.waitFor(text("New session", "button")));
