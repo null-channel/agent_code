@@ -251,8 +251,10 @@ In `ac-protocol`; the store and the driver interface do not change.
 **The app (web and desktop).**
 
 - The bar lists one project per repository. Its sessions are those of all
-  its checkouts, newest first. No computer names in the bar. A session whose
-  computer is not connected is dimmed and says so when opened.
+  its checkouts, newest first. A session on another computer names it under
+  its title (changed 2026-12-08, section 10: the first build named no
+  computer anywhere). A session whose computer is not connected is dimmed
+  and says so when opened.
 - "Run on" sits with agent, model and effort where a session is started. It
   lists this computer and the connected machines; those that have the
   project come first. The default is where the project's newest session
@@ -386,6 +388,15 @@ building.
   shown only while the field could be a new project's name, not for a path
   or a repository to clone.
 - Settings > Computers is listed only when the server relays.
+- The app says where things are (2026-12-08). The first build named no
+  computer in the bar or on a session, from "I don't really care where it
+  is running". Trying it with a second computer, the owner could not tell
+  where that computer's code was: "I could not see anything that stated
+  what machine it was on." Now a session on another computer names it in
+  the lists ("Codex on devbox"), an open session ends its header line with
+  its computer once the server has others, and a project's page lists each
+  checkout with its computer and directory. A server with no other
+  computers shows none of this.
 - Settings > Projects still lists each checkout (trust is per checkout),
   with its computer; archiving one there archives the repository's other
   checkouts with it, as the bar's menu does.

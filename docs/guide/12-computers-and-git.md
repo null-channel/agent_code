@@ -97,7 +97,19 @@ needs a password typed fails with git's message.
 
 Projects whose `origin` is the same repository are one project in the app:
 one bar in the sidebar, with the sessions of every copy under it, newest
-first. The bar does not say which computer a session is on.
+first.
+
+Once you have added a computer, the app says where things are:
+
+- A session on another computer names it under its title: "Codex on
+  devbox". A session on this computer names none.
+- An open session ends the line under its tabs with its computer: "Codex ·
+  gpt-5 · on devbox".
+- A project's page lists, under the project's name, each computer that has
+  a copy and the directory it is in.
+
+Nothing about a project or a session appears in the app until its computer
+has been added: installing agentcode on a computer does not add it.
 
 Where a session is started (a project's page, the new-session dialog) there
 is **Run on** beside the agent and model, listing this computer and the

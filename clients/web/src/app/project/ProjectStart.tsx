@@ -4,7 +4,8 @@
 // text kept); "Start session" with an empty box opens an empty session. The agent is the one
 // the project's last session used, when it can still be started; beside it the model and
 // effort it starts on, when the agent offers them, and "Run on", the computer, when there is
-// more than one to choose from. Below are the sessions of every checkout of the project.
+// more than one to choose from. Under the name is where the project is (`ProjectWhere`); below
+// are the sessions of every checkout of the project.
 // What can be set or looked up about the project (trust, archiving, archived sessions) is in
 // its settings, reached from the menu here and in the sidebar.
 //
@@ -26,12 +27,11 @@ import { pastedImages } from "../../common/prompt/attachments";
 import { isEmptyDraft } from "../../common/prompt/draft";
 import { useRunOnAgents } from "../../common/run-on/agents";
 import { RunOnMenu } from "../../common/run-on/RunOnMenu";
-import { memberOf, useRunOn } from "../../common/run-on/run-on";
+import { useRunOn } from "../../common/run-on/run-on";
 import { busyLabel, StartErrorView } from "../../common/run-on/StartErrorView";
 import { type StartError, startOn } from "../../common/run-on/start";
 import { Revealed } from "../../common/text/Revealed";
 import { revealPlain } from "../../common/text/reveal";
-import { Exact } from "../../common/trust/ConfigPreview";
 import { OriginBadge, TrustBanner } from "../../common/trust/TrustBanner";
 import { navigate, pathOf, routeFocusesMain } from "../router";
 import {
@@ -45,6 +45,7 @@ import { StartPickers, useStartConfig } from "../session/StartPickers";
 import { ProjectArchive } from "./ProjectArchive";
 import { ProjectMenu } from "./ProjectMenu";
 import { ProjectSessions } from "./ProjectSessions";
+import { ProjectWhere } from "./ProjectWhere";
 import { forgetProjectPrompt, useProjectPrompt } from "./project-prompt";
 
 /** The tallest the prompt grows before it scrolls, in pixels (as in a session). */
@@ -195,12 +196,6 @@ export function ProjectStart({
     if (!isEmptyDraft(prompt.draft) || prompt.pending !== null) void start();
   };
 
-  // Where the page's project lives: its directory, or with several checkouts the repository.
-  const where =
-    group.members.length > 1 && group.remote !== null
-      ? group.remote.url
-      : memberOf(group, projectId).project.root;
-
   return (
     <div
       className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-6"
@@ -214,7 +209,7 @@ export function ProjectStart({
               <Revealed exact breaks text={group.name} />
             </span>
           </h1>
-          <Exact text={where} className="text-muted" />
+          <ProjectWhere group={group} projectId={projectId} />
         </div>
         <ProjectMenu group={group} projectId={projectId} canOperate={canOperate} />
       </header>

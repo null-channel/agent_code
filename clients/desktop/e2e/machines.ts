@@ -307,6 +307,14 @@ exec sh -c "$*"`,
       "Run on offering this computer and devbox, which will clone",
     );
     await pickAgent();
+    // Under the project's name: where it is, by computer. So far only here.
+    await session.waitUntil(
+      `const lines = [...document.querySelectorAll("[data-testid='project-where']")]
+         .map((li) => [...li.children].map((c) => c.textContent));
+       const here = ${runOnOptions}[0];
+       return lines.length === 1 && lines[0][0] === here && lines[0][1].endsWith("/code/webapp");`,
+      "the project's page saying which computer its checkout is on",
+    );
     await shot("3-run-on");
     await session.type(await session.waitFor(`${START}${PROMPT}`), `First here${Keys.enter}`);
     await session.waitFor(sessionLink("webapp", "First here"), "the session on this computer");
@@ -345,9 +353,22 @@ exec sh -c "$*"`,
       throw new Error(`the sidebar has ${JSON.stringify(bars)}, not one bar for the repository`);
     }
     await session.waitFor(sessionLink("webapp", "First here"), "both sessions under the one bar");
+    // The app says where each is: the session on the other computer names it, in the bar and
+    // under its own tabs; the one on this computer names none in the bar.
+    await session.waitUntil(
+      `const row = (title) =>
+         [...document.querySelectorAll("[data-testid='sidebar'] a[data-session-id]")]
+           .find((a) => a.textContent.includes(title));
+       const computer = (el) =>
+         el?.querySelector("[data-testid='session-computer']")?.textContent.trim() ?? null;
+       return computer(row("Then there")) === "on devbox"
+         && computer(row("First here")) === null
+         && computer(document.querySelector("[data-testid='session-view']")) === "· on devbox";`,
+      "the session on the other computer naming it, in the bar and in its header",
+    );
     await shot("4-one-bar");
     done(
-      "choosing the other computer clones the repository there and starts the session; both checkouts are one bar",
+      "choosing the other computer clones the repository there and starts the session; both checkouts are one bar, and the session there says where it is",
     );
 
     // --- Push, on the other computer --------------------------------------------------------

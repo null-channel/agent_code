@@ -1,16 +1,25 @@
 // Where a new session of a repository runs: the computers offered ("Run on"), the one
 // chosen, and what is known about each (its name, its server's capabilities). With no
-// machines there is one choice, this computer, and nothing about it is shown.
+// machines there is one choice, this computer, and nothing about it is shown. Also the
+// names the lists and pages say a session's or a checkout's computer by.
 
 import {
   defaultRunOn,
   type GroupMember,
   groupKeyOf,
+  machineById,
   type RepoGroup,
   type RunOnChoice,
   runOnChoices,
+  sessionMachine,
 } from "@agentcode/client";
-import type { MachineId, Project, ProjectId, ServerCapabilities } from "@agentcode/protocol";
+import type {
+  MachineId,
+  Project,
+  ProjectId,
+  ServerCapabilities,
+  SessionSummary,
+} from "@agentcode/protocol";
 import { useState } from "react";
 import { useConnectionInfo, useServerView } from "../hooks/app";
 
@@ -62,6 +71,20 @@ export function useComputerName(): (machineId: MachineId | null) => string {
     machineId === null
       ? serverName
       : (view.machines.find((m) => m.id === machineId)?.name ?? machineId);
+}
+
+/**
+ * The name of the computer a session is on when that is not this one; null for a session
+ * here (and for one whose project or computer is not held). Rows of a list say where a
+ * session is only when it is somewhere else.
+ */
+export function useOtherComputer(): (session: Pick<SessionSummary, "project_id">) => string | null {
+  const view = useServerView();
+  return (session) => {
+    const id = sessionMachine(view, session);
+    if (id === undefined || id === null) return null;
+    return machineById(view, id)?.name ?? null;
+  };
 }
 
 export function useRunOn(group: RepoGroup | undefined): RunOn {

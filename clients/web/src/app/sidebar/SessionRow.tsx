@@ -2,7 +2,8 @@
 // live inside a link), its menu: "Rename…" and "Archive". The menu button shows while the
 // row is hovered or holds the keyboard focus, and always on touch screens, which cannot
 // hover. The link keeps the attributes other code finds sessions by (`data-session-id`,
-// `data-status`, `aria-current`, the waiting marker's test id).
+// `data-status`, `aria-current`, the waiting marker's test id). Under the title: the agent,
+// the computer when the session is on another one ("Codex on laptop"), and when it changed.
 
 import type { SessionId, SessionSummary } from "@agentcode/protocol";
 import { useRef, useState } from "react";
@@ -28,6 +29,8 @@ export interface SessionRowProps {
   readonly active: boolean;
   /** False when the session's computer is not connected: the row is dimmed. */
   readonly reachable?: boolean;
+  /** The session's computer when it is not this one: the row names it. */
+  readonly computer?: string | null;
   readonly canOperate: boolean;
   readonly onNavigate?: () => void;
 }
@@ -37,6 +40,7 @@ export function SessionRow({
   agentName,
   active,
   reachable = true,
+  computer = null,
   canOperate,
   onNavigate,
 }: SessionRowProps) {
@@ -91,7 +95,10 @@ export function SessionRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate">{title}</span>
         <span className="block truncate text-xs text-muted">
-          <Revealed exact breaks text={agentName} /> · <RelativeTime ts={session.updated_at} />
+          <Revealed exact breaks text={agentName} />
+          {computer !== null ? <span data-testid="session-computer"> on {computer}</span> : null}
+          {" · "}
+          <RelativeTime ts={session.updated_at} />
         </span>
       </span>
       <span className="sr-only">

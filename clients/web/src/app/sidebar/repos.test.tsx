@@ -1,7 +1,8 @@
 // The bar by repository: checkouts of one repository on several computers are one project,
-// with the sessions of all of them, newest first, and no computer named; a session whose
-// computer is not connected is dimmed and, opened, says so in one line until it is back.
-// Moving and archiving act on every checkout.
+// with the sessions of all of them, newest first; a session on another computer names it
+// ("Codex on laptop"), and an open session says its computer once there are others. A
+// session whose computer is not connected is dimmed and, opened, says so in one line until
+// it is back. Moving and archiving act on every checkout.
 
 import type { ProjectRemote } from "@agentcode/protocol";
 import { ERROR_CODES } from "@agentcode/protocol";
@@ -63,8 +64,16 @@ describe("the bar by repository", () => {
       .filter((a) => a.hasAttribute("data-session-id"))
       .map((a) => a.getAttribute("data-session-id"));
     expect(titles).toEqual(["ses_2", "ses_3", "ses_1"]);
-    // No computer named.
-    expect(screen.getByTestId("sidebar").textContent).not.toMatch(/laptop|desk/);
+    // A session on another computer names it; one on this computer names none.
+    const computerOf = (name: RegExp) =>
+      within(app.getByRole("link", { name })).queryByTestId("session-computer")?.textContent ??
+      null;
+    expect(computerOf(/Laptop work/)).toBe(" on laptop");
+    expect(computerOf(/Desk work/)).toBe(" on desk");
+    expect(computerOf(/Local/)).toBeNull();
+    expect(app.getByRole("link", { name: /Laptop work/ }).textContent).toContain(
+      "Helper on laptop · ",
+    );
     // The session on the computer that is not connected is dimmed; the others are not.
     const desk = app.getByRole("link", { name: /Desk work/ });
     expect(desk.hasAttribute("data-unreachable")).toBe(true);
@@ -125,6 +134,38 @@ describe("the bar by repository", () => {
     await sidebar().findByRole("link", { name: /One/ });
     expect(shownOrder()).toEqual(["alpha", "beta"]);
     expect(w.calls("machine/list")).toEqual([]);
+  });
+});
+
+describe("an open session", () => {
+  function computer(): string | null {
+    return (
+      within(screen.getByTestId("session-view")).queryByTestId("session-computer")?.textContent ??
+      null
+    );
+  }
+
+  it("says which computer it is on once the server has other computers", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/s/ses_2";
+    await ready(world());
+    await screen.findByRole("heading", { name: "Laptop work" });
+    expect(computer()).toBe(" · on laptop");
+    // One on this computer says this computer's name.
+    await user.click(sidebar().getByRole("link", { name: /Local/ }));
+    await screen.findByRole("heading", { name: "Local" });
+    await waitFor(() => expect(computer()).toBe(" · on devbox"));
+  });
+
+  it("says nothing about computers on a server without others", async () => {
+    const w = new World([project("prj_a", "alpha")], [summary("ses_1", "prj_a", "One")]);
+    window.location.hash = "#/s/ses_1";
+    w.render();
+    await screen.findByRole("heading", { name: "One" });
+    expect(computer()).toBeNull();
+    expect(
+      within(sidebar().getByRole("link", { name: /One/ })).queryByTestId("session-computer"),
+    ).toBeNull();
   });
 });
 

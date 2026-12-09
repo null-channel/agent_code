@@ -2,11 +2,12 @@
 // status) and mounts the feature areas: the timeline, the request cards and the composer on
 // the "Conversation" tab, and any feature tabs beside it. The six usage numbers are a strip
 // along the bottom, which the person can hide. The header has the session's own actions
-// (rename, archive, and unarchive for an archived one). A session on another computer that
-// is not connected says so in one line (`Unreachable`), in place of "Loading session…" or
-// above the conversation it last showed, until the session is back.
+// (rename, archive, and unarchive for an archived one). Once the server has other computers
+// the line under the tabs ends with the session's computer ("on laptop"). A session on
+// another computer that is not connected says so in one line (`Unreachable`), in place of
+// "Loading session…" or above the conversation it last showed, until the session is back.
 
-import { machineById, type SessionView } from "@agentcode/client";
+import { machineById, type SessionView, sessionMachine } from "@agentcode/client";
 import { ERROR_CODES, type SessionId } from "@agentcode/protocol";
 import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -26,6 +27,7 @@ import {
 import { paneAttrs, useBottomLineSlot, useKeys } from "../../common/hooks/keys";
 import { useMediaQuery } from "../../common/hooks/media";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
+import { useComputerName } from "../../common/run-on/run-on";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustBanner } from "../../common/trust/TrustBanner";
@@ -130,6 +132,11 @@ function SessionLayout({
   const { session, view } = props;
   // The agent's name as the session's project sees the agents.
   const agentNames = useAgentNames(server.projects.find((p) => p.id === session.project_id));
+  // Where the session is, said once the server has other computers (this one by its name).
+  const computerName = useComputerName();
+  const machineId = sessionMachine(server, session);
+  const computer =
+    server.machines.length === 0 || machineId === undefined ? null : computerName(machineId);
   const tabs = useMemo(
     () => registry.tabs.filter((t) => t.visible?.(props) ?? true),
     [registry.tabs, props],
@@ -274,6 +281,9 @@ function SessionLayout({
               ? ` · ${session.config.model}`
               : ""}
             {session.workspace.mode === "worktree" ? ` · worktree ${session.workspace.branch}` : ""}
+            {computer !== null ? (
+              <span data-testid="session-computer">{` · on ${computer}`}</span>
+            ) : null}
           </p>
           <div className="col-start-2 flex flex-wrap items-center justify-end gap-x-2 px-2 py-1 @min-[42rem]:col-start-4 @min-[42rem]:row-start-1">
             {selected === CONVERSATION && Changes !== undefined ? (

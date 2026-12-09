@@ -4,7 +4,8 @@
 // sessions of all of them. The heading is a bar: a click anywhere on it that is not on the
 // fold control or the menu opens the project's page, as its name does, and the bar is
 // marked while that page, or a session of the project, is shown. The name is larger than a
-// session's title. A session whose computer is not connected is dimmed.
+// session's title. A session on another computer names it; one whose computer is not
+// connected is dimmed.
 // Collapsed, it shows only its name, how many sessions it has and how many need an answer. While a search is typed every match shows, collapsed or
 // not, and the folder's stored state is left as it was.
 
@@ -19,6 +20,7 @@ import { useAction } from "../../common/hooks/action";
 import { useConnectionInfo } from "../../common/hooks/app";
 import { activateAttrs, rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
+import { useOtherComputer } from "../../common/run-on/run-on";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustMarker } from "../../common/trust/TrustBanner";
@@ -84,6 +86,7 @@ export function ProjectSection({
   const info = useConnectionInfo();
   const fold = useFold(server, group.projectId);
   const agents = useAgentNames(group.project);
+  const otherComputer = useOtherComputer();
   const archive = useAction();
   const listId = useId();
   const section = useRef<HTMLElement>(null);
@@ -320,6 +323,7 @@ export function ProjectSection({
                 agentName={agents.get(s.agent_id) ?? s.agent_id}
                 active={s.id === activeSessionId}
                 reachable={sessionReachable(view, s)}
+                computer={otherComputer(s)}
                 canOperate={canOperate}
                 {...(onNavigate !== undefined ? { onNavigate } : {})}
               />

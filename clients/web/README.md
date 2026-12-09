@@ -676,7 +676,12 @@ The sidebar (`src/app/sidebar`) lists the projects in the server's order (`posit
 name; `ServerView.projects` is kept in it) with their sessions, newest first. A project
 there is a repository (`projectGroups` from `@agentcode/client`): checkouts with the same
 `remote.key`, on this computer or others, are one bar (`section[data-project-section]`
-holds the primary checkout's id), with the sessions of all of them and no computer named; a
+holds the primary checkout's id), with the sessions of all of them; a session on another
+computer names it after its agent (`useOtherComputer`, `data-testid="session-computer"`:
+"Codex on laptop"), in the bar and in a project page's list. An open session's line under
+the tabs ends with its computer once the server has machines, and a project's page lists
+each checkout with its computer and directory (`ProjectWhere`,
+`data-testid="project-where"`). A
 project without a remote is a bar of its own, so against a server without machines nothing
 changes. A session whose computer is not connected (`sessionReachable`) is dimmed (its link
 has `data-unreachable`); opened, it says so in one line (`data-testid="session-unreachable"`)

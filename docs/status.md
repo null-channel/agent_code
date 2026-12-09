@@ -126,11 +126,14 @@ included.
 
 ## Not verified
 
-- **Other computers and git have not met a real second computer, a real
-  `ssh`, a real remote or GitHub.** A real `ssh` hop, a clone over the
-  network with real credentials, `gh repo create` and `gh pr create`, and a
-  machine running an older agentcode are untried. Expect surprises in what
-  `ssh` and `git` print when they fail.
+- **Other computers and git have met one real second computer, and only
+  for connecting and listing.** On 2026-12-08 a real server added a real
+  computer (Ubuntu 24.04, reached by a real `ssh`); it connected, and its
+  project and sessions were listed with the local ones, grouped by
+  repository. Not tried there or anywhere real: a session started on the
+  other computer, a clone over the network with real credentials, a push,
+  `gh repo create` and `gh pr create`, and a machine running an older
+  agentcode. Expect surprises in what `ssh` and `git` print when they fail.
 
 - The desktop app has been opened on one real desktop session (Arch Linux,
   zsh), and that before the two fixes above; otherwise only on a virtual
