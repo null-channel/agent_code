@@ -22,8 +22,14 @@ export const CHANGES_KEYS = defineKeys({
   commands: {
     diff: { args: "[turn]", help: "The Changes tab, at that turn" },
     revert: { args: "[turn]", help: "Revert to before a turn (shows what changes, asks)" },
-    push: "Commit the session's changes and push its branch",
-    pr: "Open the pull request for the session's branch",
+    push: {
+      args: "[message]",
+      help: "Push the session's work: shows what will be committed and pushed, asks",
+    },
+    pr: {
+      args: "[title]",
+      help: "Push, then open a pull request for the branch (shows what goes, asks)",
+    },
   },
 });
 

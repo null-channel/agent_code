@@ -123,13 +123,26 @@ off ([chapter 4](04-configuration.md)).
 ## Pushing a session's work
 
 A session's **Changes** have a Push button when its directory is in a git
-repository with an `origin`. Its label says what it will do:
+repository with an `origin`. Its label says what there is to do:
 
-- **Commit 3 files and push**: the session changed files and nothing has
-  committed them yet. The button makes one commit of them, with the
-  session's title as the message, and then pushes the branch.
+- **Commit 3 files and push**: files were changed and nothing has committed
+  them yet.
 - **Push**: there are commits the remote does not have.
 - **Pushed**: nothing to do.
+
+The button pushes nothing by itself. It opens a dialog that shows what is
+about to happen:
+
+- the branch and the repository it goes to;
+- the files that are not committed yet, and a **Commit message** for the
+  one commit that will hold them. The session's title is offered, selected,
+  so typing replaces it. Enter pushes; Shift+Enter starts another line;
+- the commits that are not on the remote yet, newest first, each with who
+  wrote it and when.
+
+**Commit and push** (or **Push**, when there is nothing to commit) does it;
+Cancel and Escape do nothing. If the push fails the dialog stays, with the
+reason.
 
 A push is never forced. If the remote has commits the branch lacks, it is
 refused and says so; bring them in, then push again. It cannot run while a
@@ -142,12 +155,18 @@ Behind the button's `⋯`:
 - **Push after every turn** does the same when a turn completes. It is a
   setting of the session; the app starts your next sessions with your last
   choice. A push that fails is shown where the button is.
-- **Open pull request** pushes, then opens a pull request for the branch on
-  GitHub (or the one already open) through `gh`. It needs a remote on
-  github.com and a branch that is not the default one, so start the session
-  in a worktree.
+- **Open pull request** opens the same dialog with a **Title** (the
+  session's title is offered), a **Description** and **Draft**. Its button
+  pushes, then opens a pull request for the branch on GitHub (or the one
+  already open) through `gh`. It needs a remote on github.com and a branch
+  that is not the default one, so start the session in a worktree.
 
-The commands `:push` and `:pr` do the same in a session, and `:computers`
+Push after every turn asks nothing: it commits with the session's title.
+
+The commands `:push` and `:pr` open the same dialogs in a session. With
+words after them they act at once: `:push Fix the parser` commits with that
+message and pushes, `:pr Add retries` opens the pull request with that
+title. `:computers`
 opens Settings > Computers ([chapter 11](11-keyboard.md)). From a terminal:
 
 ```sh

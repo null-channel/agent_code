@@ -385,7 +385,7 @@ with a different method or different params is `invalid_params`.
 | `request/respond` | operate | `{session_id, request_id, resolution}`. |
 | `workspace/diff` | read | `{session_id, from?, to?}` where each is a turn id or `"start"` / `"now"`. Returns per-file diffs. |
 | `workspace/revert` | operate | `{session_id, to_turn, paths?, files_only?}`. See agents.md for conversation rewind rules. |
-| `workspace/status` | read | `{session_id}`: where the session's work stands against its project's remote: branch, uncommitted files, commits ahead and behind. Nothing is fetched. |
+| `workspace/status` | read | `{session_id, detail?}`: where the session's work stands against its project's remote: branch, uncommitted files, commits ahead and behind. With `detail`, also what a push would do, for a person to look over first: the files it would commit (`files`, at most 200) and the commits it would send (`commits`, newest first, at most 50; `unpushed` counts them). Nothing is fetched. |
 | `workspace/push` | operate | `{session_id, message?}`: commit what the working directory holds and push its branch to `origin`. Nothing is forced. |
 | `workspace/pull_request` | operate | `{session_id, title?, body?, draft?}`: push, then open a pull request on GitHub with `gh`, or return the one already open. |
 | `machine/list` | read | The machines this server relays. |

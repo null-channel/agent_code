@@ -53,7 +53,8 @@ pub(super) async fn status(
     if !Path::new(&path).is_dir() {
         return ok(WorkspaceStatusResult::default());
     }
-    let (st, default) = blocking(move || {
+    let detail = p.detail;
+    let (st, default, outgoing) = blocking(move || {
         let dir = Path::new(&path);
         let st = rg.status(dir);
         let default = st
@@ -61,10 +62,16 @@ pub(super) async fn status(
             .ok()
             .filter(|s| s.remote.as_ref().and_then(github_repo).is_some() && rg.gh.is_some())
             .map(|_| rg.default_branch(dir, false));
-        (st, default)
+        // What a push would commit and send, when it was asked for.
+        let outgoing = match (&st, detail) {
+            (Ok(s), true) => Some(rg.outgoing(dir, s)),
+            _ => None,
+        };
+        (st, default, outgoing)
     })
     .await?;
     let st = st.map_err(|e| e.to_error_object())?;
+    let outgoing = outgoing.transpose().map_err(|e| e.to_error_object())?;
     // Local only: when the remote's default branch is not known here,
     // `main` and `master` are taken as the default.
     let pull_requests = match (&default, &st.branch) {
@@ -81,6 +88,12 @@ pub(super) async fn status(
         ahead: st.ahead,
         behind: st.behind,
         pull_requests,
+        unpushed: outgoing.as_ref().map(|o| o.unpushed),
+        files: outgoing
+            .as_ref()
+            .map(|o| o.files.clone())
+            .unwrap_or_default(),
+        commits: outgoing.map(|o| o.commits).unwrap_or_default(),
     })
 }
 

@@ -1,7 +1,9 @@
-// A session's Push button, where its changes are shown: the label says what it will do
+// A session's Push button, where its changes are shown: the label says what there is to do
 // ("Commit 3 files and push", "Push", "Pushed"), and behind its `⋯` are "Push after every
-// turn" and, where the status allows, "Open pull request". A failed push, asked for here or
-// automatic, is shown in one line under it until the next push or until dismissed.
+// turn" and, where the status allows, "Open pull request". Both open the dialog
+// (`PushDialog.tsx`) that lists what will be committed and pushed and takes the message;
+// nothing is pushed before that dialog is answered. A failed push, asked for there or
+// automatic, is shown in one line under the button until the next push or until dismissed.
 //
 // It draws nothing unless the session's computer can push and its working directory is in a
 // git repository with a remote. Its parts are flex items of the row it is put in (the line
@@ -10,13 +12,12 @@
 import { Icon, IconButton, Menu, type MenuItem, UntrustedLink } from "../../../common";
 import { Button } from "../../../common/components/Button";
 import type { SessionFeatureProps } from "../../../extensions/types";
-import { dismissNotice, pullRequest, push, setAutoPush } from "./state";
-import { pushLabel, useOpenOutside, usePush, usePushCapable } from "./use-push";
+import { dismissNotice, openPushDialog, setAutoPush } from "./state";
+import { pushLabel, usePush, usePushCapable } from "./use-push";
 
 export function PushControl(props: SessionFeatureProps) {
   const capable = usePushCapable(props);
   const { status, state, autoPush } = usePush(props, capable);
-  const open = useOpenOutside();
   if (status === null) return null;
 
   const { view, session, call } = props;
@@ -46,7 +47,7 @@ export function PushControl(props: SessionFeatureProps) {
       label: "Open pull request",
       icon: "external",
       disabled: state.busy !== null || running,
-      onSelect: () => void pullRequest(call, session.id, lastAt, open),
+      onSelect: () => openPushDialog(session.id, "pull_request"),
     });
   }
 
@@ -70,7 +71,7 @@ export function PushControl(props: SessionFeatureProps) {
           className="rounded-r-none"
           disabled={!todo || running || state.busy !== null}
           aria-busy={busyLabel !== null}
-          onClick={() => void push(call, session.id, lastAt)}
+          onClick={() => openPushDialog(session.id, "push")}
         >
           {busyLabel ?? label}
         </Button>

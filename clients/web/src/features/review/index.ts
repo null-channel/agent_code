@@ -9,7 +9,8 @@
 //   every tab of a session, from a header action that draws nothing), `:usage` and
 //   `:telemetry` (app-wide).
 // - The Push button on a session's changes (`push/`), with "Push after every turn" and "Open
-//   pull request" behind its menu, and the commands `:push` and `:pr`.
+//   pull request" behind its menu, the dialog they open (what will be committed and pushed,
+//   and the message), and the commands `:push` and `:pr`.
 
 import { hasScope } from "../../common";
 import { defineFeature } from "../../extensions/types";

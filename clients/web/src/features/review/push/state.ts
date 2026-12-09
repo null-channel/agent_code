@@ -1,7 +1,8 @@
-// What a session's Push control shows besides the status: whether a push or a pull request
-// is under way, the last failure or pull request to show, and the auto-push choice just
-// made. One store per session, shared by the Changes tab, the changes beside the
-// conversation and the `:push` and `:pr` commands, so a push started in one is seen in all.
+// What a session's Push control shows besides the status: whether the dialog that shows
+// what will be pushed is open, whether a push or a pull request is under way, the last
+// failure or pull request to show, and the auto-push choice just made. One store per
+// session, shared by the Changes tab, the changes beside the conversation and the `:push`
+// and `:pr` commands, so a push started in one is seen in all.
 //
 // The actions here call the server and record the outcome; they never throw.
 
@@ -16,7 +17,19 @@ export type PushNotice =
   | { readonly kind: "error"; readonly text: string }
   | { readonly kind: "pull_request"; readonly url: string };
 
+/** What the dialog is for: a push, or a push and then a pull request. */
+export type PushDialogMode = "push" | "pull_request";
+
+/** What a person wrote for a pull request; an empty title or description is left out. */
+export interface PullRequestText {
+  readonly title?: string;
+  readonly body?: string;
+  readonly draft?: boolean;
+}
+
 export interface PushState {
+  /** The dialog that is open, where what will be pushed is looked over first. */
+  readonly dialog: PushDialogMode | null;
   /** What is under way. */
   readonly busy: "push" | "pull_request" | "auto_push" | null;
   /** The line to show from an action taken here, until the next push or until dismissed. */
@@ -32,6 +45,7 @@ export interface PushState {
 }
 
 const INITIAL: PushState = {
+  dialog: null,
   busy: null,
   notice: null,
   seenPushAt: null,
@@ -66,6 +80,16 @@ function update(session: SessionId, change: (s: PushState) => Partial<PushState>
 /** The working directory changed: the status is read again. */
 export function touchWorkspace(session: SessionId): void {
   update(session, (s) => ({ seq: s.seq + 1 }));
+}
+
+/** Opens the dialog that shows what will be pushed and takes the message. */
+export function openPushDialog(session: SessionId, mode: PushDialogMode): void {
+  update(session, () => ({ dialog: mode }));
+}
+
+/** Closes it; a push under way goes on. */
+export function closePushDialog(session: SessionId): void {
+  if (pushStore(session).getSnapshot().dialog !== null) update(session, () => ({ dialog: null }));
 }
 
 /** Hides the line under the button, and a failed automatic push shown there. */
@@ -107,15 +131,23 @@ function start(session: SessionId, busy: PushState["busy"], lastPushAt: string |
   return true;
 }
 
-/** `workspace/push`. The result, or null when it failed or another action was under way. */
+/**
+ * `workspace/push`, with `message` for the commit it makes (empty: the server's own, the
+ * session's title). The result, or null when it failed or another action was under way.
+ */
 export async function push(
   call: Call,
   session: SessionId,
   lastPushAt: string | null,
+  message = "",
 ): Promise<WorkspacePushResult | null> {
   if (!start(session, "push", lastPushAt)) return null;
   try {
-    const result = await call("workspace/push", { session_id: session });
+    const text = message.trim();
+    const result = await call("workspace/push", {
+      session_id: session,
+      ...(text !== "" ? { message: text } : {}),
+    });
     update(session, (s) => ({ busy: null, seq: s.seq + 1 }));
     return result;
   } catch (error) {
@@ -137,10 +169,18 @@ export async function pullRequest(
   session: SessionId,
   lastPushAt: string | null,
   open: (url: string) => void,
+  text: PullRequestText = {},
 ): Promise<string | null> {
   if (!start(session, "pull_request", lastPushAt)) return null;
   try {
-    const result = await call("workspace/pull_request", { session_id: session });
+    const title = text.title?.trim() ?? "";
+    const body = text.body?.trim() ?? "";
+    const result = await call("workspace/pull_request", {
+      session_id: session,
+      ...(title !== "" ? { title } : {}),
+      ...(body !== "" ? { body } : {}),
+      ...(text.draft === true ? { draft: true } : {}),
+    });
     update(session, (s) => ({
       busy: null,
       seq: s.seq + 1,

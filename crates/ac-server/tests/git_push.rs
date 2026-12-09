@@ -28,6 +28,16 @@ async fn status(c: &mut TestClient, sid: &ac_protocol::SessionId) -> Value {
         .unwrap()
 }
 
+/// The status with what a push would commit and send.
+async fn detail(c: &mut TestClient, sid: &ac_protocol::SessionId) -> Value {
+    c.request(
+        "workspace/status",
+        json!({"session_id": sid, "detail": true}),
+    )
+    .await
+    .unwrap()
+}
+
 /// The last `workspace.pushed` the session has had.
 async fn pushed(c: &mut TestClient) -> Value {
     let events = c.until("workspace.pushed").await.unwrap();
@@ -102,6 +112,70 @@ async fn status_and_push_in_place() {
         (st["changed"].clone(), st["ahead"].clone()),
         (json!(0), json!(0))
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_status_lists_what_a_push_would_do_when_asked() {
+    let r = Remote::new();
+    let ts = r.server(r.limits(None)).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+
+    // Clean and pushed: asked for, there is nothing to list.
+    let st = detail(&mut c, &s.id).await;
+    assert_eq!(st["unpushed"], 0);
+    assert_eq!((st.get("files"), st.get("commits")), (None, None));
+
+    r.repo.write("one.txt", "1\n");
+    r.repo.write("dir/two.txt", "2\n");
+    r.git_in(
+        &r.repo.root,
+        &["commit", "-q", "--allow-empty", "-m", "Made by hand"],
+    );
+    let made = r.git_in(&r.repo.root, &["rev-parse", "HEAD"]);
+
+    // Not asked for: the counts only, as before.
+    let st = status(&mut c, &s.id).await;
+    assert_eq!(
+        (st["changed"].clone(), st["ahead"].clone()),
+        (json!(2), json!(1))
+    );
+    assert_eq!(
+        (st.get("files"), st.get("commits"), st.get("unpushed")),
+        (None, None, None)
+    );
+
+    let st = detail(&mut c, &s.id).await;
+    assert_eq!(
+        st["files"],
+        json!([
+            {"path": "dir/two.txt", "change": "added"},
+            {"path": "one.txt", "change": "added"},
+        ])
+    );
+    assert_eq!(st["unpushed"], 1);
+    let commits = st["commits"].as_array().unwrap();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0]["id"], made.trim());
+    assert_eq!(commits[0]["subject"], "Made by hand");
+    assert!(commits[0]["author"].is_string() && commits[0]["at"].is_string());
+
+    // The message written for the commit is the one it gets.
+    let p = c
+        .request(
+            "workspace/push",
+            json!({"session_id": s.id, "message": "Two files\n\nWritten in the dialog."}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(p["pushed"], true);
+    assert_eq!(
+        r.git_in(&r.repo.root, &["log", "-1", "--format=%B"]).trim(),
+        "Two files\n\nWritten in the dialog."
+    );
+    let st = detail(&mut c, &s.id).await;
+    assert_eq!(st["unpushed"], 0);
+    assert_eq!((st.get("files"), st.get("commits")), (None, None));
 }
 
 #[tokio::test(start_paused = true)]

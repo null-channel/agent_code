@@ -361,13 +361,38 @@ exec sh -c "$*"`,
     );
     await shot("5-push");
     await click(PUSH);
+    // The button pushes nothing by itself: a dialog lists the file and takes the message.
+    const message = await session.waitFor(
+      inDialog("Push", "//textarea"),
+      "the commit message in the Push dialog",
+    );
+    await session.waitFor(
+      inDialog("Push", "//li[contains(normalize-space(), 'notes.txt')]"),
+      "the file to commit, listed",
+    );
+    await session.waitUntil(
+      `const el = document.activeElement;
+       return el !== null && el.tagName === "TEXTAREA" && el.value === "Then there"
+         && el.selectionStart === 0 && el.selectionEnd === el.value.length;`,
+      "the session's title offered as the message, selected",
+    );
+    if (commits(bare) !== 1) {
+      throw new Error("something was pushed before the dialog was answered");
+    }
+    await shot("5-push-dialog");
+    // Typing replaces the title; Enter pushes.
+    await session.type(message, `Notes from the other computer${Keys.enter}`);
     await session.waitFor(`${PUSH}[normalize-space()='Pushed'][@disabled]`, "Pushed", 30_000);
+    await session.waitUntil(
+      `return document.querySelector("[role='dialog']") === null;`,
+      "the dialog closed once it was pushed",
+    );
     if (commits(bare) !== 2) throw new Error(`the remote has ${commits(bare)} commits, not 2`);
-    if (subject(bare) !== "Then there") {
-      throw new Error(`the commit is named "${subject(bare)}", not after the session`);
+    if (subject(bare) !== "Notes from the other computer") {
+      throw new Error(`the commit is named "${subject(bare)}", not as it was written`);
     }
     done(
-      "Push says what it will do, commits with the session's title and pushes from the other computer",
+      "Push opens a dialog that lists what will be committed, takes the message, and pushes from the other computer",
     );
 
     await click("//button[@aria-label='More push actions']");

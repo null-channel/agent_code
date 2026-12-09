@@ -9791,6 +9791,34 @@
       ],
       "type": "object"
     },
+    "WorkspaceCommit": {
+      "description": "A commit that is not on the remote yet (`workspace/status` with\n`detail`).",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Timestamp",
+          "description": "When it was written."
+        },
+        "author": {
+          "description": "The name of who wrote it.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The commit, as a full hash.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "The first line of its message.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "subject",
+        "author",
+        "at"
+      ],
+      "type": "object"
+    },
     "WorkspaceDiffParams": {
       "description": "Params of `workspace/diff`. On a project without checkpoints (not a git\nrepository) this fails with `unsupported` and `data.capability`\n`workspace.checkpoints`.",
       "properties": {
@@ -9849,6 +9877,24 @@
       },
       "required": [
         "files"
+      ],
+      "type": "object"
+    },
+    "WorkspaceFile": {
+      "description": "A file with changes that are not committed (`workspace/status` with\n`detail`).",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/FileChange",
+          "description": "What happened to the file since the last commit. A file git does\nnot track yet is `added`."
+        },
+        "path": {
+          "description": "Path relative to the top of the repository.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "change"
       ],
       "type": "object"
     },
@@ -10115,6 +10161,10 @@
     "WorkspaceStatusParams": {
       "description": "Params of `workspace/status`.",
       "properties": {
+        "detail": {
+          "description": "Also say what a push would do, for a person to look over before it\nruns: the result's `files`, `commits` and `unpushed`.",
+          "type": "boolean"
+        },
         "session_id": {
           "$ref": "#/$defs/SessionId",
           "description": "The session whose working directory is asked about."
@@ -10160,6 +10210,20 @@
           "minimum": 0,
           "type": "integer"
         },
+        "commits": {
+          "description": "With `detail`: the commits a push would send, newest first: those\nthe remote's copy of the branch lacks or, for a branch that is not\n`published`, those no branch of the remote has. At most 50;\n`unpushed` counts them all. The commit a push makes from `files`\nis not among them: it does not exist yet.",
+          "items": {
+            "$ref": "#/$defs/WorkspaceCommit"
+          },
+          "type": "array"
+        },
+        "files": {
+          "description": "With `detail`: the files a push would commit, sorted by path. At\nmost 200; `changed` counts them all.",
+          "items": {
+            "$ref": "#/$defs/WorkspaceFile"
+          },
+          "type": "array"
+        },
         "git": {
           "default": false,
           "description": "True when the working directory is in a git repository. When false\nevery other member is absent or zero.",
@@ -10184,6 +10248,15 @@
             }
           ],
           "description": "The repository's `origin` remote. Absent when it has none; then\nnothing can be pushed."
+        },
+        "unpushed": {
+          "description": "With `detail`: how many commits a push would send, the one it makes\nfrom `files` not counted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [

@@ -1,15 +1,18 @@
 // `:diff [turn]` and `:revert [turn]`, live on every tab of an open session: mounted with the
 // session's header (it draws nothing there), so the conversation's `gd` can run `diff 3`.
 // `:revert` opens the same dialog as the Changes tab's button: it shows what would change and
-// asks; nothing is reverted without that answer.
+// asks; nothing is reverted without that answer. `:push` and `:pr` open the dialog the Push
+// button opens (drawn here, once per session); with words after them they push at once,
+// the words being the commit message or the pull request's title.
 
 import type { Turn } from "@agentcode/protocol";
-import { useState } from "react";
-import { hasScope, navigate, pathOf } from "../../../common";
+import { useEffect, useState } from "react";
+import { hasScope, navigate, pathOf, useStore } from "../../../common";
 import { type Say, useKeys } from "../../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { CHANGES_KEYS } from "../keys";
-import { pullRequest, push, pushStore } from "../push/state";
+import { PushDialog } from "../push/PushDialog";
+import { closePushDialog, openPushDialog, pullRequest, push, pushStore } from "../push/state";
 import { useOpenOutside, usePushCapable } from "../push/use-push";
 import { changesRequests } from "../shared/requests";
 import { RevertDialog } from "./RevertDialog";
@@ -51,6 +54,9 @@ export function SessionCommands(props: SessionFeatureProps) {
   const [reverting, setReverting] = useState<Turn | null>(null);
   const turns = view.turns.map((t) => t.turn);
   const canPush = usePushCapable(props);
+  const pushDialog = useStore(pushStore(session.id)).dialog;
+  // The dialog belongs to this visit of the session: it does not come back by itself.
+  useEffect(() => () => closePushDialog(session.id), [session.id]);
   const open = useOpenOutside();
   const lastAt = view.lastPush?.at ?? null;
   const idle = (say: Say): boolean => {
@@ -109,10 +115,14 @@ export function SessionCommands(props: SessionFeatureProps) {
       // Their outcome is shown by the Push control, where the changes are; here, in short.
       push: {
         when: () => canPush,
-        run: ({ say }) => {
+        run: ({ args, say }) => {
+          if (args === "") {
+            openPushDialog(session.id, "push");
+            return;
+          }
           if (!idle(say)) return;
           say("Pushing…");
-          void push(call, session.id, lastAt).then((r) => {
+          void push(call, session.id, lastAt, args).then((r) => {
             if (r === null) failed(say);
             else if (r.commit === undefined && !r.pushed) say("Nothing to push");
             else say(`Pushed ${r.branch}`);
@@ -121,10 +131,14 @@ export function SessionCommands(props: SessionFeatureProps) {
       },
       pr: {
         when: () => canPush,
-        run: ({ say }) => {
+        run: ({ args, say }) => {
+          if (args === "") {
+            openPushDialog(session.id, "pull_request");
+            return;
+          }
           if (!idle(say)) return;
           say("Opening pull request…");
-          void pullRequest(call, session.id, lastAt, open).then((url) => {
+          void pullRequest(call, session.id, lastAt, open, { title: args }).then((url) => {
             if (url === null) failed(say);
             else say(`Pull request: ${url}`);
           });
@@ -133,14 +147,27 @@ export function SessionCommands(props: SessionFeatureProps) {
     },
   });
 
-  return reverting !== null ? (
-    <RevertDialog
-      turn={reverting}
-      view={view}
-      session={session}
-      capabilities={props.capabilities}
-      call={props.call}
-      onClose={() => setReverting(null)}
-    />
-  ) : null;
+  return (
+    <>
+      {reverting !== null ? (
+        <RevertDialog
+          turn={reverting}
+          view={view}
+          session={session}
+          capabilities={props.capabilities}
+          call={props.call}
+          onClose={() => setReverting(null)}
+        />
+      ) : null}
+      {pushDialog !== null && canPush ? (
+        <PushDialog
+          mode={pushDialog}
+          view={view}
+          session={session}
+          call={call}
+          onClose={() => closePushDialog(session.id)}
+        />
+      ) : null}
+    </>
+  );
 }

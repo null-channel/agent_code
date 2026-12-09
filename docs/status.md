@@ -206,11 +206,12 @@ included.
 ## Open decisions
 
 - Some choices in `docs/machines-and-git.md`, section 1, were made while
-  designing and have not been confirmed. The one that matters most: Push
-  first makes a commit of every file changed in the session's directory
-  that is not committed yet, then pushes. For a session started in place
-  that is the branch that is checked out, and the commit also takes files
-  changed there by hand.
+  designing and have not been confirmed. One to know about: a push commits
+  every file changed in the session's directory that is not committed yet.
+  In the app the Push dialog lists them first and takes the message; "Push
+  after every turn", the command line and Neovim do it without asking. For
+  a session started in place the commit lands on the branch that is checked
+  out and also takes files changed there by hand.
 
 - The name. `agentcode` is a placeholder in the binary, crate prefix, config
   paths and npm scope.

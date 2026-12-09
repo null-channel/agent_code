@@ -474,6 +474,7 @@ pub fn registry() -> BTreeMap<&'static str, RoundTrip> {
         "RepositoryKind" => RepositoryKind, "RepositoryVisibility" => RepositoryVisibility,
         "WorkspaceStatusParams" => WorkspaceStatusParams,
         "WorkspaceStatusResult" => WorkspaceStatusResult,
+        "WorkspaceFile" => WorkspaceFile, "WorkspaceCommit" => WorkspaceCommit,
         "WorkspacePushParams" => WorkspacePushParams, "WorkspacePushResult" => WorkspacePushResult,
         "WorkspacePullRequestParams" => WorkspacePullRequestParams,
         "WorkspacePullRequestResult" => WorkspacePullRequestResult,

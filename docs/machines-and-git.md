@@ -24,7 +24,7 @@ action, with a way to make it automatic.
 
 ## 1. Choices to check
 
-Made while designing. On 2026-12-08 the owner changed choice 3 and
+Made while designing. On 2026-12-08 the owner changed choices 3 and 4 and
 confirmed choice 6; the others are not yet confirmed.
 
 1. **Other computers are reached over SSH only**, for now: the server runs
@@ -40,9 +40,13 @@ confirmed choice 6; the others are not yet confirmed.
    Unchecked, the project is a local git repository with no remote, which
    is also the protocol's and the command line's default, so nothing is
    published by a caller that did not ask.
-4. **Push commits everything.** When the session's working directory has
-   uncommitted changes, Push commits all of them with the session's title as
-   the message, then pushes the branch. For a session in a worktree that is
+4. **Push commits everything, after showing it.** (Changed 2026-12-08: the
+   first build pushed at the click.) In the app the Push button opens a
+   dialog that lists the files to commit and the commits to push and takes
+   the commit message; nothing happens until it is answered. The automatic
+   push, the command line and Neovim ask nothing. When the session's working
+   directory has uncommitted changes, a push commits all of them, with the
+   message given or else the session's title, then pushes the branch. For a session in a worktree that is
    the session's own branch. For a session working in place it is whatever
    branch the project has checked out, and the commit takes every
    uncommitted change in the directory.
@@ -205,6 +209,8 @@ worktree session branches after that.
 
 - `workspace/status {session_id}`: branch, `origin`, uncommitted files,
   commits ahead and behind the remote's copy of the branch. Local only.
+  With `detail` (added 2026-12-08) it also lists the files a push would
+  commit and the commits it would send, for the app's Push dialog.
 - `workspace/push {session_id, message?}`: commit everything uncommitted
   (`git add -A`), push the branch to `origin` under its own name. Never
   forced. `conflict` while a turn runs, and when the remote has commits the
@@ -260,8 +266,9 @@ In `ac-protocol`; the store and the driver interface do not change.
   public for that repository, or local git or none without it; the
   directory; the computer.
 - A session's changes get a Push button. Behind its `⋯`: "Push after every
-  turn" and "Open pull request". The button says what it will do ("Commit 3
-  files and push") and shows a failed push.
+  turn" and "Open pull request". The button says what there is to do
+  ("Commit 3 files and push") and shows a failed push. Since 2026-12-08 it
+  and "Open pull request" open a dialog first (section 1, choice 4).
 - Settings > Computers: the machines, their status, add (an SSH host) and
   remove. The server switcher leaves the title bar; which server the window
   talks to stays in Settings.
@@ -371,6 +378,10 @@ building.
   on and the new-project options show for this computer.
 - The one new-project field suggests directories once a path is typed, not
   while it is empty.
+- The Push dialog lists what `workspace/status` returns with `detail`. A
+  computer running a build from before 2026-12-08 returns the counts only,
+  and the dialog then shows those without the lists. `:push <message>` and
+  `:pr <title>` skip the dialog: the person has said what they want.
 - "Create GitHub repository" and the repository option behind Options are
   shown only while the field could be a new project's name, not for a path
   or a repository to clone.

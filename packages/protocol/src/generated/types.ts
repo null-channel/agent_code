@@ -4539,6 +4539,21 @@ export interface WorkspaceCapabilities {
 }
 
 /**
+ * A commit that is not on the remote yet (`workspace/status` with
+ * `detail`).
+ */
+export interface WorkspaceCommit {
+  /** When it was written. */
+  at: Timestamp;
+  /** The name of who wrote it. */
+  author: string;
+  /** The commit, as a full hash. */
+  id: string;
+  /** The first line of its message. */
+  subject: string;
+}
+
+/**
  * Params of `workspace/diff`. On a project without checkpoints (not a git
  * repository) this fails with `unsupported` and `data.capability`
  * `workspace.checkpoints`.
@@ -4558,6 +4573,20 @@ export interface WorkspaceDiffParams {
 export interface WorkspaceDiffResult {
   /** One entry per changed file, by path. */
   files: FileDiff[];
+}
+
+/**
+ * A file with changes that are not committed (`workspace/status` with
+ * `detail`).
+ */
+export interface WorkspaceFile {
+  /**
+   * What happened to the file since the last commit. A file git does
+   * not track yet is `added`.
+   */
+  change: FileChange;
+  /** Path relative to the top of the repository. */
+  path: string;
 }
 
 /**
@@ -4748,6 +4777,11 @@ export interface WorkspaceSpec {
 
 /** Params of `workspace/status`. */
 export interface WorkspaceStatusParams {
+  /**
+   * Also say what a push would do, for a person to look over before it
+   * runs: the result's `files`, `commits` and `unpushed`.
+   */
+  detail?: boolean;
   /** The session whose working directory is asked about. */
   session_id: SessionId;
 }
@@ -4779,6 +4813,19 @@ export interface WorkspaceStatusResult {
    */
   changed: number;
   /**
+   * With `detail`: the commits a push would send, newest first: those
+   * the remote's copy of the branch lacks or, for a branch that is not
+   * `published`, those no branch of the remote has. At most 50;
+   * `unpushed` counts them all. The commit a push makes from `files`
+   * is not among them: it does not exist yet.
+   */
+  commits?: WorkspaceCommit[];
+  /**
+   * With `detail`: the files a push would commit, sorted by path. At
+   * most 200; `changed` counts them all.
+   */
+  files?: WorkspaceFile[];
+  /**
    * True when the working directory is in a git repository. When false
    * every other member is absent or zero.
    */
@@ -4799,6 +4846,11 @@ export interface WorkspaceStatusResult {
    * nothing can be pushed.
    */
   remote?: ProjectRemote;
+  /**
+   * With `detail`: how many commits a push would send, the one it makes
+   * from `files` not counted.
+   */
+  unpushed?: number;
 }
 
 /** Fields of a `worktree` workspace. */

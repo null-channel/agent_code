@@ -18,6 +18,8 @@ export {
   inputClass,
   SelectField,
   type SelectFieldProps,
+  TextAreaField,
+  type TextAreaFieldProps,
   TextField,
   type TextFieldProps,
 } from "./components/Field";

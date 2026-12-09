@@ -388,8 +388,8 @@ system libraries the rest of the repository does not; `just check` does not buil
   removed after a question; a repository's address in the one new-project field cloned to
   `~/code`; "Run on" beside the agent and a session on this computer; the other computer
   chosen, the repository cloned there first, and both checkouts under one bar; Push saying
-  what it will do, committing with the session's title and pushing from the other
-  computer; "Push after every turn" pushing when a turn ends; the other computer lost (its
+  what there is to do, its dialog listing the file to commit and taking the message, and
+  the push from the other computer; "Push after every turn" pushing when a turn ends; the other computer lost (its
   session dimmed, "devbox is not connected.") and back; and a name making `~/code/<name>`
   with a private GitHub repository through `gh`. Screenshots go to `e2e/output/machines/`.
 

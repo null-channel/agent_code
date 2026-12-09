@@ -1,6 +1,13 @@
 // Form fields with a visible label, an optional hint and an error.
 
-import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useId } from "react";
+import {
+  type InputHTMLAttributes,
+  type ReactNode,
+  type Ref,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+  useId,
+} from "react";
 import { cx } from "./cx";
 
 export const inputClass =
@@ -51,6 +58,30 @@ export function TextField({ label, hint, error, className, id, ...rest }: TextFi
         aria-invalid={error !== undefined && error !== null ? true : undefined}
         aria-describedby={hint !== undefined ? `${fieldId}-hint` : undefined}
         className={cx(inputClass, className)}
+        {...rest}
+      />
+    </FieldFrame>
+  );
+}
+
+export interface TextAreaFieldProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  readonly label: string;
+  readonly hint?: ReactNode;
+  readonly error?: string | null;
+  readonly ref?: Ref<HTMLTextAreaElement>;
+}
+
+/** A field of several lines. */
+export function TextAreaField({ label, hint, error, className, id, ...rest }: TextAreaFieldProps) {
+  const auto = useId();
+  const fieldId = id ?? auto;
+  return (
+    <FieldFrame id={fieldId} label={label} hint={hint} error={error ?? null}>
+      <textarea
+        id={fieldId}
+        aria-invalid={error !== undefined && error !== null ? true : undefined}
+        aria-describedby={hint !== undefined ? `${fieldId}-hint` : undefined}
+        className={cx(inputClass, "resize-y", className)}
         {...rest}
       />
     </FieldFrame>
