@@ -23,6 +23,18 @@ export async function vimKeysInTheApp(walk: Walk, out: string): Promise<void> {
   await js<null>("document.activeElement?.blur?.(); return null;");
   await until("NORMAL mode", async () => (await mode()) === "NORMAL");
 
+  // Page zoom changes how many CSS pixels fit in the same window.
+  const width = () => js<number>("return window.innerWidth;");
+  const original = await width();
+  await press("+", [Keys.control]);
+  await until("Ctrl-+ zooms in", async () => (await width()) < original);
+  await press("-", [Keys.control]);
+  await until("Ctrl-- zooms back out", async () => (await width()) === original);
+  await press("=", [Keys.control]);
+  await until("Ctrl-= also zooms in", async () => (await width()) < original);
+  await press("0", [Keys.control]);
+  await until("Ctrl-0 restores the original zoom", async () => (await width()) === original);
+
   // Ctrl-f and Ctrl-b: a whole screen, which a browser keeps for itself.
   const scrolled = () =>
     js<number>(`return [...document.querySelectorAll("*")].reduce((a, e) => a + e.scrollTop, 0);`);

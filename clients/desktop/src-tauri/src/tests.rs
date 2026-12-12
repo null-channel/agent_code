@@ -21,7 +21,8 @@ fn every_command_is_allowed_for_the_main_window_and_nothing_else_is() {
         .iter()
         .map(|c| format!("allow-{}", c.replace('_', "-")))
         .collect();
-    // Of Tauri's own APIs, only listening to events (a clicked notification).
+    // Tauri's zoom shortcuts need permission to set the webview zoom.
+    want.insert(0, "core:webview:allow-set-webview-zoom".to_owned());
     want.insert(0, "core:event:allow-unlisten".to_owned());
     want.insert(0, "core:event:allow-listen".to_owned());
     assert_eq!(perms, want);

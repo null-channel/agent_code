@@ -172,6 +172,9 @@ saying what is missing, where it looked and how to get it (`src/missing.tsx`).
 
 ### Keyboard
 
+Use `Ctrl` + `+` or `Ctrl` + `=` to enlarge the text and controls, `Ctrl` + `-` to
+shrink them and `Ctrl` + `0` to reset the zoom. These work even with Vim keys off.
+
 The web app's Vim keys (`docs/keyboard.md`, the web README's "Keyboard: the Vim keys") work
 in the window, and more of them than in a browser: `clientInfo` kind `desktop` tells the key
 engine so, which frees `Ctrl-f`, `Ctrl-b` and the `Ctrl-w` keys. What the shell draws itself
@@ -200,7 +203,7 @@ The web app adds Settings > Keyboard to its registry outside any feature;
 No update check (there is no updater at all), no analytics, no crash reporting, no network
 use of its own: the only connections are to the servers in the list (and ssh to the hosts in
 it), plus the check the server dialog makes of an address before it is saved. The window may
-call this app's eleven commands and listen to events, nothing else of Tauri's
+call this app's commands, listen to events and set the webview zoom
 (`src-tauri/capabilities/default.json`). The content security policy allows no remote
 content, no inline script or style, and connections only to the shell (`connect-src ipc:`;
 under `tauri dev` also the dev server's own WebSocket). The window cannot be navigated away

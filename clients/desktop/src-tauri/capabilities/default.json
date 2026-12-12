@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: listening to the shell's events (a clicked notification) and this app's own commands. Nothing else: no window, path, menu, tray, image, resource or app APIs, and no plugins.",
+  "description": "The main window can listen for shell events, set the webview zoom and call this app's own commands.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:webview:allow-set-webview-zoom",
     "allow-desktop-info",
     "allow-servers-load",
     "allow-servers-save",
