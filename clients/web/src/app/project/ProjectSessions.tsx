@@ -5,12 +5,12 @@ import { type RepoGroup, sessionReachable, sessionsOfGroup } from "@agentcode/cl
 import { cx } from "../../common/components/cx";
 import { Link } from "../../common/components/Link";
 import { RelativeTime } from "../../common/components/RelativeTime";
-import { StatusDot } from "../../common/components/StatusBadge";
 import { useServerView } from "../../common/hooks/app";
 import { rowAttrs } from "../../common/hooks/keys";
 import { useOtherComputer } from "../../common/run-on/run-on";
 import { Revealed } from "../../common/text/Revealed";
 import { pathOf } from "../router";
+import { SessionDot } from "../session/SessionDot";
 
 export function ProjectSessions({ group }: { readonly group: RepoGroup }) {
   const view = useServerView();
@@ -36,7 +36,7 @@ export function ProjectSessions({ group }: { readonly group: RepoGroup }) {
                   )}
                   {...(away ? { title: "Its computer is not connected" } : {})}
                 >
-                  <StatusDot status={s.status} />
+                  <SessionDot session={s} />
                   <span className="min-w-0 flex-1 truncate">
                     <Revealed text={s.title ?? "Untitled session"} />
                   </span>

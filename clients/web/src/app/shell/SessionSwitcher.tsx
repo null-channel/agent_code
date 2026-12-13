@@ -6,12 +6,12 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { cx } from "../../common/components/cx";
 import { Dialog } from "../../common/components/Dialog";
 import { inputClass } from "../../common/components/Field";
-import { StatusDot } from "../../common/components/StatusBadge";
 import { useServerView } from "../../common/hooks/app";
 import { useKeysEnabled } from "../../common/hooks/keys";
 import { pickerStep, stepIndex } from "../../common/hooks/picker";
 import { Revealed } from "../../common/text/Revealed";
 import { navigate, pathOf } from "../router";
+import { SessionDot } from "../session/SessionDot";
 import { filterEntries, switcherEntries } from "./sessions";
 
 export interface SessionSwitcherProps {
@@ -105,7 +105,7 @@ export function SessionSwitcher({ initial, onClose }: SessionSwitcherProps) {
                 onMouseDown={(ev) => ev.preventDefault()}
                 onClick={() => open(i)}
               >
-                <StatusDot status={e.session.status} />
+                <SessionDot session={e.session} />
                 <span className="min-w-0 flex-1 truncate">
                   <Revealed text={e.title} />
                 </span>

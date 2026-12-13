@@ -34,6 +34,7 @@ import { TrustBanner } from "../../common/trust/TrustBanner";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
 import { SessionActions } from "./SessionActions";
+import { useConversationReview } from "./SessionDot";
 import { SESSION_KEYS, useSessionKeys } from "./session-keys";
 import { UsageStrip } from "./UsageStrip";
 
@@ -142,6 +143,7 @@ function SessionLayout({
     [registry.tabs, props],
   );
   const selected = tab !== undefined && tabs.some((t) => t.id === tab) ? tab : CONVERSATION;
+  const unread = useConversationReview(session, view, selected === CONVERSATION);
   const idBase = `session-${session.id}`;
   const Timeline = registry.slots.timeline;
   const Requests = registry.slots.requests;
@@ -299,7 +301,7 @@ function SessionLayout({
                 {showChanges ? "Hide changes" : "Show changes"}
               </Button>
             ) : null}
-            <StatusBadge status={session.status} />
+            <StatusBadge status={session.status} unread={unread} />
           </div>
         </div>
       </div>

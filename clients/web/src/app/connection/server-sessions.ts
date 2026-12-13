@@ -3,27 +3,31 @@
 
 import { navigate, pathFromHash, pathOf } from "../router";
 import type { SavedServer, ServerList } from "./servers";
+import { SessionReviews } from "./session-reviews";
 
 const storageKey = (id: string) => `agentcode.web.lastSession.${id}`;
 
 export class ServerSessions {
   private readonly visits = new Map<string, { url: string; session: string }>();
   private restoring: string | null = null;
+  readonly reviews: SessionReviews;
   readonly dispose: () => void;
 
   constructor(
     private readonly storage: Storage | null,
     servers: ServerList,
   ) {
+    this.reviews = new SessionReviews(storage);
     let current = servers.current();
     let known = servers.getSnapshot().servers;
     if (current && window.location.hash === "") this.restore(current);
     this.dispose = servers.subscribe(() => {
       const next = servers.current();
       const list = servers.getSnapshot().servers;
-      const ids = new Set(list.map((s) => s.id));
+      const urls = new Map(list.map((s) => [s.id, s.url]));
       for (const old of known) {
-        if (!ids.has(old.id)) this.forget(old.id);
+        if (!urls.has(old.id)) this.forget(old.id);
+        if (urls.get(old.id) !== old.url) this.reviews.forget(old.id);
       }
       known = list;
       if (next?.id === current?.id && next?.url === current?.url) return;

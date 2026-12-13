@@ -697,6 +697,11 @@ projects are left out with their sessions, here, in the new-session dialog and w
 project is offered; Settings > Projects lists them in a section of their own with
 "Unarchive", and a project's pages say it is archived, with "Unarchive".
 
+- **Session dots.** Green means running, amber means waiting for an answer, blue means
+  finished with an unread result, and gray means nothing new. Red signals an error.
+  The app remembers sessions it sees running or waiting under
+  `agentcode.web.pending.<server id>`. A result counts as read when its conversation
+  is loaded in a visible, focused window. Existing idle sessions start gray.
 - **Folders.** Each project heading has a fold button (`aria-expanded`). A collapsed
   project shows its name, its number of sessions and how many need an answer. Collapsed and
   "Show all N" are kept in this browser, per server and project, under

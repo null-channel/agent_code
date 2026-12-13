@@ -11,7 +11,6 @@ import { cx } from "../../common/components/cx";
 import { Link } from "../../common/components/Link";
 import { Menu } from "../../common/components/Menu";
 import { RelativeTime } from "../../common/components/RelativeTime";
-import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
 import { Tooltip } from "../../common/components/Tooltip";
 import { formatDateTime } from "../../common/format";
 import { useAction } from "../../common/hooks/action";
@@ -21,6 +20,7 @@ import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { navigate, pathOf } from "../router";
 import { RenameSessionDialog } from "../session/RenameSessionDialog";
+import { SessionDot } from "../session/SessionDot";
 import { firstControl, focusWhenGone } from "./focus-after";
 
 export interface SessionRowProps {
@@ -91,7 +91,7 @@ export function SessionRow({
         !reachable && "opacity-50",
       )}
     >
-      <StatusDot status={session.status} />
+      <SessionDot session={session} />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{title}</span>
         <span className="block truncate text-xs text-muted">
@@ -101,10 +101,7 @@ export function SessionRow({
           <RelativeTime ts={session.updated_at} />
         </span>
       </span>
-      <span className="sr-only">
-        {statusLabel(session.status)}
-        {reachable ? "" : ", its computer is not connected"}
-      </span>
+      {!reachable && <span className="sr-only">Its computer is not connected</span>}
       {waiting ? (
         <span
           className="shrink-0 rounded-full bg-warn px-1.5 py-0.5 text-[10px] font-semibold text-bg"
