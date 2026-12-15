@@ -137,6 +137,56 @@ describe("agent output is untrusted", () => {
 });
 
 describe("tool calls", () => {
+  it("previews the first command and opens to the whole list with one shared result", () => {
+    const commands = [
+      "git status --short",
+      "cat /work/docs/build-plan.md",
+      "rg -n -i 'session|archive' docs/architecture.md | head -65",
+      "rg -n 'archive|session_list' clients crates/ac-server | head -180",
+    ];
+    const command = `/usr/bin/zsh -lc "${commands.join("; ")}"`;
+    const cwd = "/work/agentcode";
+    const { list } = show((t) => [
+      toolCall(
+        t,
+        "execute",
+        [{ type: "terminal", command, cwd, output: "combined", exit_code: 0, truncated: false }],
+        {
+          tool: { kind: "execute", name: "shell", title: `Run \`${command}\`` },
+          input: { command, cwd },
+        },
+      ),
+    ]);
+    const tool = row(list[0]?.id ?? "");
+    const header = within(tool).getByRole("button");
+    expect(header.textContent).toContain("git status --short");
+    expect(header.textContent).toContain("+3 more");
+    expect(header.textContent).not.toContain("zsh");
+    open(tool);
+    const lines = within(tool).getByRole("list", { name: "Commands" });
+    expect(Array.from(lines.querySelectorAll("code"), (el) => el.textContent)).toEqual(commands);
+    expect(tool.querySelector("[data-tool-input]")).toBeNull();
+    expect(within(tool).getByText(cwd)).toBeTruthy();
+    expect(within(tool).getByText("combined")).toBeTruthy();
+    expect(within(tool).getByText("Exit code 0")).toBeTruthy();
+    fireEvent.click(within(tool).getByText("Original command"));
+    expect(within(tool).getByText(command)).toBeTruthy();
+  });
+
+  it("keeps descriptive titles and input fields beyond the command", () => {
+    const command = "ls && pwd";
+    const { list } = show((t) => [
+      toolCall(t, "execute", [{ type: "terminal", command, output: "", truncated: false }], {
+        input: { command, timeout: 10 },
+      }),
+    ]);
+    const tool = row(list[0]?.id ?? "");
+    expect(within(tool).getByRole("button").textContent).toContain("A execute call");
+    open(tool);
+    expect(tool.querySelector("[data-tool-input]")?.textContent).toContain('"timeout": 10');
+    expect(within(tool).getByText("&&")).toBeTruthy();
+  });
+
   it("are a compact line that opens to input, output, diff and nested items", () => {
     const { list } = show((t) => {
       const call = toolCall(
@@ -207,31 +257,32 @@ describe("tool calls", () => {
     }
   });
 
-  it("copy buttons copy commands and messages", async () => {
-    const writeText = vi.fn(() => Promise.resolve());
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    try {
-      const { list } = show((t) => [
-        toolCall(t, "execute", [
-          { type: "terminal", command: "ls -la", output: "", truncated: false },
-        ]),
-        agentText(t, "copy me"),
-      ]);
-      const tool = row(list[0]?.id ?? "");
-      open(tool);
-      await act(async () =>
-        fireEvent.click(within(tool).getByRole("button", { name: "Copy command" })),
-      );
-      expect(writeText).toHaveBeenCalledWith("ls -la");
-      const msg = row(list[1]?.id ?? "");
-      await act(async () =>
-        fireEvent.click(within(msg).getByRole("button", { name: "Copy message" })),
-      );
-      expect(writeText).toHaveBeenCalledWith("copy me");
-    } finally {
-      Reflect.deleteProperty(navigator, "clipboard");
-    }
-  });
+  it.each(["ls -la", "/bin/sh -c 'ls -la && pwd'"])(
+    "copies the original command %s and messages",
+    async (command) => {
+      const writeText = vi.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      try {
+        const { list } = show((t) => [
+          toolCall(t, "execute", [{ type: "terminal", command, output: "", truncated: false }]),
+          agentText(t, "copy me"),
+        ]);
+        const tool = row(list[0]?.id ?? "");
+        open(tool);
+        await act(async () =>
+          fireEvent.click(within(tool).getByRole("button", { name: "Copy command" })),
+        );
+        expect(writeText).toHaveBeenCalledWith(command);
+        const msg = row(list[1]?.id ?? "");
+        await act(async () =>
+          fireEvent.click(within(msg).getByRole("button", { name: "Copy message" })),
+        );
+        expect(writeText).toHaveBeenCalledWith("copy me");
+      } finally {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    },
+  );
 
   it("a copy that cannot happen says so instead of failing silently", async () => {
     const writeText = vi.fn(() => Promise.reject(new Error("denied")));

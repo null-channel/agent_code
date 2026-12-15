@@ -5,8 +5,9 @@
 
 import type { Item, ToolContent, UnknownVariant } from "@agentcode/protocol";
 import { isKnownToolContent } from "@agentcode/protocol";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { CodeBlock, cx, Revealed, ScrollArea, ToolKindIcon, toolKindLabel } from "../../common";
+import { commandLines } from "./commands";
 import { Chevron, CopyButton, ItemStatusText, Shortened } from "./parts";
 import { useToggle } from "./state";
 
@@ -38,7 +39,13 @@ export function ToolCall({
 }) {
   const kind = item.tool.kind;
   const [open, setOpen] = useToggle(`tool:${item.id}`, OPEN_BY_DEFAULT.has(kind));
-  const title = item.tool.title ?? item.tool.name;
+  const only = item.content.length === 1 ? item.content[0] : undefined;
+  const terminal = only && isKnownToolContent(only) && only.type === "terminal" ? only : undefined;
+  const title = item.tool.title;
+  const command = terminal?.command;
+  const preview =
+    command &&
+    (!title || title === command || title === `Run ${command}` || title.startsWith("Run `"));
   return (
     <div
       className="rounded-md border border-line bg-surface text-sm"
@@ -54,9 +61,13 @@ export function ToolCall({
         <Chevron open={open} />
         <ToolKindIcon kind={kind} className="shrink-0 text-muted" />
         <span className="shrink-0 text-xs text-muted">{toolKindLabel(kind)}</span>
-        <span className="min-w-0 flex-1 truncate">
-          <Revealed text={title} />
-        </span>
+        {preview ? (
+          <CommandPreview command={command} />
+        ) : (
+          <span className="min-w-0 flex-1 truncate">
+            <Revealed text={title ?? item.tool.name} />
+          </span>
+        )}
         <Summary item={item} childCount={childCount} />
         <ItemStatusText status={item.status} />
       </button>
@@ -74,7 +85,7 @@ export function ToolCall({
               ))}
             </ul>
           ) : null}
-          <Input input={item.input} />
+          {terminal && isTerminalInput(item.input, terminal) ? null : <Input input={item.input} />}
           {item.content.map((c, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: content blocks have no ids; deltas append to the last one.
             <ToolBlock key={i} block={c} />
@@ -88,6 +99,69 @@ export function ToolCall({
     </div>
   );
 }
+
+/** Avoid showing a second disclosure for the same command and directory. */
+function isTerminalInput(input: unknown, terminal: Extract<ToolContent, { type: "terminal" }>) {
+  return (
+    typeof input === "object" &&
+    input !== null &&
+    "command" in input &&
+    input.command === terminal.command &&
+    (!("cwd" in input) || input.cwd === terminal.cwd) &&
+    Object.keys(input).every((key) => key === "command" || key === "cwd")
+  );
+}
+
+const CommandPreview = memo(function CommandPreview({ command }: { readonly command: string }) {
+  const lines = commandLines(command);
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-2">
+      <code className="truncate text-xs">
+        <Revealed text={lines[0]?.text ?? command} exact />
+      </code>
+      {lines.length > 1 ? (
+        <span className="shrink-0 text-xs text-muted">+{lines.length - 1} more</span>
+      ) : null}
+    </span>
+  );
+});
+
+const Commands = memo(function Commands({ command }: { readonly command: string }) {
+  const lines = commandLines(command);
+  const changed = lines.length > 1 || lines[0]?.text !== command;
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">
+      <ol
+        aria-label="Commands"
+        className={cx("space-y-1 py-1 font-mono text-xs leading-5", changed && "col-span-2")}
+      >
+        {lines.map(({ prompt, text }, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a command may occur more than once.
+          <li key={i} className="flex gap-2">
+            <span
+              className="w-4 shrink-0 text-right text-accent select-none"
+              title={prompt === "&&" ? "On success" : prompt === "||" ? "On failure" : undefined}
+            >
+              {prompt}
+            </span>
+            <code className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <Revealed text={text} exact />
+            </code>
+          </li>
+        ))}
+      </ol>
+      {changed ? (
+        <details className="py-1.5 text-xs">
+          <summary className="cursor-pointer text-muted hover:text-fg">Original command</summary>
+          <code className="mt-1 block whitespace-pre-wrap [overflow-wrap:anywhere]">
+            <Revealed text={command} exact />
+          </code>
+        </details>
+      ) : null}
+      <CopyButton text={command} label="Copy command" />
+    </div>
+  );
+});
 
 /** Counts that fit on the compact line: lines changed, an exit code, steps inside. */
 function Summary({ item, childCount }: { readonly item: ToolCall; readonly childCount: number }) {
@@ -176,15 +250,11 @@ export function ToolBlock({ block }: { readonly block: ToolContent | UnknownVari
     case "terminal":
       return (
         <div data-terminal="">
-          <div className="flex items-center gap-2 font-mono text-xs">
-            <span className="text-muted">$</span>
-            <code className="min-w-0 flex-1 break-all whitespace-pre-wrap">
-              <Revealed text={block.command} />
-            </code>
-            <CopyButton text={block.command} label="Copy command" />
-          </div>
+          <Commands command={block.command} />
           {block.cwd !== undefined && block.cwd !== null ? (
-            <p className="font-mono text-xs text-muted">in {block.cwd}</p>
+            <p className="font-mono text-xs text-muted [overflow-wrap:anywhere]">
+              in <Revealed text={block.cwd} exact breaks />
+            </p>
           ) : null}
           <ScrollArea
             as="pre"
