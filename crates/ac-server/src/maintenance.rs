@@ -73,11 +73,16 @@ pub(crate) async fn archive_at_start(shared: &Shared, sid: &SessionId) {
         .run(move |s| async move { s.commit(batch).await })
         .await
     {
-        Ok(c) => shared
-            .feed
-            .publish(EventPayload::SessionChanged(SessionChangedData {
-                session: SessionSummary::from(&c.session),
-            })),
+        Ok(c) => {
+            for event in &c.events {
+                shared.feed.hooks.dispatch(event, Some(&c.session));
+            }
+            shared
+                .feed
+                .publish(EventPayload::SessionChanged(SessionChangedData {
+                    session: SessionSummary::from(&c.session),
+                }));
+        }
         Err(e) => tracing::warn!(session = %sid, error = %e, "archiving session failed"),
     }
 }

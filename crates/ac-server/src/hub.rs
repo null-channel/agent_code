@@ -19,6 +19,7 @@ use crate::actor::{Actor, Command};
 use crate::conn::outbound::Outbound;
 use crate::server::Shared;
 use crate::services::Clock;
+use crate::workflows::Hooks;
 
 /// A connection's id, unique within the server process.
 pub type ConnectionId = u64;
@@ -184,14 +185,16 @@ pub(crate) async fn call<T>(
 pub(crate) struct Feed {
     subscribers: Mutex<HashMap<ConnectionId, Arc<Outbound>>>,
     clock: Arc<dyn Clock>,
+    pub(crate) hooks: Hooks,
 }
 
 impl Feed {
     /// A feed whose events are timestamped by `clock`.
-    pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
+    pub(crate) fn new(clock: Arc<dyn Clock>, hooks: Hooks) -> Self {
         Self {
             subscribers: Mutex::default(),
             clock,
+            hooks,
         }
     }
 
@@ -217,6 +220,16 @@ impl Feed {
     /// Sends a server-scope event made earlier (held by an actor until the
     /// command that caused it was answered).
     pub(crate) fn publish_event(&self, event: &Event) {
+        self.hooks.dispatch(event, None);
+        self.broadcast(event);
+    }
+
+    /// Workflow commands run on the server that owns the event.
+    pub(crate) fn publish_relayed(&self, payload: EventPayload) {
+        self.broadcast(&Event::server(self.clock.now(), payload));
+    }
+
+    fn broadcast(&self, event: &Event) {
         let mut map = self.lock();
         map.retain(|_, out| out.push_server_event(event));
     }

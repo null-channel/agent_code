@@ -3,8 +3,8 @@
 //! One file is read, optionally: `<config dir>/config.toml`. A project's own
 //! `.agentcode/config.toml` is never merged into it: the server reads a
 //! project's files separately, for that project only and only when it is
-//! trusted, and they may set agents and MCP servers and nothing else (see
-//! [`super::project`]). This crate owns four top-level tables:
+//! trusted. They may set agents, MCP servers and permissions only (see
+//! [`super::project`]). This crate owns these top-level tables:
 //!
 //! ```toml
 //! [server]
@@ -36,6 +36,13 @@
 //! [permissions]                     # rules for every native session
 //! rules = [{ action = "execute", resource = "git push*", effect = "deny" }]
 //!
+//! [workflows]                       # see [`super::workflows`]
+//! archive_after_push = "commit_and_push"
+//!
+//! [[workflows.hooks]]
+//! on = ["turn.completed"]
+//! command = ["/opt/bin/notify"]
+//!
 //! [projects]                        # see [`super::projects`]
 //! dir = "~/code"
 //! gh = "gh"
@@ -44,7 +51,7 @@
 //!
 //! Every other top-level table (`providers`, `listen`, ...) is kept and
 //! handed back in [`LoadedConfig::other`] untouched. An unknown key inside
-//! `server`, `server.limits`, an `mcp` entry, `usage`, `projects` or
+//! `server`, `server.limits`, an `mcp` entry, `usage`, `workflows`, `projects` or
 //! `permissions`, and
 //! a malformed permission rule, is an error naming the file and the key
 //! (see [`super::rules`]). In an agent table, keys other than the ones above
@@ -150,6 +157,8 @@ pub struct LoadedConfig {
     pub paths: ConfigPaths,
     /// `[server]`.
     pub server: ServerSettings,
+    /// The user's workflows.
+    pub workflows: super::Workflows,
     /// MCP servers by name.
     pub mcp_servers: BTreeMap<String, McpServer>,
     /// Agents from `[agents.*]` tables, in id order.
@@ -259,6 +268,7 @@ pub fn load(paths: ConfigPaths) -> Result<LoadedConfig, ConfigError> {
     agent_files.extend(files);
     problems.extend(errs);
 
+    let workflows = super::workflows::read(&user_file, &merged)?;
     let other: Table = merged
         .into_iter()
         .filter(|(k, _)| !OWNED.contains(&k.as_str()))
@@ -266,6 +276,7 @@ pub fn load(paths: ConfigPaths) -> Result<LoadedConfig, ConfigError> {
     Ok(LoadedConfig {
         paths,
         server: settings,
+        workflows,
         mcp_servers,
         config_agents,
         agent_files,
@@ -281,6 +292,7 @@ impl LoadedConfig {
         Self {
             paths,
             server: ServerSettings::default(),
+            workflows: super::Workflows::default(),
             mcp_servers: BTreeMap::new(),
             config_agents: Vec::new(),
             agent_files: Vec::new(),

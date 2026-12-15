@@ -65,6 +65,7 @@ mod maintenance;
 pub mod relay;
 mod secrets;
 mod server;
+mod workflows;
 
 pub use config::{AgentDefinition, Limits, ServerConfig};
 pub use conn::{Connection, ConnectionClosed, ConnectionRx, ConnectionTx, PeerInfo};

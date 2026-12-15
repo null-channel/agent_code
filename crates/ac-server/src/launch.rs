@@ -222,6 +222,7 @@ impl ServerSetup {
                 LocalZone::Rule(_) => UtcOffset::UTC,
             },
             limits: config.server.limits.clone(),
+            workflows: config.workflows,
         };
         let mut builder = Server::builder(store, registry)
             .agents(agents)

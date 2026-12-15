@@ -15,8 +15,8 @@ use ac_server::config::AgentDefinition;
 use ac_server::testing::{TestClient, TestServer};
 use ac_store::Store;
 use common::*;
-use git_common::Remote;
 use git_common::recorder::Recorder;
+use git_common::{Remote, stored};
 use serde_json::{Value, json};
 
 async fn server(r: &Remote, rec: &Arc<Recorder>, store: Option<Store>) -> TestServer {
@@ -114,6 +114,7 @@ async fn auto_push_is_the_servers_and_pushes_after_turns() {
     let ev = next_push(&mut c).await;
     assert_eq!(ev["automatic"], true);
     assert_eq!(ev["pushed"], true);
+    assert!(!stored(&ts, &sid).await.archived);
     let commit = ev["commit"].as_str().unwrap().to_owned();
     assert_eq!(r.remote_head("main").unwrap(), commit);
     assert_eq!(
@@ -174,4 +175,30 @@ async fn auto_push_survives_a_restart() {
     // The driver was opened again, and still never got it.
     assert_eq!(config(&mut c, &sid).await["auto_push"], true);
     no_driver_saw_it(&rec);
+}
+
+#[tokio::test(start_paused = true)]
+async fn archiving_an_automatic_push_is_opt_in() {
+    let r = Remote::new();
+    let mut config = ac_server::ServerConfig::default();
+    config.workflows.archive_after_push = ac_server::config::ArchiveAfterPush::All;
+    let ts = r
+        .server(r.limits(None))
+        .server_config(config)
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &s.id, None).await;
+    c.request(
+        "session/set_config",
+        json!({"session_id": s.id, "key": "auto_push", "value": true}),
+    )
+    .await
+    .unwrap();
+    r.repo.write("auto.txt", "one");
+    run_turn(&mut c, &s.id, "hello").await;
+    assert_eq!(next_push(&mut c).await["pushed"], true);
+    assert!(stored(&ts, &s.id).await.archived);
 }

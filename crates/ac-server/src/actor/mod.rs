@@ -526,7 +526,7 @@ impl Actor {
                 self.answer(reply, r);
             }
             Command::Push { message, reply } => {
-                let r = self.push_work(message, false).await;
+                let r = self.push_work(message, push::PushSource::Manual).await;
                 self.answer(reply, r);
             }
             Command::PullRequest { params, reply } => {

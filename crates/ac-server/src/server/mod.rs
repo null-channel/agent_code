@@ -283,13 +283,15 @@ impl ServerBuilder {
         )
         .with_user_rules(self.user_rules)
         .with_repair(repair.clone());
-        let feed = Feed::new(self.services.clock.clone());
+        let mut tasks = self.tasks;
+        let hooks = crate::workflows::Hooks::start(&self.config, &mut tasks);
+        let feed = Feed::new(self.services.clock.clone(), hooks);
         let started_at = self.services.clock.now();
         let browse = browse::BrowseGate::new(self.config.limits.browse_concurrent);
         let shared = Arc::new(Shared {
             usage: ac_usage::UsageQueries::new(self.store.clone(), zone),
             pairing,
-            tasks: Mutex::new(self.tasks),
+            tasks: Mutex::new(tasks),
             db: Db::with_observer(self.store.clone(), self.services.observer.clone()),
             store: self.store,
             config: self.config,

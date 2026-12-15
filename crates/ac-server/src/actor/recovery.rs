@@ -219,6 +219,9 @@ async fn repair_session(shared: &Arc<Shared>, sid: SessionId) -> Result<(), ac_s
         .db
         .run(move |s| async move { s.commit(batch).await })
         .await?;
+    for event in &committed.events {
+        shared.feed.hooks.dispatch(event, Some(&committed.session));
+    }
     if committed.session.status != before {
         // Clients may already be watching (repair runs in the background).
         shared

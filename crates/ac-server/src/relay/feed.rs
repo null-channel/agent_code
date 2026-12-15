@@ -70,7 +70,7 @@ pub(crate) async fn server_event(shared: &Arc<Shared>, handle: &Arc<Handle>, e: 
         // `agent.changed`, `machine.changed` (one hop) and anything newer.
         _ => return,
     };
-    shared.feed.publish(payload);
+    shared.feed.publish_relayed(payload);
 }
 
 /// What a passed-on call's answer becomes on its way back.

@@ -9,9 +9,19 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ac_server::config::{Limits, ProjectsSettings};
-use ac_server::testing::TestServerBuilder;
+use ac_server::testing::{TestServer, TestServerBuilder};
 
 use crate::common::git::Repo;
+
+/// Inspect committed state independently of any subscribing client.
+pub async fn stored(ts: &TestServer, sid: &ac_protocol::SessionId) -> ac_protocol::model::Session {
+    ts.server
+        .store()
+        .session(sid.clone())
+        .await
+        .unwrap()
+        .unwrap()
+}
 
 pub struct Remote {
     pub repo: Repo,

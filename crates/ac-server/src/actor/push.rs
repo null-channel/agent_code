@@ -20,7 +20,31 @@ use ac_workspace::remote_url::github_repo;
 use ac_workspace::{PullRequestSpec, RemoteError};
 
 use super::Actor;
+use crate::config::ArchiveAfterPush;
 use crate::services::remote::{GITHUB, PUSH, blocking, remote_git};
+
+/// A pull request can still fail after its push succeeds. Never treat
+/// that intermediate step as the user finishing the session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PushSource {
+    Manual,
+    AfterTurn,
+    PullRequest,
+}
+
+impl PushSource {
+    fn should_archive(self, rule: ArchiveAfterPush, data: &WorkspacePushedData) -> bool {
+        if !data.pushed || data.error.is_some() || self == Self::PullRequest {
+            return false;
+        }
+        match rule {
+            ArchiveAfterPush::CommitAndPush => self == Self::Manual && data.commit.is_some(),
+            ArchiveAfterPush::Manual => self == Self::Manual,
+            ArchiveAfterPush::All => true,
+            ArchiveAfterPush::Never => false,
+        }
+    }
+}
 
 /// The commit message when neither the caller nor the session's title
 /// gives one.
@@ -91,7 +115,7 @@ impl Actor {
     pub(super) async fn push_work(
         &mut self,
         message: Option<String>,
-        automatic: bool,
+        source: PushSource,
     ) -> Result<WorkspacePushResult, ErrorObject> {
         if self.turn.is_some() {
             return Err(ErrorObject::conflict(
@@ -109,16 +133,31 @@ impl Actor {
         let attempt = blocking(move || rg.push(Path::new(&path), &message)).await?;
         if attempt.git {
             let mut batch = self.batch();
-            batch.append_event_at(
-                self.shared.now(),
-                EventPayload::WorkspacePushed(WorkspacePushedData {
-                    branch: attempt.branch.clone().unwrap_or_else(|| "HEAD".to_owned()),
-                    commit: attempt.commit.clone(),
-                    pushed: matches!(attempt.result, Ok(true)),
-                    automatic,
-                    error: attempt.result.as_ref().err().map(RemoteError::sentence),
-                }),
-            );
+            let data = WorkspacePushedData {
+                branch: attempt.branch.clone().unwrap_or_else(|| "HEAD".to_owned()),
+                commit: attempt.commit.clone(),
+                pushed: matches!(attempt.result, Ok(true)),
+                automatic: source == PushSource::AfterTurn,
+                error: attempt.result.as_ref().err().map(RemoteError::sentence),
+            };
+            let archive =
+                source.should_archive(self.shared.config.workflows.archive_after_push, &data);
+            batch.append_event_at(self.shared.now(), EventPayload::WorkspacePushed(data));
+            // The archive and its event must survive a restart together with
+            // the push. Never hide a session that is still waiting for input.
+            if archive
+                && !self.session.archived
+                && self.requests.is_empty()
+                && self.items.is_empty()
+            {
+                self.add_patch(
+                    &mut batch,
+                    SessionPatch {
+                        archived: Some(true),
+                        ..SessionPatch::default()
+                    },
+                );
+            }
             self.commit_logged(batch).await;
         }
         let pushed = attempt.result.map_err(|e| e.to_error_object())?;
@@ -174,7 +213,8 @@ impl Actor {
             ));
         }
         let title = self.message(p.title);
-        self.push_work(Some(title.clone()), false).await?;
+        self.push_work(Some(title.clone()), PushSource::PullRequest)
+            .await?;
         let body = p.body.unwrap_or_default();
         let draft = p.draft;
         blocking(move || {
@@ -221,7 +261,7 @@ impl Actor {
             }
             _ => return,
         }
-        if let Err(e) = self.push_work(None, true).await {
+        if let Err(e) = self.push_work(None, PushSource::AfterTurn).await {
             tracing::info!(session = %self.sid, error = %e.message, "the automatic push failed");
         }
     }

@@ -79,6 +79,7 @@ impl Actor {
             d.push(Deferred::Session(e.clone()));
             return;
         }
+        self.shared.feed.hooks.dispatch(e, Some(&self.session));
         self.subscribers
             .retain(|_, out| out.push_session_event(e) == Pushed::Queued);
     }

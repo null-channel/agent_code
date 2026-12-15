@@ -9,9 +9,11 @@ mod git_common;
 
 use ac_protocol::ErrorCode;
 use ac_protocol::events::Event;
+use ac_server::ServerConfig;
+use ac_server::config::ArchiveAfterPush;
 use ac_server::testing::TestClient;
 use common::*;
-use git_common::Remote;
+use git_common::{Remote, stored};
 use serde_json::{Value, json};
 
 fn code(e: &ac_server::testing::TestError) -> ErrorCode {
@@ -94,6 +96,7 @@ async fn status_and_push_in_place() {
         r.git_in(&r.repo.root, &["log", "-1", "--format=%s"]).trim(),
         "test"
     );
+    assert!(!stored(&ts, &s.id).await.archived);
     // Brought in, then pushed: nothing left to commit, the commit goes.
     r.git_in(&r.repo.root, &["merge", "-q", "--no-edit", "origin/main"]);
     let p = c
@@ -105,6 +108,7 @@ async fn status_and_push_in_place() {
         .unwrap();
     assert_eq!(p["pushed"], true);
     assert_eq!(p.get("commit"), None);
+    assert!(!stored(&ts, &s.id).await.archived);
     let head = r.git_in(&r.repo.root, &["rev-parse", "HEAD"]);
     assert_eq!(r.remote_head("main").unwrap(), head.trim());
     let st = status(&mut c, &s.id).await;
@@ -327,6 +331,7 @@ async fn pull_requests_are_opened_and_found() {
     assert_eq!(ev["branch"], "feature");
     assert_eq!(ev["pushed"], true);
     assert!(r.remote_head("feature").is_some());
+    assert!(!stored(&ts, &sid).await.archived);
     let pr = c
         .request("workspace/pull_request", json!({"session_id": sid}))
         .await
@@ -346,4 +351,79 @@ async fn pull_requests_are_opened_and_found() {
         .await
         .unwrap_err();
     assert_eq!(code(&e), ErrorCode::UNSUPPORTED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn commit_and_push_archives_once_with_normal_session_events() {
+    let r = Remote::new();
+    let ts = r.server(r.limits(None)).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &s.id, None).await;
+    c.request("server/subscribe", json!({})).await.unwrap();
+
+    let push = json!({"session_id": s.id});
+    c.request("workspace/push", push.clone()).await.unwrap();
+    assert_eq!(pushed(&mut c).await["pushed"], false);
+    assert!(!stored(&ts, &s.id).await.archived);
+
+    r.repo.write("change.txt", "one");
+    c.request("workspace/push", push.clone()).await.unwrap();
+    let events = c.until("session.changed").await.unwrap();
+    assert_eq!(
+        types(&events),
+        ["workspace.pushed", "session.updated", "session.changed"]
+    );
+    assert_gapless(&events);
+    assert_eq!(data_of(&events[1])["archived"], true);
+    assert_eq!(data_of(&events[2])["session"]["archived"], true);
+    let saved = stored(&ts, &s.id).await;
+    assert!(saved.archived);
+    assert_eq!(events[1].seq, Some(saved.last_seq));
+
+    // A further successful push must not emit a second archive patch.
+    r.repo.write("change.txt", "two");
+    c.request("workspace/push", push.clone()).await.unwrap();
+    assert_eq!(pushed(&mut c).await["pushed"], true);
+    assert_eq!(stored(&ts, &s.id).await.last_seq, saved.last_seq + 1);
+    let restored = c
+        .request(
+            "session/update",
+            json!({"session_id": s.id, "archived": false}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(restored["session"]["archived"], false);
+}
+
+#[tokio::test(start_paused = true)]
+async fn archive_policy_can_disable_or_include_existing_commits() {
+    for rule in [ArchiveAfterPush::Never, ArchiveAfterPush::Manual] {
+        let r = Remote::new();
+        let mut config = ServerConfig::default();
+        config.workflows.archive_after_push = rule;
+        let ts = r
+            .server(r.limits(None))
+            .server_config(config)
+            .start()
+            .await
+            .unwrap();
+        let mut c = ts.client().await.unwrap();
+        let s = create(&ts, &mut c, "mock").await;
+        if rule == ArchiveAfterPush::Manual {
+            r.git_in(
+                &r.repo.root,
+                &["commit", "-q", "--allow-empty", "-m", "done"],
+            );
+        } else {
+            r.repo.write("change.txt", "one");
+        }
+        let push = c
+            .request("workspace/push", json!({"session_id": s.id}))
+            .await
+            .unwrap();
+        assert_eq!(push["pushed"], true);
+        let saved = stored(&ts, &s.id).await;
+        assert_eq!(saved.archived, rule == ArchiveAfterPush::Manual);
+    }
 }

@@ -26,6 +26,7 @@ pub mod project_agents;
 pub mod projects;
 pub mod rules;
 mod tables;
+pub mod workflows;
 
 pub use agent_file::{AgentFile, AgentFileError};
 pub use agents::{AgentSources, DefaultAgent, default_agents, resolve_agents};
@@ -40,6 +41,7 @@ pub use project_agents::{ProjectAgent, resolve_project_agents};
 pub use projects::ProjectsSettings;
 pub use rules::PermissionRule;
 pub use tables::McpServerConfig;
+pub use workflows::{ArchiveAfterPush, Workflows};
 
 use std::time::Duration;
 
@@ -271,6 +273,8 @@ pub struct ServerConfig {
     pub transports: Vec<TransportInfo>,
     /// The offset `usage/summary` uses to group rows by day.
     pub usage_offset: UtcOffset,
+    /// The user's event hooks and archive rule.
+    pub workflows: Workflows,
     /// Bounds and timeouts.
     pub limits: Limits,
 }
@@ -289,6 +293,7 @@ impl Default for ServerConfig {
             home_dir: None,
             transports: Vec::new(),
             usage_offset: UtcOffset::UTC,
+            workflows: Workflows::default(),
             limits: Limits::default(),
         }
     }
