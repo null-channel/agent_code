@@ -25,12 +25,11 @@ import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustMarker } from "../../common/trust/TrustBanner";
 import { navigate, pathOf, usePath } from "../router";
+import { RECENT_SESSION_LIMIT } from "../session/recent";
 import { firstControl, focusWhenGone } from "./focus-after";
 import { useFold } from "./folds";
 import type { ProjectGroup } from "./ProjectTree";
 import { SessionRow } from "./SessionRow";
-
-const COLLAPSED_LIMIT = 8;
 
 /** What on a heading takes its own clicks: the fold control, the name's link, the menu. */
 const OWN_CONTROLS = 'a, button, [role="menu"], [role="menuitem"], [data-project-menu]';
@@ -95,7 +94,7 @@ export function ProjectSection({
   // Searching shows every match whatever the folder's state, and does not change it.
   const expanded = searching || !fold.collapsed;
   const showAll = searching || fold.showAll;
-  const shown = showAll ? group.sessions : group.sessions.slice(0, COLLAPSED_LIMIT);
+  const shown = showAll ? group.sessions : group.sessions.slice(0, RECENT_SESSION_LIMIT);
   const waiting = group.sessions.filter((s) => s.status === "waiting").length;
   const error = archive.error ?? orderError;
   const path = usePath();
@@ -330,7 +329,7 @@ export function ProjectSection({
             ))}
           </ul>
         )}
-        {expanded && !searching && group.sessions.length > COLLAPSED_LIMIT ? (
+        {expanded && !searching && group.sessions.length > RECENT_SESSION_LIMIT ? (
           <div {...rowAttrs(`more:${group.projectId}`)}>
             <button
               {...activateAttrs}

@@ -296,8 +296,8 @@ function M.where(s)
   return " · on " .. machines.name(id) .. (machines.connected(id) and "" or ", not connected")
 end
 
---- Lists sessions (newest activity first) and lets the user pick one.
---- `opts.archived` includes archived sessions; `opts.prompt` titles the picker.
+--- Picks from the five most recently updated sessions. The all and manage
+--- pickers include the full list with archived sessions.
 ---@param cb fun(session: agentcode.Session)|nil
 ---@param opts {archived: boolean|nil, prompt: string|nil, summary: fun(s: table)|nil}|nil
 function M.pick(cb, opts)
@@ -311,7 +311,9 @@ function M.pick(cb, opts)
       notify("no sessions yet; start one with :AgentCode new")
       return
     end
-    require("agentcode.pickers").select(items, {
+    -- Limit after merging the feed and all computers, in activity order.
+    local shown = opts.archived and items or vim.list_slice(items, 1, 5)
+    require("agentcode.pickers").select(shown, {
       prompt = opts.prompt or "agentcode: session",
       format_item = M.describe,
       kind = "agentcode.session",

@@ -172,7 +172,8 @@ pub struct Limits {
     /// many bytes; what is cut is marked `truncated` (diffs are cut file by
     /// file).
     pub result_bytes: usize,
-    /// How often store maintenance runs: pruning old events, idempotency
+    /// How often store maintenance runs: archiving inactive sessions after
+    /// two weeks, pruning old events, idempotency
     /// records, expired tokens and pairing codes, and closing connections
     /// whose token expired or was revoked.
     pub maintenance_interval: Duration,

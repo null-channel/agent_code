@@ -3,6 +3,7 @@
 
 import type { ServerView } from "@agentcode/client";
 import type { SessionSummary } from "@agentcode/protocol";
+import { byRecentActivity, RECENT_SESSION_LIMIT } from "../session/recent";
 import { groupSessions } from "../sidebar/ProjectTree";
 
 /**
@@ -48,20 +49,16 @@ export function switcherEntries(view: ServerView): SwitcherEntry[] {
       project: projects.get(s.project_id) ?? "Other sessions",
       agent: agents.get(s.agent_id) ?? s.agent_id,
     }))
-    .sort((a, b) => stamp(b.session).localeCompare(stamp(a.session)));
-}
-
-function stamp(s: SessionSummary): string {
-  return s.updated_at ?? s.created_at;
+    .sort((a, b) => byRecentActivity(a.session, b.session));
 }
 
 /**
- * The entries every word of `query` is found in (title, project, agent or id), case ignored.
+ * Recent sessions, or every match for a search (title, project, agent or id), case ignored.
  * The order is kept.
  */
 export function filterEntries(entries: readonly SwitcherEntry[], query: string): SwitcherEntry[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return entries.slice();
+  if (words.length === 0) return entries.slice(0, RECENT_SESSION_LIMIT);
   return entries.filter((e) => {
     const text = `${e.title} ${e.project} ${e.agent} ${e.session.id}`.toLowerCase();
     return words.every((w) => text.includes(w));

@@ -57,7 +57,22 @@ async function command(user: User, line: string): Promise<void> {
 const message = () => screen.queryByTestId("key-message")?.textContent ?? null;
 
 describe("the session switcher", () => {
-  it("gs lists every session, filters as you type, moves with Ctrl-j and Enter opens", async () => {
+  it("starts with the latest five across projects and searches older sessions too", async () => {
+    const w = world();
+    for (let i = 4; i <= 6; i++) {
+      w.sessions.push(summary(`ses_${i}`, "prj_b", `Task ${i}`, {}, i));
+    }
+    w.render();
+    const user = await ready();
+    await user.keyboard("gs");
+    const dialog = within(await screen.findByRole("dialog", { name: "Sessions" }));
+    expect(dialog.getAllByRole("option")).toHaveLength(5);
+    expect(dialog.queryByRole("option", { name: /retry/ })).toBeNull();
+    await user.keyboard("retry");
+    expect(dialog.getByRole("option").textContent).toContain("Fix the retry test");
+  });
+
+  it("gs filters as you type, moves with Ctrl-j and Enter opens", async () => {
     world().render();
     const user = await ready();
     await user.keyboard("gs");

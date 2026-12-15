@@ -99,7 +99,7 @@ project's agents appear in the agent pickers marked `[project]`. See
 | `:[range]AgentCode ask [--diagnostics] [--quickfix] [text]` | Send a prompt, with the selection, diagnostics or quickfix list attached |
 | `:AgentCode stop` | Interrupt the running turn |
 | `:AgentCode respond` | Answer the open request from any window |
-| `:AgentCode sessions [all\|manage]` | Pick a session (live status); `manage` renames, archives, forks, deletes |
+| `:AgentCode sessions [all\|manage]` | Pick from the latest five sessions. `all` includes older and archived sessions. `manage` renames, archives, restores, forks or deletes |
 | `:AgentCode rename [title]`, `archive`, `delete`, `fork [turn]` | The current session |
 | `:AgentCode agent` | Pick the agent for new sessions |
 | `:AgentCode model`, `effort`, `mode` `[value]` | Switch among what the session offers; says when it takes effect |

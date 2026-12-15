@@ -37,6 +37,7 @@ use super::Actor;
 use super::watch::suspend_after_lost_turn;
 use crate::error::ServerError;
 use crate::fit::{self, FitLimits};
+use crate::maintenance;
 use crate::server::Shared;
 
 const STOPPED: &str = "the server stopped during this turn";
@@ -241,8 +242,12 @@ fn split_requests(
 }
 
 /// Repairs every session left `running` or `waiting`, and every other
-/// session that still holds items in progress.
-pub(crate) async fn repair(shared: &Arc<Shared>) -> Result<(), ServerError> {
+/// session that still holds items in progress. Use the same scan to archive
+/// inactive sessions that need no repair.
+pub(crate) async fn repair(
+    shared: &Arc<Shared>,
+    archive_before: Option<Timestamp>,
+) -> Result<(), ServerError> {
     let mut sessions = Vec::new();
     let mut cursor = None;
     loop {
@@ -259,11 +264,10 @@ pub(crate) async fn repair(shared: &Arc<Shared>) -> Result<(), ServerError> {
             .db
             .run(move |s| async move { s.list_sessions(params).await })
             .await?;
-        sessions.extend(
-            page.items
-                .into_iter()
-                .map(|s| (s.id, s.status, s.project_id)),
-        );
+        sessions.extend(page.items.into_iter().map(|s| {
+            let archive = archive_before.is_some_and(|cutoff| maintenance::stale(&s, cutoff));
+            (s.id, s.status, s.project_id, archive)
+        }));
         match page.next_cursor {
             Some(c) => cursor = Some(c),
             None => break,
@@ -273,16 +277,16 @@ pub(crate) async fn repair(shared: &Arc<Shared>) -> Result<(), ServerError> {
     // them (see `RepairGate::wait_project`).
     let in_turn =
         |st: &SessionStatus| matches!(st, SessionStatus::Running | SessionStatus::Waiting);
-    sessions.sort_by_key(|(_, st, _)| !in_turn(st));
+    sessions.sort_by_key(|(_, st, ..)| !in_turn(st));
     shared.repair.listed(
-        sessions.iter().map(|(sid, _, _)| sid.clone()),
+        sessions.iter().map(|(sid, ..)| sid.clone()),
         sessions
             .iter()
-            .filter(|(sid, st, _)| in_turn(st) && !shared.hub.is_live(sid))
-            .map(|(sid, _, pid)| (sid.clone(), pid.clone())),
+            .filter(|(sid, st, ..)| in_turn(st) && !shared.hub.is_live(sid))
+            .map(|(sid, _, pid, _)| (sid.clone(), pid.clone())),
     );
-    for (sid, status, _) in sessions {
-        let r = check_session(shared, &sid, &status).await;
+    for (sid, status, _, archive) in sessions {
+        let r = check_session(shared, &sid, &status, archive).await;
         shared.repair.checked(&sid);
         r?;
     }
@@ -294,6 +298,7 @@ async fn check_session(
     shared: &Arc<Shared>,
     sid: &SessionId,
     status: &SessionStatus,
+    archive: bool,
 ) -> Result<(), ServerError> {
     if shared.hub.is_live(sid) {
         // A session this process made: its actor owns it, and nothing of
@@ -308,6 +313,9 @@ async fn check_session(
             .run(move |s| async move { s.in_progress_items(id).await })
             .await?;
         if items.is_empty() {
+            if archive {
+                maintenance::archive_at_start(shared, sid).await;
+            }
             return Ok(());
         }
     }

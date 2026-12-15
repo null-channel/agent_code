@@ -702,6 +702,12 @@ project is offered; Settings > Projects lists them in a section of their own wit
   The app remembers sessions it sees running or waiting under
   `agentcode.web.pending.<server id>`. A result counts as read when its conversation
   is loaded in a visible, focused window. Existing idle sessions start gray.
+- **Recent sessions.** The sidebar and project page show the five most recently updated
+  sessions per project by default. Choose "Show all" to see older ones. The session
+  switcher starts with the latest five across projects. Both searches include older
+  unarchived sessions. On startup and during maintenance, the server archives sessions
+  last updated more than 14 days ago unless they are running or waiting for an answer.
+  Choose "Unarchive" in project settings to bring a session back.
 - **Folders.** Each project heading has a fold button (`aria-expanded`). A collapsed
   project shows its name, its number of sessions and how many need an answer. Collapsed and
   "Show all N" are kept in this browser, per server and project, under

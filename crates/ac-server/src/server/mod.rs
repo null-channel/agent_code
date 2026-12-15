@@ -224,7 +224,7 @@ impl ServerBuilder {
         self
     }
 
-    /// Runs store maintenance on a timer (default: on). See
+    /// Archives old sessions on start and runs store maintenance on a timer (default: on). See
     /// [`crate::Limits::maintenance_interval`].
     pub fn maintenance(mut self, on: bool) -> Self {
         self.maintenance = on;
@@ -313,10 +313,13 @@ impl ServerBuilder {
             ),
             next_conn: AtomicU64::new(0),
         });
+        let archive_before = self
+            .maintenance
+            .then(|| crate::maintenance::archive_cutoff(started_at));
         if self.background_repair {
             let s = shared.clone();
             let task = tokio::spawn(async move {
-                if let Err(e) = crate::actor::recovery::repair(&s).await {
+                if let Err(e) = crate::actor::recovery::repair(&s, archive_before).await {
                     tracing::error!(error = %e, "start-up repair failed");
                     give_up_repair(&s).await;
                 }
@@ -328,7 +331,7 @@ impl ServerBuilder {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(task);
         } else {
-            let r = crate::actor::recovery::repair(&shared).await;
+            let r = crate::actor::recovery::repair(&shared, archive_before).await;
             if r.is_err() {
                 give_up_repair(&shared).await;
             }

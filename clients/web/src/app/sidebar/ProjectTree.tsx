@@ -24,6 +24,7 @@ import {
 import type { Project, SessionSummary } from "@agentcode/protocol";
 import { type DragEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConnectionInfo } from "../../common/hooks/app";
+import { byRecentActivity } from "../session/recent";
 import { ProjectSection } from "./ProjectSection";
 import { moveTo, useProjectOrder } from "./project-order";
 
@@ -55,11 +56,13 @@ export function groupSessions(view: ServerView, query: string): ProjectGroup[] {
   const seen = new Set<string>();
   const matchProject = (p: Project) => q !== "" && `${p.name} ${p.root}`.toLowerCase().includes(q);
   const filter = (list: readonly SessionSummary[], projectMatches: boolean) =>
-    list.filter(
-      (s) =>
-        !s.archived &&
-        (q === "" || projectMatches || sessionText(s, agents.get(s.agent_id)).includes(q)),
-    );
+    list
+      .filter(
+        (s) =>
+          !s.archived &&
+          (q === "" || projectMatches || sessionText(s, agents.get(s.agent_id)).includes(q)),
+      )
+      .sort(byRecentActivity);
   for (const g of projectGroups(view)) {
     for (const m of g.members) seen.add(m.project.id);
     if (g.archived) continue;

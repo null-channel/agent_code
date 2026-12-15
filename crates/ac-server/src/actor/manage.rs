@@ -1,14 +1,15 @@
 //! Opening and reopening the driver, configuration, update and delete.
 
 use ac_driver_api::protocol::DriverError;
-use ac_protocol::ErrorObject;
 use ac_protocol::events::{EventPayload, SessionDeletedData};
 use ac_protocol::methods::{SessionSetConfigResult, SessionUpdateResult};
 use ac_protocol::model::{ConfigEffect, ConfigValue, SessionPatch, SessionSummary, Workspace};
+use ac_protocol::{ErrorObject, Timestamp};
 
 use super::Actor;
 use super::link::{self, timed};
 use crate::error::driver_error;
+use crate::maintenance;
 use crate::server::memory;
 
 impl Actor {
@@ -140,6 +141,18 @@ impl Actor {
             effect,
             config: self.session.config.clone(),
         })
+    }
+
+    pub(super) async fn auto_archive(&mut self, cutoff: Timestamp) -> Result<(), ErrorObject> {
+        if self.turn.is_none()
+            && self.requests.is_empty()
+            && self.items.is_empty()
+            && maintenance::stale(&SessionSummary::from(&self.session), cutoff)
+        {
+            self.commit(maintenance::archive_batch(&self.sid, self.shared.now()))
+                .await?;
+        }
+        Ok(())
     }
 
     pub(super) async fn update(

@@ -136,6 +136,30 @@ describe("collapsing a project", () => {
 });
 
 describe("Show all", () => {
+  it("starts with the five most recent sessions in the sidebar and on the project page", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 7 }, (_, i) =>
+      summary(`ses_${i}`, "prj_1", `Session ${i}`, { archived: i === 6 }, i),
+    );
+    // The oldest conversation was just resumed.
+    many[0] = summary("ses_0", "prj_1", "Session 0", { updated_at: "2026-01-02T00:00:00.000Z" });
+    new World([project("prj_1", "webapp")], many).render();
+    const webapp = await waitFor(() => region("webapp"));
+    await user.click(within(webapp).getByRole("link", { name: /webapp/i }));
+    const page = await screen.findByRole("region", { name: "Sessions" });
+    for (const box of [webapp, page]) {
+      const list = within(box);
+      const links = () => list.getAllByRole("link", { name: /Session \d/ });
+      expect(links()).toHaveLength(5);
+      expect(links()[0]?.textContent).toContain("Session 0");
+      expect(links()[4]?.textContent).toContain("Session 2");
+      await user.click(list.getByRole("button", { name: "Show all 6" }));
+      expect(links()).toHaveLength(6);
+      await user.click(list.getByRole("button", { name: "Show fewer" }));
+      expect(links()).toHaveLength(5);
+    }
+  });
+
   it("is kept and restored", async () => {
     const user = userEvent.setup();
     const many = Array.from({ length: 10 }, (_, i) =>

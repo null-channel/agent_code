@@ -1,4 +1,4 @@
-//! Store maintenance on a timer: prune old events, idempotency records,
+//! Store maintenance on a timer: archive old sessions, prune old events, idempotency records,
 //! expired tokens and pairing codes, and close connections whose token has
 //! expired or was revoked.
 //!
@@ -6,11 +6,17 @@
 //! server is dropped (it is also aborted then).
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
-use ac_protocol::Timestamp;
-use ac_store::EventRetention;
+use ac_protocol::events::{EventPayload, SessionChangedData};
+use ac_protocol::methods::SessionListParams;
+use ac_protocol::model::{SessionPatch, SessionStatus, SessionSummary};
+use ac_protocol::{SessionId, Timestamp};
+use ac_store::{EventRetention, SessionBatch};
 use tokio::task::JoinHandle;
 
+use crate::actor::Command;
+use crate::hub;
 use crate::server::Shared;
 
 /// Starts the timer. The first round runs one interval after start.
@@ -26,11 +32,84 @@ pub(crate) fn spawn(shared: &Arc<Shared>) -> JoinHandle<()> {
     })
 }
 
-fn before(now: Timestamp, d: std::time::Duration) -> Timestamp {
+fn before(now: Timestamp, d: Duration) -> Timestamp {
     let ms = i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
     Timestamp::from_unix_millis(now.unix_millis().saturating_sub(ms))
         .or_else(|| Timestamp::from_unix_millis(0))
         .unwrap_or(now)
+}
+
+pub(crate) fn archive_cutoff(now: Timestamp) -> Timestamp {
+    before(now, Duration::from_secs(14 * 24 * 60 * 60))
+}
+
+pub(crate) fn stale(s: &SessionSummary, cutoff: Timestamp) -> bool {
+    !s.archived
+        && s.updated_at < cutoff
+        && matches!(
+            s.status,
+            SessionStatus::Idle | SessionStatus::Closed | SessionStatus::Error
+        )
+}
+
+pub(crate) fn archive_batch(sid: &SessionId, now: Timestamp) -> SessionBatch {
+    let mut batch = SessionBatch::new(sid.clone());
+    let patch = SessionPatch {
+        archived: Some(true),
+        updated_at: Some(now),
+        ..SessionPatch::default()
+    };
+    batch.patch_session(patch.clone());
+    batch.append_event_at(now, EventPayload::SessionUpdated(patch));
+    batch
+}
+
+/// Start-up repair has exclusive access until it releases this session.
+/// Avoid loading a live actor and its history for every old conversation.
+pub(crate) async fn archive_at_start(shared: &Shared, sid: &SessionId) {
+    let batch = archive_batch(sid, shared.now());
+    match shared
+        .db
+        .run(move |s| async move { s.commit(batch).await })
+        .await
+    {
+        Ok(c) => shared
+            .feed
+            .publish(EventPayload::SessionChanged(SessionChangedData {
+                session: SessionSummary::from(&c.session),
+            })),
+        Err(e) => tracing::warn!(session = %sid, error = %e, "archiving session failed"),
+    }
+}
+
+/// Once running, the actor must recheck eligibility in order with user commands.
+async fn archive_old(shared: &Arc<Shared>, cutoff: Timestamp) -> Result<(), ac_store::Error> {
+    let mut cursor = None;
+    loop {
+        let params = SessionListParams {
+            cursor,
+            limit: Some(500),
+            ..SessionListParams::default()
+        };
+        let page = shared
+            .db
+            .run(move |s| async move { s.list_sessions(params).await })
+            .await?;
+        for s in page.items.iter().filter(|s| stale(s, cutoff)) {
+            if let Err(e) = hub::call(shared, &s.id, |reply| Command::AutoArchive {
+                cutoff,
+                reply,
+            })
+            .await
+            {
+                tracing::warn!(session = %s.id, error = %e, "archiving session failed");
+            }
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            return Ok(());
+        }
+    }
 }
 
 /// One round of maintenance. Failures are logged; the next round tries
@@ -67,6 +146,9 @@ pub(crate) async fn run_once(shared: &Arc<Shared>) {
             );
         }
         Err(e) => tracing::warn!(error = %e, "store maintenance failed"),
+    }
+    if let Err(e) = archive_old(shared, archive_cutoff(now)).await {
+        tracing::warn!(error = %e, "listing sessions for archiving failed");
     }
 }
 

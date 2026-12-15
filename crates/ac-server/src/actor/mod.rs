@@ -46,7 +46,7 @@ use ac_protocol::methods::{
 use ac_protocol::model::{
     ConfigValue, ContentBlock, Item, Project, Request, Resolution, ResolvedBy, Session, Turn, Usage,
 };
-use ac_protocol::{ErrorObject, ItemId, RequestId, RpcId, SessionId, TurnId};
+use ac_protocol::{ErrorObject, ItemId, RequestId, RpcId, SessionId, Timestamp, TurnId};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
@@ -83,6 +83,10 @@ pub(crate) enum Command {
     },
     GetSession {
         reply: Reply<Session>,
+    },
+    AutoArchive {
+        cutoff: Timestamp,
+        reply: Reply<()>,
     },
     GetItem {
         item_id: ItemId,
@@ -447,6 +451,9 @@ impl Actor {
             }
             Command::GetSession { reply } => {
                 let _ = reply.send(Ok(self.session.clone()));
+            }
+            Command::AutoArchive { cutoff, reply } => {
+                let _ = reply.send(self.auto_archive(cutoff).await);
             }
             Command::GetItem { item_id, reply } => {
                 let r = self.get_item(item_id).await;

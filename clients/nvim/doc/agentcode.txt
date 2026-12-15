@@ -156,8 +156,10 @@ All commands are subcommands of `:AgentCode`, completed with <Tab>.
     from any window. See |agentcode-requests|.
 
 :AgentCode sessions [all]                                *:AgentCode-sessions*
-    Pick a session and show it. `all` includes archived sessions. The list
-    shows each session's status, kept live by the server's feed.
+    Pick one of the five most recently updated sessions. `all` shows older
+    and archived sessions too. The server keeps each session's status live.
+    It archives sessions after more than 14 days without an update, except
+    while running or waiting. Use |:AgentCode-sessions-manage| to restore one.
 
 :AgentCode sessions manage                         *:AgentCode-sessions-manage*
     Pick a session, then what to do with it: open, rename, archive or

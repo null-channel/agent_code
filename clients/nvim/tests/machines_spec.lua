@@ -159,6 +159,32 @@ t.test("machines: a session that cannot load says so once and shows it", functio
   t.contains(text, "on far")
 end)
 
+t.test("machines: pick the five latest across computers or show all including archived", function()
+  local sessions = require("agentcode.sessions")
+  local items = {}
+  for i = 1, 7 do
+    items[i] = {
+      id = "ses_" .. i,
+      project_id = i % 2 == 0 and HERE.id or THERE.id,
+      updated_at = "2026-01-0" .. i .. "T00:00:00.000Z",
+      archived = i == 7,
+    }
+  end
+  with_far()
+  stub({ ["session/list"] = { items = items } })
+  local shown
+  vim.ui.select = function(choices)
+    shown = choices
+  end
+  sessions.pick()
+  t.eq(#shown, 5)
+  t.eq(shown[1].id, "ses_6")
+  t.eq(shown[5].id, "ses_2")
+  sessions.pick(nil, { archived = true })
+  t.eq(#shown, 7)
+  t.eq(shown[1].id, "ses_7")
+end)
+
 t.test("machines: the session list shows the computer, nothing for this one", function()
   relaying()
   with_far()

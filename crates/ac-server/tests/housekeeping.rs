@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ac_protocol::events::EventPayload;
 use ac_protocol::methods::{
     AuthPairRedeem, AuthPairRedeemParams, AuthPairStart, AuthPairStartParams, AuthTokenCreate,
     AuthTokenCreateParams, AuthTokenList, AuthTokenListParams,
@@ -52,6 +53,99 @@ async fn token_expiring(admin: &mut TestClient, at: Timestamp) -> String {
         .await
         .unwrap()
         .secret
+}
+
+#[tokio::test(start_paused = true)]
+async fn archive_after_two_weeks_of_inactivity_and_allow_restore() {
+    let clock = Arc::new(ManualClock(Mutex::new(Timestamp::now())));
+    let ts = TestServer::builder()
+        .clock(clock.clone())
+        .maintenance_off()
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let old = create(&ts, &mut c, "mock").await;
+    let recent = create(&ts, &mut c, "mock").await;
+    let running = create(&ts, &mut c, "mock").await;
+    start(&mut c, &running.id, "script: interrupt").await;
+    let waiting = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &waiting.id, None).await;
+    start(&mut c, &waiting.id, "script: permission").await;
+    c.until("request.opened").await.unwrap();
+
+    clock.advance(Duration::from_secs(14 * 86400));
+    subscribe(&mut c, &recent.id, None).await;
+    run_turn(&mut c, &recent.id, "still using this").await;
+    ts.server.run_maintenance().await;
+    let list = c.request("session/list", json!({})).await.unwrap();
+    assert_eq!(list["items"].as_array().unwrap().len(), 4);
+
+    let mut watcher = ts.client().await.unwrap();
+    subscribe(&mut watcher, &old.id, None).await;
+    watcher
+        .request("server/subscribe", json!({}))
+        .await
+        .unwrap();
+    clock.advance(Duration::from_millis(1));
+    ts.server.run_maintenance().await;
+    let events = watcher.until("session.changed").await.unwrap();
+    assert_eq!(types(&events), ["session.updated", "session.changed"]);
+    assert!(
+        matches!(&events[0].payload, EventPayload::SessionUpdated(p) if p.archived == Some(true))
+    );
+    assert!(
+        matches!(&events[1].payload, EventPayload::SessionChanged(d) if d.session.id == old.id && d.session.archived)
+    );
+
+    let list = c.request("session/list", json!({})).await.unwrap();
+    let visible = list["items"].as_array().unwrap();
+    assert_eq!(visible.len(), 3);
+    for s in [&running, &waiting, &recent] {
+        assert!(visible.iter().any(|item| item["id"] == s.id.as_str()));
+    }
+    c.request(
+        "session/update",
+        json!({"session_id": old.id, "archived": false}),
+    )
+    .await
+    .unwrap();
+    ts.server.run_maintenance().await;
+    let list = c.request("session/list", json!({})).await.unwrap();
+    assert_eq!(list["items"].as_array().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn startup_archives_once_without_waking_old_sessions() {
+    let clock = Arc::new(ManualClock(Mutex::new(Timestamp::now())));
+    let ts = TestServer::builder()
+        .clock(clock.clone())
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let old = create(&ts, &mut c, "mock").await;
+    let store = ts.server.store().clone();
+    ts.server.shutdown().await;
+    drop(c);
+    drop(ts);
+
+    clock.advance(Duration::from_secs(15 * 86400));
+    let ts = TestServer::builder()
+        .store(store.clone())
+        .clock(clock.clone())
+        .background_repair()
+        .start()
+        .await
+        .unwrap();
+    ts.server.wait_repaired().await;
+    assert_eq!(ts.server.live_sessions(), 0);
+    let archived = store.session(old.id.clone()).await.unwrap().unwrap();
+    assert!(archived.archived);
+    assert_eq!(archived.last_seq, old.last_seq + 1);
+    clock.advance(Duration::from_secs(15 * 86400));
+    ts.server.run_maintenance().await;
+    assert_eq!(store.session(old.id).await.unwrap(), Some(archived));
 }
 
 #[tokio::test(start_paused = true)]

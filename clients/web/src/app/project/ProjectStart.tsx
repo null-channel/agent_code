@@ -367,7 +367,7 @@ export function ProjectStart({
         ) : null}
         <StartErrorView error={error} />
       </form>
-      <ProjectSessions group={group} />
+      <ProjectSessions key={group.key} group={group} />
     </div>
   );
 }
