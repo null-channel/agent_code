@@ -155,6 +155,24 @@ impl Actor {
         Ok(())
     }
 
+    /// A workflow may have spent minutes in a queue or running checks.
+    /// Only archive the unchanged session whose event started this job.
+    pub(super) async fn workflow_archive(&mut self, seq: u64) -> Result<(), ErrorObject> {
+        if self.session.last_seq != seq
+            || self.turn.is_some()
+            || !self.requests.is_empty()
+            || !self.items.is_empty()
+        {
+            return Err(ErrorObject::conflict(
+                "session changed or busy, skipped archive",
+            ));
+        }
+        if !self.session.archived {
+            self.update(None, Some(true)).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn update(
         &mut self,
         title: Option<String>,

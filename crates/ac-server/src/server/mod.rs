@@ -283,8 +283,8 @@ impl ServerBuilder {
         )
         .with_user_rules(self.user_rules)
         .with_repair(repair.clone());
-        let mut tasks = self.tasks;
-        let hooks = crate::workflows::Hooks::start(&self.config, &mut tasks);
+        let tasks = self.tasks;
+        let hooks = crate::workflows::Hooks::new();
         let feed = Feed::new(self.services.clock.clone(), hooks);
         let started_at = self.services.clock.now();
         let browse = browse::BrowseGate::new(self.config.limits.browse_concurrent);
@@ -315,6 +315,10 @@ impl ServerBuilder {
             ),
             next_conn: AtomicU64::new(0),
         });
+        shared
+            .feed
+            .hooks
+            .configure(&shared, &shared.config.workflows);
         let archive_before = self
             .maintenance
             .then(|| crate::maintenance::archive_cutoff(started_at));
@@ -381,7 +385,7 @@ impl Server {
         crate::conn::open(&self.shared, peer)
     }
 
-    /// The server's configuration.
+    /// The server's startup configuration. Workflow edits apply to the live hooks.
     pub fn config(&self) -> &ServerConfig {
         &self.shared.config
     }

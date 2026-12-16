@@ -223,6 +223,8 @@ impl ServerSetup {
             },
             limits: config.server.limits.clone(),
             workflows: config.workflows,
+            workflow_editor: config.paths.config_dir.is_absolute()
+                && config.paths.config_dir.to_str().is_some(),
         };
         let mut builder = Server::builder(store, registry)
             .agents(agents)

@@ -76,7 +76,7 @@ pub(super) async fn initialize(
         observer.remote_client();
     }
     ctx.conn.client = Some(p.client);
-    ok(InitializeResult {
+    let mut result = ok(InitializeResult {
         protocol: p.protocol.min(PROTOCOL_VERSION),
         server: ctx.shared.config.identity.clone(),
         scopes,
@@ -85,7 +85,15 @@ pub(super) async fn initialize(
             projects: super::project_create::capabilities(ctx.shared),
             machines: crate::relay::enabled(),
         },
-    })
+    })?;
+    // CONTRACT: add workflows to ServerCapabilities. Embedded servers without
+    // a user config directory have nothing for the editor to persist.
+    if ctx.shared.config.workflow_editor
+        && let Reply::Value(value) = &mut result
+    {
+        value["capabilities"]["workflows"] = serde_json::Value::Bool(true);
+    }
+    Ok(result)
 }
 
 /// A network peer whose address is not a loopback address.

@@ -24,6 +24,8 @@ import { AgentsPage } from "./settings/AgentsPage";
 import { TelemetryPage } from "./settings/TelemetryPage";
 import { SessionUsageTab } from "./usage/SessionUsageTab";
 import { UsagePage } from "./usage/UsagePage";
+import { supportsWorkflows } from "./workflows/model";
+import { WorkflowsPage } from "./workflows/WorkflowsPage";
 
 export const feature = defineFeature({
   id: "review",
@@ -40,6 +42,16 @@ export const feature = defineFeature({
   routes: [{ path: "/usage", title: "Usage", component: UsagePage }],
   sidebar: [{ id: "usage", label: "Usage", icon: "chart", to: "/usage", order: 10 }],
   settings: [
+    {
+      id: "workflows",
+      title: "Workflows",
+      order: 35,
+      component: WorkflowsPage,
+      visible: ({ connection }) =>
+        connection !== null &&
+        hasScope(connection.scopes, "admin") &&
+        supportsWorkflows(connection.server.capabilities),
+    },
     { id: "agents", title: "Agents", order: 30, component: AgentsPage },
     {
       id: "access",

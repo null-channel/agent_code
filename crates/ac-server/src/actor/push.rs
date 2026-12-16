@@ -140,8 +140,7 @@ impl Actor {
                 automatic: source == PushSource::AfterTurn,
                 error: attempt.result.as_ref().err().map(RemoteError::sentence),
             };
-            let archive =
-                source.should_archive(self.shared.config.workflows.archive_after_push, &data);
+            let archive = source.should_archive(self.shared.feed.hooks.archive_rule(), &data);
             batch.append_event_at(self.shared.now(), EventPayload::WorkspacePushed(data));
             // The archive and its event must survive a restart together with
             // the push. Never hide a session that is still waiting for input.

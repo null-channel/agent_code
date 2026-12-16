@@ -29,6 +29,7 @@ async fn server(dir: &Path, text: &str) -> TestServer {
     assert!(!config.other.contains_key("workflows"));
     TestServer::builder()
         .server_config(ServerConfig {
+            workflow_editor: true,
             config_dir: dir.display().to_string(),
             workflows: config.workflows,
             ..ServerConfig::default()
@@ -212,4 +213,205 @@ timeout_secs = 1
         .await
         .unwrap();
     wait_for(&dir.join("next")).await;
+}
+
+#[tokio::test]
+async fn editor_requires_admin_and_rejects_stale_or_invalid_writes() {
+    use ac_protocol::ErrorCode;
+    let tmp = tempfile::tempdir().unwrap();
+    let initial = "# other settings\n[server]\nname = 'desk' # keep this\n";
+    let ts = server(tmp.path(), initial).await;
+    let mut admin = ts.client().await.unwrap();
+    let token = admin
+        .request(
+            "auth/token/create",
+            json!({"name":"reader","scopes":["read","operate"]}),
+        )
+        .await
+        .unwrap();
+    let mut other = ts.raw_client(ac_server::PeerInfo::network(None));
+    other.initialize(token["secret"].as_str()).await.unwrap();
+    for method in ["workflow/get", "workflow/set", "workflow/run"] {
+        let e = other.request(method, json!({})).await.unwrap_err();
+        assert_eq!(e.rpc().unwrap().code, ErrorCode::FORBIDDEN);
+    }
+    let first = admin.request("workflow/get", json!({})).await.unwrap();
+    assert_eq!(first["workflows"]["archive_after_push"], "commit_and_push");
+    for hook in [
+        json!({"on":["manual"],"command":["relative"]}),
+        json!({"on":["manual"],"command":["/bin/true"],"workspace":true}),
+        json!({"on":["*"],"archive":true}),
+        json!({"on":["turn.completed"],"archive":true}),
+    ] {
+        let err = admin
+            .request(
+                "workflow/set",
+                json!({"revision": first["revision"],"workflows":{"hooks":[hook]}}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.rpc().unwrap().code, ErrorCode::INVALID_PARAMS);
+    }
+    let change = json!({"revision":first["revision"],"workflows":{"archive_after_push":"never","hooks":[
+        {"on":["request.opened"],"command":["/bin/true"],"disabled":true}
+    ]}});
+    let updated = admin.request("workflow/set", change.clone()).await.unwrap();
+    assert_eq!(
+        admin
+            .request("workflow/set", change)
+            .await
+            .unwrap_err()
+            .rpc()
+            .unwrap()
+            .code,
+        ErrorCode::CONFLICT
+    );
+    let file = tmp.path().join("config.toml");
+    let saved = fs::read_to_string(&file).unwrap();
+    assert!(saved.contains(initial), "{saved}");
+    let config = load(paths(tmp.path())).unwrap();
+    assert_eq!(
+        serde_json::to_value(config.workflows).unwrap(),
+        updated["workflows"]
+    );
+    fs::write(&file, "[workflows]\narchive_after_push = 'all'").unwrap();
+    let err = admin
+        .request(
+            "workflow/set",
+            json!({"revision":updated["revision"],"workflows":{}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.rpc().unwrap().code, ErrorCode::CONFLICT);
+    assert_eq!(
+        load(paths(tmp.path()))
+            .unwrap()
+            .workflows
+            .archive_after_push,
+        ArchiveAfterPush::All
+    );
+}
+
+async fn wait_status(c: &mut ac_server::testing::TestClient, index: usize, text: &str) {
+    let mut latest = serde_json::Value::Null;
+    for _ in 0..300 {
+        latest =
+            c.request("workflow/get", json!({})).await.unwrap()["runs"][index]["status"].clone();
+        if latest.as_str().is_some_and(|s| s.contains(text)) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("waiting for {text}, last status {latest}");
+}
+
+#[tokio::test]
+async fn editor_applies_live_and_runs_ordered_steps_in_the_trusted_workspace() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    let ts = TestServer::builder()
+        .project_root(repo.display().to_string())
+        .server_config(ServerConfig {
+            workflow_editor: true,
+            config_dir: tmp.path().display().to_string(),
+            ..ServerConfig::default()
+        })
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &s.id, None).await;
+    let current = c.request("workflow/get", json!({})).await.unwrap();
+    let saved = c.request("workflow/set",json!({"revision":current["revision"],"workflows":{"hooks":[
+        {"on":["turn.completed"],"when":{"/data/turn/status":"completed"},"project_id":s.project_id,
+         "workspace":true,"command":["/bin/sh","-c","echo test >> ran"],
+         "next_commands":[["/bin/sh","-c","grep test ran && echo done >> ran"]],"archive":true},
+        {"on":["manual"],"command":["/bin/false"],"next_commands":[["/bin/sh","-c","touch skipped"]],"archive":true}
+    ]}})).await.unwrap();
+    let run = json!({"revision":saved["revision"], "session_id":s.id,"index":1,"ticket":0});
+    c.request("workflow/run", run.clone()).await.unwrap();
+    assert!(c.request("workflow/run", run).await.is_err());
+    wait_status(&mut c, 1, "Failed").await;
+    assert!(!tmp.path().join("skipped").exists());
+    run_turn(&mut c, &s.id, "script: command").await;
+    wait_status(&mut c, 0, "not trusted").await;
+    assert!(!repo.join("ran").exists());
+    assert_eq!(
+        c.request("session/get", json!({"session_id":s.id}))
+            .await
+            .unwrap()["session"]["archived"],
+        false
+    );
+    c.request(
+        "project/trust",
+        json!({"project_id":s.project_id,"trusted":true}),
+    )
+    .await
+    .unwrap();
+    run_turn(&mut c, &s.id, "script: fail").await;
+    run_turn(&mut c, &s.id, "script: command").await;
+    wait_status(&mut c, 0, "Succeeded").await;
+    assert_eq!(
+        fs::read_to_string(repo.join("ran")).unwrap(),
+        "test\ndone\n"
+    );
+    assert_eq!(
+        c.request("session/get", json!({"session_id":s.id}))
+            .await
+            .unwrap()["session"]["archived"],
+        true
+    );
+}
+
+#[tokio::test]
+async fn manual_archive_skips_a_session_changed_during_the_command() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ts = server(
+        tmp.path(),
+        r#"
+[[workflows.hooks]]
+on = ["manual"]
+command = ["/bin/sh", "-c", "touch started && while [ ! -f done ]; do sleep 0.05; done"]
+archive = true
+[[workflows.hooks]]
+on = ["manual"]
+archive = true
+"#,
+    )
+    .await;
+    let mut c = ts.raw_client(ac_server::PeerInfo::trusted_local());
+    let init = c
+        .request(
+            "initialize",
+            json!({"protocol":1,"client":{"name":"editor","version":"1","kind":"web"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(init["capabilities"]["workflows"], true);
+    let session = create(&ts, &mut c, "mock").await;
+    let settings = c.request("workflow/get", json!({})).await.unwrap();
+    let request = |index: usize| json!({"revision":settings["revision"],"session_id":session.id,"ticket":0,"index":index});
+    c.request("workflow/run", request(0)).await.unwrap();
+    wait_for(&tmp.path().join("started")).await;
+    c.request(
+        "session/update",
+        json!({"session_id":session.id,"title":"still working"}),
+    )
+    .await
+    .unwrap();
+    fs::write(tmp.path().join("done"), "").unwrap();
+    wait_status(&mut c, 0, "skipped archive").await;
+    let params = json!({"session_id":session.id});
+    assert_eq!(
+        c.request("session/get", params.clone()).await.unwrap()["session"]["archived"],
+        false
+    );
+    c.request("workflow/run", request(1)).await.unwrap();
+    wait_status(&mut c, 1, "Succeeded").await;
+    assert_eq!(
+        c.request("session/get", params).await.unwrap()["session"]["archived"],
+        true
+    );
 }

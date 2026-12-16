@@ -2,74 +2,107 @@
 //! one worker, so a slow program cannot hold up an actor or another hook.
 //! Jobs never go through a client subscription, replay, or relay.
 
-use std::io;
-use std::process::{ExitStatus, Stdio};
-use std::sync::Arc;
-use std::time::Duration;
+pub(crate) mod editor;
+mod worker;
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ac_protocol::events::{Event, EventPayload};
 use ac_protocol::model::{Session, SessionSummary};
-use rustix::process::{Pid, Signal, kill_process_group};
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
-use tokio::task::JoinHandle;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::ServerConfig;
-use crate::config::workflows::Hook;
+use crate::config::{ArchiveAfterPush, Workflows, workflows::Hook};
+use crate::server::Shared;
+use worker::Worker;
 
 const QUEUE: usize = 128;
 const BYTE_BUDGET: usize = 32 * 1024 * 1024;
 
 pub(crate) struct Hooks {
-    workers: Vec<(Hook, mpsc::Sender<Arc<Job>>)>,
+    active: Mutex<Active>,
+    edit: tokio::sync::Mutex<()>,
     budget: Arc<Semaphore>,
+}
+
+#[derive(Default)]
+struct Active {
+    archive: ArchiveAfterPush,
+    workers: Vec<Worker>,
+    version: u64,
+}
+
+impl Active {
+    fn settings(&self) -> Workflows {
+        Workflows {
+            archive_after_push: self.archive,
+            hooks: self.workers.iter().map(|w| w.hook.clone()).collect(),
+        }
+    }
 }
 
 struct Job {
     name: String,
     input: Vec<u8>,
     session: Option<SessionSummary>,
+    seq: u64,
     _bytes: OwnedSemaphorePermit,
 }
 
+fn applies(hook: &Hook, session: Option<&SessionSummary>) -> bool {
+    hook.project_id
+        .as_ref()
+        .is_none_or(|id| session.is_some_and(|s| &s.project_id == id))
+}
+
 impl Hooks {
-    pub fn start(config: &ServerConfig, tasks: &mut Vec<JoinHandle<()>>) -> Self {
-        let mut workers = Vec::new();
-        for (index, hook) in config.workflows.hooks.iter().enumerate() {
-            let (tx, mut rx) = mpsc::channel::<Arc<Job>>(QUEUE);
-            workers.push((hook.clone(), tx));
-            let hook = hook.clone();
-            let dir = config.config_dir.clone();
-            tasks.push(tokio::spawn(async move {
-                while let Some(job) = rx.recv().await {
-                    match run(&hook, &dir, &job).await {
-                        Ok(status) if status.success() => {}
-                        Ok(status) => tracing::warn!(hook = index, event = %job.name, %status, "workflow command failed"),
-                        Err(error) => tracing::warn!(hook = index, event = %job.name, %error, "workflow command failed"),
-                    }
-                }
-            }));
-        }
+    pub fn new() -> Self {
         Self {
-            workers,
+            active: Mutex::default(),
+            edit: tokio::sync::Mutex::new(()),
             budget: Arc::new(Semaphore::new(BYTE_BUDGET)),
         }
     }
 
+    fn state(&self) -> MutexGuard<'_, Active> {
+        self.active.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn archive_rule(&self) -> ArchiveAfterPush {
+        self.state().archive
+    }
+
+    pub fn configure(&self, shared: &Arc<Shared>, config: &Workflows) {
+        let mut state = self.state();
+        let mut old = std::mem::take(&mut state.workers);
+        state.workers = config
+            .hooks
+            .iter()
+            .map(|hook| {
+                if let Some(index) = old.iter().position(|w| &w.hook == hook) {
+                    old.swap_remove(index)
+                } else {
+                    Worker::start(shared, hook)
+                }
+            })
+            .collect();
+        state.archive = config.archive_after_push;
+        state.version += 1;
+    }
+
     pub fn dispatch(&self, event: &Event, session: Option<&Session>) {
         let name = event.event_type();
-        let mut matching = self
+        let state = self.state();
+        let mut matching = state
             .workers
             .iter()
-            .filter(|(h, _)| h.matches(name))
+            .filter(|w| !w.hook.disabled && w.hook.matches(name))
             .peekable();
         if matching.peek().is_none() {
             return;
         }
         // Materialize a JSON tree only for hooks with field filters. Build
         // it once even when multiple hooks need to inspect the same event.
-        let filtered = matching.clone().any(|(h, _)| !h.when.is_empty());
+        let filtered = matching.clone().any(|w| !w.hook.when.is_empty());
         let value = if filtered {
             let Ok(value) = serde_json::to_value(event) else {
                 tracing::warn!(event = name, "could not encode workflow event");
@@ -96,6 +129,7 @@ impl Hooks {
             );
             return;
         };
+        let session_seq = session.map_or(0, |s| s.last_seq);
         let session = match &event.payload {
             EventPayload::SessionCreated(d) => Some(d.session.clone()),
             EventPayload::SessionChanged(d) => Some(d.session.clone()),
@@ -105,10 +139,15 @@ impl Hooks {
         let job = Arc::new(Job {
             name: name.to_owned(),
             input,
+            seq: session_seq,
             session,
             _bytes: permit,
         });
-        for (hook, tx) in matching {
+        for worker in matching {
+            let hook = &worker.hook;
+            if !applies(hook, job.session.as_ref()) {
+                continue;
+            }
             if let Some(v) = &value
                 && !hook
                     .when
@@ -117,87 +156,9 @@ impl Hooks {
             {
                 continue;
             }
-            if tx.try_send(job.clone()).is_err() {
+            if worker.tx.try_send(job.clone()).is_err() {
                 tracing::warn!(event = name, "workflow queue unavailable, dropping event");
             }
-        }
-    }
-}
-
-// Drop also covers cancellation at server shutdown. A command may have
-// left descendants behind even after its own successful exit.
-struct Group(Pid);
-
-impl Drop for Group {
-    fn drop(&mut self) {
-        let _ = kill_process_group(self.0, Signal::KILL);
-    }
-}
-
-async fn run(hook: &Hook, dir: &str, job: &Job) -> io::Result<ExitStatus> {
-    let Some((program, args)) = hook.command.split_first() else {
-        return Err(io::Error::other("empty workflow command"));
-    };
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .current_dir(dir)
-        .env_clear()
-        .env("AGENTCODE_EVENT", &job.name)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .kill_on_drop(true);
-    for key in [
-        "HOME",
-        "PATH",
-        "USER",
-        "LANG",
-        "XDG_CONFIG_HOME",
-        "XDG_DATA_HOME",
-        "XDG_RUNTIME_DIR",
-    ] {
-        if let Some(value) = std::env::var_os(key) {
-            cmd.env(key, value);
-        }
-    }
-    if let Some(s) = &job.session {
-        cmd.env("AGENTCODE_SESSION_ID", s.id.as_str())
-            .env("AGENTCODE_PROJECT_ID", s.project_id.as_str())
-            .env("AGENTCODE_AGENT_ID", s.agent_id.as_str());
-        if let Some(path) = s.workspace.path() {
-            cmd.env("AGENTCODE_WORKSPACE", path);
-        }
-    }
-    let mut child = cmd.spawn()?;
-    let pid = child
-        .id()
-        .and_then(|id| i32::try_from(id).ok())
-        .and_then(Pid::from_raw)
-        .ok_or_else(|| io::Error::other("missing workflow process id"))?;
-    let group = Group(pid);
-    let timeout = Duration::from_secs(hook.timeout_secs);
-    let result = tokio::time::timeout(timeout, async {
-        if let Some(mut stdin) = child.stdin.take() {
-            // A program may choose to use only the environment.
-            if let Err(e) = stdin.write_all(&job.input).await
-                && e.kind() != io::ErrorKind::BrokenPipe
-            {
-                return Err(e);
-            }
-        }
-        child.wait().await
-    })
-    .await;
-    drop(group);
-    match result {
-        Ok(status) => status,
-        Err(_) => {
-            let _ = child.wait().await;
-            Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "workflow timed out",
-            ))
         }
     }
 }

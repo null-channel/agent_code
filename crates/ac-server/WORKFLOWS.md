@@ -1,9 +1,62 @@
 # Session workflows
 
-Set workflows in the **server user's** `$XDG_CONFIG_HOME/agentcode/config.toml`
-(default `~/.config/agentcode/config.toml`) and restart the server. Each
-computer runs its own workflows. A project's `.agentcode/config.toml`
-cannot set them, even if you trust that project.
+Open **Settings → Workflows** in the web or desktop app with an admin
+connection. Each computer runs its own workflows. Connect directly to
+the server you want to edit. **An admin can set programs that run as the
+server user.** Grant this scope only to people you trust with that access.
+
+The editor saves the `workflows` table in the **server user's**
+`$XDG_CONFIG_HOME/agentcode/config.toml` (default
+`~/.config/agentcode/config.toml`). Changes take effect immediately.
+It rewrites that table, including any comments inside it, preserving
+unrelated settings. It refuses stale edits and symlinked config files.
+Restart after editing the file by hand. A project's `.agentcode/config.toml`
+cannot set workflows, even if you trust that project.
+
+## Build a workflow
+
+- **Edit push rule** controls when agentcode archives sessions after pushing.
+- **Run tests after a turn** starts with `just check` in the session workspace.
+  Choose one project and its test command. The preset applies only to successful
+  turns. Trust is checked before every workspace command. Only enable this for
+  projects where you are comfortable executing code the agent just wrote.
+- **New workflow → Session button** creates an action you run from Changes.
+  The first enabled button matching the project takes the primary spot. The
+  menu keeps the ordinary Push action and any further buttons. Review the
+  steps before choosing **Run workflow**. This also requires the operate scope.
+
+Commands in one workflow run in order. A nonzero exit, launch error or timeout
+stops the sequence. On a successful turn or a manual action, you can finish
+with **Archive session**. Archiving is skipped if the session changed or
+became busy during the workflow. Tests run independently of automatic pushes
+and do not prevent them.
+
+Refresh the page to see the latest result per workflow. Results are in memory
+and reset on restart. Editing, disabling or deleting a hook cancels that
+hook's active and queued commands. Other workflows continue.
+
+For example, replace the project id below with the one on your server.
+
+```toml
+[[workflows.hooks]]
+name = "Test project"
+on = ["turn.completed"]
+when = { "/data/turn/status" = "completed" }
+project_id = "prj_example"
+workspace = true
+command = ["/usr/bin/env", "cargo", "test", "--workspace"]
+next_commands = [["/usr/bin/env", "pnpm", "test"]]
+timeout_secs = 600
+
+[[workflows.hooks]]
+name = "Finish session"
+on = ["manual"]
+archive = true
+```
+
+`disabled = true` pauses a hook. A manual hook receives a JSON object with
+`type` set to `manual`, `session_id` and `ts`. It has no event filters.
+A project filter matches only events with a session in that project.
 
 ## Archive after a push
 
@@ -70,7 +123,7 @@ omits `automatic` for manual pushes.
 | Server | `agent.changed`, `project.changed`, `machine.changed` |
 
 The server starts the absolute executable in `command[0]` with the remaining
-arguments as written. Its working directory is the user's config directory.
+arguments as written. Its working directory defaults to the user's config directory.
 It receives one newline-terminated JSON [protocol event](../../docs/protocol.md)
 on standard input, with `type`, `scope`, `ts`, `data`, and where applicable
 `session_id` and `seq`. Standard output and error are discarded.

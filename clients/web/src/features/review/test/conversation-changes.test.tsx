@@ -20,6 +20,29 @@ function wideWindow() {
 
 const pane = () => screen.getByRole("complementary", { name: "Turn changes" });
 
+it("previews the focused file as j and k move through turn changes", async () => {
+  wideWindow();
+  const s = await openSession({
+    turns: [makeTurn(0)],
+    checkpoints: true,
+    handler: (req) => (req.method === "workspace/diff" ? { files: HAND_BUILT } : {}),
+  });
+  const panel = within(pane());
+  const first = await panel.findByRole("button", { name: "src/lib.rs" });
+  const second = panel.getByRole("button", { name: "src/new_name.rs" });
+  const user = userEvent.setup();
+  first.focus();
+  await user.keyboard("j");
+  expect(document.activeElement).toBe(second);
+  expect(second.getAttribute("aria-pressed")).toBe("true");
+  expect(panel.getByRole("table", { name: "Diff of src/new_name.rs" })).toBeTruthy();
+  await user.keyboard("k");
+  expect(document.activeElement).toBe(first);
+  expect(first.getAttribute("aria-pressed")).toBe("true");
+  expect(panel.getByRole("table", { name: "Diff of src/lib.rs" })).toBeTruthy();
+  expect(s.calls("workspace/diff")).toHaveLength(1);
+});
+
 it("shows streamed edits, then the full checkpoint diff without moving out of Conversation", async () => {
   wideWindow();
   const running = makeTurn(0, { status: "running" });

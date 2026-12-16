@@ -111,6 +111,18 @@ pub(crate) async fn handle(
         return;
     }
     let raw = params_value(req.params.clone());
+    // CONTRACT: these server-local methods check admin scope and use a revision
+    // for writes. Never forward user configuration through the relay.
+    if shared.config.workflow_editor
+        && crate::workflows::editor::METHODS.contains(&req.method.as_str())
+    {
+        let result = crate::workflows::editor::handle(shared, &conn.scopes, &req.method, raw).await;
+        out.push_response(match result {
+            Ok(v) => RpcResponse::success(id, v),
+            Err(e) => RpcResponse::error(Some(id), e),
+        });
+        return;
+    }
     let call = match ClientCall::parse(&req.method, req.params) {
         Ok(c) => c,
         Err(e) => {

@@ -83,7 +83,9 @@ impl Actor {
             }
             Command::Unsubscribe { .. } => {}
             Command::GetSession { reply } => drop(reply.send(Err(e))),
-            Command::AutoArchive { reply, .. } => drop(reply.send(Err(e))),
+            Command::WorkflowArchive { reply, .. } | Command::AutoArchive { reply, .. } => {
+                drop(reply.send(Err(e)))
+            }
             Command::GetItem { reply, .. } => drop(reply.send(Err(e))),
             Command::StartTurn { reply, .. }
             | Command::Steer { reply, .. }

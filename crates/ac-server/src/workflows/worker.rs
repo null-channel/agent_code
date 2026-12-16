@@ -1,0 +1,197 @@
+//! One ordered queue per configured hook.
+use std::io;
+use std::process::{ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
+
+use rustix::process::{Pid, Signal, kill_process_group};
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+use super::{Job, QUEUE};
+use crate::config::workflows::Hook;
+use crate::server::Shared;
+use crate::server::session_agent::current_project;
+
+pub(super) struct Worker {
+    pub hook: Hook,
+    pub tx: mpsc::Sender<Arc<Job>>,
+    pub runs: u64,
+    status: Arc<Mutex<Option<String>>>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Worker {
+    pub fn start(shared: &Arc<Shared>, hook: &Hook) -> Self {
+        let (tx, mut rx) = mpsc::channel::<Arc<Job>>(QUEUE);
+        let status = Arc::new(Mutex::new(None));
+        let task = {
+            let status = status.clone();
+            let hook = hook.clone();
+            let server = Arc::downgrade(shared);
+            let dir = shared.config.config_dir.clone();
+            tokio::spawn(async move {
+                while let Some(job) = rx.recv().await {
+                    *status.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some("Running…".into());
+                    let message = match execute(&server, &hook, &dir, &job).await {
+                        Ok(()) => "Succeeded".into(),
+                        Err(error) => {
+                            tracing::warn!(event = %job.name, %error, "workflow failed");
+                            format!("Failed · {error}")
+                        }
+                    };
+                    *status.lock().unwrap_or_else(PoisonError::into_inner) = Some(message);
+                }
+            })
+        };
+        Self {
+            hook: hook.clone(),
+            tx,
+            status,
+            task,
+            runs: 0,
+        }
+    }
+
+    pub fn status(&self) -> Option<String> {
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+async fn execute(server: &Weak<Shared>, hook: &Hook, dir: &str, job: &Job) -> io::Result<()> {
+    let server = || {
+        server
+            .upgrade()
+            .ok_or_else(|| io::Error::other("server stopped"))
+    };
+    let session = || {
+        job.session
+            .as_ref()
+            .ok_or_else(|| io::Error::other("no session"))
+    };
+    for (index, command) in hook.commands().enumerate() {
+        // Recheck trust at execution, including after time in the queue.
+        let cwd = if hook.workspace {
+            let session = session()?;
+            let project = current_project(&server()?, &session.project_id)
+                .await
+                .map_err(|e| io::Error::other(e.message))?;
+            if !project.trusted {
+                return Err(io::Error::other("project is not trusted"));
+            }
+            session.workspace.path().unwrap_or(&project.root).to_owned()
+        } else {
+            dir.to_owned()
+        };
+        let status = run(command, hook.timeout_secs, &cwd, job).await?;
+        if !status.success() {
+            return Err(io::Error::other(format!("step {} · {status}", index + 1)));
+        }
+    }
+    if hook.archive {
+        crate::hub::call(&server()?, &session()?.id, |reply| {
+            crate::actor::Command::WorkflowArchive {
+                seq: job.seq,
+                reply,
+            }
+        })
+        .await
+        .map_err(|e| io::Error::other(e.message))?;
+    }
+    Ok(())
+}
+
+// Drop also covers cancellation at server shutdown. A command may have
+// left descendants behind even after its own successful exit.
+struct Group(Pid);
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        let _ = kill_process_group(self.0, Signal::KILL);
+    }
+}
+
+async fn run(
+    command: &[String],
+    timeout_secs: u64,
+    dir: &str,
+    job: &Job,
+) -> io::Result<ExitStatus> {
+    let Some((program, args)) = command.split_first() else {
+        return Err(io::Error::other("empty workflow command"));
+    };
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("AGENTCODE_EVENT", &job.name)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .kill_on_drop(true);
+    for key in [
+        "HOME",
+        "PATH",
+        "USER",
+        "LANG",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_RUNTIME_DIR",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    if let Some(s) = &job.session {
+        cmd.env("AGENTCODE_SESSION_ID", s.id.as_str())
+            .env("AGENTCODE_PROJECT_ID", s.project_id.as_str())
+            .env("AGENTCODE_AGENT_ID", s.agent_id.as_str());
+        if let Some(path) = s.workspace.path() {
+            cmd.env("AGENTCODE_WORKSPACE", path);
+        }
+    }
+    let mut child = cmd.spawn()?;
+    let pid = child
+        .id()
+        .and_then(|id| i32::try_from(id).ok())
+        .and_then(Pid::from_raw)
+        .ok_or_else(|| io::Error::other("missing workflow process id"))?;
+    let group = Group(pid);
+    let timeout = Duration::from_secs(timeout_secs);
+    let result = tokio::time::timeout(timeout, async {
+        if let Some(mut stdin) = child.stdin.take() {
+            // A program may choose to use only the environment.
+            if let Err(e) = stdin.write_all(&job.input).await
+                && e.kind() != io::ErrorKind::BrokenPipe
+            {
+                return Err(e);
+            }
+        }
+        child.wait().await
+    })
+    .await;
+    drop(group);
+    match result {
+        Ok(status) => status,
+        Err(_) => {
+            let _ = child.wait().await;
+            Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "workflow timed out",
+            ))
+        }
+    }
+}

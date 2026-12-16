@@ -65,6 +65,7 @@ export interface SessionServerOptions {
   readonly agents?: readonly AgentInfo[];
   /** The handshake says the server can push (`workspace.push`). */
   readonly push?: boolean;
+  readonly workflows?: boolean;
   /** The session's config. */
   readonly config?: Session["config"];
   /** The project is on this machine, which `machine/list` returns. */
@@ -93,6 +94,7 @@ export function sessionServer(options: SessionServerOptions = {}) {
         ...(options.push === true ? { push: true } : {}),
       },
       ...(options.machine !== undefined ? { machines: true } : {}),
+      ...(options.workflows ? { workflows: true } : {}),
     },
   };
   const project: Project = {

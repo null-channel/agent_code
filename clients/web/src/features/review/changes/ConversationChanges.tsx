@@ -44,6 +44,7 @@ function FilePreview({ files }: { files: readonly PreviewFile[] }) {
             className="max-w-full truncate rounded border border-line px-2 py-1 font-mono text-xs hover:bg-raised aria-pressed:border-accent aria-pressed:bg-raised"
             title={f.path}
             aria-pressed={f === file}
+            onFocus={() => setPath(f.path)}
             onClick={() => setPath(f.path)}
           >
             {f.path}

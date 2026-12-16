@@ -84,6 +84,10 @@ pub(crate) enum Command {
     GetSession {
         reply: Reply<Session>,
     },
+    WorkflowArchive {
+        seq: u64,
+        reply: Reply<()>,
+    },
     AutoArchive {
         cutoff: Timestamp,
         reply: Reply<()>,
@@ -451,6 +455,9 @@ impl Actor {
             }
             Command::GetSession { reply } => {
                 let _ = reply.send(Ok(self.session.clone()));
+            }
+            Command::WorkflowArchive { seq, reply } => {
+                let _ = reply.send(self.workflow_archive(seq).await);
             }
             Command::AutoArchive { cutoff, reply } => {
                 let _ = reply.send(self.auto_archive(cutoff).await);
