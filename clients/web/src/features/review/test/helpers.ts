@@ -57,6 +57,7 @@ export function makeTurn(
 }
 
 export interface SessionServerOptions {
+  readonly workspace?: Session["workspace"];
   readonly checkpoints?: boolean;
   readonly scopes?: readonly Scope[];
   readonly capabilities?: Partial<Capabilities>;
@@ -79,6 +80,7 @@ export function sessionServer(options: SessionServerOptions = {}) {
   const base = recordedSession();
   const session: Session = {
     ...base,
+    workspace: options.workspace ?? base.workspace,
     title: "Review",
     usage: options.usage ?? {},
     capabilities: { ...base.capabilities, ...options.capabilities },

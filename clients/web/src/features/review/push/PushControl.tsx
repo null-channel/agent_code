@@ -26,7 +26,10 @@ export function PushControl(props: SessionFeatureProps) {
   const lastPush = view.lastPush;
   const lastAt = lastPush?.at ?? null;
   const running = view.runningTurn !== null;
-  const { label, todo } = status === null ? { label: "Push", todo: false } : pushLabel(status);
+  const { label, todo } =
+    status === null
+      ? { label: "Push", todo: false }
+      : pushLabel(status, session.workspace.mode === "worktree");
   const busyLabel =
     state.busy === "push"
       ? "Pushing…"

@@ -64,7 +64,7 @@ pub enum Forward {
 pub struct PushAttempt {
     /// The directory is in a git repository (else nothing was tried).
     pub git: bool,
-    /// The branch, when one is checked out.
+    /// The destination branch, when one is checked out.
     pub branch: Option<String>,
     /// The commit made, as a full hash, when there was something to commit
     /// and the commit worked.
@@ -258,14 +258,23 @@ impl RemoteGit {
     /// refuses because it has commits the branch lacks is
     /// [`RemoteError::Conflict`].
     pub fn push(&self, dir: &Path, message: &str) -> PushAttempt {
+        self.push_attempt(dir, message, None)
+    }
+
+    /// Rebase the session's worktree branch onto origin/main and push it
+    /// directly to main without publishing or changing its upstream.
+    pub fn push_to_main(&self, dir: &Path, message: &str, branch: &str) -> PushAttempt {
+        self.push_attempt(dir, message, Some(branch))
+    }
+
+    fn push_attempt(&self, dir: &Path, message: &str, worktree: Option<&str>) -> PushAttempt {
         let mut attempt = PushAttempt {
             git: false,
             branch: None,
             commit: None,
             result: Ok(false),
         };
-        let r = self.push_inner(dir, message, &mut attempt);
-        attempt.result = r;
+        attempt.result = self.push_inner(dir, message, worktree, &mut attempt);
         attempt
     }
 
@@ -273,6 +282,7 @@ impl RemoteGit {
         &self,
         dir: &Path,
         message: &str,
+        worktree: Option<&str>,
         attempt: &mut PushAttempt,
     ) -> Result<bool, RemoteError> {
         let commit_out = &mut attempt.commit;
@@ -288,11 +298,23 @@ impl RemoteGit {
                 "no branch is checked out (a detached HEAD)".to_owned(),
             ));
         };
-        attempt.branch = Some(branch.clone());
+        attempt.branch = Some(if worktree.is_some() {
+            "main".to_owned()
+        } else {
+            branch.clone()
+        });
         if st.remote.is_none() {
             return Err(RemoteError::State(
                 "the repository has no `origin` remote".to_owned(),
             ));
+        }
+        if let Some(expected) = worktree {
+            if branch != expected {
+                return Err(RemoteError::State(format!(
+                    "switch back to the session branch `{expected}` before pushing to main"
+                )));
+            }
+            self.check_rebase_state(dir)?;
         }
         if st.changed > 0 {
             let limit = self.limits.push;
@@ -307,25 +329,26 @@ impl RemoteGit {
                 .git_probe(dir, &["rev-parse", "--verify", "HEAD"])?
                 .filter(|c| !c.is_empty());
         }
+        if worktree.is_some() {
+            let head = self.rebase_onto_main(dir, commit_out)?;
+            return self.push_ref(dir, &format!("{head}:refs/heads/main"), false);
+        }
         if commit_out.is_none() && st.published && st.ahead == Some(0) {
             // The remote's copy already has the branch's commits.
             return Ok(false);
         }
         let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
-        let ran = self.git_ran(
-            dir,
-            &[
-                "push",
-                "--porcelain",
-                "--set-upstream",
-                "origin",
-                refspec.as_str(),
-            ],
-            self.limits.push,
-            (Reach::Network, &[]),
-            &[],
-        )?;
-        let wanted = format!("\trefs/heads/{branch}:refs/heads/{branch}\t");
+        self.push_ref(dir, &refspec, true)
+    }
+
+    fn push_ref(&self, dir: &Path, refspec: &str, set_upstream: bool) -> Result<bool, RemoteError> {
+        let mut args = vec!["push", "--porcelain"];
+        if set_upstream {
+            args.push("--set-upstream");
+        }
+        args.extend(["origin", refspec]);
+        let ran = self.git_ran(dir, &args, self.limits.push, (Reach::Network, &[]), &[])?;
+        let wanted = format!("\t{refspec}\t");
         let line = ran.stdout.lines().find(|l| l.contains(&wanted));
         let flag = line.and_then(|l| l.chars().next());
         // `[rejected]` is a push that is not a fast-forward; `[remote

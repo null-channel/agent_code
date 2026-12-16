@@ -15,7 +15,7 @@ use ac_protocol::methods::{
     SessionSetConfigResult, WorkspacePullRequestParams, WorkspacePullRequestResult,
     WorkspacePushResult,
 };
-use ac_protocol::model::{ConfigEffect, ConfigValue, SessionConfig, SessionPatch};
+use ac_protocol::model::{ConfigEffect, ConfigValue, SessionConfig, SessionPatch, Workspace};
 use ac_workspace::remote_url::github_repo;
 use ac_workspace::{PullRequestSpec, RemoteError};
 
@@ -158,6 +158,14 @@ impl Actor {
             ));
         }
         let message = self.message(message);
+        // Only a manual push should land a worktree on main. A pull
+        // request needs its own branch, as does an unattended backup.
+        let worktree = match (&self.session.workspace, source) {
+            (Workspace::Worktree(w), PushSource::Manual | PushSource::Finish) => {
+                Some(w.branch.clone())
+            }
+            _ => None,
+        };
         let attempt = blocking(move || {
             let dir = Path::new(&path);
             if source == PushSource::Finish {
@@ -168,7 +176,10 @@ impl Actor {
                     ));
                 }
             }
-            Ok(rg.push(dir, &message))
+            Ok(match worktree {
+                Some(branch) => rg.push_to_main(dir, &message, &branch),
+                None => rg.push(dir, &message),
+            })
         })
         .await??;
         if attempt.git {

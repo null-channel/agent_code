@@ -109,3 +109,33 @@ async fn no_new_commit_or_failed_git_step_keeps_session_open_even_with_all_pushe
             .starts_with("Failed")
     );
 }
+
+#[tokio::test]
+async fn finish_rebases_worktree_onto_main_before_archiving() {
+    let r = Remote::new();
+    let (ts, mut c, _, mut run) = setup(&r, "never").await;
+    let session = c
+        .request(
+            "session/create",
+            json!({
+                "project_id": ts.project.id,
+                "agent_id": "mock",
+                "workspace": {"mode": "worktree", "branch": "finish"},
+            }),
+        )
+        .await
+        .unwrap()["session"]
+        .clone();
+    let sid = serde_json::from_value(session["id"].clone()).unwrap();
+    run["session_id"] = session["id"].clone();
+    let path = std::path::Path::new(session["workspace"]["path"].as_str().unwrap());
+    std::fs::write(path.join("done.txt"), "done").unwrap();
+    r.commit_elsewhere("other.txt");
+    let base = r.remote_head("main").unwrap();
+    let result = c.request("workflow/run", run).await.unwrap();
+    assert_eq!(result["branch"], "main");
+    assert_eq!(result["commit"], r.remote_head("main").unwrap());
+    assert_eq!(r.git_in(path, &["rev-parse", "HEAD^"]).trim(), base);
+    assert_eq!(r.remote_head("finish"), None);
+    assert!(stored(&ts, &sid).await.archived);
+}

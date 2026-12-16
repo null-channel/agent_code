@@ -215,11 +215,10 @@ async fn push_never_overlaps_a_turn() {
     assert_eq!(p["pushed"], true);
 }
 
-#[tokio::test(start_paused = true)]
-async fn push_in_a_worktree_publishes_its_branch() {
-    let r = Remote::new();
-    let ts = r.server(r.limits(None)).start().await.unwrap();
-    let mut c = ts.client().await.unwrap();
+async fn worktree(
+    ts: &ac_server::testing::TestServer,
+    c: &mut TestClient,
+) -> (ac_protocol::SessionId, std::path::PathBuf) {
     let s = c
         .request(
             "session/create",
@@ -234,26 +233,83 @@ async fn push_in_a_worktree_publishes_its_branch() {
         .unwrap()["session"]
         .clone();
     let sid: ac_protocol::SessionId = serde_json::from_value(s["id"].clone()).unwrap();
-    let path = s["workspace"]["path"].as_str().unwrap().to_owned();
-    std::fs::write(std::path::Path::new(&path).join("wt.txt"), "wt\n").unwrap();
+    let path = std::path::PathBuf::from(s["workspace"]["path"].as_str().unwrap());
+    (sid, path)
+}
+
+#[tokio::test(start_paused = true)]
+async fn worktree_push_rebases_onto_fresh_main_without_publishing_the_session_branch() {
+    let r = Remote::new();
+    let ts = r.server(r.limits(None)).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let (sid, path) = worktree(&ts, &mut c).await;
+    subscribe(&mut c, &sid, None).await;
+    let local = r.repo.git(&["rev-parse", "HEAD"]);
+    r.commit_elsewhere("far.txt");
+    let base = r.remote_head("main").unwrap();
+    std::fs::write(path.join("wt.txt"), "wt\n").unwrap();
     let st = status(&mut c, &sid).await;
     assert_eq!(st["branch"], "agentcode/wt");
     assert_eq!(st["published"], false);
-    assert_eq!(st.get("ahead"), None);
     assert_eq!(st["changed"], 1);
-    let p = c
-        .request("workspace/push", json!({"session_id": sid}))
-        .await
-        .unwrap();
-    assert_eq!(p["branch"], "agentcode/wt");
+    let push = json!({"session_id": sid});
+    let p = c.request("workspace/push", push.clone()).await.unwrap();
+    assert_eq!(p["branch"], "main");
     assert_eq!(p["pushed"], true);
+    assert_eq!(pushed(&mut c).await, p);
+    assert!(stored(&ts, &sid).await.archived);
     let commit = p["commit"].as_str().unwrap();
-    assert_eq!(r.remote_head("agentcode/wt").unwrap(), commit);
-    // The project's own checkout is untouched.
+    assert_eq!(r.remote_head("main").unwrap(), commit);
+    assert_eq!(r.remote_head("agentcode/wt"), None);
+    assert_eq!(r.git_in(&path, &["rev-parse", "HEAD"]).trim(), commit);
+    assert_eq!(r.git_in(&path, &["rev-parse", "HEAD^"]).trim(), base);
+    assert_eq!(
+        r.git_in(&path, &["branch", "--show-current"]).trim(),
+        "agentcode/wt"
+    );
+    assert!(path.join("far.txt").exists());
+    assert_eq!(r.repo.git(&["rev-parse", "HEAD"]), local);
     assert!(!r.repo.root.join("wt.txt").exists());
-    let st = status(&mut c, &sid).await;
-    assert_eq!(st["published"], true);
-    assert_eq!(st["ahead"], 0);
+    assert_eq!(status(&mut c, &sid).await["unpushed"], 0);
+    assert_eq!(
+        c.request("workspace/push", push).await.unwrap(),
+        json!({"branch":"main","pushed":false})
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn worktree_rebase_conflict_preserves_the_commit_and_aborts() {
+    let r = Remote::new();
+    let ts = r.server(r.limits(None)).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let (sid, path) = worktree(&ts, &mut c).await;
+    subscribe(&mut c, &sid, None).await;
+    r.commit_elsewhere("wt.txt");
+    let base = r.remote_head("main");
+    std::fs::write(path.join("wt.txt"), "mine\n").unwrap();
+    let e = c
+        .request("workspace/push", json!({"session_id":sid}))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&e), ErrorCode::CONFLICT);
+    let ev = pushed(&mut c).await;
+    assert_eq!(ev["pushed"], false);
+    assert_eq!(ev["branch"], "main");
+    assert!(ev["error"].as_str().unwrap().contains("aborted"));
+    assert_eq!(ev["commit"], r.git_in(&path, &["rev-parse", "HEAD"]).trim());
+    assert_eq!(
+        r.git_in(&path, &["branch", "--show-current"]).trim(),
+        "agentcode/wt"
+    );
+    assert!(r.git_in(&path, &["status", "--porcelain"]).is_empty());
+    assert_eq!(
+        std::fs::read_to_string(path.join("wt.txt")).unwrap(),
+        "mine\n"
+    );
+    assert_eq!(r.remote_head("main"), base);
+    assert_eq!(r.remote_head("agentcode/wt"), None);
+    assert!(!stored(&ts, &sid).await.archived);
+    assert_eq!(detail(&mut c, &sid).await["commits"][0]["id"], ev["commit"]);
 }
 
 /// Makes the checkout's `origin` read as a GitHub repository while git

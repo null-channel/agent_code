@@ -185,6 +185,63 @@ fn push_commits_and_pushes() {
 }
 
 #[test]
+fn a_published_session_can_push_existing_commits_to_main_without_moving_other_branches() {
+    let s = Setup::new();
+    let r = s.remote();
+    let dir = &s.repo.root;
+    s.repo.git(&["switch", "-q", "-c", "session"]);
+    s.repo.git(&["config", "rebase.updateRefs", "true"]);
+    s.repo.write("session.txt", "mine\n");
+    let published = r.push(dir, "session work").commit.unwrap();
+    s.repo.git(&["branch", "keep"]);
+    let other = s.other_clone();
+    s.repo
+        .git_in(&other, &["commit", "-q", "--allow-empty", "-m", "new main"]);
+    s.repo.git_in(&other, &["push", "-q", "origin", "main"]);
+
+    let st = r.status(dir).unwrap();
+    assert!(!st.has_work());
+    let out = r.outgoing_to_main(dir, &st, true).unwrap();
+    assert_eq!(out.unpushed, 1);
+    assert_eq!(out.commits[0].id, published);
+
+    let attempt = r.push_to_main(dir, "unused", "session");
+    assert!(attempt.result.unwrap());
+    assert_eq!(attempt.commit, None);
+    let tip = s.repo.git(&["rev-parse", "HEAD"]);
+    assert_ne!(tip.trim(), published);
+    assert_eq!(s.repo.git_in(&s.bare, &["rev-parse", "main"]), tip);
+    assert_eq!(
+        s.repo.git_in(&s.bare, &["rev-parse", "session"]).trim(),
+        published
+    );
+    assert_eq!(s.repo.git(&["rev-parse", "keep"]).trim(), published);
+    assert_eq!(
+        s.repo
+            .git(&["rev-parse", "--abbrev-ref", "@{upstream}"])
+            .trim(),
+        "origin/session"
+    );
+}
+
+#[test]
+fn pushing_to_main_refuses_a_different_checkout_or_a_pending_operation_before_staging() {
+    let s = Setup::new();
+    let r = s.remote();
+    let dir = &s.repo.root;
+    s.repo.write("file.txt", "mine\n");
+    let switched = r.push_to_main(dir, "unused", "session");
+    assert!(matches!(switched.result, Err(RemoteError::State(_))));
+    s.repo.git(&["switch", "-q", "-c", "session"]);
+    let pending = dir.join(".git/rebase-merge");
+    std::fs::create_dir(&pending).unwrap();
+    let blocked = r.push_to_main(dir, "unused", "session");
+    assert!(matches!(blocked.result, Err(RemoteError::State(_))));
+    assert!(pending.exists());
+    assert_eq!(s.repo.git(&["status", "--porcelain"]).trim(), "?? file.txt");
+}
+
+#[test]
 fn a_push_the_remote_refuses_is_a_conflict() {
     let s = Setup::new();
     let other = s.other_clone();

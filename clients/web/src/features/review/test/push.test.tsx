@@ -24,6 +24,12 @@ afterEach(() => {
 /** Returned by a test's `handle`: the request is not answered (yet). */
 const SILENT = Symbol("silent");
 
+const WORKTREE = {
+  mode: "worktree",
+  path: "/wt",
+  branch: "agentcode/review",
+  base_ref: "main",
+} as const;
 const REMOTE = { url: "git@github.com:me/project.git", key: "github.com/me/project" };
 
 /** A status with a remote, three changed files and nothing unpushed; undefined leaves a member out. */
@@ -160,6 +166,21 @@ describe("the Push button", () => {
     current = status({ changed: 0, published: false, ahead: undefined, behind: undefined });
     act(() => event("workspace.pushed", { branch: "agentcode/review", pushed: false }));
     await waitFor(() => expect(screen.getByTestId("push-button").textContent).toBe("Push"));
+  });
+
+  it("previews a worktree rebase and uses commits missing from main for the button", async () => {
+    let current = status({ changed: 0, unpushed: 1, ahead: 0, behind: 1 });
+    const { event } = open({ workspace: WORKTREE, status: () => current });
+    const user = userEvent.setup();
+    await user.click(await pushButton());
+    const dialog = await pushDialog();
+    expect(dialog.getByText(/Rebase .*origin\/main and push directly to main/)).toBeTruthy();
+    expect(dialog.queryByText(/will be refused/)).toBeNull();
+    expect(confirm().disabled).toBe(false);
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    current = status({ changed: 0, published: false, ahead: undefined, unpushed: 0 });
+    act(() => event("workspace.pushed", { branch: "main", pushed: true }));
+    await waitFor(() => expect(screen.getByTestId("push-button").textContent).toBe("Pushed"));
   });
 
   it("pushes, says so meanwhile, and reads the status again", async () => {
@@ -471,6 +492,7 @@ describe("the Push menu", () => {
     const opened = vi.spyOn(window, "open").mockImplementation(() => null);
     const url = "https://github.com/me/project/pull/7";
     const { server } = open({
+      workspace: WORKTREE,
       status: () => status({ pull_requests: true }),
       handle: (req) =>
         req.method === "workspace/pull_request" ? { url, created: true } : undefined,
@@ -481,6 +503,7 @@ describe("the Push menu", () => {
     await user.click(screen.getByRole("menuitem", { name: "Open pull request" }));
     // The dialog asks first, with the session's title as the pull request's.
     const dialog = await pushDialog("Open pull request");
+    expect(dialog.queryByText(/push directly to main/)).toBeNull();
     expect(server.requests("workspace/pull_request")).toHaveLength(0);
     const title = dialog.getByLabelText("Title") as HTMLInputElement;
     expect(title.value).toBe("Review");

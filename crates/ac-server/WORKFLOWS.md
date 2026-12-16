@@ -82,6 +82,13 @@ A project filter matches only events with a session in that project.
 
 ## Archive after a push
 
+In a session worktree, **Commit and push** and **Push** fetch `origin/main`,
+rebase the session commits onto it, and push directly to `main` without
+force. The session keeps its local branch. If the rebase conflicts, the
+server aborts it and leaves your commits on that branch. **Open pull request**
+and **Push after every turn** still push the session branch. In-place
+sessions push the checked-out branch.
+
 By default, **Commit and push** archives the session when it creates a
 commit and successfully sends it. The session leaves the active lists.
 You can still open it and choose **Unarchive**. To change that behavior,

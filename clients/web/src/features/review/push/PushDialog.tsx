@@ -83,6 +83,8 @@ export function PushDialog({
   const running = view.runningTurn !== null;
   const forPullRequest = mode === "pull_request";
   const finish = typeof mode === "object" ? mode.finish : undefined;
+  const worktree = session.workspace.mode === "worktree";
+  const toMain = worktree && !forPullRequest;
 
   const [message, setMessage] = useState(session.title ?? "");
   const [body, setBody] = useState("");
@@ -109,7 +111,7 @@ export function PushDialog({
   // A computer running an older agentcode lists nothing: its counts are still shown.
   const unpushed = status?.unpushed ?? Math.max(status?.ahead ?? 0, commits.length);
   const behind = status?.behind ?? 0;
-  const todo = status !== null && pushLabel(status).todo;
+  const todo = status !== null && pushLabel(status, toMain).todo;
   const canSubmit = finish ? changed > 0 && status?.remote !== undefined : forPullRequest || todo;
   const busy = state.busy !== null;
   const writesMessage = !forPullRequest && changed > 0;
@@ -247,6 +249,9 @@ export function PushDialog({
             onKeyDown={onMessageKey}
           />
         ) : null}
+        {toMain && canSubmit ? (
+          <p>Rebase the session commits onto the latest origin/main and push directly to main.</p>
+        ) : null}
         <LoadState loaded={detail} what="what will be pushed" />
         {changed > 0 ? (
           <Listed
@@ -264,7 +269,7 @@ export function PushDialog({
         ) : null}
         {unpushed > 0 ? (
           <Listed
-            label={`${count(unpushed, "commit", "commits")} to push`}
+            label={`${count(unpushed, "commit", "commits")} ${worktree && forPullRequest ? "ahead of main" : "to push"}`}
             total={unpushed}
             shown={commits.length}
           >
@@ -285,12 +290,18 @@ export function PushDialog({
               ? "Nothing to commit. The session stays open."
               : "The session will be archived only after the new commit reaches the remote."}
           </p>
-        ) : status !== null && !todo ? (
+        ) : status !== null && !todo && !forPullRequest ? (
           <p className="text-muted">
-            Nothing to push{branch !== null ? `: ${branch} is up to date with its remote` : ""}.
+            Nothing to push
+            {toMain
+              ? " to main"
+              : branch !== null
+                ? `: ${branch} is up to date with its remote`
+                : ""}
+            .
           </p>
         ) : null}
-        {behind > 0 ? (
+        {!toMain && behind > 0 ? (
           <p className="text-warn">
             The remote has {count(behind, "commit", "commits")} this branch lacks. The push will be
             refused until they are brought in.

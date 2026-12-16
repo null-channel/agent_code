@@ -85,15 +85,58 @@ fn commits_of(log: &str) -> Vec<WorkspaceCommit> {
 impl RemoteGit {
     /// What a push of `dir` would commit and send, given its status `st`.
     pub fn outgoing(&self, dir: &Path, st: &BranchStatus) -> Result<Outgoing, RemoteError> {
+        let range = st
+            .branch
+            .as_ref()
+            .filter(|_| st.published)
+            .map(|b| format!("refs/remotes/origin/{b}..HEAD"));
+        let count = if st.published {
+            st.ahead.unwrap_or(0)
+        } else {
+            st.unpushed
+        };
+        self.list_outgoing(dir, st, count, range.as_deref())
+    }
+
+    /// A manual worktree push sends commits missing from main, even if a
+    /// pull request or automatic push already published the session branch.
+    /// Keep the cheap count available to the Push button without a log.
+    pub fn outgoing_to_main(
+        &self,
+        dir: &Path,
+        st: &BranchStatus,
+        detail: bool,
+    ) -> Result<Outgoing, RemoteError> {
+        const RANGE: &str = "refs/remotes/origin/main..HEAD";
+        if !st.git {
+            return Ok(Outgoing::default());
+        }
+        // Before the first fetch of main, use the ordinary local estimate.
+        let count = self
+            .git_probe(dir, &["rev-list", "--count", RANGE, "--"])?
+            .and_then(|s| s.parse().ok());
+        let unpushed = count.unwrap_or(st.unpushed);
+        if !detail {
+            return Ok(Outgoing {
+                unpushed,
+                ..Outgoing::default()
+            });
+        }
+        self.list_outgoing(dir, st, unpushed, count.map(|_| RANGE))
+    }
+
+    fn list_outgoing(
+        &self,
+        dir: &Path,
+        st: &BranchStatus,
+        unpushed: u32,
+        range: Option<&str>,
+    ) -> Result<Outgoing, RemoteError> {
         if !st.git {
             return Ok(Outgoing::default());
         }
         let mut out = Outgoing {
-            unpushed: if st.published {
-                st.ahead.unwrap_or(0)
-            } else {
-                st.unpushed
-            },
+            unpushed,
             ..Outgoing::default()
         };
         if st.changed > 0 {
@@ -122,14 +165,9 @@ impl RemoteGit {
                 count.as_str(),
                 LOG_FORMAT,
             ];
-            // The same commits `status` counted.
-            let theirs;
-            match (&st.branch, st.published) {
-                (Some(b), true) => {
-                    theirs = format!("refs/remotes/origin/{b}..HEAD");
-                    args.push(theirs.as_str());
-                }
-                _ => args.extend(["HEAD", "--not", "--remotes=origin"]),
+            match range {
+                Some(range) => args.push(range),
+                None => args.extend(["HEAD", "--not", "--remotes=origin"]),
             }
             let log = self.git(dir, &args, self.limits.push, Reach::Local)?;
             out.commits = commits_of(&log);

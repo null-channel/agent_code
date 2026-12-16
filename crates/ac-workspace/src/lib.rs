@@ -79,6 +79,7 @@ mod net;
 mod origin;
 mod outgoing;
 mod pull;
+mod rebase;
 mod remote_error;
 mod remote_git;
 pub mod remote_url;

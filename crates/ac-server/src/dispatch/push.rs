@@ -11,7 +11,7 @@ use std::path::Path;
 use ac_protocol::methods::{
     WorkspacePullRequestParams, WorkspacePushParams, WorkspaceStatusParams, WorkspaceStatusResult,
 };
-use ac_protocol::model::Session;
+use ac_protocol::model::{Session, Workspace};
 use ac_protocol::{ErrorObject, SessionId};
 use ac_workspace::remote_url::github_repo;
 
@@ -56,6 +56,7 @@ pub(super) async fn status(
     if !Path::new(&path).is_dir() {
         return ok(WorkspaceStatusResult::default());
     }
+    let worktree = matches!(session.workspace, Workspace::Worktree(_));
     let detail = p.detail;
     let (st, default, outgoing) = blocking(move || {
         let dir = Path::new(&path);
@@ -65,8 +66,12 @@ pub(super) async fn status(
             .ok()
             .filter(|s| s.remote.as_ref().and_then(github_repo).is_some() && rg.gh.is_some())
             .map(|_| rg.default_branch(dir, false));
-        // What a push would commit and send, when it was asked for.
+        // The branch can stay unpublished even after a worktree push.
+        // Supply the count against main separately from branch status.
         let outgoing = match (&st, detail) {
+            (Ok(s), _) if worktree && s.remote.is_some() => {
+                Some(rg.outgoing_to_main(dir, s, detail))
+            }
             (Ok(s), true) => Some(rg.outgoing(dir, s)),
             _ => None,
         };

@@ -88,11 +88,18 @@ export function usePush(props: SessionFeatureProps, capable: boolean): PushView 
 }
 
 /** What the button will do, from the status: its label, and whether there is anything to do. */
-export function pushLabel(status: WorkspaceStatusResult): { label: string; todo: boolean } {
+export function pushLabel(
+  status: WorkspaceStatusResult,
+  toMain: boolean,
+): { label: string; todo: boolean } {
   if (status.changed > 0) {
     const files = status.changed === 1 ? "1 file" : `${status.changed} files`;
     return { label: `Commit ${files} and push`, todo: true };
   }
-  const unpushed = !status.published || (status.ahead ?? 0) > 0;
+  // A worktree's own branch can remain unpublished after landing on main.
+  const unpushed =
+    toMain && status.unpushed !== undefined
+      ? status.unpushed > 0
+      : !status.published || (status.ahead ?? 0) > 0;
   return unpushed ? { label: "Push", todo: true } : { label: "Pushed", todo: false };
 }
