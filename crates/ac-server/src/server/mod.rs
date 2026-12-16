@@ -44,6 +44,7 @@ pub(crate) struct Shared {
     pub db: Db,
     pub store: Store,
     pub agents: Agents,
+    pub question_drivers: Vec<DriverKind>,
     /// What trusted projects' own files add, per project.
     pub projects: ProjectAgents,
     /// Sessions created on a project's own agent.
@@ -118,6 +119,7 @@ pub struct ServerBuilder {
     registry: DriverRegistry,
     agents: Vec<AgentDefinition>,
     user_mcp: BTreeMap<String, McpServer>,
+    question_drivers: Vec<DriverKind>,
     rule_enforcing: Vec<DriverKind>,
     user_rules: Vec<PermissionRule>,
     project_drivers: Option<Arc<dyn ProjectDrivers>>,
@@ -174,6 +176,12 @@ impl ServerBuilder {
     /// `project_permissions` in their settings).
     pub fn rule_enforcing(mut self, kinds: Vec<DriverKind>) -> Self {
         self.rule_enforcing = kinds;
+        self
+    }
+
+    /// Drivers that implement tool-free Questions sessions.
+    pub fn question_drivers(mut self, kinds: Vec<DriverKind>) -> Self {
+        self.question_drivers = kinds;
         self
     }
 
@@ -296,6 +304,7 @@ impl ServerBuilder {
             store: self.store,
             config: self.config,
             agents,
+            question_drivers: self.question_drivers,
             projects,
             bindings: Bindings::default(),
             services: self.services,
@@ -365,6 +374,7 @@ impl Server {
             registry,
             agents: Vec::new(),
             user_mcp: BTreeMap::new(),
+            question_drivers: Vec::new(),
             rule_enforcing: Vec::new(),
             user_rules: Vec::new(),
             project_drivers: None,

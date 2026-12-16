@@ -45,6 +45,7 @@ import {
 import { forkPoint, rewindPoint, steerId } from "./history.js";
 import { toUserMessage } from "./input.js";
 import { mcpServers } from "./mcp.js";
+import { questionCapabilities, questionOptions } from "./questions.js";
 import { AsyncQueue } from "./queue.js";
 import { RequestBroker } from "./requests.js";
 import { accountState, rateLimitInfo, stopReasonOf } from "./results.js";
@@ -145,7 +146,11 @@ export class ClaudeSession implements DriverSessionHandler {
   ): Promise<{ session: ClaudeSession; capabilities: Capabilities; config: SessionConfig }> {
     const config = copyConfig(params.config ?? {});
     // `ask` is the fallback for a mode Claude does not enforce (agents.md section 4).
-    if (!PERMISSION_MODES.includes(config.permission_mode ?? "ask")) config.permission_mode = "ask";
+    if (
+      config.permission_mode !== "questions" &&
+      !PERMISSION_MODES.includes(config.permission_mode ?? "ask")
+    )
+      config.permission_mode = "ask";
     config.permission_mode ??= "ask";
     const session = new ClaudeSession(params, events, deps, claude.sessionId, config);
     await session.start(claude.resume ? { resume: true } : { resume: false });
@@ -158,20 +163,18 @@ export class ClaudeSession implements DriverSessionHandler {
   }
 
   private capabilities(): Capabilities {
-    return claudeCapabilities({
+    const caps = claudeCapabilities({
       models: this.models,
       commands: this.commands,
       model: this.config.model,
       fileCheckpointing: this.deps.settings.fileCheckpointing,
     });
+    return this.config.permission_mode === "questions" ? questionCapabilities(caps) : caps;
   }
 
-  private options(start: Start): Options {
-    const { settings, executable } = this.deps;
+  private workspaceOptions(): Options {
+    const { settings } = this.deps;
     const options: Options = {
-      cwd: this.params.cwd,
-      pathToClaudeCodeExecutable: executable,
-      includePartialMessages: true,
       canUseTool: this.broker.canUseTool,
       permissionMode: toSdkMode(this.config.permission_mode ?? "ask"),
       allowDangerouslySkipPermissions: true,
@@ -180,11 +183,7 @@ export class ClaudeSession implements DriverSessionHandler {
           ? { type: "preset", preset: "claude_code" }
           : { type: "preset", preset: "claude_code", append: this.params.system_prompt },
       enableFileCheckpointing: settings.fileCheckpointing,
-      abortController: this.abort,
     };
-    if (this.config.model !== undefined && this.config.model !== "default")
-      options.model = this.config.model;
-    if (this.config.effort !== undefined) options.effort = this.config.effort as EffortLevel;
     // Always explicit: Claude's default is every source, the project's included.
     const trusted = this.params.project_trusted === true;
     options.settingSources = allowedSources(settings.settingSources, trusted);
@@ -194,6 +193,22 @@ export class ClaudeSession implements DriverSessionHandler {
     if (!trusted) options.strictMcpConfig = true;
     const mcp = mcpServers(this.params.mcp_servers ?? []);
     if (Object.keys(mcp).length > 0) options.mcpServers = mcp;
+    return options;
+  }
+
+  private options(start: Start): Options {
+    const options: Options = {
+      ...(this.config.permission_mode === "questions"
+        ? questionOptions()
+        : this.workspaceOptions()),
+      cwd: this.params.cwd,
+      pathToClaudeCodeExecutable: this.deps.executable,
+      includePartialMessages: true,
+      abortController: this.abort,
+    };
+    if (this.config.model !== undefined && this.config.model !== "default")
+      options.model = this.config.model;
+    if (this.config.effort !== undefined) options.effort = this.config.effort as EffortLevel;
     if (start.resume) {
       options.resume = this.claudeSessionId;
       if (start.at !== undefined) options.resumeSessionAt = start.at;
@@ -299,6 +314,7 @@ export class ClaudeSession implements DriverSessionHandler {
   }
 
   private modeChanged(sdkMode: Parameters<typeof fromSdkMode>[0]): void {
+    if (this.config.permission_mode === "questions") return;
     const mode = fromSdkMode(sdkMode);
     if (mode === undefined || mode === this.config.permission_mode) return;
     this.config.permission_mode = mode;

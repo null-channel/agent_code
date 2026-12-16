@@ -148,6 +148,8 @@ export interface SidebarAction {
   readonly to?: string;
   /** Or a dialog to open. */
   readonly dialog?: ComponentType<SidebarDialogProps>;
+  /** Optional compact view above the action's bar. Mounted only while expanded. */
+  readonly panel?: ComponentType<Pick<SidebarDialogProps, "connection" | "serverView">>;
 }
 
 /** Props of a component mounted once in the frame, on every route. */

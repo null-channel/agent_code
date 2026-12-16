@@ -6,6 +6,7 @@ import type { DriverOpenParams } from "@agentcode/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClaudeDriver } from "./driver.js";
 import { FakeSdk, fakeInstall, uuids } from "./fake.js";
+import { supportsVerbatimPrompts } from "./questions.js";
 import { encodeToken } from "./token.js";
 
 /** A Claude session id with a transcript, so opening its token resumes it. */
@@ -82,5 +83,52 @@ describe("project trust", () => {
     expect(revoked.resume).toBe(id);
     expect(revoked.settingSources).toEqual(["user"]);
     expect(revoked.strictMcpConfig).toBe(true);
+  });
+});
+
+describe("Questions", () => {
+  it("requires a CLI that can disable implicit file expansion", () => {
+    expect(supportsVerbatimPrompts(undefined)).toBe(false);
+    expect(supportsVerbatimPrompts("2.1.247")).toBe(false);
+    expect(supportsVerbatimPrompts("2.1.248")).toBe(true);
+    expect(supportsVerbatimPrompts("2.2.0")).toBe(true);
+  });
+  it("disables tool use and implicit file and command expansion even on resume", async () => {
+    for (const resume of [undefined, encodeToken(RESUMED)]) {
+      const options = await open(
+        {
+          ...(resume ? { resume } : {}),
+          config: { permission_mode: "questions" },
+          project_trusted: true,
+          system_prompt: "Do project work",
+          mcp_servers: [{ transport: "stdio", name: "fs", command: ["mcp-fs"], env: {} }],
+        },
+        resume ? "second" : "first",
+      );
+      expect(options).toMatchObject({
+        tools: [],
+        skills: [],
+        settingSources: [],
+        strictMcpConfig: true,
+        settings: { disableAllHooks: true, autoMemoryEnabled: false },
+        verbatimPrompts: true,
+        permissionMode: "dontAsk",
+        enableFileCheckpointing: false,
+        allowDangerouslySkipPermissions: false,
+      });
+      expect(options.mcpServers).toEqual({});
+      expect(options.systemPrompt).not.toContain("Do project work");
+      expect(
+        await options.canUseTool?.(
+          "Read",
+          { file_path: "/secret" },
+          {
+            signal: new AbortController().signal,
+            toolUseID: "attempt",
+            requestId: "attempt",
+          },
+        ),
+      ).toMatchObject({ behavior: "deny" });
+    }
   });
 });

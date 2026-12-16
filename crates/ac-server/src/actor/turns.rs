@@ -83,6 +83,7 @@ impl Actor {
         &mut self,
         input: Vec<ContentBlock>,
     ) -> Result<TurnStartResult, ErrorObject> {
+        crate::questions::check_input(&self.project.id, &input)?;
         if self.turn.is_some() {
             return Err(ErrorObject::conflict("a turn is already running"));
         }
@@ -95,17 +96,21 @@ impl Actor {
         check_input(&input, self.session.capabilities.images)?;
         let turn_id = TurnId::generate();
         let ctx = self.ctx();
-        let before = match self
-            .shared
-            .services
-            .workspace
-            .checkpoint(&ctx, &turn_id, CheckpointPosition::Before)
-            .await
-        {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::warn!(error = %e, "checkpoint before the turn failed");
-                None
+        let before = if crate::questions::is_questions(&self.project.id) {
+            None
+        } else {
+            match self
+                .shared
+                .services
+                .workspace
+                .checkpoint(&ctx, &turn_id, CheckpointPosition::Before)
+                .await
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    tracing::warn!(error = %e, "checkpoint before the turn failed");
+                    None
+                }
             }
         };
         let notices = std::mem::take(&mut memory::lock(&self.notes).pending_notices);
@@ -161,7 +166,7 @@ impl Actor {
             waiting: Duration::ZERO,
             tool_calls: 0,
             usage: None,
-            config: Some(config),
+            config,
         });
         self.last_turn = Some(turn_id.clone());
         let mut batch = self.batch();
@@ -220,6 +225,7 @@ impl Actor {
         &mut self,
         input: Vec<ContentBlock>,
     ) -> Result<TurnSteerResult, ErrorObject> {
+        crate::questions::check_input(&self.project.id, &input)?;
         if !self.session.capabilities.steer {
             return Err(ErrorObject::unsupported("steer"));
         }

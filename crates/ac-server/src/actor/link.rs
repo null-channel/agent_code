@@ -133,6 +133,7 @@ pub(crate) async fn open(
     // The server's own settings (`auto_push`) never reach a driver; the
     // callers put them back on what the driver reports.
     let config = super::push::for_driver(config);
+    let questions = crate::questions::is_questions(&ctx.project.id);
     let limits = &shared.config.limits;
     let (tx, mut rx) = mpsc::channel(limits.driver_event_buffer.max(1));
     let (utx, urx) = mpsc::unbounded_channel();
@@ -146,13 +147,17 @@ pub(crate) async fn open(
     // The project's trust as stored now (the caller's copy may be older),
     // once start-up repair has settled it: a driver must not load the
     // project's own harness files unless a person trusts the project.
-    let project = crate::server::session_agent::settled_project(shared, &ctx.project.id)
-        .await
-        .ok()
-        .flatten();
+    let project = if questions {
+        None
+    } else {
+        crate::server::session_agent::settled_project(shared, &ctx.project.id)
+            .await
+            .ok()
+            .flatten()
+    };
     let project_trusted = project.as_ref().is_some_and(|p| p.trusted);
     let mut agent_settings = agent.def.settings.clone();
-    if shared.projects.enforces_rules(&agent.def.driver) {
+    if !questions && shared.projects.enforces_rules(&agent.def.driver) {
         // Always set, so an agent file cannot set these layers itself.
         // The project could not be read: the user's rules still apply.
         let (user, own) = match &project {
@@ -162,7 +167,7 @@ pub(crate) async fn open(
         agent_settings.insert(USER_RULES_SETTING.into(), rules_json(&user));
         agent_settings.insert(PROJECT_RULES_SETTING.into(), rules_json(&own));
     }
-    let params = OpenParams {
+    let mut params = OpenParams {
         agent_id: agent.def.id.clone(),
         agent_settings,
         cwd: ctx.path.clone(),
@@ -175,7 +180,12 @@ pub(crate) async fn open(
         // not name the session itself.
         title,
     };
-    let host = shared.services.workspace.driver_host(ctx);
+    let host: Arc<dyn ac_driver_api::host::DriverHost> = if questions {
+        crate::questions::prepare(shared, agent, &mut params).await?;
+        Arc::new(ac_driver_api::host::NullHost)
+    } else {
+        shared.services.workspace.driver_host(ctx)
+    };
     let opened = timed(
         limits.driver_call_timeout,
         agent.driver.open(params, host, tx),
@@ -193,6 +203,16 @@ pub(crate) async fn open(
     let capabilities = link.session.capabilities();
     // `ready` was sent before `open` returned; it is the first event.
     let first = tokio::time::timeout(limits.driver_call_timeout, link.events.recv()).await;
+    // Older bridges fall back to their normal mode for unknown modes.
+    // Require an explicit acknowledgement before sending any user input.
+    if questions
+        && !matches!(&first, Ok(Some(DriverEvent::Ready(r))) if crate::questions::acknowledged(r, &capabilities))
+    {
+        link.close(limits.driver_call_timeout).await;
+        return Err(DriverError::Unsupported {
+            capability: "questions".into(),
+        });
+    }
     let ready = match first {
         Ok(Some(DriverEvent::Ready(r))) => r,
         Ok(Some(other)) => {

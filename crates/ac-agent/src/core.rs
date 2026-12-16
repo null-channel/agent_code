@@ -174,6 +174,7 @@ pub(crate) struct Core {
     pub settings: NativeSettings,
     pub system: String,
     pub agents_md: Option<String>,
+    pub questions_only: bool,
     pub tools: ToolRegistry,
     pub mcp: McpClient,
     pub saved: Arc<RuleStore>,

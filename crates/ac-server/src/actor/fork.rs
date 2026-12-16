@@ -79,6 +79,7 @@ impl Actor {
         &mut self,
         p: SessionForkParams,
     ) -> Result<SessionForkResult, ErrorObject> {
+        crate::questions::require_workspace(&self.project.id)?;
         if !self.session.capabilities.fork {
             return Err(ErrorObject::unsupported("fork"));
         }

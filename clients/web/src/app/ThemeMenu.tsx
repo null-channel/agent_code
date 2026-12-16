@@ -17,7 +17,8 @@ export function ThemeMenu() {
   return (
     <Menu
       ariaLabel={`Theme: ${state.preference}`}
-      align="start"
+      align="end"
+      above
       triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-raised"
       label={
         <Icon

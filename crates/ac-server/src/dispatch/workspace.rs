@@ -15,11 +15,14 @@ use crate::services::workspace::CHECKPOINTS;
 
 async fn load_session(ctx: &Ctx<'_>, sid: &SessionId) -> Result<Session, ErrorObject> {
     let id = sid.clone();
-    ctx.shared
+    let session = ctx
+        .shared
         .db
         .rpc(move |s| async move { s.session(id).await })
         .await?
-        .ok_or_else(|| ErrorObject::not_found(sid.as_str()))
+        .ok_or_else(|| ErrorObject::not_found(sid.as_str()))?;
+    crate::questions::require_workspace(&session.project_id)?;
+    Ok(session)
 }
 
 async fn session_ctx(ctx: &Ctx<'_>, session: &Session) -> Result<WorkspaceCtx, ErrorObject> {
@@ -149,6 +152,7 @@ async fn fs_ctx(ctx: &Ctx<'_>, root: &FsRoot) -> Result<(WorkspaceCtx, Vec<Turn>
             Ok((w, turns(ctx, sid).await?))
         }
         (None, Some(pid)) => {
+            crate::questions::require_workspace(pid)?;
             let id = pid.clone();
             let project = ctx
                 .shared

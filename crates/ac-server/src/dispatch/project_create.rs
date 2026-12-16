@@ -166,7 +166,8 @@ async fn project_with_key(shared: &Arc<Shared>, key: &str) -> Result<Option<Proj
     let key = key.to_owned();
     blocking(move || {
         projects.into_iter().find(|p| {
-            p.machine_id.is_none()
+            !crate::questions::is_questions(&p.id)
+                && p.machine_id.is_none()
                 && crate::services::remote::project_remote(&p.root).is_some_and(|r| r.key == key)
         })
     })

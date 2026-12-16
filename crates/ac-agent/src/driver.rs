@@ -109,6 +109,13 @@ impl std::fmt::Debug for NativeDriver {
     }
 }
 
+fn questions_only(config: &SessionConfig) -> bool {
+    config
+        .permission_mode
+        .as_ref()
+        .is_some_and(|m| m.as_str() == "questions")
+}
+
 fn invalid(message: impl Into<String>) -> DriverError {
     DriverError::InvalidParams {
         message: message.into(),
@@ -184,7 +191,7 @@ impl NativeDriver {
             c.effort = requested.effort.clone();
         }
         if let Some(m) = &requested.permission_mode {
-            c.permission_mode = Some(if check_mode(m).is_ok() {
+            c.permission_mode = Some(if questions_only(requested) || check_mode(m).is_ok() {
                 m.clone()
             } else {
                 PermissionMode::Ask
@@ -217,6 +224,10 @@ impl NativeDriver {
 
     async fn prepare(&self, params: &OpenParams) -> Result<Prepared, DriverError> {
         let mut settings = NativeSettings::parse(&params.agent_settings).map_err(invalid)?;
+        if questions_only(&params.config) {
+            settings.mcp = Some(Vec::new());
+            settings.subagents = Some(Vec::new());
+        }
         if settings.model.is_none() {
             settings.model = self.definition_model(&params.agent_id.0);
         }
@@ -386,24 +397,42 @@ impl Driver for NativeDriver {
             .iter()
             .map(|m| m.id.clone())
             .collect();
-        let caps = capabilities(config::options(&ids, &model), !p.subagents.is_empty());
+        let questions_only = questions_only(&p.record.config);
+        let mut caps = capabilities(config::options(&ids, &model), !p.subagents.is_empty());
+        if questions_only {
+            caps.fork = false;
+            caps.rewind = ac_protocol::model::Rewind::None;
+            caps.permission_modes.clear();
+            caps.images = false;
+            caps.questions = false;
+            caps.plan = false;
+            caps.mcp_passthrough = false;
+        }
         // The project's own instructions only once a person trusts it
         // (`OpenParams::project_trusted`).
-        let agents_md = if params.project_trusted {
+        let agents_md = if !questions_only && params.project_trusted {
             read_agents_md(&p.root).await
         } else {
             None
         };
-        let system = system_prompt(
-            params.system_prompt.as_deref(),
-            agents_md.as_deref(),
-            &p.root,
-        );
+        let system = if questions_only {
+            "Answer questions using only this conversation. You have no tools or access to files or commands.".to_owned()
+        } else {
+            system_prompt(
+                params.system_prompt.as_deref(),
+                agents_md.as_deref(),
+                &p.root,
+            )
+        };
         let saved = self.inner.rule_store(&p.root).await;
 
         // Nothing below fails before `ready` except the channel closing.
         let startup = McpClient::connect_all(&p.servers, &p.root, self.inner.mcp_settings).await;
-        let mut tools = ToolRegistry::with_builtins();
+        let mut tools = if questions_only {
+            ToolRegistry::new()
+        } else {
+            ToolRegistry::with_builtins()
+        };
         let (mcp_tools, list_errors) = startup.client.tools().await;
         let skipped = tools.register_sorted(mcp_tools);
         let mut problems: Vec<String> = startup.errors.iter().map(|e| e.to_string()).collect();
@@ -425,6 +454,7 @@ impl Driver for NativeDriver {
             settings: p.settings,
             system,
             agents_md,
+            questions_only,
             tools,
             mcp: startup.client,
             saved,
@@ -454,8 +484,10 @@ impl Driver for NativeDriver {
             core.notice(None, NoticeLevel::Warning, NoticeCode::Other, p)
                 .await;
         }
-        let may_name =
-            params.resume.is_none() && params.title.is_none() && core.settings.titles_on();
+        let may_name = !questions_only
+            && params.resume.is_none()
+            && params.title.is_none()
+            && core.settings.titles_on();
         Ok(Box::new(NativeSession::new(core, may_name)))
     }
 }

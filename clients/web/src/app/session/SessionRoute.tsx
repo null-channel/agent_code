@@ -27,6 +27,7 @@ import {
 import { paneAttrs, useBottomLineSlot, useKeys } from "../../common/hooks/keys";
 import { useMediaQuery } from "../../common/hooks/media";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
+import { QUESTIONS } from "../../common/questions";
 import { useComputerName } from "../../common/run-on/run-on";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
@@ -148,7 +149,8 @@ function SessionLayout({
   const Timeline = registry.slots.timeline;
   const Requests = registry.slots.requests;
   const Composer = registry.slots.composer;
-  const Changes = registry.slots.changes;
+  const questions = session.project_id === QUESTIONS;
+  const Changes = questions ? undefined : registry.slots.changes;
   const wide = useMediaQuery("(min-width: 80rem)");
   const showChanges = useStore(layout).changesVisible ?? wide;
   const changesPane = useRef<HTMLElement>(null);
@@ -242,7 +244,7 @@ function SessionLayout({
               title={session.title ?? "Untitled session"}
               className="min-w-0 flex-1 truncate px-1 text-sm font-semibold"
             >
-              {session.title ?? "Untitled session"}
+              {session.title ?? (questions ? "New question" : "Untitled session")}
             </h1>
             {registry.headerActions.map((a) => (
               <ErrorBoundary key={a.id} label={`The "${a.id}" action`} fallback={null}>
@@ -306,7 +308,13 @@ function SessionLayout({
         </div>
       </div>
       <Unreachable view={view} className="border-b border-line bg-surface px-3 py-1.5" />
-      <TrustBanner projectId={session.project_id} />
+      {questions ? (
+        <p className="border-b border-line px-3 py-1.5 text-center text-xs text-muted">
+          Questions · Text only · No file access or commands
+        </p>
+      ) : (
+        <TrustBanner projectId={session.project_id} />
+      )}
       {selected === CONVERSATION ? (
         <TabPanel
           idBase={idBase}

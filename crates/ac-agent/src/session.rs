@@ -116,6 +116,9 @@ impl NativeSession {
 
     fn check_config(&self, key: &str, value: &ConfigValue) -> Result<(), DriverError> {
         if key == "permission_mode" {
+            if self.core.questions_only {
+                return Err(unsupported("permission_mode"));
+            }
             let Some(mode) = value.as_str() else {
                 return Err(invalid_params("`permission_mode` takes a string".into()));
             };
@@ -228,7 +231,7 @@ impl DriverSession for NativeSession {
                 EmitError::Closed => crashed(),
                 EmitError::Invalid(m) => invalid_state(&m),
             })?;
-        if lock(&self.core.record).history().is_empty() {
+        if !self.core.questions_only && lock(&self.core.record).history().is_empty() {
             blocks.insert(
                 0,
                 ac_llm::ContentBlock::Text {

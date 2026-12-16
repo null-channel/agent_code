@@ -72,6 +72,7 @@ pub struct TestServerBuilder {
     zone: Option<crate::services::usage::LocalZone>,
     identity: Option<ServerIdentity>,
     user_mcp: BTreeMap<String, McpServer>,
+    question_drivers: Vec<DriverKind>,
     rule_enforcing: Vec<DriverKind>,
     user_rules: Vec<crate::config::PermissionRule>,
     project_drivers: Option<Arc<dyn ProjectDrivers>>,
@@ -222,6 +223,12 @@ impl TestServerBuilder {
         self
     }
 
+    /// Drivers that implement tool-free Questions sessions.
+    pub fn question_drivers(mut self, kinds: Vec<DriverKind>) -> Self {
+        self.question_drivers = kinds;
+        self
+    }
+
     /// Replaces the server configuration (its `limits` are replaced by
     /// [`TestServerBuilder::limits`] when that is set too).
     pub fn server_config(mut self, config: ServerConfig) -> Self {
@@ -311,6 +318,7 @@ impl TestServerBuilder {
         }
         b = b
             .user_mcp(self.user_mcp)
+            .question_drivers(self.question_drivers)
             .user_rules(self.user_rules)
             .rule_enforcing(self.rule_enforcing);
         if let Some(d) = self.project_drivers {

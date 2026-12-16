@@ -21,11 +21,14 @@ use crate::services::remote::{PUSH, blocking, remote_git};
 
 async fn load_session(ctx: &Ctx<'_>, sid: &SessionId) -> Result<Session, ErrorObject> {
     let id = sid.clone();
-    ctx.shared
+    let session = ctx
+        .shared
         .db
         .rpc(move |s| async move { s.session(id).await })
         .await?
-        .ok_or_else(|| ErrorObject::not_found(sid.as_str()))
+        .ok_or_else(|| ErrorObject::not_found(sid.as_str()))?;
+    crate::questions::require_workspace(&session.project_id)?;
+    Ok(session)
 }
 
 /// The session's working directory: its worktree, or its project's root.

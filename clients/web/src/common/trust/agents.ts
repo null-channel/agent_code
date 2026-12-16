@@ -5,6 +5,7 @@
 
 import type { AgentInfo, Project, ProjectId } from "@agentcode/protocol";
 import { useEffect, useMemo, useState } from "react";
+import { QUESTIONS } from "../../common/questions";
 import { useConnectionInfo, useServerView } from "../hooks/app";
 import { useTrust } from "./context";
 import { errorMessage } from "./trust";
@@ -20,7 +21,7 @@ export function useProjectAgents(projectId: string | null | undefined): ProjectA
   const view = useServerView();
   const project = projectId == null ? undefined : view.projects.find((p) => p.id === projectId);
   const trusted = project?.trusted === true;
-  const exists = project !== undefined;
+  const exists = project !== undefined || projectId === QUESTIONS;
   const [state, setState] = useState<{
     key: string;
     agents: AgentInfo[] | null;

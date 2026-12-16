@@ -223,6 +223,14 @@ describe("sessions needing attention", () => {
 });
 
 describe("a new session", () => {
+  it(":ask opens Questions without choosing a project", async () => {
+    world().render();
+    const user = await ready();
+    await user.keyboard(":ask{Enter}");
+    await screen.findByRole("textbox", { name: "Your question" });
+    expect(window.location.hash).toBe("#/p/prj_questions");
+  });
+
   it("gn opens the dialog on the project shown", async () => {
     window.location.hash = "#/p/prj_c";
     world().render();
@@ -384,7 +392,7 @@ describe("the drawer on a narrow window", () => {
     await user.keyboard("j");
     expect(panel.contains(active())).toBe(true);
     expect(active().getAttribute("data-keys-row")).not.toBeNull();
-    await user.keyboard("G2k");
+    await user.keyboard("G4k");
     expect(active().getAttribute("data-keys-row")).toBe("add-project");
     await user.keyboard("l");
     await waitFor(() =>

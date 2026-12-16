@@ -260,19 +260,67 @@ pub(crate) async fn create_session(
     shared: &Arc<Shared>,
     p: SessionCreateParams,
 ) -> Result<Session, ErrorObject> {
-    let project = crate::server::session_agent::settled_project(shared, &p.project_id)
-        .await?
-        .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
-    let (agent, own) =
-        crate::server::session_agent::for_new_session(shared, &project, &p.agent_id).await?;
-    let bind_to = own.then(|| project.id.clone());
-    let config = merge_config(&agent.def.default_config, p.config);
-    // Choice 6 of docs/machines-and-git.md: bring the checkout up to date
-    // first, so a worktree branches from what the remote has. Never fails
-    // the session.
-    crate::services::remote::fetch_before_session(shared, &project).await;
+    let questions = crate::questions::is_questions(&p.project_id);
+    if !questions
+        && p.workspace
+            .as_ref()
+            .is_some_and(|w| w.mode.as_str() == crate::questions::MODE)
+    {
+        return Err(ErrorObject::invalid_param(
+            "workspace",
+            "Questions cannot use a project",
+        ));
+    }
     let sid = SessionId::generate();
-    let workspace = make_workspace(shared, &project, &sid, p.workspace).await?;
+    let (project, agent, bind_to, workspace, config) = if questions {
+        if !p.workspace.as_ref().is_some_and(|w| {
+            w.mode.as_str() == crate::questions::MODE && w.branch.is_none() && w.base_ref.is_none()
+        }) {
+            return Err(ErrorObject::invalid_param(
+                "workspace",
+                "Questions has no working directory",
+            ));
+        }
+        let agent = shared
+            .agents
+            .get(&p.agent_id)
+            .filter(|a| crate::questions::supports(shared, a))
+            .ok_or_else(|| ErrorObject::unsupported("questions"))?;
+        let mut config = p.config.unwrap_or_default();
+        crate::questions::check_config(&config)?;
+        config.model = config
+            .model
+            .or_else(|| agent.def.default_config.model.clone());
+        config.effort = config
+            .effort
+            .or_else(|| agent.def.default_config.effort.clone());
+        let project = crate::questions::project(shared, p.project_id).await?;
+        (project, agent, None, crate::questions::workspace(), config)
+    } else {
+        let project = crate::server::session_agent::settled_project(shared, &p.project_id)
+            .await?
+            .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;
+        let (agent, own) =
+            crate::server::session_agent::for_new_session(shared, &project, &p.agent_id).await?;
+        let bind_to = own.then(|| project.id.clone());
+        let config = merge_config(&agent.def.default_config, p.config);
+        if config
+            .permission_mode
+            .as_ref()
+            .is_some_and(|m| m.as_str() == crate::questions::MODE)
+        {
+            return Err(ErrorObject::invalid_param(
+                "permission_mode",
+                "Start a separate Questions session instead",
+            ));
+        }
+        // Choice 6 of docs/machines-and-git.md: bring the checkout up to date
+        // first, so a worktree branches from what the remote has. Never fails
+        // the session.
+        crate::services::remote::fetch_before_session(shared, &project).await;
+        let workspace = make_workspace(shared, &project, &sid, p.workspace).await?;
+        (project, agent, bind_to, workspace, config)
+    };
     let session = blank_session(
         sid,
         &project,

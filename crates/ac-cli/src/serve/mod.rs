@@ -153,6 +153,7 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
     setup.transports = transports;
     setup.catalog = Some(Arc::new(catalog));
     setup.rule_enforcing = drivers.rule_enforcing;
+    setup.question_drivers = drivers.question_drivers;
     setup.default_agents = drivers.default_agents;
     setup.project_drivers = Some(drivers.project_drivers.clone());
     // Accept connections at once; interrupted sessions are repaired in the

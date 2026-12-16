@@ -32,6 +32,7 @@ export interface SessionRowProps {
   /** The session's computer when it is not this one: the row names it. */
   readonly computer?: string | null;
   readonly canOperate: boolean;
+  readonly onMoveChat?: () => void;
   readonly onNavigate?: () => void;
 }
 
@@ -42,6 +43,7 @@ export function SessionRow({
   reachable = true,
   computer = null,
   canOperate,
+  onMoveChat,
   onNavigate,
 }: SessionRowProps) {
   const info = useConnectionInfo();
@@ -146,6 +148,16 @@ export function SessionRow({
               triggerClassName="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
               items={[
                 { id: "rename", label: "Rename…", icon: "edit", onSelect: () => setRenaming(true) },
+                ...(onMoveChat
+                  ? ([
+                      {
+                        id: "move",
+                        label: "Move to chat project…",
+                        icon: "move",
+                        onSelect: onMoveChat,
+                      },
+                    ] as const)
+                  : []),
                 {
                   id: "archive",
                   label: "Archive",

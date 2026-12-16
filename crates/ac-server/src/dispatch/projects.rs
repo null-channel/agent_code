@@ -40,6 +40,7 @@ pub(super) async fn project_update(
     ctx: &mut Ctx<'_>,
     p: ProjectUpdateParams,
 ) -> Result<Reply, ErrorObject> {
+    crate::questions::require_workspace(&p.project_id)?;
     let project = match p.archived {
         Some(archived) => arrange::set_archived(ctx.shared, &p.project_id, archived).await?,
         None => {
@@ -166,6 +167,7 @@ pub(super) async fn project_remove(
     ctx: &mut Ctx<'_>,
     p: ProjectRemoveParams,
 ) -> Result<Reply, ErrorObject> {
+    crate::questions::require_workspace(&p.project_id)?;
     let id = p.project_id.clone();
     let removed = ctx
         .shared
@@ -187,6 +189,7 @@ pub(super) async fn project_trust(
     ctx: &mut Ctx<'_>,
     p: ProjectTrustParams,
 ) -> Result<Reply, ErrorObject> {
+    crate::questions::require_workspace(&p.project_id)?;
     let expect = match p.digest.as_deref().filter(|_| p.trusted) {
         None => None,
         Some(h) => Some(digest_from_hex(h).ok_or_else(|| {
@@ -212,6 +215,7 @@ pub(super) async fn project_config(
     ctx: &mut Ctx<'_>,
     p: ProjectConfigParams,
 ) -> Result<Reply, ErrorObject> {
+    crate::questions::require_workspace(&p.project_id)?;
     let project = settled_project(ctx.shared, &p.project_id)
         .await?
         .ok_or_else(|| ErrorObject::not_found(p.project_id.as_str()))?;

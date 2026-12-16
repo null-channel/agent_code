@@ -117,6 +117,7 @@ impl Actor {
         message: Option<String>,
         source: PushSource,
     ) -> Result<WorkspacePushResult, ErrorObject> {
+        crate::questions::require_workspace(&self.project.id)?;
         if self.turn.is_some() {
             return Err(ErrorObject::conflict(
                 "a turn is running; push when it has ended",
@@ -173,6 +174,7 @@ impl Actor {
         &mut self,
         p: WorkspacePullRequestParams,
     ) -> Result<WorkspacePullRequestResult, ErrorObject> {
+        crate::questions::require_workspace(&self.project.id)?;
         if self.turn.is_some() {
             return Err(ErrorObject::conflict(
                 "a turn is running; push when it has ended",

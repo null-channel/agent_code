@@ -36,6 +36,7 @@ pub struct Drivers {
     pub hosts: Vec<Arc<ExtDriver>>,
     /// Driver kinds that enforce an agent file's permission rules.
     pub rule_enforcing: Vec<DriverKind>,
+    pub question_drivers: Vec<DriverKind>,
     /// The driver kinds that get a built-in default agent: those that work
     /// with no configuration.
     pub default_agents: Vec<DefaultAgent>,
@@ -123,6 +124,7 @@ pub fn assemble(
     Ok(Drivers {
         registry,
         hosts: vec![ext, claude],
+        question_drivers: vec![DriverKind::from(NATIVE_KIND), DriverKind::from(CLAUDE_KIND)],
         rule_enforcing: vec![DriverKind::from(NATIVE_KIND)], // lint:allow(driver-name)
         default_agents: defaults,
         warnings,

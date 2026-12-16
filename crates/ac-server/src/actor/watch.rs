@@ -38,7 +38,10 @@ impl Actor {
     /// the project is trusted now. Also returns the notice for a change
     /// made since the session's previous turn ended, when the project is
     /// trusted.
-    pub(super) async fn watch_config(&mut self) -> (WatchGuard, Option<NoticeItem>) {
+    pub(super) async fn watch_config(&mut self) -> (Option<WatchGuard>, Option<NoticeItem>) {
+        if crate::questions::is_questions(&self.project.id) {
+            return (None, None);
+        }
         let projects = &self.shared.projects;
         let digest = projects.digest(&self.project.root).await;
         let trusted = match current_project(&self.shared, &self.project.id).await {
@@ -67,7 +70,7 @@ impl Actor {
             tracing::warn!(error = %e.message, "recording a turn's configuration digest failed");
         }
         let guard = watch.start(&self.project.id, &self.sid, Baseline { digest, trusted });
-        (guard, notice)
+        (Some(guard), notice)
     }
 
     /// Forgets the stored digest of this session's turn (its check is done).
@@ -89,6 +92,9 @@ impl Actor {
     /// stopped is not silent; one with nothing stored (created now, or
     /// before digests were stored) starts from the files as they are.
     pub(super) async fn settle_config_baseline(&mut self) {
+        if crate::questions::is_questions(&self.project.id) {
+            return;
+        }
         let watch = self.shared.projects.watch();
         if watch.last_settled(&self.project.id, &self.sid).is_some() {
             return;
@@ -120,6 +126,9 @@ impl Actor {
     /// with. When a turn that ran while the project was trusted saw it
     /// change, suspends trust and returns the notice for the session.
     pub(super) async fn settle_config(&mut self, guard: Option<WatchGuard>) -> Option<NoticeItem> {
+        if crate::questions::is_questions(&self.project.id) {
+            return None;
+        }
         let baseline = guard.and_then(WatchGuard::finish);
         let now = self.shared.projects.digest(&self.project.root).await;
         self.shared
@@ -192,6 +201,9 @@ pub(super) async fn suspend_after_lost_turn(
     project: &ProjectId,
     session: &SessionId,
 ) -> Option<NoticeItem> {
+    if crate::questions::is_questions(project) {
+        return None;
+    }
     let stored = match shared.turn_digests.get(&shared.db, session).await {
         Ok(d) => d,
         Err(e) => {

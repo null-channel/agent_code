@@ -9,6 +9,7 @@ import type { Turn } from "@agentcode/protocol";
 import { useEffect, useState } from "react";
 import { hasScope, navigate, pathOf, useStore } from "../../../common";
 import { type Say, useKeys } from "../../../common/hooks/keys";
+import { QUESTIONS } from "../../../common/questions";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { CHANGES_KEYS } from "../keys";
 import { PushDialog } from "../push/PushDialog";
@@ -50,6 +51,10 @@ function turnOf(arg: string, turns: readonly Turn[], say: Say): Turn | undefined
 }
 
 export function SessionCommands(props: SessionFeatureProps) {
+  return props.session.project_id === QUESTIONS ? null : <WorkspaceCommands {...props} />;
+}
+
+function WorkspaceCommands(props: SessionFeatureProps) {
   const { view, session, scopes, serverCapabilities, call } = props;
   const [reverting, setReverting] = useState<Turn | null>(null);
   const turns = view.turns.map((t) => t.turn);

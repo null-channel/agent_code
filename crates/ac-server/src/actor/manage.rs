@@ -87,6 +87,11 @@ impl Actor {
         key: String,
         value: ConfigValue,
     ) -> Result<SessionSetConfigResult, ErrorObject> {
+        if crate::questions::is_questions(&self.project.id)
+            && !matches!(key.as_str(), "model" | "effort")
+        {
+            return Err(ErrorObject::unsupported(&key));
+        }
         // The server's own setting: never passed to the driver.
         if key == "auto_push" {
             return self.set_auto_push(value).await;
@@ -215,7 +220,9 @@ impl Actor {
             session_id: Some(self.sid.clone()),
             path: self.project.root.clone(),
         };
-        if let Err(e) = ws.forget_session(&root).await {
+        if !crate::questions::is_questions(&self.project.id)
+            && let Err(e) = ws.forget_session(&root).await
+        {
             tracing::warn!(error = %e, "deleting the session's checkpoints failed");
         }
         // A worktree holding uncommitted work is kept (and logged).

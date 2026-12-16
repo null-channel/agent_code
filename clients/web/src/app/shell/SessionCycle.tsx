@@ -7,8 +7,10 @@ import { cx } from "../../common/components/cx";
 import { useApp, useServerView, useStore } from "../../common/hooks/app";
 import { defineKeys, useKeys } from "../../common/hooks/keys";
 import { useMediaQuery } from "../../common/hooks/media";
+import { QUESTIONS } from "../../common/questions";
 import { navigate, pathOf } from "../router";
 import { SessionDot } from "../session/SessionDot";
+import { useChatProjects } from "../sidebar/chat-projects";
 import { attentionQueue, sidebarOrder, stepAttention, stepSession } from "./sessions";
 
 const CYCLE_KEYS = defineKeys({
@@ -35,6 +37,7 @@ export function SessionCycle({
 }) {
   const { keys, serverSessions } = useApp();
   const view = useServerView();
+  const { index: chats } = useChatProjects();
   const pending = useStore(serverSessions.reviews.pending);
   const compact = useMediaQuery("(max-height: 26rem)");
   const latest = useRef(view);
@@ -43,7 +46,7 @@ export function SessionCycle({
   useEffect(() => keys.held.cancel, [keys]);
 
   const list = (attention: boolean) => {
-    const all = sidebarOrder(latest.current);
+    const all = sidebarOrder(latest.current, chats);
     return attention ? attentionQueue(all, serverSessions.reviews.pending.getSnapshot()) : all;
   };
 
@@ -85,7 +88,7 @@ export function SessionCycle({
   });
 
   if (!preview) return null;
-  const all = sidebarOrder(view);
+  const all = sidebarOrder(view, chats);
   const rows = preview.attention ? attentionQueue(all, pending) : all;
   const at = rows.findIndex((s) => s.id === preview.session?.id);
   const size = compact ? 3 : 7;
@@ -132,7 +135,11 @@ export function SessionCycle({
                   <SessionDot session={s} />
                   <span className="min-w-0 flex-1 truncate">{s.title ?? "Untitled session"}</span>
                   <span className="max-w-32 truncate text-xs text-muted">
-                    {view.projects.find((p) => p.id === s.project_id)?.name ?? "Other sessions"}
+                    {s.project_id === QUESTIONS
+                      ? (chats.projects.find((p) => p.id === chats.assignments.get(s.id))?.name ??
+                        "Chats")
+                      : (view.projects.find((p) => p.id === s.project_id)?.name ??
+                        "Other sessions")}
                   </span>
                 </li>
               );

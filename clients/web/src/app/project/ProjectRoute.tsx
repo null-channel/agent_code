@@ -6,9 +6,11 @@
 import { groupOfProject } from "@agentcode/client";
 import type { ProjectId } from "@agentcode/protocol";
 import { useEffect } from "react";
-import { useServerView } from "../../common/hooks/app";
+import { useConnectionInfo, useServerView } from "../../common/hooks/app";
+import { QUESTIONS } from "../../common/questions";
 import { ProjectSettings } from "./ProjectSettings";
 import { ProjectStart } from "./ProjectStart";
+import { Questions } from "./Questions";
 
 export function ProjectRoute({
   projectId,
@@ -19,18 +21,20 @@ export function ProjectRoute({
   readonly page?: string | undefined;
 }) {
   const view = useServerView();
+  const connection = useConnectionInfo();
   const group = groupOfProject(view, projectId as ProjectId);
   const settings = page === "settings";
 
   useEffect(() => {
     const previous = document.title;
-    const name = group?.name ?? "Project";
+    const name = projectId === QUESTIONS ? "Questions" : (group?.name ?? "Project");
     document.title = `${settings ? `${name} settings` : name} · agentcode`;
     return () => {
       document.title = previous;
     };
-  }, [group?.name, settings]);
+  }, [group?.name, settings, projectId]);
 
+  if (projectId === QUESTIONS) return <Questions key={connection?.server.server.id} />;
   if (group === undefined) {
     return (
       <div className="p-6">

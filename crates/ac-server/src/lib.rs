@@ -62,6 +62,7 @@ mod error;
 mod fit;
 mod hub;
 mod maintenance;
+mod questions;
 pub mod relay;
 mod secrets;
 mod server;

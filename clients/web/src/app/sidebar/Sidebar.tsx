@@ -1,21 +1,22 @@
-// The sidebar: new session, the
-// project tree, feature actions, settings and theme. With the Vim keys on, the projects'
-// headings, the sessions, Add project, the features' entries and Settings are the rows of
-// the sidebar's pane (`sidebar-keys.ts`).
-
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button, IconButton } from "../../common/components/Button";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { Link } from "../../common/components/Link";
 import { useApp, useConnectionInfo, useServerView, useStore } from "../../common/hooks/app";
 import { activateAttrs, rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
+import { QUESTIONS } from "../../common/questions";
 import type { SidebarAction } from "../../extensions/types";
 import { SessionSearch } from "../frame/SessionSearch";
+import { pathOf, usePath } from "../router";
+import { isVisible, settingsPages } from "../settings/SettingsRoute";
 import { ThemeMenu } from "../ThemeMenu";
 import { AddProjectDialog } from "./AddProjectDialog";
+import { ChatTree } from "./ChatTree";
+import { chatPath, useChatProjects } from "./chat-projects";
 import { NewSessionDialog } from "./NewSessionDialog";
 import { ProjectTree } from "./ProjectTree";
+import { SidebarBar } from "./SidebarBar";
 import { useSidebarKeys } from "./sidebar-keys";
 
 export interface SidebarProps {
@@ -44,12 +45,66 @@ export function Sidebar({
   const [action, setAction] = useState<SidebarAction | null>(null);
   const connected = info !== null;
   const root = useRef<HTMLDivElement>(null);
-  useSidebarKeys(root, search, onClose, useStore(layout).sidebar);
-
+  const { bars, sidebar } = useStore(layout);
+  useSidebarKeys(root, search, onClose, sidebar);
+  const path = usePath();
+  const server = info?.server.server.id;
+  // Search reveals both sets of matches without changing saved expansion.
+  const { index: chats } = useChatProjects();
+  const searching = !!query.trim();
+  const [searchBars, setSearchBars] = useState<readonly string[] | null>(null);
+  useEffect(() => {
+    if (!searching) setSearchBars(null);
+  }, [searching]);
+  const shown = searching
+    ? (searchBars ??
+      (view.sessionsByProject[QUESTIONS]?.length || chats.projects.length
+        ? ["projects", "chats"]
+        : ["projects"]))
+    : bars;
+  function bar(id: string) {
+    const open = shown.includes(id);
+    return {
+      row: id,
+      open,
+      toggle: () => {
+        if (searching)
+          setSearchBars(open ? shown.filter((b) => b !== id) : [...shown, id].slice(-2));
+        else layout.setBar(id, !open);
+      },
+    };
+  }
+  const settings = shown.includes("settings")
+    ? settingsPages(registry.settings).filter((p) => isVisible(p, info))
+    : [];
   return (
-    <div ref={root} className="flex h-full flex-col gap-3 bg-surface py-3">
-      <div className="flex flex-col gap-2 px-3">
-        <div className="flex items-center gap-2">
+    <div ref={root} className="flex h-full flex-col overflow-y-auto bg-surface">
+      {onClose && (
+        <div className="flex shrink-0 items-center gap-1 border-b border-line p-2">
+          <div className="min-w-0 flex-1">
+            <SessionSearch input={search} query={query} onQuery={onQuery} />
+          </div>
+          <IconButton icon="close" label="Close sidebar" size="sm" onClick={onClose} />
+        </div>
+      )}
+      <div className="mt-auto" />
+      <SidebarBar
+        name="Projects"
+        icon="folder"
+        {...bar("projects")}
+        actions={
+          !shown.includes("projects") && (
+            <IconButton
+              icon="plus"
+              size="sm"
+              label="New session"
+              disabled={!connected}
+              onClick={() => setDialog("session")}
+            />
+          )
+        }
+      >
+        <div className="mb-3 flex px-3">
           <Button
             className="flex-1"
             variant="primary"
@@ -59,15 +114,7 @@ export function Sidebar({
           >
             New session
           </Button>
-          {onClose !== undefined ? (
-            <IconButton icon="close" label="Close sidebar" size="sm" onClick={onClose} />
-          ) : null}
         </div>
-        {onClose !== undefined ? (
-          <SessionSearch input={search} query={query} onQuery={onQuery} />
-        ) : null}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
         <ProjectTree
           view={view}
           query={query}
@@ -87,49 +134,112 @@ export function Sidebar({
             Add project
           </Button>
         </div>
-      </div>
-      {registry.sidebar.length > 0 ? (
-        <ul className="flex flex-col border-t border-line px-2 pt-2" aria-label="More">
-          {registry.sidebar.map((a) => (
-            <li key={a.id} {...rowAttrs(`action:${a.id}`, { copy: a.label })}>
-              {a.to !== undefined ? (
+      </SidebarBar>
+      <SidebarBar
+        name="Chats"
+        icon="chat"
+        {...bar("chats")}
+        actions={
+          info?.scopes.includes("operate") && !shown.includes("chats") ? (
+            <Link
+              to={chatPath("")}
+              onClick={onNavigate}
+              aria-label="Ask a question"
+              title="Ask a question"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-raised"
+            >
+              <Icon name="plus" />
+            </Link>
+          ) : null
+        }
+      >
+        <ChatTree
+          key={server}
+          query={query}
+          activeSessionId={activeSessionId}
+          onNavigate={onNavigate}
+        />
+      </SidebarBar>
+      {registry.sidebar.map((a) =>
+        a.panel ? (
+          <SidebarBar
+            key={a.id}
+            {...bar(`action:${a.id}`)}
+            name={a.label}
+            icon={a.icon ?? "chart"}
+            to={a.to}
+            onNavigate={onNavigate}
+          >
+            <ErrorBoundary label={a.label}>
+              <a.panel connection={info} serverView={view} />
+            </ErrorBoundary>
+            {a.to && (
+              <div {...rowAttrs(`open:${a.id}`)} className="mt-3 px-4">
                 <Link
                   to={a.to}
                   onClick={onNavigate}
-                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-raised"
+                  className="inline-flex items-center gap-1.5 text-sm text-accent hover:underline"
                 >
-                  {a.icon !== undefined ? <Icon name={a.icon} /> : null}
-                  {a.label}
+                  Open {a.label} <Icon name="move" size={14} />
                 </Link>
-              ) : (
-                <button
-                  {...activateAttrs}
-                  type="button"
-                  onClick={() => setAction(a)}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-raised"
-                >
-                  {a.icon !== undefined ? <Icon name={a.icon} /> : null}
-                  {a.label}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div
-        className="flex items-center gap-1 border-t border-line px-2 pt-2"
-        {...rowAttrs("settings", { copy: "Settings" })}
+              </div>
+            )}
+          </SidebarBar>
+        ) : (
+          <div
+            key={a.id}
+            className="shrink-0 border-t border-line p-2"
+            {...rowAttrs(`action:${a.id}`, { copy: a.label })}
+          >
+            {a.to !== undefined ? (
+              <Link
+                to={a.to}
+                onClick={onNavigate}
+                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-raised"
+              >
+                {a.icon !== undefined ? <Icon name={a.icon} /> : null}
+                {a.label}
+              </Link>
+            ) : (
+              <button
+                {...activateAttrs}
+                type="button"
+                onClick={() => setAction(a)}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-raised"
+              >
+                {a.icon !== undefined ? <Icon name={a.icon} /> : null}
+                {a.label}
+              </button>
+            )}
+          </div>
+        ),
+      )}
+      <SidebarBar
+        name="Settings"
+        icon="settings"
+        {...bar("settings")}
+        to="/settings"
+        onNavigate={onNavigate}
+        actions={<ThemeMenu />}
       >
-        <Link
-          to="/settings"
-          onClick={onNavigate}
-          className="flex flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-raised"
-        >
-          <Icon name="settings" />
-          Settings
-        </Link>
-        <ThemeMenu />
-      </div>
+        <nav aria-label="Settings shortcuts" className="flex flex-col gap-0.5 px-2">
+          {settings.map((page) => {
+            const to = pathOf("settings", page.id);
+            return (
+              <div key={page.id} {...rowAttrs(`settings:${page.id}`, { copy: page.title })}>
+                <Link
+                  to={to}
+                  aria-current={path === to ? "page" : undefined}
+                  onClick={onNavigate}
+                  className="block truncate rounded-md px-2 py-1.5 text-sm hover:bg-raised aria-[current=page]:bg-raised aria-[current=page]:font-medium"
+                >
+                  {page.title}
+                </Link>
+              </div>
+            );
+          })}
+        </nav>
+      </SidebarBar>
       <NewSessionDialog open={dialog === "session"} onClose={() => setDialog(null)} />
       <AddProjectDialog open={dialog === "project"} onClose={() => setDialog(null)} />
       {action?.dialog !== undefined ? (

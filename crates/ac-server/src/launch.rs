@@ -73,6 +73,8 @@ pub struct ServerSetup {
     /// Driver kinds that enforce an agent file's permission rules, as
     /// `agent/list` reports them (data; nothing compares names here).
     pub rule_enforcing: Vec<DriverKind>,
+    /// Drivers that implement tool-free Questions sessions.
+    pub question_drivers: Vec<DriverKind>,
     /// How git runs and `fs/*` limits.
     pub workspace: WorkspaceOptions,
     /// The driver kinds that get a built-in default agent: those that work
@@ -132,6 +134,7 @@ impl ServerSetup {
             transports: Vec::new(),
             telemetry_env: EnvOverride::from_env(),
             catalog: None,
+            question_drivers: Vec::new(),
             rule_enforcing: Vec::new(),
             workspace: WorkspaceOptions::default(),
             default_agents: Vec::new(),
@@ -152,6 +155,7 @@ impl ServerSetup {
             transports,
             telemetry_env,
             catalog,
+            question_drivers,
             rule_enforcing,
             workspace,
             default_agents: wanted,
@@ -228,6 +232,7 @@ impl ServerSetup {
         };
         let mut builder = Server::builder(store, registry)
             .agents(agents)
+            .question_drivers(question_drivers)
             .user_mcp(config.mcp_servers.clone())
             .user_rules(config.permission_rules.clone())
             .rule_enforcing(rule_enforcing);

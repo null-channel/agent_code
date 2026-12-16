@@ -12,6 +12,7 @@ import { pickerStep, stepIndex } from "../../common/hooks/picker";
 import { Revealed } from "../../common/text/Revealed";
 import { navigate, pathOf } from "../router";
 import { SessionDot } from "../session/SessionDot";
+import { useChatProjects } from "../sidebar/chat-projects";
 import { filterEntries, switcherEntries } from "./sessions";
 
 export interface SessionSwitcherProps {
@@ -22,12 +23,13 @@ export interface SessionSwitcherProps {
 
 export function SessionSwitcher({ initial, onClose }: SessionSwitcherProps) {
   const view = useServerView();
+  const { index: chats } = useChatProjects();
   const vimKeys = useKeysEnabled();
   const ids = useId();
   const listId = `${ids}-list`;
   const [query, setQuery] = useState(initial);
   const [active, setActive] = useState(0);
-  const all = useMemo(() => switcherEntries(view), [view]);
+  const all = useMemo(() => switcherEntries(view, chats), [view, chats]);
   const shown = useMemo(() => filterEntries(all, query), [all, query]);
   const at = shown.length === 0 ? -1 : Math.min(active, shown.length - 1);
   const list = useRef<HTMLDivElement>(null);

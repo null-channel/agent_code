@@ -3,8 +3,10 @@
 
 import type { ServerView } from "@agentcode/client";
 import type { SessionSummary } from "@agentcode/protocol";
+import { QUESTIONS } from "../../common/questions";
 import { isUnread } from "../connection/session-reviews";
 import { byRecentActivity, RECENT_SESSION_LIMIT } from "../session/recent";
+import { type ChatIndex, chatGroups } from "../sidebar/chat-projects";
 import { groupSessions } from "../sidebar/ProjectTree";
 
 /**
@@ -12,8 +14,8 @@ import { groupSessions } from "../sidebar/ProjectTree";
  * project's sessions as listed. Archived ones are left out, and so are those of archived
  * projects. A folded project's sessions count: folding is how the sidebar looks.
  */
-export function sidebarOrder(view: ServerView): SessionSummary[] {
-  return groupSessions(view, "").flatMap((g) => g.sessions);
+export function sidebarOrder(view: ServerView, chats?: ChatIndex): SessionSummary[] {
+  return [...groupSessions(view, ""), ...chatGroups(view, "", chats)].flatMap((g) => g.sessions);
 }
 
 /**
@@ -78,14 +80,18 @@ export interface SwitcherEntry {
 }
 
 /** What the switcher lists: every session the sidebar lists, the latest updated first. */
-export function switcherEntries(view: ServerView): SwitcherEntry[] {
+export function switcherEntries(view: ServerView, chats?: ChatIndex): SwitcherEntry[] {
   const projects = new Map(view.projects.map((p) => [p.id as string, p.name]));
+  const folders = new Map(chats?.projects.map((p) => [p.id, p.name]));
   const agents = new Map(view.agents.map((a) => [a.id, a.name]));
-  return sidebarOrder(view)
+  return sidebarOrder(view, chats)
     .map((s) => ({
       session: s,
       title: s.title ?? "Untitled session",
-      project: projects.get(s.project_id) ?? "Other sessions",
+      project:
+        s.project_id === QUESTIONS
+          ? (folders.get(chats?.assignments.get(s.id) ?? "") ?? "Chats")
+          : (projects.get(s.project_id) ?? "Other sessions"),
       agent: agents.get(s.agent_id) ?? s.agent_id,
     }))
     .sort((a, b) => byRecentActivity(a.session, b.session));

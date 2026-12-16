@@ -45,6 +45,16 @@ async fn agents_for(
     let Some(pid) = project else {
         return Ok(ctx.shared.agents.all().to_vec());
     };
+    if crate::questions::is_questions(&pid) {
+        return Ok(ctx
+            .shared
+            .agents
+            .all()
+            .iter()
+            .filter(|entry| crate::questions::supports(ctx.shared, entry))
+            .cloned()
+            .collect());
+    }
     let project = crate::server::session_agent::settled_project(ctx.shared, &pid)
         .await?
         .ok_or_else(|| ErrorObject::not_found(pid.as_str()))?;

@@ -24,6 +24,7 @@ import {
 import type { Project, SessionSummary } from "@agentcode/protocol";
 import { type DragEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConnectionInfo } from "../../common/hooks/app";
+import { QUESTIONS } from "../../common/questions";
 import { byRecentActivity } from "../session/recent";
 import { ProjectSection } from "./ProjectSection";
 import { moveTo, useProjectOrder } from "./project-order";
@@ -79,7 +80,7 @@ export function groupSessions(view: ServerView, query: string): ProjectGroup[] {
     groups.push({ project: primary, projectId: primary.id, key: g.key, members, sessions });
   }
   for (const [projectId, list] of Object.entries(view.sessionsByProject)) {
-    if (seen.has(projectId)) continue;
+    if (projectId === QUESTIONS || seen.has(projectId)) continue;
     const sessions = filter(list ?? [], false);
     if (sessions.length === 0) continue;
     groups.push({ project: null, projectId, key: `orphan:${projectId}`, members: [], sessions });

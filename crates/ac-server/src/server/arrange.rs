@@ -30,7 +30,8 @@ pub(crate) fn list_order(a: &Project, b: &Project) -> Ordering {
 
 /// Every project, in [`list_order`], with `local_config` worked out.
 pub(crate) async fn listed(shared: &Arc<Shared>) -> Result<Vec<Project>, ErrorObject> {
-    let projects = shared.db.rpc(|s| async move { s.projects().await }).await?;
+    let mut projects = shared.db.rpc(|s| async move { s.projects().await }).await?;
+    projects.retain(|p| !crate::questions::is_questions(&p.id));
     let mut projects = with_local_config(projects).await;
     projects.sort_by(list_order);
     Ok(projects)
@@ -140,6 +141,10 @@ pub(crate) async fn reorder(
         })?;
     let was: HashMap<ProjectId, Option<u32>> =
         before.into_iter().map(|p| (p.id, p.position)).collect();
+    let after = after
+        .into_iter()
+        .filter(|p| !crate::questions::is_questions(&p.id))
+        .collect();
     let mut after = with_local_config(after).await;
     after.sort_by(list_order);
     for p in &after {

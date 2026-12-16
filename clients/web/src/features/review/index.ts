@@ -13,6 +13,7 @@
 //   and the message), and the commands `:push` and `:pr`.
 
 import { hasScope } from "../../common";
+import { QUESTIONS } from "../../common/questions";
 import { defineFeature } from "../../extensions/types";
 import { ChangesTab } from "./changes/ChangesTab";
 import { ConversationChanges } from "./changes/ConversationChanges";
@@ -24,6 +25,7 @@ import { AgentsPage } from "./settings/AgentsPage";
 import { TelemetryPage } from "./settings/TelemetryPage";
 import { SessionUsageTab } from "./usage/SessionUsageTab";
 import { UsagePage } from "./usage/UsagePage";
+import { UsageSidebar } from "./usage/UsageSidebar";
 import { supportsWorkflows } from "./workflows/model";
 import { WorkflowsPage } from "./workflows/WorkflowsPage";
 
@@ -32,15 +34,22 @@ export const feature = defineFeature({
   session: {
     changes: ConversationChanges,
     tabs: [
-      // Always shown: on a project without checkpoints the tab says so.
-      { id: "changes", label: "Changes", order: 10, component: ChangesTab },
+      {
+        id: "changes",
+        visible: ({ session }) => session.project_id !== QUESTIONS,
+        label: "Changes",
+        order: 10,
+        component: ChangesTab,
+      },
       { id: "usage", label: "Usage", order: 20, component: SessionUsageTab },
     ],
     headerActions: [{ id: "review-commands", component: SessionCommands }],
   },
   global: [ReviewCommands],
   routes: [{ path: "/usage", title: "Usage", component: UsagePage }],
-  sidebar: [{ id: "usage", label: "Usage", icon: "chart", to: "/usage", order: 10 }],
+  sidebar: [
+    { id: "usage", label: "Usage", icon: "chart", to: "/usage", panel: UsageSidebar, order: 10 },
+  ],
   settings: [
     {
       id: "workflows",

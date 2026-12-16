@@ -61,6 +61,7 @@ pub(crate) async fn position_of(shared: &Arc<Shared>, project: &Project) -> Opti
         .await
         .ok()?;
     let mut all = local;
+    all.retain(|p| !crate::questions::is_questions(&p.id));
     all.extend(relayed(shared));
     if !all.iter().any(|p| p.id == project.id) {
         all.push(project.clone());

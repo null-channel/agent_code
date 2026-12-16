@@ -206,6 +206,9 @@ impl Loop {
     }
 
     pub async fn toolset(&self) -> ToolSet {
+        if self.core.questions_only {
+            return ToolSet::default();
+        }
         let rules = self.rules().await;
         ToolSet::build(
             self.core.tools.specs(),

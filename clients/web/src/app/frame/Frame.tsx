@@ -21,6 +21,7 @@ import { useRouteFocus } from "../../common/hooks/focus";
 import { useFocusTrap } from "../../common/hooks/focus-trap";
 import { useKeyEngine } from "../../common/hooks/keys";
 import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
+import { QUESTIONS } from "../../common/questions";
 import { BottomLine } from "../../keys/BottomLine";
 import { KEY_ATTRS } from "../../keys/dom";
 import { ConnectionBanner } from "../connection/ConnectionStatus";
@@ -59,9 +60,13 @@ function useMain(
       sessionId: id,
     };
   }
-  const project = matchPath("/p/:projectId", path) ?? matchPath("/p/:projectId/settings", path);
+  const chat = matchPath(`/p/${QUESTIONS}/chat/:folder`, path);
+  const project = chat
+    ? { projectId: QUESTIONS }
+    : (matchPath("/p/:projectId", path) ?? matchPath("/p/:projectId/settings", path));
   if (project !== null) {
-    const settings = path.endsWith("/settings") && matchPath("/p/:projectId", path) === null;
+    const settings =
+      !chat && path.endsWith("/settings") && matchPath("/p/:projectId", path) === null;
     return {
       node: (
         <ProjectRoute
@@ -114,6 +119,14 @@ export function Frame() {
   // The connection's state, on the frame for whoever drives the page (the browser walks).
   const connectionState = useConnectionStatus().state;
   const serverView = useServerView();
+  const owner = sessionId
+    ? serverView.sessions.find((s) => s.id === sessionId)?.project_id
+    : matchPath("/p/:projectId/*", path)?.projectId;
+  useEffect(() => {
+    // Following a deep link, :ask or a session switch reveals the right list once.
+    void sessionId;
+    if (owner) layout.setBar(owner === QUESTIONS ? "chats" : "projects", true);
+  }, [owner, layout, sessionId]);
   const [drawer, setDrawer] = useState(false);
   const main = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);

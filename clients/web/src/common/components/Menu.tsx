@@ -28,10 +28,18 @@ export interface MenuProps {
   readonly ariaLabel?: string;
   readonly items: readonly (MenuItem | "separator")[];
   readonly align?: "start" | "end";
+  readonly above?: boolean;
   readonly triggerClassName?: string;
 }
 
-export function Menu({ label, ariaLabel, items, align = "start", triggerClassName }: MenuProps) {
+export function Menu({
+  label,
+  ariaLabel,
+  items,
+  align = "start",
+  above,
+  triggerClassName,
+}: MenuProps) {
   const [open, setOpen] = useState(false);
   // Which item takes the focus when the list opens: the first, or the last (up arrow).
   const [start, setStart] = useState<"first" | "last">("first");
@@ -119,7 +127,8 @@ export function Menu({ label, ariaLabel, items, align = "start", triggerClassNam
           tabIndex={-1}
           onKeyDown={onKeyDown}
           className={cx(
-            "absolute z-40 mt-1 min-w-48 rounded-md border border-line bg-surface py-1 shadow-lg",
+            above ? "bottom-full mb-1" : "mt-1",
+            "absolute z-40 min-w-48 rounded-md border border-line bg-surface py-1 shadow-lg",
             align === "end" ? "right-0" : "left-0",
           )}
         >

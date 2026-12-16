@@ -23,6 +23,7 @@ import { AttachmentList } from "../../common/prompt/AttachmentList";
 import { isAttachableImage, pastedImages, readImages } from "../../common/prompt/attachments";
 import { draftBlocks, draftBytes, formatBytes, PROMPT_BUDGET } from "../../common/prompt/blocks";
 import { type Draft, EMPTY_DRAFT, isEmptyDraft } from "../../common/prompt/draft";
+import { QUESTIONS } from "../../common/questions";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { CompletionList, optionDomId } from "./CompletionList";
 import { ComposerBar } from "./ComposerBar";
@@ -89,7 +90,8 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   };
 
   // Completion: the token at the caret, unless the person closed it there.
-  const rawToken = completionAt(draft.text, caret);
+  const questions = session.project_id === QUESTIONS;
+  const rawToken = questions ? null : completionAt(draft.text, caret);
   const token =
     rawToken !== null &&
     rawToken.start !== closedAt &&
@@ -275,6 +277,10 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
     setDragging(false);
     if (e.dataTransfer.files.length === 0) return;
     e.preventDefault();
+    if (questions) {
+      setProblems(["Questions accepts only text."]);
+      return;
+    }
     const files = Array.from(e.dataTransfer.files);
     const images = files.filter(isAttachableImage);
     const others = files.length - images.length;
@@ -293,7 +299,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   }
 
   const hasContent = !isEmptyDraft(draft);
-  let placeholder = "Ask the agent";
+  let placeholder = questions ? "Ask a follow-up question" : "Ask the agent";
   if (running) {
     placeholder = canSteer ? "Add to the running turn" : "The agent is working…";
   }

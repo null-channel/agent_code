@@ -17,7 +17,22 @@ export type PanelSize =
   | "settings"
   | "turns";
 
+const BARS_KEY = "agentcode.web.sidebar.bars.v1";
+function restoredBars(raw: string | null): string[] {
+  if (raw === null) return ["projects"];
+  try {
+    const list: unknown = JSON.parse(raw);
+    if (Array.isArray(list) && list.every((id) => typeof id === "string"))
+      return [...new Set<string>(list)].slice(-2);
+  } catch {
+    // Ignore an invalid preference.
+  }
+  return ["projects"];
+}
+
 export interface LayoutState {
+  /** Oldest first. Opening a third section closes the oldest. */
+  readonly bars: readonly string[];
   readonly sidebar: SidebarSide;
   readonly sidebarVisible: boolean;
   /** Null follows the screen width until the user chooses. */
@@ -37,6 +52,7 @@ export class LayoutStore implements ReadableStore<LayoutState> {
     const side = this.read(SIDEBAR_SIDE_KEY);
     const changes = this.read("agentcode.web.changes.visible");
     this.value = new ValueStore<LayoutState>({
+      bars: restoredBars(this.read(BARS_KEY)),
       sidebar: isSide(side) ? side : DEFAULT_SIDEBAR_SIDE,
       sidebarVisible: this.read("agentcode.web.sidebar.visible") !== "false",
       changesVisible: changes === "true" || changes === "false" ? changes === "true" : null,
@@ -53,6 +69,14 @@ export class LayoutStore implements ReadableStore<LayoutState> {
 
   readonly getSnapshot = (): LayoutState => this.value.getSnapshot();
   readonly subscribe = (listener: () => void): (() => void) => this.value.subscribe(listener);
+
+  setBar(id: string, open: boolean): void {
+    const state = this.getSnapshot();
+    if (state.bars.includes(id) === open) return;
+    const bars = open ? [...state.bars, id].slice(-2) : state.bars.filter((b) => b !== id);
+    this.save(BARS_KEY, JSON.stringify(bars));
+    this.value.set({ ...state, bars });
+  }
 
   setSidebar(side: SidebarSide): void {
     this.save(SIDEBAR_SIDE_KEY, side === DEFAULT_SIDEBAR_SIDE ? null : side);

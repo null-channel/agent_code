@@ -14,10 +14,12 @@ import { useApp, useServerView, useStore } from "../../common/hooks/app";
 import { focusMainArea, isRendered } from "../../common/hooks/focus";
 import { defineKeys, KEY_ATTRS, useKeys } from "../../common/hooks/keys";
 import { MEDIUM_SCREEN, useMediaQuery } from "../../common/hooks/media";
+import { QUESTIONS } from "../../common/questions";
 import { useTrust } from "../../common/trust/context";
 import { RevokeTrustDialog } from "../../common/trust/TrustBanner";
 import { needsTrust } from "../../common/trust/trust";
 import { matchPath, navigate, pathOf, usePath } from "../router";
+import { useChatProjects } from "../sidebar/chat-projects";
 import { NewSessionDialog } from "../sidebar/NewSessionDialog";
 import { SessionCycle } from "./SessionCycle";
 import { SessionSwitcher } from "./SessionSwitcher";
@@ -40,6 +42,7 @@ export const SHELL_KEYS = defineKeys({
     h: "On a narrow window: open the sidebar, when it is on the left",
   },
   commands: {
+    ask: "Ask a question without a project or tools",
     new: { args: "[agent]", help: "New session, with that agent chosen" },
     sessions: { args: "[text]", help: "The session switcher, filtered" },
     connect: { args: "[server]", help: "Switch to a saved server" },
@@ -101,6 +104,7 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
   const saved = useStore(servers);
   const side = useStore(layout).sidebar;
   const view = useServerView();
+  const { index: chats } = useChatProjects();
   const path = usePath();
   const { openTrust } = useTrust();
   const wide = useMediaQuery(MEDIUM_SCREEN);
@@ -118,13 +122,13 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
   }, [openSessionId]);
 
   const step = (n: number, say: (t: string) => void) => {
-    const next = stepSession(sidebarOrder(view), openSessionId, n);
+    const next = stepSession(sidebarOrder(view, chats), openSessionId, n);
     if (next === null) say("No sessions");
     else if (next.id !== openSessionId) navigate(pathOf("s", next.id));
   };
   const attention = (n: number, say: (t: string) => void) => {
     const next = stepAttention(
-      attentionQueue(sidebarOrder(view), serverSessions.reviews.pending.getSnapshot()),
+      attentionQueue(sidebarOrder(view, chats), serverSessions.reviews.pending.getSnapshot()),
       openSessionId,
       lastAttention.current,
       n,
@@ -180,6 +184,7 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
       },
     },
     commands: {
+      ask: () => navigate(pathOf("p", QUESTIONS)),
       new: {
         run: ({ args }) => {
           if (args === "") return newSession(null);

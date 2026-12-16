@@ -36,6 +36,7 @@ impl Actor {
         &mut self,
         p: WorkspaceRevertParams,
     ) -> Result<WorkspaceRevertResult, ErrorObject> {
+        crate::questions::require_workspace(&self.project.id)?;
         if self.turn.is_some() {
             return Err(ErrorObject::conflict("a turn is running"));
         }

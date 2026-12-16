@@ -49,6 +49,10 @@ struct Job {
 }
 
 fn applies(hook: &Hook, session: Option<&SessionSummary>) -> bool {
+    // Both live event hooks and manual workflows run local programs.
+    if session.is_some_and(|s| crate::questions::is_questions(&s.project_id)) {
+        return false;
+    }
     hook.project_id
         .as_ref()
         .is_none_or(|id| session.is_some_and(|s| &s.project_id == id))
