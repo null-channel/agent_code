@@ -70,6 +70,18 @@ describe("a repository with checkouts on two computers", () => {
     expect(w.calls("session/create")[0]).not.toHaveProperty("config");
   });
 
+  it("defaults to a new worktree and lets the user start in place", async () => {
+    const user = userEvent.setup();
+    const w = world();
+    await open(w, "#/p/prj_there");
+    const worktree = await main().findByLabelText("New git worktree");
+    expect(worktree).toHaveProperty("checked", true);
+    await user.click(worktree);
+    await user.click(main().getByRole("button", { name: "Start session" }));
+    await waitFor(() => expect(w.calls("session/create")).toHaveLength(1));
+    expect(w.calls("session/create")[0]).not.toHaveProperty("workspace");
+  });
+
   it("archives every checkout", async () => {
     const user = userEvent.setup();
     const w = world();
@@ -162,7 +174,11 @@ describe("a computer without a checkout", () => {
     w.finishClone();
     await waitFor(() => expect(w.calls("session/create")).toHaveLength(1));
     expect(w.calls("session/create")[0]).toEqual(
-      expect.objectContaining({ project_id: "prj_clone1", config: { auto_push: true } }),
+      expect.objectContaining({
+        project_id: "prj_clone1",
+        config: { auto_push: true },
+        workspace: { mode: "worktree" },
+      }),
     );
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/s\/ses_new/));
     await waitFor(() =>

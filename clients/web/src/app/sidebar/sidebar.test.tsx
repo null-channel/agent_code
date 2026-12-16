@@ -216,7 +216,10 @@ describe("sidebar", () => {
     // Unavailable agents are listed but cannot be chosen.
     const broken = within(dialog).getByRole("radio", { name: /Broken.*not installed/ });
     expect((broken as HTMLInputElement).disabled).toBe(true);
-    await user.click(within(dialog).getByLabelText("Work in a new git worktree"));
+    expect(within(dialog).getByLabelText("Work in a new git worktree")).toHaveProperty(
+      "checked",
+      true,
+    );
     await user.type(within(dialog).getByLabelText("Branch"), "feature/x");
     await user.click(within(dialog).getByRole("button", { name: "Start session" }));
 
