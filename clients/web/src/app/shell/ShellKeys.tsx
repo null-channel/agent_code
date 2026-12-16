@@ -8,7 +8,7 @@
 // draws only the dialogs these open.
 
 import type { ServerView } from "@agentcode/client";
-import type { Project, ProjectId } from "@agentcode/protocol";
+import type { Project, ProjectId, SessionSummary } from "@agentcode/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useApp, useServerView, useStore } from "../../common/hooks/app";
 import { focusMainArea, isRendered } from "../../common/hooks/focus";
@@ -19,8 +19,9 @@ import { RevokeTrustDialog } from "../../common/trust/TrustBanner";
 import { needsTrust } from "../../common/trust/trust";
 import { matchPath, navigate, pathOf, usePath } from "../router";
 import { NewSessionDialog } from "../sidebar/NewSessionDialog";
+import { SessionCycle } from "./SessionCycle";
 import { SessionSwitcher } from "./SessionSwitcher";
-import { sidebarOrder, stepSession } from "./sessions";
+import { attentionQueue, sidebarOrder, stepAttention, stepSession } from "./sessions";
 
 export const SHELL_KEYS = defineKeys({
   section: "Sessions",
@@ -31,6 +32,8 @@ export const SHELL_KEYS = defineKeys({
     gs: "Session switcher: type to filter, Enter opens",
     "]s": "Next session in the sidebar",
     "[s": "Previous session in the sidebar",
+    "]a": "Next session needing attention (errors, requests, then unread results)",
+    "[a": "Previous session needing attention",
     "<C-^>": "The session you were in before this one",
     gn: "New session",
     l: "On a narrow window: open the sidebar, when it is on the right",
@@ -94,7 +97,7 @@ type Opened =
   | null;
 
 export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: ShellKeysProps) {
-  const { servers, layout } = useApp();
+  const { servers, layout, serverSessions } = useApp();
   const saved = useStore(servers);
   const side = useStore(layout).sidebar;
   const view = useServerView();
@@ -106,8 +109,10 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
   // The session shown before this one, for `<C-^>`.
   const shown = useRef(openSessionId);
   const before = useRef<string | null>(null);
+  const lastAttention = useRef<SessionSummary | null>(null);
   useEffect(() => {
     if (openSessionId === shown.current) return;
+    if (lastAttention.current?.id !== openSessionId) lastAttention.current = null;
     if (shown.current !== null) before.current = shown.current;
     shown.current = openSessionId;
   }, [openSessionId]);
@@ -116,6 +121,17 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
     const next = stepSession(sidebarOrder(view), openSessionId, n);
     if (next === null) say("No sessions");
     else if (next.id !== openSessionId) navigate(pathOf("s", next.id));
+  };
+  const attention = (n: number, say: (t: string) => void) => {
+    const next = stepAttention(
+      attentionQueue(sidebarOrder(view), serverSessions.reviews.pending.getSnapshot()),
+      openSessionId,
+      lastAttention.current,
+      n,
+    );
+    if (next === null) return say("Nothing needs your attention");
+    lastAttention.current = next;
+    navigate(pathOf("s", next.id));
   };
   const stepMachine = (offset: number, say: (message: string) => void) => {
     const { servers: list, currentId } = saved;
@@ -146,6 +162,8 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
       gs: () => setOpened({ kind: "switcher", query: "" }),
       "]s": ({ count, say }) => step(count ?? 1, say),
       "[s": ({ count, say }) => step(-(count ?? 1), say),
+      "]a": ({ count, say }) => attention(count ?? 1, say),
+      "[a": ({ count, say }) => attention(-(count ?? 1), say),
       "<C-^>": ({ say }) => {
         const id = before.current;
         if (id === null || id === openSessionId) say("No session before this one");
@@ -226,7 +244,9 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
   });
 
   const close = () => setOpened(null);
-  if (opened === null) return null;
+  if (opened === null) {
+    return <SessionCycle openSessionId={openSessionId} lastAttention={lastAttention} />;
+  }
   switch (opened.kind) {
     case "switcher":
       return <SessionSwitcher initial={opened.query} onClose={close} />;

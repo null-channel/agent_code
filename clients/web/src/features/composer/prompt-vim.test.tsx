@@ -77,7 +77,7 @@ describe("in the prompt", () => {
     expect(boxText(box)).toBe("draft");
   });
 
-  it("leaves for the conversation's cursor with Esc", async () => {
+  it("leaves the prompt for the latest reply on the second Esc", async () => {
     await openSession({ turns: [doneTurn()], items: [reply("one", 1), reply("two", 2)] });
     await waitFor(() => expect(cursorText()).toContain("two"));
     const user = userEvent.setup();
@@ -90,7 +90,7 @@ describe("in the prompt", () => {
     expect(document.activeElement).toBe(await prompt());
     expect(screen.getByTestId("key-mode").textContent).toBe("NORMAL");
     await user.keyboard("{Escape}");
-    expect(cursorText()).toContain("one");
+    await waitFor(() => expect(cursorText()).toContain("two"));
   });
 });
 

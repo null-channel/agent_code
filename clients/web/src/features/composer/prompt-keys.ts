@@ -56,6 +56,7 @@ function vimAction(e: KeyInput, s: PromptState): KeyAction | null {
 
 export type KeyAction =
   | "send"
+  | "latest"
   | "complete-next"
   | "complete-prev"
   | "complete-pick"
@@ -78,6 +79,7 @@ function historyArrow(e: KeyInput, s: PromptState, plain: boolean): KeyAction | 
 
 /** In the editor's NORMAL mode: Enter sends as in the plugin, Ctrl-c stops the turn. */
 function normalAction(e: KeyInput, s: PromptState, plain: boolean): KeyAction {
+  if (e.key === "Escape") return "latest";
   if (e.key === "Enter" && (plain || e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
     return "send";
   }

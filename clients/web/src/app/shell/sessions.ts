@@ -3,6 +3,7 @@
 
 import type { ServerView } from "@agentcode/client";
 import type { SessionSummary } from "@agentcode/protocol";
+import { isUnread } from "../connection/session-reviews";
 import { byRecentActivity, RECENT_SESSION_LIMIT } from "../session/recent";
 import { groupSessions } from "../sidebar/ProjectTree";
 
@@ -29,6 +30,44 @@ export function stepSession(
   const at = current === null ? -1 : order.findIndex((s) => s.id === current);
   if (at < 0) return (n > 0 ? order[n - 1] : order[order.length + n]) ?? null;
   return order[Math.max(0, Math.min(order.length - 1, at + n))] ?? null;
+}
+
+function priority(s: SessionSummary): number {
+  if (s.status === "error") return 0;
+  if (s.status === "waiting") return 1;
+  return 2;
+}
+
+function attentionOrder(a: SessionSummary, b: SessionSummary): number {
+  return priority(a) - priority(b) || byRecentActivity(b, a);
+}
+
+export function attentionQueue(
+  sessions: readonly SessionSummary[],
+  pending: ReadonlySet<string>,
+): SessionSummary[] {
+  return sessions
+    .filter((s) => s.status === "error" || s.status === "waiting" || isUnread(s, pending))
+    .sort(attentionOrder);
+}
+
+/** Cycle through the live list. Opening a result marks it read, so keep its
+ * former position as the starting point without making it a destination. */
+export function stepAttention(
+  queue: readonly SessionSummary[],
+  current: string | null,
+  lastJump: SessionSummary | null,
+  n: number,
+): SessionSummary | null {
+  if (queue.length === 0) return null;
+  let at = queue.findIndex((s) => s.id === current);
+  if (at < 0) {
+    // Start at the gap left by the previous jump, or between the two ends.
+    const gap =
+      lastJump?.id === current ? queue.findIndex((s) => attentionOrder(s, lastJump) > 0) : 0;
+    at = (gap < 0 ? queue.length : gap) - (n > 0 ? 1 : 0);
+  }
+  return queue.at((at + n) % queue.length) ?? null;
 }
 
 export interface SwitcherEntry {

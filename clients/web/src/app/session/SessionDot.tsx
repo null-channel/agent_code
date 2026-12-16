@@ -3,10 +3,11 @@ import type { SessionSummary } from "@agentcode/protocol";
 import { useEffect } from "react";
 import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
 import { useApp, useServerView, useStore } from "../../common/hooks/app";
+import { isUnread } from "../connection/session-reviews";
 
 function useUnread(session: SessionSummary) {
   const pending = useStore(useApp().serverSessions.reviews.pending);
-  return (session.status === "idle" || session.status === "closed") && pending.has(session.id);
+  return isUnread(session, pending);
 }
 
 export function SessionDot({ session }: { readonly session: SessionSummary }) {

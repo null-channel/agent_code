@@ -17,6 +17,7 @@ import {
   useProject,
 } from "../../common";
 import type { VimMode } from "../../common/editor";
+import { focusMainArea } from "../../common/hooks/focus";
 import { useKeyEngine, useKeysEnabled } from "../../common/hooks/keys";
 import { AttachmentList } from "../../common/prompt/AttachmentList";
 import { isAttachableImage, pastedImages, readImages } from "../../common/prompt/attachments";
@@ -230,6 +231,11 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
     switch (action) {
       case "send":
         void send();
+        return;
+      case "latest":
+        // Leave the editor immediately, even if the timeline is empty or still drawing.
+        focusMainArea();
+        keys.run("latest");
         return;
       case "stop":
         // The session's own `:stop` (features never import each other).

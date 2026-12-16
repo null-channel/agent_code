@@ -153,15 +153,18 @@ export function useConversationKeys(o: ConversationKeysOptions): () => string | 
     return true;
   };
 
-  /** `G`: the last row, following the reply again; `12G`: turn 12. */
-  const toLatest = ({ count, say }: KeyContext) => {
-    if (count !== null) {
-      goToTurn(count, say);
-      return;
-    }
+  /** `G` and leaving the prompt with Esc: follow the end and focus the last row. */
+  const toLatest = async () => {
+    const id = index.rows.at(-1)?.key;
+    if (id === undefined) return;
+    const from = document.activeElement;
     list.current?.scrollToEnd();
-    void nextFrame().then(() => goTo(index.rows.at(-1)?.key ?? null));
+    // Revealing a tall reply by index would scroll back up to its start.
+    const row = await waitFor(() => drawnRow(pane.current, id));
+    if (row !== null && document.activeElement === from) keys.focusRow(row);
   };
+  const goToEndOrTurn = ({ count, say }: KeyContext) =>
+    count === null ? toLatest() : goToTurn(count, say);
 
   useKeys(
     CONVERSATION_KEYS,
@@ -175,7 +178,7 @@ export function useConversationKeys(o: ConversationKeysOptions): () => string | 
           const at = rowOf(row)?.at ?? index.rows.length;
           void goTo(turnStep(at, count ?? 1, false));
         },
-        G: toLatest,
+        G: goToEndOrTurn,
         "<CR>": ({ row }) => fold(row, "toggle"),
         // Rows without anything to open take the key and do nothing.
         za: ({ row }) => void fold(row, "toggle"),
@@ -220,7 +223,12 @@ export function useConversationKeys(o: ConversationKeysOptions): () => string | 
   );
   useKeys(
     CONVERSATION_KEYS,
-    { commands: { "<number>": ({ args, say }) => goToTurn(Number(args), say) } },
+    {
+      commands: {
+        latest: toLatest,
+        "<number>": ({ args, say }) => goToTurn(Number(args), say),
+      },
+    },
     { enabled },
   );
 

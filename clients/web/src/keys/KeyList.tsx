@@ -53,6 +53,12 @@ const ESSENTIALS = [
       { section: "Moving in any pane", keys: ["Enter"], label: "Open the selected row" },
       { section: "Anywhere", keys: ["i"], label: "Focus the prompt or text field" },
       { section: "Sessions", keys: ["gs"], label: "Switch sessions" },
+      { section: "Sessions", keys: ["gj", "gk"], label: "Hold g to browse sessions" },
+      {
+        section: "Sessions",
+        keys: ["gh", "gl"],
+        label: "Hold g to browse sessions needing attention",
+      },
       { section: "Sessions", keys: ["]m", "[m"], label: "Next / previous computer" },
     ],
   },

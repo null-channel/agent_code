@@ -21,6 +21,7 @@ export const CONVERSATION_KEYS = defineKeys({
     yy: "Copy the item: a message as written, a tool call's command and output",
   },
   commands: {
+    latest: "Jump to the latest item and follow the reply",
     "<number>": "Go to that turn",
   },
 });

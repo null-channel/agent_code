@@ -294,6 +294,17 @@ The Vim keys build on this: see "Keyboard: the Vim keys" below.
 ## Keyboard: the Vim keys
 
 Press `?` in app Normal mode for navigation and panel shortcuts at the top of the searchable reference.
+Start typing to filter by key or description. Try `attention` or `hold g`.
+
+Hold `g` and press `j` (next) or `k` (previous) to browse sessions in sidebar order.
+Use `h` (previous) and `l` (next) while holding `g` to browse sessions needing attention.
+Tap or hold a direction to move the highlight. Release `g` to open the selected
+conversation, or press Esc to cancel. Passing over a session leaves it unread.
+
+Press `]a` to cycle through sessions needing attention on the current server. Errors
+come first, then questions and permission requests, then finished turns you haven't
+read. Each group starts with the least recently updated session. Use `[a` to go
+backward. Both keys wrap around. Use `gr` to go straight to a pending request.
 
 Use `:project` to open the current session’s project. Press `Ctrl-O` to jump back to
 the previous page, or `i` to start writing a project prompt. In app Normal mode,
@@ -613,8 +624,10 @@ What the editor does itself, the same in every box:
 - It is in INSERT whenever it gets the focus (a click, `i` or `gi`, hint mode, a page
   opening with the caret in it). Focus that only comes back keeps the mode: the command line
   closing, the window being refocused, Vim's own `/` line handing it back.
-- Esc in INSERT or Visual is Vim's. Esc in its NORMAL mode drops a half-typed command, else
-  leaves the prompt (`keys.leaveField`), as Esc leaves any field. `<C-w>k` there leaves too.
+- Esc in INSERT or Visual enters the prompt's NORMAL mode. Esc there cancels a
+  half-typed command or leaves the prompt. In a session it jumps to the latest
+  item and follows new replies, just like `G` or `:latest`. Use `<C-w>k` in the
+  prompt's NORMAL mode to return to the previous row instead.
 - `:` in its NORMAL (or Visual) mode opens the app's command line (`keys.openCommand()`);
   Vim's own ex line is not used. The focus comes back to the editor, still in NORMAL.
 - `<C-v>` is the browser's paste in every mode (Vim never hears it); blockwise Visual is

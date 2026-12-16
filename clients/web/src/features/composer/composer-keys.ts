@@ -2,7 +2,7 @@
 // `:attachments`. The keys typed in the prompt itself (Ctrl-s, Ctrl-p, Ctrl-n, Ctrl-c) are
 // the prompt's own (prompt-keys.ts): the engine leaves a text field's keys alone. With the
 // Vim keys on the prompt is a Vim editor (common/editor): Esc is its NORMAL mode, and Esc
-// there leaves the field for the conversation's cursor.
+// there leaves the field for the latest item in the conversation.
 //
 // A session with nothing in it yet opens in the prompt.
 

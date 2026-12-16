@@ -5,7 +5,7 @@
 
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderApp, savedServer } from "../../test/render";
 import { SIDEBAR_SIDE_KEY } from "../layout";
 import { AGENT, project, summary, World } from "../sidebar/test-world";
@@ -139,6 +139,86 @@ describe("moving between sessions", () => {
     const user = await ready();
     await user.keyboard("{Control>}^{/Control}");
     expect(message()).toBe("No session before this one");
+  });
+});
+
+describe("sessions needing attention", () => {
+  it("cycles across projects by priority and age, continuing past results as they become read", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const w = world();
+    w.sessions.push(
+      summary("ses_new", "prj_a", "New error", { status: "error" }, 8),
+      summary("ses_old", "prj_b", "Old error", { status: "error" }, 7),
+      summary("ses_ask", "prj_a", "Question", { status: "waiting" }, 5),
+      summary("ses_first", "prj_b", "First result", { status: "running" }, 2),
+      summary("ses_second", "prj_a", "Second result", { status: "running" }, 3),
+    );
+    w.render();
+    const user = await ready();
+    w.sessions = w.sessions.map((s) => {
+      if (s.status !== "running") return s;
+      const session = { ...s, status: s.id === "ses_first" ? "idle" : "closed" };
+      w.emit("session.changed", { session });
+      return session;
+    });
+    const sidebar = within(screen.getByTestId("sidebar"));
+    await waitFor(() => expect(sidebar.getAllByTitle("Finished, unread")).toHaveLength(2));
+    for (const id of ["ses_old", "ses_new", "ses_ask", "ses_first", "ses_second", "ses_old"]) {
+      await user.keyboard("]a");
+      await opened(user, `#/s/${id}`);
+    }
+    expect(sidebar.queryByTitle("Finished, unread")).toBeNull();
+    await user.keyboard("[[a");
+    await opened(user, "#/s/ses_ask");
+    await user.keyboard("2]a");
+    await opened(user, "#/s/ses_new");
+  });
+
+  it("starts backward at the last request and follows the live list after it is answered", async () => {
+    const w = world();
+    const ask = summary("ses_ask", "prj_a", "Question", { status: "waiting" }, 5);
+    w.sessions.push(
+      ask,
+      summary("ses_earlier", "prj_b", "Permission", { status: "waiting" }, 4),
+      summary("ses_error", "prj_a", "Error", { status: "error" }, 7),
+    );
+    w.render();
+    const user = await ready();
+    await user.keyboard("[[a");
+    await opened(user, "#/s/ses_ask");
+    w.emit("session.changed", { session: { ...ask, status: "running" } });
+    await within(screen.getByTestId("sidebar")).findByTitle("Running");
+    await user.keyboard("[[a");
+    await opened(user, "#/s/ses_earlier");
+    await user.keyboard("]a");
+    await opened(user, "#/s/ses_error");
+  });
+
+  it("skips archived projects and sessions, running sessions and old idle sessions", async () => {
+    const w = world();
+    w.projects.push(project("prj_hidden", "Hidden", { archived: true }));
+    w.sessions.push(
+      summary("ses_error", "prj_hidden", "Hidden error", { status: "error" }),
+      summary("ses_archived", "prj_a", "Archived", { archived: true, status: "waiting" }),
+      summary("ses_busy", "prj_b", "Busy", { status: "running" }),
+    );
+    w.render();
+    const user = await ready();
+    await user.keyboard("]a");
+    expect(message()).toBe("Nothing needs your attention");
+    expect(window.location.hash).toBe("");
+  });
+
+  it("lists both keys when searching for attention in help", async () => {
+    world().render();
+    const user = await ready();
+    await user.keyboard("?");
+    const dialog = within(await screen.findByRole("dialog", { name: "Keys" }));
+    expect(dialog.getByTestId("key-filter")).toBe(active());
+    await user.keyboard("attention");
+    expect(dialog.getByText("]a")).toBeTruthy();
+    expect(dialog.getByText("[a")).toBeTruthy();
+    expect(dialog.queryByText("]s")).toBeNull();
   });
 });
 

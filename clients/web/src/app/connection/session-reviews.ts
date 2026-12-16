@@ -1,8 +1,13 @@
 // Remember work from the moment it starts. That covers a turn finishing while the
 // app is closed, without treating a rename or an old idle session as new output.
 import { type ServerStore, ValueStore } from "@agentcode/client";
+import type { SessionSummary } from "@agentcode/protocol";
 
 const storageKey = (id: string) => `agentcode.web.pending.${id}`;
+
+export function isUnread(session: SessionSummary, pending: ReadonlySet<string>): boolean {
+  return (session.status === "idle" || session.status === "closed") && pending.has(session.id);
+}
 
 export class SessionReviews {
   readonly pending = new ValueStore<ReadonlySet<string>>(new Set());

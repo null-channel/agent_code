@@ -43,6 +43,20 @@ describe("moving through a long conversation", () => {
     expect(drawn()).toBeLessThan(60);
   });
 
+  it("returns from the prompt to the latest item even when it is offscreen", async () => {
+    await openConversation(conversation(30));
+    await waitFor(() => expect(cursorText()).toContain("reply 30.3"));
+    const user = userEvent.setup();
+    await user.keyboard("gg");
+    await waitFor(() => expect(cursorText()).toContain("Turn 1"));
+    await user.keyboard("12j");
+    await waitFor(() => expect(cursorText()).toContain("Turn 3"));
+    await waitFor(() => expect(screen.queryByText("reply 30.3")).toBeNull());
+    await user.keyboard("i{Escape}{Escape}");
+    await waitFor(() => expect(cursorText()).toContain("reply 30.3"));
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+  });
+
   it("goes to a turn with 12G, 12gg and :12, counted from 1", async () => {
     await openConversation(conversation(30));
     await waitFor(() => expect(cursorText()).toContain("reply 30.3"));

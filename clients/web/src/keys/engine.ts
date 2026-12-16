@@ -17,6 +17,7 @@ import { catalogMaps, type KeyMap, NUMBER_COMMAND } from "./catalog";
 import { type CommandLineState, complete, findCommands } from "./command";
 import { Cursor, type RowModel } from "./cursor";
 import { inWidget, isControl, paneOf, rowOf, takesText, topModal } from "./dom";
+import { HeldPrefix } from "./held-prefix";
 import { activateHint, HINT_ALPHABET, type HintTarget, hintTargets, labelTargets } from "./hint";
 import { enterPane, focusRow, type ListEnv, leaveField } from "./list";
 import { ModeStore } from "./mode";
@@ -68,6 +69,7 @@ export class KeyEngine {
   readonly mode = new ModeStore();
   readonly registry = new KeyRegistry();
   readonly cursor = new Cursor();
+  readonly held = new HeldPrefix();
   readonly ui = new ValueStore<KeyUi>(IDLE);
   /** The bottom line's slot element, while the bottom line is drawn. */
   readonly slot = new ValueStore<HTMLElement | null>(null);
@@ -116,11 +118,13 @@ export class KeyEngine {
       if (on && detachLive === null) {
         const offMode = this.mode.attach(win);
         const offCursor = this.cursor.attach(win);
+        const offHeld = this.held.attach(win, () => this.dropPending());
         win.addEventListener("keydown", this.onKeyDown, true);
         win.addEventListener("keydown", this.onKeyDownLate);
         detachLive = () => {
           win.removeEventListener("keydown", this.onKeyDown, true);
           win.removeEventListener("keydown", this.onKeyDownLate);
+          offHeld();
           offCursor();
           offMode();
         };
@@ -179,6 +183,10 @@ export class KeyEngine {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.isComposing || e.keyCode === 229 || this.mode.isComposing()) return;
+    if (this.held.consume(e)) {
+      this.take(e);
+      return;
+    }
     // Ctrl-[ is Escape everywhere: sent on as one, so dialogs, menus and lists close on it.
     if (e.key === "[" && e.ctrlKey && !e.altKey && !e.metaKey && e.target instanceof Node) {
       this.take(e);
@@ -236,6 +244,7 @@ export class KeyEngine {
       result = this.parser.feed(token, (keys) => this.match(bindings, keys), run);
     }
     if (result.kind === "none") return;
+    if (result.kind === "pending" && token === "g" && !e.repeat) this.held.press(token);
     this.take(e);
     if (result.kind === "ran" && seq === this.messageSeq && ui.message !== null) {
       this.patch({ message: null });
