@@ -139,6 +139,11 @@ pub(crate) enum Command {
         message: Option<String>,
         reply: Responder,
     },
+    FinishWorkflow {
+        seq: u64,
+        message: String,
+        reply: Responder,
+    },
     /// `workspace/pull_request`.
     PullRequest {
         params: WorkspacePullRequestParams,
@@ -534,6 +539,14 @@ impl Actor {
             }
             Command::Push { message, reply } => {
                 let r = self.push_work(message, push::PushSource::Manual).await;
+                self.answer(reply, r);
+            }
+            Command::FinishWorkflow {
+                seq,
+                message,
+                reply,
+            } => {
+                let r = self.finish_workflow(seq, message).await;
                 self.answer(reply, r);
             }
             Command::PullRequest { params, reply } => {

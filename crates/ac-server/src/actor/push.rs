@@ -28,6 +28,7 @@ use crate::services::remote::{GITHUB, PUSH, blocking, remote_git};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PushSource {
     Manual,
+    Finish,
     AfterTurn,
     PullRequest,
 }
@@ -36,6 +37,9 @@ impl PushSource {
     fn should_archive(self, rule: ArchiveAfterPush, data: &WorkspacePushedData) -> bool {
         if !data.pushed || data.error.is_some() || self == Self::PullRequest {
             return false;
+        }
+        if self == Self::Finish {
+            return data.commit.is_some();
         }
         match rule {
             ArchiveAfterPush::CommitAndPush => self == Self::Manual && data.commit.is_some(),
@@ -110,6 +114,29 @@ impl Actor {
             .unwrap_or_else(|| DEFAULT_MESSAGE.to_owned())
     }
 
+    /// A reviewed session button always requires both Git steps, regardless
+    /// of the archive policy for ordinary pushes.
+    pub(super) async fn finish_workflow(
+        &mut self,
+        seq: u64,
+        message: String,
+    ) -> Result<WorkspacePushResult, ErrorObject> {
+        if self.session.last_seq != seq
+            || self.session.archived
+            || !self.requests.is_empty()
+            || !self.items.is_empty()
+        {
+            return Err(ErrorObject::conflict("session changed, archived or busy"));
+        }
+        let result = self.push_work(Some(message), PushSource::Finish).await?;
+        if result.commit.is_none() || !result.pushed {
+            return Err(ErrorObject::invalid_state(
+                "no new commit was pushed, session left open",
+            ));
+        }
+        Ok(result)
+    }
+
     /// `workspace/push`, and the push of `workspace/pull_request` and of
     /// `auto_push`.
     pub(super) async fn push_work(
@@ -130,7 +157,19 @@ impl Actor {
             ));
         }
         let message = self.message(message);
-        let attempt = blocking(move || rg.push(Path::new(&path), &message)).await?;
+        let attempt = blocking(move || {
+            let dir = Path::new(&path);
+            if source == PushSource::Finish {
+                let status = rg.status(dir).map_err(|e| e.to_error_object())?;
+                if status.changed == 0 {
+                    return Err(ErrorObject::invalid_state(
+                        "nothing to commit, session left open",
+                    ));
+                }
+            }
+            Ok(rg.push(dir, &message))
+        })
+        .await??;
         if attempt.git {
             let mut batch = self.batch();
             let data = WorkspacePushedData {
@@ -157,7 +196,11 @@ impl Actor {
                     },
                 );
             }
-            self.commit_logged(batch).await;
+            if source == PushSource::Finish && archive {
+                self.commit(batch).await?;
+            } else {
+                self.commit_logged(batch).await;
+            }
         }
         let pushed = attempt.result.map_err(|e| e.to_error_object())?;
         Ok(WorkspacePushResult {

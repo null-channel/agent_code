@@ -16,6 +16,7 @@ export interface Hook {
   project_id?: string;
   workspace: boolean;
   archive: boolean;
+  commit_push_archive?: boolean;
   on: string[];
   when: Record<string, Scalar>;
   command: string[];
@@ -30,6 +31,7 @@ export interface Workflows {
 
 export interface Snapshot {
   revision: string;
+  supports_commit_push_archive?: boolean;
   workflows: Workflows;
   runs: { ticket: number; status: string | null }[];
 }
@@ -89,6 +91,19 @@ export function newHook(tests = false): Hook {
   };
 }
 
+export const finishLabel = "Commit, push and archive";
+
+export function finishHook(): Hook {
+  return {
+    ...newHook(),
+    name: finishLabel,
+    on: ["manual"],
+    when: {},
+    command: [],
+    commit_push_archive: true,
+  };
+}
+
 export function commands(hook: Hook) {
   return hook.command.length ? [hook.command, ...hook.next_commands] : [];
 }
@@ -98,7 +113,12 @@ export function commandText(args: string[]) {
 }
 
 export function title(hook: Hook) {
-  return hook.name.trim() || hook.command[0]?.split("/").pop() || "Archive session";
+  return (
+    hook.name.trim() ||
+    (hook.commit_push_archive
+      ? finishLabel
+      : hook.command[0]?.split("/").pop() || "Archive session")
+  );
 }
 
 export function trigger(hook: Hook) {

@@ -16,6 +16,11 @@ cannot set workflows, even if you trust that project.
 ## Build a workflow
 
 - **Edit push rule** controls when agentcode archives sessions after pushing.
+- **Commit, push and archive** adds a button to Changes for when you finish
+  a session. Choose a project or leave it available to all projects, then
+  select **Save workflow**. The button appears when there are changes to
+  commit and an origin remote. Review the files and outgoing commits, edit
+  the commit message if needed, then confirm.
 - **Run tests after a turn** starts with `just check` in the session workspace.
   Choose one project and its test command. The preset applies only to successful
   turns. Trust is checked before every workspace command. Only enable this for
@@ -30,6 +35,23 @@ stops the sequence. On a successful turn or a manual action, you can finish
 with **Archive session**. Archiving is skipped if the session changed or
 became busy during the workflow. Tests run independently of automatic pushes
 and do not prevent them.
+
+The **Commit, push and archive** button uses the same Git operation as Push.
+It archives only if this run creates a commit and successfully pushes it.
+It leaves the session open if either step fails or there is nothing to
+commit. A rejected push leaves the commit local. You can fix the problem
+and use ordinary **Push** to send it. The server's **After a push** rule
+applies to ordinary pushes independently of this button.
+
+To configure this button by hand, use the following standalone manual action.
+It cannot be combined with commands or a separate archive step.
+
+```toml
+[[workflows.hooks]]
+name = "Commit, push and archive"
+on = ["manual"]
+commit_push_archive = true
+```
 
 Refresh the page to see the latest result per workflow. Results are in memory
 and reset on restart. Editing, disabling or deleting a hook cancels that

@@ -140,21 +140,24 @@ export async function push(
   session: SessionId,
   lastPushAt: string | null,
   message = "",
+  finish?: (message: string) => Promise<WorkspacePushResult>,
 ): Promise<WorkspacePushResult | null> {
   if (!start(session, "push", lastPushAt)) return null;
   try {
     const text = message.trim();
-    const result = await call("workspace/push", {
-      session_id: session,
-      ...(text !== "" ? { message: text } : {}),
-    });
+    const result = finish
+      ? await finish(text)
+      : await call("workspace/push", {
+          session_id: session,
+          ...(text !== "" ? { message: text } : {}),
+        });
     update(session, (s) => ({ busy: null, seq: s.seq + 1 }));
     return result;
   } catch (error) {
     update(session, (s) => ({
       busy: null,
       seq: s.seq + 1,
-      notice: errorLine("Push failed", error),
+      notice: errorLine(finish ? "Workflow failed" : "Push failed", error),
     }));
     return null;
   }

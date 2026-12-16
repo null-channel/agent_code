@@ -1,7 +1,16 @@
 import type { Project } from "@agentcode/protocol";
 import { type ReactNode, useId, useState } from "react";
 import { Button, Dialog, IconButton, SelectField, TextAreaField, TextField } from "../../../common";
-import { commands, type Hook, labels, presets, type Scalar, success, trigger } from "./model";
+import {
+  commands,
+  finishLabel,
+  type Hook,
+  labels,
+  presets,
+  type Scalar,
+  success,
+  trigger,
+} from "./model";
 
 let nextId = 0;
 const arg = (value: string) => ({ id: ++nextId, value });
@@ -69,6 +78,7 @@ export function WorkflowEditor({
   const [seconds, setSeconds] = useState(String(initial.timeout_secs));
   const [steps, setSteps] = useState(() => commands(initial).map(step));
   const [problem, setProblem] = useState<string | null>(null);
+  const finish = initial.commit_push_archive === true;
   const canArchive = event === "manual" || event === "success";
   const selected = projects.find((p) => p.id === project);
   const replace = (s: ReturnType<typeof step>, args: ReturnType<typeof arg>[]) => {
@@ -103,7 +113,7 @@ export function WorkflowEditor({
               : f.value;
       }
     const [command = [], ...next_commands] = steps.map((s) => s.args.map((a) => a.value));
-    if (!steps.length && !(canArchive && archive))
+    if (!finish && !steps.length && !(canArchive && archive))
       return setProblem("Add a command or choose Archive session.");
     if (steps.some((s) => !s.args[0]?.value.startsWith("/")))
       return setProblem("Each executable needs an absolute path, such as /usr/bin/env.");
@@ -121,6 +131,7 @@ export function WorkflowEditor({
       ...(project ? { project_id: project } : {}),
       workspace: workspace && steps.length > 0,
       archive: canArchive && archive,
+      ...(finish ? { commit_push_archive: true } : {}),
     });
   };
   return (
@@ -151,7 +162,7 @@ export function WorkflowEditor({
         <fieldset disabled={busy} className="min-w-0">
           <TextField
             label="Workflow name"
-            placeholder="Run project tests"
+            placeholder={finish ? finishLabel : "Run project tests"}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -160,6 +171,7 @@ export function WorkflowEditor({
               <div className="grid gap-3 sm:grid-cols-2">
                 <SelectField
                   label="Trigger"
+                  disabled={finish}
                   value={event}
                   onChange={(e) => setEvent(e.target.value)}
                 >
@@ -277,7 +289,7 @@ export function WorkflowEditor({
                 </>
               )}
             </Stage>
-            <Stage number={2} label="Run in order">
+            <Stage number={2} label={finish ? "Commit and push" : "Run in order"}>
               {steps.length > 0 && (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -414,20 +426,37 @@ export function WorkflowEditor({
                   </fieldset>
                 );
               })}
-              <Button
-                size="sm"
-                className="self-start"
-                icon="plus"
-                onClick={() => setSteps([...steps, step([""])])}
-              >
-                Add command
-              </Button>
-              <p className="text-xs text-muted">
-                Commands run as the server user. Each argument is passed literally. A failed step
-                stops the workflow.
-              </p>
+              {finish ? (
+                <p>
+                  Review all changed files and edit the commit message before pushing the branch to
+                  origin.
+                </p>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    className="self-start"
+                    icon="plus"
+                    onClick={() => setSteps([...steps, step([""])])}
+                  >
+                    Add command
+                  </Button>
+                  <p className="text-xs text-muted">
+                    Commands run as the server user. Each argument is passed literally. A failed
+                    step stops the workflow.
+                  </p>
+                </>
+              )}
             </Stage>
-            {canArchive && (
+            {finish && (
+              <Stage number={3} label="Archive session">
+                <p>
+                  Only archive after a new commit reaches the remote. If either step fails or there
+                  is nothing to commit, the session stays open.
+                </p>
+              </Stage>
+            )}
+            {canArchive && !finish && (
               <Stage number={3} label="On success">
                 <label className="flex items-center gap-2">
                   <input

@@ -12,7 +12,7 @@
 // In the commit message, Enter pushes and Shift+Enter starts a line, as in the prompt.
 
 import type { SessionView } from "@agentcode/client";
-import type { Session, WorkspaceStatusResult } from "@agentcode/protocol";
+import type { Session, WorkspacePushResult, WorkspaceStatusResult } from "@agentcode/protocol";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import {
   Button,
@@ -27,6 +27,7 @@ import type { Call } from "../../../extensions/types";
 import { ChangeBadge } from "../diff/DiffView";
 import { useLoad } from "../shared/load";
 import { LoadState } from "../shared/ui";
+import { finishLabel } from "../workflows/model";
 import { type PushDialogMode, pullRequest, push, pushStore } from "./state";
 import { pushLabel, useOpenOutside } from "./use-push";
 
@@ -69,7 +70,7 @@ export function PushDialog({
   call,
   onClose,
 }: {
-  readonly mode: PushDialogMode;
+  readonly mode: PushDialogMode | { finish: (message: string) => Promise<WorkspacePushResult> };
   readonly view: SessionView;
   readonly session: Session;
   readonly call: Call;
@@ -81,6 +82,7 @@ export function PushDialog({
   const lastAt = view.lastPush?.at ?? null;
   const running = view.runningTurn !== null;
   const forPullRequest = mode === "pull_request";
+  const finish = typeof mode === "object" ? mode.finish : undefined;
 
   const [message, setMessage] = useState(session.title ?? "");
   const [body, setBody] = useState("");
@@ -108,6 +110,7 @@ export function PushDialog({
   const unpushed = status?.unpushed ?? Math.max(status?.ahead ?? 0, commits.length);
   const behind = status?.behind ?? 0;
   const todo = status !== null && pushLabel(status).todo;
+  const canSubmit = finish ? changed > 0 && status?.remote !== undefined : forPullRequest || todo;
   const busy = state.busy !== null;
   const writesMessage = !forPullRequest && changed > 0;
 
@@ -128,7 +131,7 @@ export function PushDialog({
   }, [status, writesMessage, todo, forPullRequest]);
 
   const submit = async () => {
-    if (busy || running || status === null) return;
+    if (busy || running || status === null || !canSubmit) return;
     setTried(true);
     if (forPullRequest) {
       const url = await pullRequest(call, session.id, lastAt, openOutside, {
@@ -139,7 +142,7 @@ export function PushDialog({
       if (url !== null) onClose();
     } else if (todo) {
       // With nothing to commit there is no message to give.
-      const result = await push(call, session.id, lastAt, writesMessage ? message : "");
+      const result = await push(call, session.id, lastAt, writesMessage ? message : "", finish);
       if (result !== null) onClose();
     }
   };
@@ -157,7 +160,13 @@ export function PushDialog({
       : branch !== null && status.remote !== undefined
         ? `${branch} → ${status.remote.key}`
         : (branch ?? undefined);
-  const action = forPullRequest ? "Open pull request" : changed > 0 ? "Commit and push" : "Push";
+  const action = finish
+    ? finishLabel
+    : forPullRequest
+      ? "Open pull request"
+      : changed > 0
+        ? "Commit and push"
+        : "Push";
   const working =
     state.busy === "pull_request"
       ? "Opening pull request…"
@@ -171,7 +180,7 @@ export function PushDialog({
     <Dialog
       open
       onClose={onClose}
-      title={forPullRequest ? "Open pull request" : "Push"}
+      title={finish ? finishLabel : forPullRequest ? "Open pull request" : "Push"}
       {...(where !== undefined ? { description: where } : {})}
       footer={
         <>
@@ -182,7 +191,7 @@ export function PushDialog({
             type="submit"
             form={formId}
             data-testid="push-confirm"
-            disabled={busy || running || status === null || (!forPullRequest && !todo)}
+            disabled={busy || running || status === null || !canSubmit}
             aria-busy={working !== null}
           >
             {working ?? action}
@@ -270,7 +279,13 @@ export function PushDialog({
             ))}
           </Listed>
         ) : null}
-        {status !== null && !todo ? (
+        {finish && status !== null ? (
+          <p className="text-muted">
+            {changed === 0
+              ? "Nothing to commit. The session stays open."
+              : "The session will be archived only after the new commit reaches the remote."}
+          </p>
+        ) : status !== null && !todo ? (
           <p className="text-muted">
             Nothing to push{branch !== null ? `: ${branch} is up to date with its remote` : ""}.
           </p>
