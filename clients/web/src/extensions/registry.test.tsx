@@ -74,7 +74,13 @@ describe("buildRegistry", () => {
 
   it("finds the feature directories of this build", () => {
     const r = loadRegistry();
-    expect(r.features.map((f) => f.id)).toEqual(["composer", "projects", "review", "timeline"]);
+    expect(r.features.map((f) => f.id)).toEqual([
+      "composer",
+      "projects",
+      "review",
+      "timeline",
+      "workflows",
+    ]);
     expect(r.slots.timeline).toBeDefined();
     expect(r.slots.composer).toBeDefined();
     expect(r.slots.requests).toBeDefined();

@@ -46,7 +46,7 @@ describe("the sidebar's rows", () => {
     const user = userEvent.setup();
     await intoSidebar(user);
     const seen = [activeRow()];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 9; i++) {
       await user.keyboard("j");
       seen.push(activeRow());
     }
@@ -57,6 +57,7 @@ describe("the sidebar's rows", () => {
       "project:prj_b",
       "session:ses_3",
       "add-project",
+      "action:workflows",
       "action:usage",
       "settings",
       "settings",
@@ -90,7 +91,7 @@ describe("the sidebar's rows", () => {
     const user = userEvent.setup();
     await intoSidebar(user);
     await user.keyboard("G");
-    await user.keyboard("2k");
+    await user.keyboard("3k");
     expect(activeRow()).toBe("add-project");
     // The sidebar is on the right: nothing lies beyond it.
     await user.keyboard("l");
@@ -107,7 +108,7 @@ describe("the sidebar's rows", () => {
     expect(screen.getByTestId("sidebar").dataset.side).toBe("left");
     await intoSidebar(user, "h");
     await user.keyboard("G");
-    await user.keyboard("2k");
+    await user.keyboard("3k");
     expect(activeRow()).toBe("add-project");
     await user.keyboard("l");
     expect(screen.getByTestId("sidebar").contains(active())).toBe(false);
