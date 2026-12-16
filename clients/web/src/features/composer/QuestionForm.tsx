@@ -31,18 +31,22 @@ export function buildAnswers(
 export function QuestionForm({
   questions,
   disabled,
+  requireAnswer = false,
   onSubmit,
 }: {
   readonly questions: readonly Question[];
   readonly disabled: boolean;
+  readonly requireAnswer?: boolean;
   readonly onSubmit: (answers: Record<string, Answer>) => void;
 }) {
   const [chosen, setChosen] = useState<Record<string, string[]>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
 
+  const answers = buildAnswers(questions, chosen, texts);
+  const canSend = !disabled && (!requireAnswer || Object.keys(answers).length > 0);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    onSubmit(buildAnswers(questions, chosen, texts));
+    if (canSend) onSubmit(answers);
   };
   const choose = (q: Question, id: string, on: boolean) => {
     setChosen((prev) => {
@@ -74,7 +78,7 @@ export function QuestionForm({
         />
       ))}
       <div>
-        <Button type="submit" size="sm" variant="primary" disabled={disabled}>
+        <Button type="submit" size="sm" variant="primary" disabled={!canSend}>
           Answer
         </Button>
       </div>

@@ -13,6 +13,8 @@ use crate::cli::{PermissionPolicy, QuestionPolicy};
 /// What to do with an open request.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decision {
+    /// A nonblocking question is still answerable by attached clients.
+    Continue,
     /// Respond with this.
     Answer(Resolution),
     /// Stop the turn, saying why and which flag would have answered.
@@ -67,6 +69,7 @@ pub fn decide(
             }
         }
         RequestBody::Question(q) => match question {
+            None if r.liveness.as_str() == "live_async" => Decision::Continue,
             None => Decision::Stop(format!(
                 "{}Rerun with `--question decline` or `--question first` to answer questions.",
                 describe::questions(&q.question)

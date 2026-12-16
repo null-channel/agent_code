@@ -182,3 +182,51 @@ async fn interrupting_a_turn_waiting_on_a_request_never_shows_running_with_it_op
     assert!(view.open.is_empty());
     assert_eq!(view.status, Some(SessionStatus::Idle));
 }
+
+#[tokio::test(start_paused = true)]
+async fn async_questions_signal_attention_but_only_blocking_requests_pause_the_clock() {
+    let ts = TestServer::start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &s.id, None).await;
+    let script = json!({"steps":[
+        {"op":"emit","event":{"type":"request_opened","request":{
+            "id":"background", "liveness":"live_async", "kind":"question",
+            "question":{"questions":[{"id":"0","text":"Which branch?"}]}
+        }}},
+        {"op":"sleep","ms":1000},
+        {"op":"request","request":{
+            "id":"blocking","liveness":"live","kind":"permission",
+            "permission":{"title":"Run tests?", "options":[{"id":"no","label":"Deny","kind":"deny"}]}
+        }},
+        {"op":"sleep","ms":1000},
+        {"op":"emit","event":{"type":"request_withdrawn","request_id":"background"}}
+    ]});
+    start(&mut c, &s.id, &format!("script-json: {script}")).await;
+    let mut view = View::default();
+    let first = c.until("request.opened").await.unwrap();
+    follow(&mut view, &first);
+    assert_eq!(view.status, Some(SessionStatus::Waiting));
+    assert_eq!(
+        opened_request(&first).unwrap().liveness.as_str(),
+        "live_async"
+    );
+    let second = c.until("request.opened").await.unwrap();
+    follow(&mut view, &second);
+    let blocking = opened_request(&second).unwrap();
+    tokio::time::advance(std::time::Duration::from_millis(500)).await;
+    respond(
+        &mut c,
+        &s.id,
+        &blocking.id,
+        Resolution::Declined(Default::default()),
+    )
+    .await
+    .unwrap();
+    let end = c.until("turn.completed").await.unwrap();
+    follow(&mut view, &end);
+    assert!(view.open.is_empty());
+    let duration = turn_completed(&end).usage.duration_ms.unwrap();
+    assert!(duration.working >= 2000, "{duration:?}");
+    assert!((500..1000).contains(&duration.waiting), "{duration:?}");
+}

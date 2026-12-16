@@ -279,12 +279,13 @@ async fn item_started(shared: &Shared, st: &mut State, e: ItemEvent) -> R {
     shared
         .emitter
         .item_started(DriverItem {
-            id,
+            id: id.clone(),
             parent_id: None,
             status,
             body,
         })
-        .await
+        .await?;
+    super::async_questions::open(shared, st, &id, &e.item).await
 }
 
 async fn item_completed(shared: &Shared, st: &mut State, e: ItemEvent) -> R {
@@ -307,12 +308,13 @@ async fn item_completed(shared: &Shared, st: &mut State, e: ItemEvent) -> R {
     shared
         .emitter
         .item_completed(DriverItem {
-            id,
+            id: id.clone(),
             parent_id: None,
             status,
             body,
         })
-        .await
+        .await?;
+    super::async_questions::open(shared, st, &id, &e.item).await
 }
 
 fn plan_status(s: &str) -> PlanEntryStatus {

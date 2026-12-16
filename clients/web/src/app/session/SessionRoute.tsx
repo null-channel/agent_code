@@ -28,6 +28,7 @@ import { paneAttrs, useBottomLineSlot, useKeys } from "../../common/hooks/keys";
 import { useMediaQuery } from "../../common/hooks/media";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
 import { QUESTIONS } from "../../common/questions";
+import { isAsyncQuestion } from "../../common/requests";
 import { useComputerName } from "../../common/run-on/run-on";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
@@ -184,6 +185,13 @@ function SessionLayout({
   const slot = useBottomLineSlot();
   const strip = <UsageStrip usage={view.usage} turns={turnCount(view)} inline={slot !== null} />;
   const waiting = view.openRequests.length;
+  // The session feed marks any open request as waiting so the sidebar
+  // can flag it. Here we also know whether the agent is still working.
+  const workingWithQuestions =
+    session.status === "waiting" &&
+    view.runningTurn !== null &&
+    waiting > 0 &&
+    view.openRequests.every(isAsyncQuestion);
 
   useEffect(() => {
     const previous = document.title;
@@ -303,7 +311,10 @@ function SessionLayout({
                 {showChanges ? "Hide changes" : "Show changes"}
               </Button>
             ) : null}
-            <StatusBadge status={session.status} unread={unread} />
+            <StatusBadge
+              status={workingWithQuestions ? "running" : session.status}
+              unread={unread}
+            />
           </div>
         </div>
       </div>

@@ -15,6 +15,7 @@ import {
   permissionRequest,
   resetComposerState,
   runningTurn,
+  SESSION_ID,
   TURN_ID,
   toolCall,
 } from "./test-session";
@@ -220,6 +221,55 @@ describe("request cards", () => {
     await user.click(within(card).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(s.calls("request/respond")).toHaveLength(1));
     expect(s.calls("request/respond")[0]?.resolution).toEqual({ type: "declined" });
+  });
+
+  it("keeps an async question above the prompt during work and submits one reply", async () => {
+    const user = userEvent.setup();
+    const request: Request = {
+      id: "req_async",
+      turn_id: TURN_ID,
+      session_id: SESSION_ID,
+      created_at: "2026-01-01T00:00:00.000Z",
+      kind: "question",
+      liveness: "live_async",
+      status: "open",
+      question: {
+        questions: [
+          {
+            id: "0",
+            text: "Branch?",
+            multi: false,
+            secret: false,
+            allow_other: true,
+            options: [
+              { id: "0", label: "main" },
+              { id: "1", label: "release" },
+            ],
+          },
+          { id: "1", text: "Notes?", multi: false, secret: false, allow_other: true },
+        ],
+      },
+    };
+    const s = await openSession({ turns: [runningTurn()], requests: [request] });
+    const card = await screen.findByRole("region", { name: "Question" });
+    expect(card.textContent).toContain("can keep working");
+    expect(screen.getByTitle("Running")).toBeTruthy();
+    expect(screen.getByTestId("waiting-marker")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Steer" })).toBeTruthy();
+    const send = within(card).getByRole("button", { name: "Answer" });
+    expect(send.hasAttribute("disabled")).toBe(true);
+    await user.click(within(card).getByRole("radio", { name: "release" }));
+    s.event("item.started", { item: toolCall() });
+    await user.type(within(card).getByLabelText("Notes?"), "Tag it");
+    await user.click(send);
+    await waitFor(() => expect(s.calls("request/respond")).toHaveLength(1));
+    expect(s.calls("request/respond")[0]?.resolution).toEqual({
+      type: "answers",
+      answers: { "0": { option_ids: ["1"] }, "1": { option_ids: [], text: "Tag it" } },
+    });
+    expect(s.calls("turn/steer")).toEqual([]);
+    s.event("request.resolved", { request: { ...request, status: "resolved" } });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Question" })).toBeNull());
   });
 
   it("render multiple choice and secret questions", async () => {

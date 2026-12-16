@@ -51,6 +51,13 @@ the turn history returned with the thread.
 | notices | `error` with `willRetry` (retry), `model/rerouted`, `contextCompaction` items |
 | session title | `thread/name/updated` for the session's thread; otherwise a title request in its own thread (below) |
 
+An `agentMessage` with structured `questions` also opens a linked question
+card. The message stays in history. The card uses the open `liveness` value
+`live_async` so older clients can treat it as a live request. The agent keeps
+working, and the session shows that it needs attention. Answering steers
+the current turn with the question and chosen label or free text. Dismissing
+sends nothing. Unanswered cards expire when the turn ends.
+
 Item, request and permission-mode details are in the module docs of
 `src/items.rs`, `src/requests.rs` and `src/config.rs`.
 

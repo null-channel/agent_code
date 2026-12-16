@@ -7,6 +7,7 @@
 import type { SessionId } from "@agentcode/protocol";
 import { useSyncExternalStore } from "react";
 import { Button, Icon, navigate, pathOf, useSessionView } from "../../common";
+import { isAsyncQuestion } from "../../common/requests";
 import type { GlobalProps } from "../../extensions/types";
 import { areCardsInView, onCardsInView, requestCardFocus } from "./request-state";
 
@@ -31,9 +32,11 @@ function SessionWaiting({ sessionId }: { readonly sessionId: SessionId }) {
       >
         <Icon name="alert" className="shrink-0 text-warn" />
         <span className="min-w-0 truncate">
-          {count === 1
-            ? "This session is waiting for your answer"
-            : `This session is waiting for ${count} answers`}
+          {view.openRequests.every(isAsyncQuestion)
+            ? "The agent has a question and is still working"
+            : count === 1
+              ? "This session is waiting for your answer"
+              : `This session is waiting for ${count} answers`}
         </span>
         <Button
           size="sm"

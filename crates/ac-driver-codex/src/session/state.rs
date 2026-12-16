@@ -11,7 +11,8 @@ use std::sync::Mutex as StdMutex;
 use ac_driver_api::{EmitError, EventEmitter};
 use ac_protocol::driver::DriverError;
 use ac_protocol::model::{
-    Billing, Capabilities, CostDetail, Reasoning, Rewind, SessionConfig, SystemPrompt, UsageDetail,
+    Billing, Capabilities, CostDetail, QuestionPrompt, Reasoning, Rewind, SessionConfig,
+    SystemPrompt, UsageDetail,
 };
 use tokio::sync::Mutex;
 
@@ -49,6 +50,8 @@ pub struct State {
     pub plan_item: Option<String>,
     /// Open requests by our id.
     pub requests: HashMap<String, OpenRequest>,
+    /// Message questions have no RPC id. Their answers steer this turn.
+    pub async_questions: HashMap<String, QuestionPrompt>,
     /// Our request id by the app-server's.
     pub by_codex: HashMap<RequestId, String>,
     /// Every request id handed out.
@@ -85,6 +88,7 @@ impl State {
             used_items: HashSet::new(),
             plan_item: None,
             requests: HashMap::new(),
+            async_questions: HashMap::new(),
             by_codex: HashMap::new(),
             used_requests: HashSet::new(),
             usage,
@@ -131,6 +135,7 @@ impl State {
     pub fn end_turn(&mut self) {
         self.turn = None;
         self.items.clear();
+        self.async_questions.clear();
         self.plan_item = None;
         self.turn_error = None;
     }
