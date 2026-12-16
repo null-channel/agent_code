@@ -18,7 +18,7 @@ import { pushLabel, usePush, usePushCapable } from "./use-push";
 export function PushControl(props: SessionFeatureProps) {
   const capable = usePushCapable(props);
   const { status, state, autoPush } = usePush(props, capable);
-  const workflows = useManualWorkflows(props, state.busy !== null);
+  const workflows = useManualWorkflows(props, state.busy !== null, status);
   const [primary, ...other] = workflows.items;
   if (status === null && !primary) return workflows.feedback;
 

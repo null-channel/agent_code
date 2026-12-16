@@ -68,6 +68,18 @@ impl Worker {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    pub fn start_push(&mut self) -> Result<Arc<Mutex<Option<String>>>, ac_protocol::ErrorObject> {
+        let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        if status.as_deref() == Some("Running…") {
+            return Err(ac_protocol::ErrorObject::conflict(
+                "workflow already running",
+            ));
+        }
+        *status = Some("Running…".into());
+        self.runs += 1;
+        Ok(self.status.clone())
+    }
 }
 
 async fn execute(server: &Weak<Shared>, hook: &Hook, dir: &str, job: &Job) -> io::Result<()> {

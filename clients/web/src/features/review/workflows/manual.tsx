@@ -1,13 +1,19 @@
+import type { WorkspacePushResult, WorkspaceStatusResult } from "@agentcode/protocol";
 import { useState } from "react";
 import { Button, Dialog, type MenuItem, useConnectionInfo, useServerView } from "../../../common";
 import type { SessionFeatureProps } from "../../../extensions/types";
+import { PushDialog } from "../push/PushDialog";
 import { connectionKey, errorText, useLoad } from "../shared/load";
 import { manual, readWorkflows, supportsWorkflows, title } from "./model";
 import { Pipeline } from "./WorkflowsPage";
 
 // A session on a relayed machine has its own config. Only offer actions when
 // we can positively identify the session as belonging to the connected server.
-export function useManualWorkflows({ session, scopes, view }: SessionFeatureProps, busy: boolean) {
+export function useManualWorkflows(
+  { session, scopes, view, call }: SessionFeatureProps,
+  busy: boolean,
+  status: WorkspaceStatusResult | null,
+) {
   const connection = useConnectionInfo();
   const project = useServerView().projects.find((p) => p.id === session.project_id);
   const key =
@@ -41,6 +47,7 @@ export function useManualWorkflows({ session, scopes, view }: SessionFeatureProp
       if (
         !manual(hook) ||
         hook.disabled ||
+        (hook.commit_push_archive && (!status?.changed || session.archived)) ||
         (hook.project_id && hook.project_id !== session.project_id)
       )
         return;
@@ -55,16 +62,30 @@ export function useManualWorkflows({ session, scopes, view }: SessionFeatureProp
   }
   const index = picked?.key === key && picked?.revision === data?.revision ? picked.index : -1;
   const hook = data?.workflows.hooks[index];
+  const request = async (commit_message?: string) => {
+    if (!connection || !data) throw new Error("Workflow unavailable.");
+    return connection.client.callRaw("workflow/run", {
+      session_id: session.id,
+      revision: data.revision,
+      index,
+      ticket: data.runs[index]?.ticket,
+      ...(commit_message !== undefined ? { commit_message } : {}),
+    });
+  };
+  const finish = async (message: string) => {
+    try {
+      const result = (await request(message)) as WorkspacePushResult;
+      if (!result?.commit || !result.pushed) throw new Error("No new commit was pushed.");
+      return result;
+    } finally {
+      reload();
+    }
+  };
   const run = async () => {
     if (!connection || !hook || !data || sending) return;
     setSending(true);
     try {
-      await connection.client.callRaw("workflow/run", {
-        session_id: session.id,
-        revision: data.revision,
-        index,
-        ticket: data.runs[index]?.ticket,
-      });
+      await request();
       setNotice({
         key,
         message: `${title(hook)} queued. View results in Settings → Workflows.`,
@@ -83,7 +104,16 @@ export function useManualWorkflows({ session, scopes, view }: SessionFeatureProp
     items,
     feedback: (
       <>
-        {hook && (
+        {hook?.commit_push_archive && (
+          <PushDialog
+            mode={{ finish }}
+            view={view}
+            session={session}
+            call={call}
+            onClose={() => setPicked(null)}
+          />
+        )}
+        {hook && !hook.commit_push_archive && (
           <Dialog
             open
             title={`Run ${title(hook)}?`}

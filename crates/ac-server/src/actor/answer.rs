@@ -97,6 +97,7 @@ impl Actor {
             | Command::Fork { reply, .. }
             | Command::Revert { reply, .. }
             | Command::Push { reply, .. }
+            | Command::FinishWorkflow { reply, .. }
             | Command::PullRequest { reply, .. } => reply.answer::<()>(Err(e)),
             Command::Shutdown { reply } => drop(reply.send(())),
         }

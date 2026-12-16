@@ -1,13 +1,26 @@
+import { ERROR_CODES } from "@agentcode/protocol";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { renderApp, savedServer } from "../../../test/render";
-import { type Hook, newHook, type Snapshot, type Workflows } from "../workflows/model";
+import { resetPushState } from "../push/state";
+import {
+  finishHook,
+  finishLabel,
+  type Hook,
+  newHook,
+  type Snapshot,
+  type Workflows,
+} from "../workflows/model";
 import { sessionServer } from "./helpers";
 
-function open(hooks: Hook[] = [], changes = false) {
+afterEach(resetPushState);
+
+function open(hooks: Hook[] = [], changes = false, rejectPush = false) {
+  let changed = 2;
   let current: Snapshot = {
     revision: "first",
+    supports_commit_push_archive: true,
     workflows: { archive_after_push: "commit_and_push", hooks },
     runs: hooks.map(() => ({ ticket: 0, status: null })),
   };
@@ -22,15 +35,24 @@ function open(hooks: Hook[] = [], changes = false) {
           const workflows = req.params.workflows as Workflows;
           current = {
             revision: "second",
+            supports_commit_push_archive: true,
             workflows,
             runs: workflows.hooks.map(() => ({ ticket: 0, status: "Succeeded" })),
           };
           return current;
         }
+        case "workflow/run":
+          if (req.params.commit_message !== undefined) {
+            changed = 0;
+            if (rejectPush) throw { code: ERROR_CODES.conflict, message: "Remote rejected push" };
+            return { branch: "main", commit: "a".repeat(40), pushed: true };
+          }
+          return {};
         case "workspace/status":
           return {
             git: true,
-            changed: 2,
+            changed,
+            ahead: changed ? 0 : 1,
             remote: { key: "github.com/me/project", url: "git@github.com:me/project.git" },
           };
         case "workspace/diff":
@@ -151,4 +173,71 @@ it("can promote a different session button without losing the other actions", as
       workflows: { hooks: [second, first] },
     }),
   );
+});
+
+it("saves a manual finish preset without changing the ordinary push rule", async () => {
+  const { server, session } = open();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: finishLabel }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect((dialog.getByLabelText("Trigger") as HTMLSelectElement).disabled).toBe(true);
+  expect(dialog.queryByText("Add command")).toBeNull();
+  await user.selectOptions(dialog.getByLabelText("Project"), session.project_id);
+  await user.click(dialog.getByText("Save workflow"));
+  await screen.findByRole("heading", { name: finishLabel });
+  expect(server.requests("workflow/set")[0]?.params).toMatchObject({
+    workflows: {
+      archive_after_push: "commit_and_push",
+      hooks: [
+        {
+          on: ["manual"],
+          when: {},
+          command: [],
+          project_id: session.project_id,
+          commit_push_archive: true,
+          archive: false,
+        },
+      ],
+    },
+  });
+});
+
+it("reviews files and sends the commit message with one confirmed finish request", async () => {
+  const { server, session } = open([finishHook()], true);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: finishLabel }));
+  const dialog = within(screen.getByRole("dialog", { name: finishLabel }));
+  await dialog.findByText("2 files to commit");
+  expect(server.requests("workflow/run")).toHaveLength(0);
+  const message = dialog.getByLabelText("Commit message");
+  await user.clear(message);
+  await user.type(message, "Done");
+  await user.click(dialog.getByRole("button", { name: finishLabel }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(server.requests("workflow/run").map((r) => r.params)).toEqual([
+    {
+      revision: "first",
+      index: 0,
+      ticket: 0,
+      session_id: session.id,
+      commit_message: "Done",
+    },
+  ]);
+  expect(server.requests("workspace/push")).toHaveLength(0);
+  expect(server.requests("session/update")).toHaveLength(0);
+});
+
+it("keeps a rejected push visible and prevents a push-only retry from finishing", async () => {
+  const { server } = open([finishHook()], true, true);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: finishLabel }));
+  const dialog = within(screen.getByRole("dialog", { name: finishLabel }));
+  await dialog.findByText("2 files to commit");
+  await user.click(dialog.getByRole("button", { name: finishLabel }));
+  expect((await dialog.findByRole("alert")).textContent).toContain("Remote rejected push");
+  await dialog.findByText("Nothing to commit. The session stays open.");
+  expect((dialog.getByTestId("push-confirm") as HTMLButtonElement).disabled).toBe(true);
+  expect(server.requests("session/update")).toHaveLength(0);
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect((await screen.findByTestId("push-button")).textContent).toBe("Push");
 });

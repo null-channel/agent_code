@@ -9,6 +9,8 @@ import { LoadState } from "../shared/ui";
 import {
   commands,
   commandText,
+  finishHook,
+  finishLabel,
   type Hook,
   manual,
   newHook,
@@ -36,7 +38,15 @@ export function Pipeline({ hook }: { hook: Hook }) {
           <code className="rounded bg-raised px-2 py-1 break-all">{commandText(args)}</code>
         </span>
       ))}
-      {hook.archive && (
+      {hook.commit_push_archive && (
+        <>
+          <Icon name="chevronRight" size={14} />
+          Commit changes
+          <Icon name="chevronRight" size={14} />
+          Push branch
+        </>
+      )}
+      {(hook.archive || hook.commit_push_archive) && (
         <>
           <Icon name="chevronRight" size={14} />
           <span className="inline-flex items-center gap-1">
@@ -115,9 +125,9 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
     next[index] = hook;
     void save({ ...workflows, hooks: next });
   };
-  const add = (tests: boolean) => {
+  const add = (hook: Hook) => {
     setError(null);
-    setEdit({ index: hooks.length, hook: newHook(tests) });
+    setEdit({ index: hooks.length, hook });
   };
   return (
     <div className="flex max-w-4xl flex-col gap-5 text-sm">
@@ -142,7 +152,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
             icon="plus"
             variant="primary"
             disabled={busy}
-            onClick={() => add(false)}
+            onClick={() => add(newHook())}
           >
             New workflow
           </Button>
@@ -189,15 +199,28 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
         </div>
       </div>
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold">Custom workflows</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="mr-auto font-semibold">Custom workflows</h3>
+          {data.value.supports_commit_push_archive && (
+            <SettingRow inline id="finish-preset">
+              <Button
+                {...activateAttrs}
+                icon="plus"
+                size="sm"
+                disabled={busy}
+                onClick={() => add(finishHook())}
+              >
+                {finishLabel}
+              </Button>
+            </SettingRow>
+          )}
           <SettingRow inline id="test-preset">
             <Button
               {...activateAttrs}
               icon="plus"
               size="sm"
               disabled={busy}
-              onClick={() => add(true)}
+              onClick={() => add(newHook(true))}
             >
               Run tests after a turn
             </Button>

@@ -239,6 +239,9 @@ async fn editor_requires_admin_and_rejects_stale_or_invalid_writes() {
     assert_eq!(first["workflows"]["archive_after_push"], "commit_and_push");
     for hook in [
         json!({"on":["manual"],"command":["relative"]}),
+        json!({"on":["*"],"commit_push_archive":true}),
+        json!({"on":["manual"],"commit_push_archive":true,"command":["/bin/true"]}),
+        json!({"on":["manual"],"commit_push_archive":true,"archive":true}),
         json!({"on":["manual"],"command":["/bin/true"],"workspace":true}),
         json!({"on":["*"],"archive":true}),
         json!({"on":["turn.completed"],"archive":true}),

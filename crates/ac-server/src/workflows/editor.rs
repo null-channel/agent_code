@@ -3,7 +3,7 @@
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use ac_protocol::model::{Scope, SessionStatus, SessionSummary};
 use ac_protocol::{ErrorObject, SessionId};
@@ -13,6 +13,7 @@ use toml_edit::DocumentMut;
 
 use super::{Active, Job, applies};
 use crate::config::{Workflows, paths::CONFIG_FILE, workflows};
+use crate::dispatch::{Ctx, Reply, via_actor};
 use crate::server::Shared;
 
 pub(crate) const METHODS: [&str; 3] = ["workflow/get", "workflow/set", "workflow/run"];
@@ -31,6 +32,9 @@ struct Run {
     revision: String,
     index: usize,
     ticket: u64,
+    // Required even for the default message, so older clients never push
+    // without showing the Git confirmation dialog.
+    commit_message: Option<String>,
 }
 
 fn revision(shared: &Shared, active: &Active) -> String {
@@ -44,6 +48,7 @@ fn snapshot(shared: &Shared) -> Result<Value, ErrorObject> {
     let state = shared.feed.hooks.state();
     let result = json!({
         "revision": revision(shared, &state),
+        "supports_commit_push_archive": shared.services.workspace.capabilities().push,
         "workflows": state.settings(),
         "runs": state.workers.iter().map(|w| json!({"ticket": w.runs, "status": w.status()})).collect::<Vec<_>>(),
     });
@@ -56,17 +61,18 @@ fn snapshot(shared: &Shared) -> Result<Value, ErrorObject> {
 }
 
 pub(crate) async fn handle(
-    shared: &Arc<Shared>,
-    scopes: &[Scope],
+    ctx: &Ctx<'_>,
     method: &str,
     params: Value,
-) -> Result<Value, ErrorObject> {
+) -> Result<Reply, ErrorObject> {
+    let shared = ctx.shared;
+    let scopes = &ctx.conn.scopes;
     if !scopes.contains(&Scope::Admin) {
         return Err(ErrorObject::forbidden(Scope::Admin));
     }
     let hooks = &shared.feed.hooks;
     match method {
-        "workflow/get" => snapshot(shared),
+        "workflow/get" => snapshot(shared).map(Reply::Value),
         "workflow/set" => {
             let Set {
                 revision: expected,
@@ -99,7 +105,7 @@ pub(crate) async fn handle(
                 .map_err(|_| ErrorObject::internal("saving workflows failed"))??;
                 hooks.configure(shared, &settings);
             }
-            snapshot(shared)
+            snapshot(shared).map(Reply::Value)
         }
         "workflow/run" => {
             if !scopes.contains(&Scope::Operate) {
@@ -118,47 +124,73 @@ pub(crate) async fn handle(
                 return Err(ErrorObject::conflict("wait for the turn to finish"));
             }
             let summary = SessionSummary::from(&session);
-            let mut state = hooks.state();
-            if revision(shared, &state) != run.revision {
-                return Err(stale());
-            }
-            let worker = state.workers.get_mut(run.index).ok_or_else(stale)?;
-            if !worker.hook.manual()
-                || worker.hook.disabled
-                || !applies(&worker.hook, Some(&summary))
-            {
-                return Err(ErrorObject::invalid_state(
-                    "workflow unavailable for this session",
-                ));
-            }
-            // A reconnect may resend this request. A ticket can enqueue at most once.
-            if run.ticket != worker.runs {
-                return Err(ErrorObject::conflict(
-                    "workflow already requested, refresh its status",
-                ));
-            }
-            let input = format!(
-                "{}\n",
-                json!({"type":"manual","session_id":session.id,"ts":shared.now()})
-            )
-            .into_bytes();
-            let permit = hooks
-                .budget
-                .clone()
-                .try_acquire_many_owned(input.len() as u32)
-                .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
-            worker
-                .tx
-                .try_send(Arc::new(Job {
-                    name: "manual".into(),
-                    input,
-                    session: Some(summary),
+            let (status, message) = {
+                let mut state = hooks.state();
+                if revision(shared, &state) != run.revision {
+                    return Err(stale());
+                }
+                let worker = state.workers.get_mut(run.index).ok_or_else(stale)?;
+                if !worker.hook.manual()
+                    || worker.hook.disabled
+                    || !applies(&worker.hook, Some(&summary))
+                {
+                    return Err(ErrorObject::invalid_state(
+                        "workflow unavailable for this session",
+                    ));
+                }
+                // A reconnect may resend this request. A ticket can enqueue at most once.
+                if run.ticket != worker.runs {
+                    return Err(ErrorObject::conflict(
+                        "workflow already requested, refresh its status",
+                    ));
+                }
+                if worker.hook.commit_push_archive != run.commit_message.is_some() {
+                    return Err(ErrorObject::invalid_params(
+                        "commit_message must be supplied only for commit_push_archive",
+                    ));
+                }
+                if let Some(message) = run.commit_message {
+                    (worker.start_push()?, message)
+                } else {
+                    let input = format!(
+                        "{}\n",
+                        json!({"type":"manual","session_id":session.id,"ts":shared.now()})
+                    )
+                    .into_bytes();
+                    let permit = hooks
+                        .budget
+                        .clone()
+                        .try_acquire_many_owned(input.len() as u32)
+                        .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
+                    worker
+                        .tx
+                        .try_send(Arc::new(Job {
+                            name: "manual".into(),
+                            input,
+                            session: Some(summary),
+                            seq: session.last_seq,
+                            _bytes: permit,
+                        }))
+                        .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
+                    worker.runs += 1;
+                    return Ok(Reply::Value(json!({})));
+                }
+            };
+            // Use the same actor and response ordering as workspace/push.
+            // A queued acknowledgement cannot tell the caller whether Git succeeded.
+            let result = via_actor(ctx, &session.id, |reply| {
+                crate::actor::Command::FinishWorkflow {
                     seq: session.last_seq,
-                    _bytes: permit,
-                }))
-                .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
-            worker.runs += 1;
-            Ok(json!({}))
+                    message,
+                    reply,
+                }
+            })
+            .await;
+            *status.lock().unwrap_or_else(PoisonError::into_inner) = Some(match &result {
+                Err(e) | Ok(Reply::Pushed(Err(e))) => format!("Failed · {}", e.message),
+                _ => "Succeeded".into(),
+            });
+            result
         }
         _ => Err(ErrorObject::invalid_params("unknown workflow method")),
     }

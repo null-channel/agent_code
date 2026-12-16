@@ -49,6 +49,9 @@ pub(crate) struct Hook {
     pub workspace: bool,
     #[serde(default)]
     pub archive: bool,
+    /// Manual, reviewed Git operation. Never fall back to archive alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub commit_push_archive: bool,
     pub on: Vec<String>,
     #[serde(default)]
     pub command: Vec<String>,
@@ -104,7 +107,14 @@ impl Hook {
         if self.workspace && self.project_id.is_none() {
             return Err("choose a project to run in the workspace".into());
         }
-        if self.command.is_empty() && (!self.archive || !self.next_commands.is_empty()) {
+        if self.commit_push_archive {
+            if !self.manual() || self.archive || self.workspace || self.commands().next().is_some()
+            {
+                return Err(
+                    "commit_push_archive must be the only action on a session button".into(),
+                );
+            }
+        } else if self.command.is_empty() && (!self.archive || !self.next_commands.is_empty()) {
             return Err("a workflow needs a command or an archive action".into());
         }
         for command in self.commands() {

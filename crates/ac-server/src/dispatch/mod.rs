@@ -116,11 +116,21 @@ pub(crate) async fn handle(
     if shared.config.workflow_editor
         && crate::workflows::editor::METHODS.contains(&req.method.as_str())
     {
-        let result = crate::workflows::editor::handle(shared, &conn.scopes, &req.method, raw).await;
-        out.push_response(match result {
-            Ok(v) => RpcResponse::success(id, v),
-            Err(e) => RpcResponse::error(Some(id), e),
-        });
+        let ctx = Ctx {
+            shared,
+            conn,
+            out,
+            id: id.clone(),
+        };
+        match crate::workflows::editor::handle(&ctx, &req.method, raw).await {
+            Ok(Reply::Value(v)) => {
+                out.push_response(RpcResponse::success(id, v));
+            }
+            Ok(Reply::Sent | Reply::Pushed(_)) => {}
+            Err(e) => {
+                out.push_response(RpcResponse::error(Some(id), e));
+            }
+        }
         return;
     }
     let call = match ClientCall::parse(&req.method, req.params) {
