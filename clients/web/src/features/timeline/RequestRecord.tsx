@@ -12,12 +12,15 @@ import type {
 } from "@agentcode/protocol";
 import { isKnownRequest, isKnownResolution } from "@agentcode/protocol";
 import { cx, Icon, Revealed } from "../../common";
+import { isAsyncQuestion } from "../../common/requests";
 
 type AnyRequest = Request | (Omit<Request, "kind"> & UnknownVariant<"kind">);
 
 export function RequestRecord({ request }: { readonly request: Request }) {
   const req = request as AnyRequest;
-  const asked = whatWasAsked(req);
+  // The linked message already contains the question and its choices.
+  const ongoing = isAsyncQuestion(request);
+  const asked = ongoing && req.item_id ? "Question" : whatWasAsked(req);
   if (req.status === "open") {
     return (
       <div
@@ -29,7 +32,9 @@ export function RequestRecord({ request }: { readonly request: Request }) {
         <span className="min-w-0 flex-1 truncate">
           <Revealed text={asked} />
         </span>
-        <span className="shrink-0">Waiting for an answer, above the prompt</span>
+        <span className="shrink-0">
+          {ongoing ? "Reply above the prompt" : "Waiting for an answer, above the prompt"}
+        </span>
       </div>
     );
   }

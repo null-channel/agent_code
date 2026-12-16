@@ -1,0 +1,6 @@
+{"comment":"Hand-written. One question group, more work, then another group supplied only on completion."}
+{"send":{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"ask","delivery":"async","text":"","questions":[{"title":"Which branch?","options":["main","release"]},{"title":"Notes?","options":null}]}}}}
+{"send":{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"ask","delivery":"async","text":"Which branch?\n- main\n- release\nNotes?","questions":[{"title":"Which branch?","options":["main","release"]},{"title":"Notes?"}]}}}}
+{"send":{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"work","delivery":"async","text":"Continuing work.","questions":null}}}}
+{"send":{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"ask2","delivery":"async","text":"Destination?","questions":[{"title":"Destination?","options":["local"]}]}}}}
+{"await_interrupt":true}

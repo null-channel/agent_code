@@ -1,6 +1,6 @@
 // The request cards above the composer: one per open request, and in place, a short line
 // for a request another client answered (or that expired) while it was shown here. When a
-// request opens in the session being viewed, the focus moves to its card, except from a
+// blocking request opens in the session being viewed, the focus moves to its card, except from a
 // text field or an open dialog or drawer: someone typing keeps the caret (a key meant for
 // the prompt must not land on the card), and the request is announced instead.
 
@@ -9,6 +9,7 @@ import type { Request, RequestId, Resolution } from "@agentcode/protocol";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { hasScope, isTextField, wouldLeaveTrap } from "../../common";
 import { useKeysEnabled } from "../../common/hooks/keys";
+import { isAsyncQuestion } from "../../common/requests";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { leaveTo } from "./card-keys";
 import { RequestCard, requestLabel } from "./RequestCard";
@@ -57,24 +58,29 @@ export function RequestCards({ view, session, call, scopes }: SessionFeatureProp
   // What the live region says: a request that opened without taking the focus.
   const [announcement, setAnnouncement] = useState("");
 
-  // A request that opened since the last render takes the focus, unless the person is
-  // typing in a text field; then it is announced.
+  // Only blocking requests can take focus. Announce the others while work continues.
   const openIds = view.openRequests.map((r) => r.id);
   const openKey = openIds.join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the open set changes.
   useEffect(() => {
     const before = shownOpen.current;
-    const fresh = openIds.filter((id) => before === null || !before.has(id));
+    const fresh = view.openRequests.filter((r) => before === null || !before.has(r.id));
+    const blocking = fresh.filter((r) => !isAsyncQuestion(r));
     shownOpen.current = new Set(openIds);
     if (takeCardFocus(session.id)) focusFirstOpen(openIds);
     else if (fresh.length === 0) return;
     // An open dialog or drawer holds the focus as a text field does: the person is busy in
     // it, and the card is behind it. With the Vim keys on the focus is the cursor, which a
     // request never takes.
-    else if (!vim && !isTextField(document.activeElement) && !wouldLeaveTrap(region.current)) {
-      focusFirstOpen(fresh);
+    else if (
+      blocking.length > 0 &&
+      !vim &&
+      !isTextField(document.activeElement) &&
+      !wouldLeaveTrap(region.current)
+    ) {
+      focusFirstOpen(blocking.map((r) => r.id));
     } else {
-      const first = view.openRequests.find((r) => r.id === fresh[0]);
+      const first = fresh[0];
       const what =
         fresh.length === 1 && first !== undefined
           ? `${requestLabel(first)} waiting for your answer, above the prompt.`

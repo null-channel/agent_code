@@ -283,7 +283,10 @@ End and Escape (docs/keyboard.md, round 0). The pieces that keep it so:
   an item returns the focus to the button.
 - What a `title` shows on hover is shown on focus too: `Tooltip` (hover and focus) or
   `Tooltip focusOnly` next to a `title` the element keeps.
-- With the Vim keys off, a request that opens takes the focus only when the focus is not in
+- A question the agent asks while continuing to work stays above the prompt without taking
+  focus. Choose an option or type a reply before the turn ends. Dismiss closes the card
+  without sending an answer.
+- With the Vim keys off, a blocking request takes focus only when focus is outside
   a text field; from a text field it is announced in a polite live region instead. With the
   Vim keys on it never takes the focus: it is announced, and the bottom line says that a
   request is waiting.

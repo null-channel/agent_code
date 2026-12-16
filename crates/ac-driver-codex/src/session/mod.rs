@@ -1,5 +1,6 @@
 //! [`CodexSession`]: one Codex thread on its own app-server.
 
+mod async_questions;
 mod pump;
 pub(crate) mod state;
 
@@ -97,6 +98,32 @@ impl CodexSession {
     }
 }
 
+// Keep the turn lock through the RPC so a late answer cannot steer the next turn.
+async fn steer_turn(
+    sh: &Shared,
+    st: &mut State,
+    input: &[ContentBlock],
+) -> Result<(), DriverError> {
+    let Some(turn_id) = st.turn.clone() else {
+        return Err(DriverError::InvalidState {
+            message: "no turn is running".into(),
+        });
+    };
+    CodexSession::check_images(st, input)?;
+    let params = TurnSteerParams {
+        thread_id: sh.thread_id.clone(),
+        input: user_input(input),
+        expected_turn_id: turn_id,
+    };
+    match sh.rpc.call_value("turn/steer", &params).await {
+        Ok(_) => Ok(()),
+        Err(e @ RpcError::Server(_)) => Err(DriverError::InvalidState {
+            message: e.to_string(),
+        }),
+        Err(e) => Err(sh.call_failed(st, "turn/steer", e).await),
+    }
+}
+
 #[async_trait]
 impl DriverSession for CodexSession {
     fn capabilities(&self) -> Capabilities {
@@ -175,6 +202,17 @@ impl DriverSession for CodexSession {
         let mut st = sh.state.lock().await;
         st.check_alive()?;
         let missing = || not_found(format!("request `{request_id}` is not open"));
+        if let Some(prompt) = st.async_questions.get(request_id) {
+            if !sh.emitter.is_request_open(request_id).await {
+                return Err(missing());
+            }
+            if let Some(text) = async_questions::reply(prompt, &resolution)? {
+                steer_turn(sh, &mut st, &[ContentBlock::text(text)]).await?;
+            }
+            sh.emitter.request_resolved(request_id).await;
+            st.async_questions.remove(request_id);
+            return Ok(());
+        }
         let Some(open) = st.requests.get(request_id).cloned() else {
             return Err(missing());
         };
@@ -304,24 +342,7 @@ impl DriverSession for CodexSession {
         let sh = &self.shared;
         let mut st = sh.state.lock().await;
         st.check_alive()?;
-        let Some(turn_id) = st.turn.clone() else {
-            return Err(DriverError::InvalidState {
-                message: "no turn is running".into(),
-            });
-        };
-        Self::check_images(&st, &input)?;
-        let params = TurnSteerParams {
-            thread_id: sh.thread_id.clone(),
-            input: user_input(&input),
-            expected_turn_id: turn_id,
-        };
-        match sh.rpc.call_value("turn/steer", &params).await {
-            Ok(_) => Ok(()),
-            Err(e @ RpcError::Server(_)) => Err(DriverError::InvalidState {
-                message: e.to_string(),
-            }),
-            Err(e) => Err(sh.call_failed(&mut st, "turn/steer", e).await),
-        }
+        steer_turn(sh, &mut st, &input).await
     }
 
     async fn fork(&mut self, at: Option<&str>) -> Result<ResumeToken, DriverError> {

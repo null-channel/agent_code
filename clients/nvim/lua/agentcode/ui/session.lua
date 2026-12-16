@@ -387,7 +387,10 @@ function View:desired()
   end
   local by_item, by_turn, placed = {}, {}, {}
   for _, r in ipairs(st.requests) do
-    if r.item_id and st:item(r.item_id) then
+    if r.status == "open" and render.async_question(r) then
+      -- Leave it unplaced until the end, just above the prompt. Once closed,
+      -- its record goes back beside the message that asked it.
+    elseif r.item_id and st:item(r.item_id) then
       by_item[r.item_id] = by_item[r.item_id] or {}
       table.insert(by_item[r.item_id], r)
     elseif r.turn_id then
@@ -414,7 +417,7 @@ function View:desired()
   end
   local waiting = {}
   for _, r in ipairs(st:open_requests()) do
-    if r.turn_id then
+    if r.turn_id and not render.async_question(r) then
       waiting[r.turn_id] = true
     end
   end

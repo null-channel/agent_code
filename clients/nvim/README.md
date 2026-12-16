@@ -69,6 +69,9 @@ vim.o.statusline = "%f %= %{v:lua.require'agentcode'.statusline()}"
 2. The answer streams into the session buffer above. When the agent asks for
    permission, press `a` (allow once), `s` (for the session), `A` (always) or
    `d` (deny) in that buffer, or run `:AgentCode respond` from anywhere.
+   Questions the agent asks while it keeps working stay above the prompt.
+   Use `:AgentCode respond` to choose an option or type a reply before the
+   turn ends.
 3. When the turn changed files they are in the quickfix list (`:copen`) with
    their counts, and open buffers are reloaded. `:AgentCode diff` in a file
    shows it beside its version from before the turn; `:diffget` takes a hunk

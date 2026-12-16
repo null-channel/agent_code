@@ -19,6 +19,8 @@ pub enum ThreadItem {
         id: String,
         /// The text so far (final on completion).
         text: String,
+        /// Structured questions delivered alongside the Markdown fallback.
+        questions: Vec<AsyncUserInputQuestion>,
     },
     /// `plan`: a proposed plan as text (shown as an agent message).
     Plan {
@@ -87,6 +89,15 @@ pub enum ThreadItem {
         /// The whole item.
         raw: Value,
     },
+}
+
+/// One question in an asynchronous agent message.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct AsyncUserInputQuestion {
+    /// The question to display.
+    pub title: String,
+    /// Suggested replies, if any.
+    pub options: Option<Vec<String>>,
 }
 
 /// `commandExecution` fields.
@@ -192,6 +203,14 @@ impl ThreadItem {
             "agentMessage" => Self::AgentMessage {
                 id,
                 text: str_field(&v, "text"),
+                questions: v
+                    .get("questions")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|q| AsyncUserInputQuestion::deserialize(q).ok())
+                    .filter(|q| !q.title.trim().is_empty())
+                    .collect(),
             },
             "plan" => Self::Plan {
                 id,

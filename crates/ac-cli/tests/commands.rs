@@ -360,3 +360,19 @@ fn agents_waits_for_the_first_probes_of_a_server_it_started() {
     let mock = list.iter().find(|a| a["id"] == "mock").unwrap();
     assert_eq!(mock["availability"], "available", "{mock}");
 }
+
+#[test]
+fn run_continues_past_a_nonblocking_question_without_a_policy() {
+    let mut env = Env::new();
+    env.serve(&[]);
+    let script = r#"script-json: {"steps":[
+        {"op":"emit","event":{"type":"request_opened","request":{
+            "id":"async","kind":"question","liveness":"live_async",
+            "question":{"questions":[{"id":"0","text":"Any preferences?"}]}
+        }}},
+        {"op":"message","text":"Still working."},
+        {"op":"emit","event":{"type":"request_withdrawn","request_id":"async"}}
+    ]}"#;
+    let out = env.run(["run", "--agent", "mock", script]);
+    assert!(ok(&out).contains("Still working."));
+}

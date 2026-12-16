@@ -31,6 +31,12 @@ fn check_fit(request: &Request, resolution: &Resolution) -> Result<(), ErrorObje
     }
 }
 
+// CONTRACT: live_async is a turn-scoped question. It still needs the
+// session's attention indicator, but the agent continues working.
+pub(super) fn blocks_work(request: &Request) -> bool {
+    !matches!(request.body, RequestBody::Question(_)) || request.liveness.as_str() != "live_async"
+}
+
 impl Actor {
     /// Removes an open request and adds its final state and
     /// `request.resolved` to a batch. Returns the closed request.
@@ -46,7 +52,8 @@ impl Actor {
         if let Some(d) = &open.driver_id {
             self.request_ids.remove(d);
         }
-        if self.requests.is_empty()
+        if blocks_work(&open.request)
+            && !self.requests.values().any(|r| blocks_work(&r.request))
             && let Some(rt) = self.turn.as_mut()
             && let Some(since) = rt.waiting_since.take()
         {

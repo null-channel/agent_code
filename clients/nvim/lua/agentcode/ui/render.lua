@@ -65,6 +65,11 @@ function M.status_word(status)
   return STATUS_WORD[status] or status
 end
 
+--- A live question that can be answered while work continues.
+function M.async_question(r)
+  return r.kind == "question" and r.liveness == "live_async"
+end
+
 --- "agent · state · context · cost", as in the statusline.
 ---@param st agentcode.State
 ---@param conn string|nil a connection state to show instead of the status
@@ -80,10 +85,13 @@ function M.summary(st, conn, opts)
     ctx_text = format.percent(ctx.used or 0, ctx.size)
   end
   local state_text = conn or M.status_word(s.status)
-  local open = #st:open_requests()
-  if open > 0 and not conn then
-    -- An open request means waiting, whichever event said so first.
-    state_text = "waiting (" .. open .. (open == 1 and " request)" or " requests)")
+  local open = st:open_requests()
+  if #open > 0 and not conn then
+    if running and #vim.tbl_filter(M.async_question, open) == #open then
+      state_text = "working (" .. #open .. (#open == 1 and " question)" or " questions)")
+    else
+      state_text = "waiting (" .. #open .. (#open == 1 and " request)" or " requests)")
+    end
   end
   local parts = { s.agent_id or "?" }
   if opts and opts.model and s.config and s.config.model then
@@ -558,7 +566,7 @@ function M.request(r, ctx)
       end
       return { lines = lines }
     end
-    lines[1] = "? Question"
+    lines[1] = M.async_question(r) and "? Question — reply while the agent works" or "? Question"
     for _, q in ipairs(qs) do
       question_lines(lines, q, nil)
     end

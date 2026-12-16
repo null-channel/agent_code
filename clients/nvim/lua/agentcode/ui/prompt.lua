@@ -244,6 +244,12 @@ function M.winbar()
     local st = session.state
     local title = st.session and st.session.title or session.id
     parts[1] = "Prompt → " .. title
+    for _, r in ipairs(st:open_requests()) do
+      if require("agentcode.ui.render").async_question(r) then
+        parts[#parts + 1] = "Question open · :AgentCode respond"
+        break
+      end
+    end
     if st:running_turn() then
       if session:capabilities().steer then
         parts[#parts + 1] = "adds to the running turn"

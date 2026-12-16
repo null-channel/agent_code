@@ -192,8 +192,9 @@ impl Actor {
             created_at: self.shared.now(),
             resolved_at: None,
         };
-        if self.requests.is_empty()
+        if super::requests::blocks_work(&request)
             && let Some(rt) = self.turn.as_mut()
+            && rt.waiting_since.is_none()
         {
             rt.waiting_since = Some(Instant::now());
         }

@@ -7,6 +7,7 @@ import type { AnyItem, PermissionOption, Request, Resolution } from "@agentcode/
 import { isKnownRequest } from "@agentcode/protocol";
 import { forwardRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, cx, IconButton, Revealed, Tooltip } from "../../common";
+import { isAsyncQuestion } from "../../common/requests";
 import { enterCard, useCardKeys } from "./card-keys";
 import { describeError } from "./errors";
 import { PermissionBody } from "./PermissionBody";
@@ -22,6 +23,7 @@ export function requestLabel(request: Request): string {
 /** One line saying how a request that is no longer open ended. */
 export function outcomeText(request: Request): string {
   if (request.status === "expired") {
+    if (isAsyncQuestion(request)) return "This question closed. You can still reply in the prompt.";
     return "No longer waiting: the agent withdrew this request or its turn ended.";
   }
   if (request.status !== "resolved") return "This request can no longer be answered.";
@@ -150,6 +152,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
       <QuestionForm
         questions={request.question.questions}
         disabled={disabled}
+        requireAnswer={isAsyncQuestion(request)}
         onSubmit={(answers) => void send({ type: "answers", answers })}
       />
     );
@@ -192,6 +195,11 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
       <p className="text-xs font-medium uppercase tracking-wide text-warn">
         {request.kind === "question" ? "The agent asks" : "The agent needs your approval"}
       </p>
+      {isAsyncQuestion(request) ? (
+        <p className="text-xs text-muted">
+          The agent can keep working. Reply before the turn ends.
+        </p>
+      ) : null}
       {body}
       <div className="flex items-center gap-2">
         {error !== null ? (

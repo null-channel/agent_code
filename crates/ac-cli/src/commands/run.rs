@@ -198,6 +198,7 @@ impl Runner<'_> {
         }
         let call = self.calls.get(r.item_id.as_ref());
         match decide(r, self.args.permission, self.args.question, call) {
+            Decision::Continue => {}
             Decision::Answer(resolution) => {
                 self.client
                     .call::<ac_protocol::methods::RequestRespond>(

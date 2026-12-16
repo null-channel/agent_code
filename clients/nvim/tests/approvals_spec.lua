@@ -433,3 +433,65 @@ t.test("patch: undoing a diff of a CRLF file", function()
   t.eq(patch.strip_cr({ "a\r", "b" }), { "a\r", "b" })
   t.eq((patch.reverse({ "a\r", "b" }, "@@ -1,2 +1,2 @@\n a\r\n-c\n+b\n")), { "a\r", "c" })
 end)
+
+t.test(
+  "async question stays by the prompt while the agent works and accepts a custom reply",
+  function()
+    local s = session_with(
+      {
+        id = "req_async",
+        session_id = "ses_approve",
+        turn_id = "trn_1",
+        item_id = "itm_1",
+        kind = "question",
+        status = "open",
+        liveness = "live_async",
+        question = {
+          questions = {
+            {
+              id = "0",
+              text = "Which branch?",
+              options = { { id = "0", label = "main" } },
+              allow_other = true,
+            },
+          },
+        },
+      },
+      nil,
+      {
+        items = {
+          {
+            id = "itm_1",
+            turn_id = "trn_1",
+            kind = "agent_message",
+            status = "completed",
+            text = "Which branch?",
+          },
+          {
+            id = "itm_2",
+            turn_id = "trn_1",
+            kind = "agent_message",
+            status = "completed",
+            text = "Continuing work",
+          },
+        },
+      }
+    )
+    local view, lines = card_lines(s)
+    t.eq(view.blocks[#view.blocks].key, "req:req_async")
+    t.contains(table.concat(lines, "\n"), "reply while the agent works")
+    t.contains(require("agentcode.ui.render").summary(s.state), "working (1 question)")
+    t.contains(require("agentcode.ui.prompt").winbar(), ":AgentCode respond")
+    vim.ui.select = function(items, _, cb)
+      cb(items[2])
+    end
+    vim.ui.input = function(_, cb)
+      cb("release")
+    end
+    require("agentcode.ui.requests").respond(s)
+    t.eq(s.responses[1].resolution.answers["0"].text, "release")
+    s.state.requests[1].status = "resolved"
+    view:flush()
+    t.eq(view.blocks[#view.blocks].key, "item:itm_2")
+  end
+)
