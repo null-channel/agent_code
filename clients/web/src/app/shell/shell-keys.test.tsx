@@ -392,7 +392,7 @@ describe("the drawer on a narrow window", () => {
     await user.keyboard("j");
     expect(panel.contains(active())).toBe(true);
     expect(active().getAttribute("data-keys-row")).not.toBeNull();
-    await user.keyboard("G4k");
+    await user.keyboard("G5k");
     expect(active().getAttribute("data-keys-row")).toBe("add-project");
     await user.keyboard("l");
     await waitFor(() =>

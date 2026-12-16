@@ -804,6 +804,26 @@ and against a server older than these methods the message says to restart the se
 works from the keyboard (menus open with Enter, Space or the down arrow), in the phone's
 drawer too, where Escape closes an open menu or dialog before the drawer.
 
+## Workflows
+
+Open **Workflows** in the sidebar (`#/workflows`). The editor starts with the server
+defaults. To edit existing rules, choose **Import TOML** and open a local TOML file
+or paste the workflow sections from the server user's config. Import replaces the
+draft. Only workflow settings are kept, so unrelated config and comments never
+appear in the export.
+
+Choose **Archive when** to set the built-in push policy. **Add hook** creates an
+independent flow. Select the event, condition and command cards to edit each step.
+Any selected event can trigger the hook, and all conditions must match. Enter each
+argument separately, including arguments with spaces.
+
+Drafts are kept per saved server in this tab's session storage. The editor makes no
+server calls and never runs commands. Use **Export TOML** to review, copy or download
+the workflow sections. Replace only those sections in the server user's
+`~/.config/agentcode/config.toml` (or `$XDG_CONFIG_HOME/agentcode/config.toml`) and
+restart the server. See [Session workflows](../../crates/ac-server/WORKFLOWS.md) for
+event data, command privileges and delivery limits.
+
 ## Connections
 
 Servers (name, WebSocket URL, token) are kept in `localStorage` under
