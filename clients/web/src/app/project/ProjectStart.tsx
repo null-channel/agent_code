@@ -70,7 +70,7 @@ export function ProjectStart({
   const prompt = useProjectPrompt(group.key);
   const { text, images } = prompt.draft;
   const [agentChoice, setAgent] = useState("");
-  const [worktree, setWorktree] = useState(false);
+  const [worktree, setWorktree] = useState(true);
   const [error, setError] = useState<StartError | null>(null);
   const [phase, setPhase] = useState<"cloning" | "starting" | null>(null);
   const busy = phase !== null;
@@ -320,7 +320,7 @@ export function ProjectStart({
             disabled={!canOperate || busy}
             onPicked={() => {
               setError(null);
-              setWorktree(false);
+              setWorktree(true);
             }}
           />
           {canWorktree ? (

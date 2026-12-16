@@ -109,11 +109,16 @@ function NewSessionForm({
     lastAgent(group === undefined ? undefined : sessionsOfGroup(view, group)),
   );
   const startConfig = useStartConfig(agents.find((a) => a.id === agent));
-  const [worktree, setWorktree] = useState(false);
+  const [worktree, setWorktree] = useState(true);
   const [branch, setBranch] = useState("");
   const [error, setError] = useState<StartError | null>(null);
   const [phase, setPhase] = useState<"cloning" | "starting" | null>(null);
   const busy = phase !== null;
+
+  function resetWorktree() {
+    setWorktree(true);
+    setBranch("");
+  }
 
   const canWorktree =
     runOn.capabilities?.workspace.worktrees === true &&
@@ -209,7 +214,7 @@ function NewSessionForm({
               setAdded(p);
               setProject(p.id);
               setAdding(false);
-              setWorktree(false);
+              resetWorktree();
               setError(null);
             }}
             {...(options.length === 0 ? {} : { onBack: () => setAdding(false) })}
@@ -221,7 +226,7 @@ function NewSessionForm({
               value={project}
               onChange={(e) => {
                 setProject(e.target.value);
-                setWorktree(false);
+                resetWorktree();
                 setError(null);
               }}
             >
@@ -254,7 +259,7 @@ function NewSessionForm({
               disabled={!canOperate || busy}
               onPicked={() => {
                 setError(null);
-                setWorktree(false);
+                resetWorktree();
               }}
             />
           </div>

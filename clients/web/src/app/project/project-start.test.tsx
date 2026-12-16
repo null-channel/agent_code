@@ -48,7 +48,7 @@ describe("a project's page", () => {
     await waitFor(() => expect(w.calls("session/create")).toHaveLength(1));
     const created = w.calls("session/create")[0];
     expect(created).toEqual(expect.objectContaining({ project_id: "prj_1", agent_id: "helper" }));
-    // No title (the server takes it from the prompt) and no worktree unless asked for.
+    // The server takes the title from the prompt and does not support worktrees.
     expect(created).not.toHaveProperty("title");
     expect(created).not.toHaveProperty("workspace");
     const id = w.sessions.at(-1)?.id as string;
