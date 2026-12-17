@@ -11,14 +11,14 @@ const CHOICES: readonly [ThemePreference, string][] = [
   ["dark", "Dark"],
 ];
 
-export function ThemeMenu() {
+export function ThemeMenu({ above }: { above: boolean }) {
   const { theme } = useApp();
   const state = useStore(theme);
   return (
     <Menu
       ariaLabel={`Theme: ${state.preference}`}
       align="end"
-      above
+      above={above}
       triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-raised"
       label={
         <Icon

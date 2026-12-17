@@ -41,44 +41,43 @@ async function intoSidebar(user: ReturnType<typeof userEvent.setup>, key = "l") 
 }
 
 describe("the sidebar's rows", () => {
-  it("are the headings, the sessions, then Add project and the sidebar bars", async () => {
+  it("follow the open bar, its content and the closed bars", async () => {
     await world();
     const user = userEvent.setup();
     await intoSidebar(user);
     const seen = [activeRow()];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 9; i++) {
       await user.keyboard("j");
       seen.push(activeRow());
     }
     expect(seen).toEqual([
+      "projects",
       "project:prj_a",
       "session:ses_2",
       "session:ses_1",
       "project:prj_b",
       "session:ses_3",
       "add-project",
-      "projects",
       "chats",
-      "action:workflows",
       "action:usage",
       "settings",
     ]);
     await user.keyboard("gg");
-    expect(activeRow()).toBe("project:prj_a");
+    expect(activeRow()).toBe("projects");
   });
 
   it("l and Enter open the session, and on a project its page", async () => {
     await world();
     const user = userEvent.setup();
     await intoSidebar(user);
-    await user.keyboard("jl");
+    await user.keyboard("jjl");
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
     // The session has nothing in it yet: it opens with the caret in its prompt.
     await waitFor(() => expect(active().hasAttribute("data-keys-prompt")).toBe(true));
     // The prompt's own NORMAL mode first, then out of it.
     await user.keyboard("{Escape}{Escape}");
     await intoSidebar(user);
-    await user.keyboard("gg{Enter}");
+    await user.keyboard("ggj{Enter}");
     await waitFor(() => expect(window.location.hash).toBe("#/p/prj_a"));
     await intoSidebar(user);
     await user.keyboard("G");
@@ -92,7 +91,7 @@ describe("the sidebar's rows", () => {
     const user = userEvent.setup();
     await intoSidebar(user);
     await user.keyboard("G");
-    await user.keyboard("5k");
+    await user.keyboard("3k");
     expect(activeRow()).toBe("add-project");
     // The sidebar is on the right: nothing lies beyond it.
     await user.keyboard("l");
@@ -109,7 +108,7 @@ describe("the sidebar's rows", () => {
     expect(screen.getByTestId("sidebar").dataset.side).toBe("left");
     await intoSidebar(user, "h");
     await user.keyboard("G");
-    await user.keyboard("5k");
+    await user.keyboard("3k");
     expect(activeRow()).toBe("add-project");
     await user.keyboard("l");
     expect(screen.getByTestId("sidebar").contains(active())).toBe(false);
@@ -138,7 +137,7 @@ describe("the sidebar's rows", () => {
     await world();
     const user = userEvent.setup();
     await intoSidebar(user);
-    await user.keyboard("jj");
+    await user.keyboard("jjj");
     expect(activeRow()).toBe("session:ses_1");
     await user.keyboard("zc");
     await waitFor(() =>
@@ -158,7 +157,7 @@ describe("the sidebar's rows", () => {
     const w = await world();
     const user = userEvent.setup();
     await intoSidebar(user);
-    await user.keyboard("j");
+    await user.keyboard("jj");
     expect(activeRow()).toBe("session:ses_2");
     act(() => {
       const s = w.sessions[1];

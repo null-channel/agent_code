@@ -1,6 +1,6 @@
 // The shell's keys and commands that hold on every route (docs/keyboard.md 3.1 and 3.10):
 // the session switcher (`gs`, `:sessions`), the next and previous session in the sidebar's
-// order (`]s` `[s`), the session before this one (`<C-^>`), a new session (`gn`, `:new`),
+// order (`]s` `[s`), a new session (`gn`, `:new`),
 // switching server (`:connect`), Settings > Computers (`:computers`), the project's page (`:project`) and its trust (`:trust`,
 // `:untrust`), and which side the sidebar is on (`:sidebar`). On a narrow window, where the
 // sidebar is a drawer, the key towards its side opens it when no pane lies that way: `l`
@@ -36,7 +36,6 @@ export const SHELL_KEYS = defineKeys({
     "[s": "Previous session in the sidebar",
     "]a": "Next session needing attention (errors, requests, then unread results)",
     "[a": "Previous session needing attention",
-    "<C-^>": "The session you were in before this one",
     gn: "New session",
     l: "On a narrow window: open the sidebar, when it is on the right",
     h: "On a narrow window: open the sidebar, when it is on the left",
@@ -110,15 +109,9 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
   const wide = useMediaQuery(MEDIUM_SCREEN);
   const [opened, setOpened] = useState<Opened>(null);
 
-  // The session shown before this one, for `<C-^>`.
-  const shown = useRef(openSessionId);
-  const before = useRef<string | null>(null);
   const lastAttention = useRef<SessionSummary | null>(null);
   useEffect(() => {
-    if (openSessionId === shown.current) return;
     if (lastAttention.current?.id !== openSessionId) lastAttention.current = null;
-    if (shown.current !== null) before.current = shown.current;
-    shown.current = openSessionId;
   }, [openSessionId]);
 
   const step = (n: number, say: (t: string) => void) => {
@@ -168,11 +161,6 @@ export function ShellKeys({ openSessionId, drawer, setDrawer, toggleColumn }: Sh
       "[s": ({ count, say }) => step(-(count ?? 1), say),
       "]a": ({ count, say }) => attention(count ?? 1, say),
       "[a": ({ count, say }) => attention(-(count ?? 1), say),
-      "<C-^>": ({ say }) => {
-        const id = before.current;
-        if (id === null || id === openSessionId) say("No session before this one");
-        else navigate(pathOf("s", id));
-      },
       gn: () => newSession(null),
       l: {
         when: () => !wide && !drawer && side === "right",

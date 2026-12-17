@@ -28,8 +28,12 @@ function world() {
 }
 
 describe("sidebar bars", () => {
-  it("opens upwards, closes the oldest of two and restores the layout", async () => {
+  it("moves each bar above its list, closes the oldest of two and restores the layout", async () => {
     const user = userEvent.setup();
+    const order = () =>
+      sidebar()
+        .getAllByRole("button", { name: /^(Projects|Chats|Usage|Settings)$/ })
+        .map((b) => b.textContent);
     const w = world();
     await sidebar().findByText("Fix the tests");
     expect(sidebar().queryByText("Which telescope?")).toBeNull();
@@ -38,13 +42,15 @@ describe("sidebar bars", () => {
     await user.click(bar("Chats"));
     expect(folder("Ungrouped").getByText("Which telescope?")).toBeTruthy();
     expect(sidebar().getByText("Fix the tests")).toBeTruthy();
+    expect(order()).toEqual(["Chats", "Projects", "Usage", "Settings"]);
     const body = document.getElementById(bar("Chats").getAttribute("aria-controls") ?? "");
     expect(
-      (body?.compareDocumentPosition(bar("Chats")) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+      (body?.compareDocumentPosition(bar("Chats")) ?? 0) & Node.DOCUMENT_POSITION_PRECEDING,
     ).toBeTruthy();
     await user.click(bar("Usage"));
     expect(await sidebar().findByText(/13 turns/)).toBeTruthy();
     expect(w.calls("usage/summary")).toHaveLength(1);
+    expect(order()).toEqual(["Usage", "Chats", "Projects", "Settings"]);
     expect(bar("Projects").getAttribute("aria-expanded")).toBe("false");
     expect(sidebar().queryByText("Fix the tests")).toBeNull();
     await user.click(bar("Settings"));
@@ -55,6 +61,7 @@ describe("sidebar bars", () => {
     cleanup();
     world();
     await sidebar().findByText(/13 turns/);
+    expect(order()).toEqual(["Settings", "Usage", "Projects", "Chats"]);
     expect(bar("Settings").getAttribute("aria-expanded")).toBe("true");
     await user.click(bar("Settings"));
     expect(sidebar().queryByRole("link", { name: "Appearance" })).toBeNull();

@@ -107,6 +107,8 @@ export interface RouteContribution {
   readonly path: string;
   /** Shown in the browser title while the route is open. */
   readonly title: string;
+  /** Include this static route in the main menu with the given icon. */
+  readonly menuIcon?: IconName;
   readonly component: ComponentType<RouteProps>;
 }
 
@@ -148,7 +150,7 @@ export interface SidebarAction {
   readonly to?: string;
   /** Or a dialog to open. */
   readonly dialog?: ComponentType<SidebarDialogProps>;
-  /** Optional compact view above the action's bar. Mounted only while expanded. */
+  /** Optional compact view below the action's bar. Mounted only while expanded. */
   readonly panel?: ComponentType<Pick<SidebarDialogProps, "connection" | "serverView">>;
 }
 

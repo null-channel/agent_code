@@ -309,9 +309,11 @@ come first, then questions and permission requests, then finished turns you have
 read. Each group starts with the least recently updated session. Use `[a` to go
 backward. Both keys wrap around. Use `gr` to go straight to a pending request.
 
-Use `:project` to open the current session’s project. Press `Ctrl-O` to jump back to
-the previous page, or `i` to start writing a project prompt. In app Normal mode,
-`Ctrl-I` moves forward through the same history.
+Use `:project` to open the current session’s project and `i` to start a project prompt.
+In app Normal mode, `Ctrl-O` steps back through pages on the current server and
+`Ctrl-I` moves forward. Press `Ctrl-6` (or `Ctrl-^`) to toggle between the last two
+pages, including sessions, projects, Settings and Workflows. The Back button in
+the top bar follows the same history.
 
 In Conversation, press `gc` in app Normal mode to show or hide the current turn’s diff.
 It opens on the left on wide windows (1280px and up). From the conversation, `h` moves
@@ -688,6 +690,10 @@ changes), so the tab order and the engine's `h` and `l`, which go by the documen
 follow the eye. The phone's drawer opens from the same side; the key towards it opens it
 (`l` on the right, `h` on the left) and the key towards the main area closes it.
 
+Opening a sidebar section moves it to the top, with its list below the heading.
+Two sections can stay open and scroll independently. Opening a third closes the
+oldest. Collapsed sections stay at the bottom.
+
 The sidebar (`src/app/sidebar`) lists the projects in the server's order (`position`, then
 name; `ServerView.projects` is kept in it) with their sessions, newest first. A project
 there is a repository (`projectGroups` from `@agentcode/client`): checkouts with the same
@@ -806,7 +812,7 @@ drawer too, where Escape closes an open menu or dialog before the drawer.
 
 ## Workflows
 
-Open **Workflows** in the sidebar (`#/workflows`). The editor starts with the server
+Open **Workflows** from the main menu in the top bar (`#/workflows`). The editor starts with the server
 defaults. To edit existing rules, choose **Import TOML** and open a local TOML file
 or paste the workflow sections from the server user's config. Import replaces the
 draft. Only workflow settings are kept, so unrelated config and comments never

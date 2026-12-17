@@ -9,7 +9,7 @@ import { Icon } from "../../common/icons/icons";
 import { EMPTY_DRAFT } from "../../common/prompt/draft";
 import { QUESTIONS } from "../../common/questions";
 import { useProjectAgents } from "../../common/trust/agents";
-import { matchPath, navigate, pathOf, usePath } from "../router";
+import { matchPath, navigate, pathOf, routeFocusesMain, usePath } from "../router";
 import { AgentChoice, defaultAgent, lastAgent } from "../session/AgentChoice";
 import { StartPickers, useStartConfig } from "../session/StartPickers";
 import { chatPath, UNGROUPED, useChatProjects } from "../sidebar/chat-projects";
@@ -29,7 +29,7 @@ export function Questions() {
   const action = useAction();
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    box.current?.focus({ preventScroll: true });
+    if (!routeFocusesMain()) box.current?.focus({ preventScroll: true });
   }, []);
   const agent = defaultAgent(agents ?? [], choice, lastAgent(view.sessionsByProject[QUESTIONS]));
   const start = useStartConfig(agents?.find((a) => a.id === agent));

@@ -6,10 +6,14 @@ import { importToml } from "./model";
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const sidebar = () => within(screen.getByTestId("sidebar"));
+async function openWorkflows(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(button("Main menu"));
+  await user.click(screen.getByRole("menuitem", { name: "Workflows" }));
+}
 const userSetup = async () => {
   const user = userEvent.setup();
   new World([], []).render();
-  await user.click(sidebar().getByRole("link", { name: "Workflows" }));
+  await openWorkflows(user);
   await screen.findByRole("heading", { name: "Workflows" });
   return user;
 };
@@ -109,7 +113,7 @@ describe("Workflows", () => {
     await user.click(screen.getByLabelText("workspace.pushed"));
     await user.click(sidebar().getByRole("link", { name: "Settings" }));
     await screen.findByRole("heading", { name: "Connection" });
-    await user.click(sidebar().getByRole("link", { name: "Workflows" }));
+    await openWorkflows(user);
     expect(await screen.findByText("workspace.pushed")).toBeTruthy();
     expect(button("Export TOML").hasAttribute("disabled")).toBe(true);
   });

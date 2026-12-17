@@ -129,16 +129,16 @@ describe("moving between sessions", () => {
     await user.keyboard("5]s");
     await opened(user, "#/s/ses_3");
     await user.keyboard("{Control>}^{/Control}");
-    await opened(user, "#/s/ses_2");
-    await user.keyboard("{Control>}^{/Control}");
-    await opened(user, "#/s/ses_3");
+    await screen.findByRole("heading", { name: "Add dark mode" });
+    await user.keyboard("{Control>}6{/Control}");
+    await screen.findByRole("heading", { name: "Write the guide" });
   });
 
-  it("Ctrl-^ with no session before says so", async () => {
+  it("Ctrl-^ with no page before says so", async () => {
     world().render();
     const user = await ready();
     await user.keyboard("{Control>}^{/Control}");
-    expect(message()).toBe("No session before this one");
+    expect(message()).toBe("No previous page");
   });
 });
 
@@ -280,7 +280,7 @@ describe(":project, :trust and :untrust", () => {
     await command(user, "project");
     await screen.findByRole("heading", { name: "beta" });
     await user.keyboard("{Control>}o{/Control}");
-    await opened(user, "#/s/ses_3");
+    await screen.findByRole("heading", { name: "Write the guide" });
     await user.keyboard("{Control>}i{/Control}");
     await screen.findByRole("heading", { name: "beta" });
     expect(screen.getByTestId("key-mode").textContent).toBe("NORMAL");
@@ -372,7 +372,7 @@ describe("the drawer on a narrow window", () => {
     // l on a session opens it and closes the drawer.
     await user.keyboard("l");
     await within(panel).findByRole("link", { name: /Write the guide/ });
-    await user.keyboard("ggjl");
+    await user.keyboard("ggjjl");
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
     expect(within(drawer).queryByRole("link", { name: /Write the guide/ })).toBeNull();
   });
@@ -392,7 +392,7 @@ describe("the drawer on a narrow window", () => {
     await user.keyboard("j");
     expect(panel.contains(active())).toBe(true);
     expect(active().getAttribute("data-keys-row")).not.toBeNull();
-    await user.keyboard("G5k");
+    await user.keyboard("G3k");
     expect(active().getAttribute("data-keys-row")).toBe("add-project");
     await user.keyboard("l");
     await waitFor(() =>
@@ -401,7 +401,7 @@ describe("the drawer on a narrow window", () => {
     // l on a session opens it and closes the drawer.
     await user.keyboard("h");
     await within(panel).findByRole("link", { name: /Write the guide/ });
-    await user.keyboard("ggjl");
+    await user.keyboard("ggjjl");
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
     expect(within(drawer).queryByRole("link", { name: /Write the guide/ })).toBeNull();
   });

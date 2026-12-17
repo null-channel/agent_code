@@ -6,6 +6,8 @@ import type { SVGProps } from "react";
 import { own } from "../lookup";
 
 const PATHS = {
+  sidebar: "M4 4h16v16H4zM15 4v16",
+  back: "M19 12H5m7-7-7 7 7 7",
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",
   plus: "M12 5v14M5 12h14",

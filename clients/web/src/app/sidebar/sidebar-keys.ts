@@ -1,5 +1,5 @@
 // The sidebar's keys (docs/keyboard.md 3.6). Its rows are each project's heading, each
-// session, actions and the bars under each list. The list keys move over
+// session, actions and the bars above each list. The list keys move over
 // them. Here: `l` opens the session or the project's page under the cursor (Enter does it
 // too, as on any row), `/` goes to the search box, and `zo` `zc` unfold and fold the project
 // under the cursor. They are live while the focus is in the sidebar: the column on a wide

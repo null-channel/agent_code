@@ -52,6 +52,8 @@ const ESSENTIALS = [
       { section: "Moving in any pane", keys: ["j", "k"], label: "Next / previous row" },
       { section: "Moving in any pane", keys: ["Enter"], label: "Open the selected row" },
       { section: "Anywhere", keys: ["i"], label: "Focus the prompt or text field" },
+      { section: "Page history", keys: ["Ctrl-o", "Ctrl-i"], label: "Back / forward" },
+      { section: "Page history", keys: ["Ctrl-^"], label: "Toggle last two pages (Ctrl-6)" },
       { section: "Sessions", keys: ["gs"], label: "Switch sessions" },
       { section: "Sessions", keys: ["gj", "gk"], label: "Hold g to browse sessions" },
       {
