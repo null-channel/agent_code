@@ -1,7 +1,7 @@
 // Shared pieces for the frame and every feature. Features import from here
 // (`import { Button, Markdown, useCapability } from "../../common"`), not from each other.
 
-export { navigate, pathOf } from "../app/router";
+export { navigate, pathOf, routeFocusesMain } from "../app/router";
 export { APP_VERSION } from "../app/version";
 export { CodeBlock, type CodeBlockProps, HIGHLIGHT_LIMIT } from "./code/CodeBlock";
 export {

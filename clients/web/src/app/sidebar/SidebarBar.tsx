@@ -1,6 +1,6 @@
-// Each list occupies space above its own bar. Open lists share the remaining
+// Each list occupies space below its own bar. Open lists share the remaining
 // height and scroll independently, so all four controls stay within reach.
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { cx } from "../../common/components/cx";
 import { Link } from "../../common/components/Link";
 import { activateAttrs, rowAttrs } from "../../common/hooks/keys";
@@ -28,16 +28,29 @@ export function SidebarBar({
   onNavigate?: (() => void) | undefined;
 }) {
   const id = useId();
+  const header = useRef<HTMLDivElement>(null);
+  const start = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const from = start.current;
+    start.current = null;
+    const el = header.current;
+    if (from === null || !el || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+      return;
+    const distance = from - el.getBoundingClientRect().top;
+    if (distance)
+      el.animate?.([{ transform: `translateY(${distance}px)` }, { transform: "translateY(0)" }], {
+        duration: open ? 180 : 140,
+        easing: "ease-out",
+      });
+  }, [open]);
   return (
     <>
-      <div id={id} hidden={!open} className="min-h-28 flex-1 overflow-y-auto overscroll-contain">
-        {open && <div className="py-3">{children}</div>}
-      </div>
       <div
+        ref={header}
         {...rowAttrs(row, { copy: name })}
         className={cx(
           "flex h-12 shrink-0 items-center gap-0.5 border-t border-line px-2",
-          open && "bg-raised/50",
+          open ? "bg-raised" : "bg-surface",
         )}
       >
         <button
@@ -45,7 +58,10 @@ export function SidebarBar({
           type="button"
           aria-expanded={open}
           aria-controls={id}
-          onClick={toggle}
+          onClick={() => {
+            start.current = header.current?.getBoundingClientRect().top ?? null;
+            toggle();
+          }}
           className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent"
         >
           <Icon name={icon} className={cx("shrink-0", open && "text-accent")} />
@@ -71,6 +87,9 @@ export function SidebarBar({
           </Link>
         )}
         {actions}
+      </div>
+      <div id={id} hidden={!open} className="min-h-28 flex-1 overflow-y-auto overscroll-contain">
+        {open && <div className="py-3">{children}</div>}
       </div>
     </>
   );

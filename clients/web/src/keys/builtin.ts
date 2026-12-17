@@ -39,8 +39,6 @@ export const ANYWHERE_KEYS = defineKeys({
     gi: "To the prompt, or the view's first text field",
     gu: "Usage page",
     "g,": "Settings",
-    "<C-o>": "Back",
-    "<C-i>": "Forward",
     K: "What hovering would show for the thing under the cursor",
   },
   commands: {
@@ -172,8 +170,6 @@ export function installBuiltins(engine: KeyEngine, app: BuiltinApp): () => void 
       gi: toPrompt,
       gu: usage,
       "g,": () => app.navigate("/settings"),
-      "<C-o>": () => window.history.back(),
-      "<C-i>": () => window.history.forward(),
       K: hover,
     },
     commands: {

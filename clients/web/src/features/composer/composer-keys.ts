@@ -8,6 +8,7 @@
 
 import type { SessionView } from "@agentcode/client";
 import { type RefObject, useEffect, useRef } from "react";
+import { routeFocusesMain } from "../../common";
 import { defineKeys, useKeyEngine, useKeys, useKeysEnabled } from "../../common/hooks/keys";
 import type { Draft } from "../../common/prompt/draft";
 
@@ -94,7 +95,7 @@ export function useComposerKeys(o: ComposerKeysOptions): { removeAttachments: ()
         active === null ||
         active === document.body ||
         (active instanceof HTMLElement && active.hasAttribute("data-main-area"));
-      if (empty.current && free) box.current?.focus();
+      if (empty.current && free && !routeFocusesMain()) box.current?.focus();
     };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(frame);
     else setTimeout(frame, 16);

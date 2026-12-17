@@ -32,6 +32,7 @@ import { SettingsRoute } from "../settings/SettingsRoute";
 import { ShellKeys } from "../shell/ShellKeys";
 import { Sidebar } from "../sidebar/Sidebar";
 import { EmptyState } from "./EmptyState";
+import { Navigation } from "./Navigation";
 import { SessionSearch } from "./SessionSearch";
 import { WaitingBar } from "./WaitingBar";
 
@@ -204,16 +205,16 @@ export function Frame() {
   const sidebarToggle = (
     <>
       <IconButton
-        icon="menu"
+        icon="sidebar"
         label="Open sidebar"
-        className="md:hidden"
+        className={cx("md:hidden", !right && "rotate-180")}
         size="sm"
         onClick={() => openDrawer()}
       />
       <IconButton
-        icon="menu"
+        icon="sidebar"
         label={sidebarVisible ? "Hide project sidebar" : "Show project sidebar"}
-        className="hidden md:inline-flex"
+        className={cx("hidden md:inline-flex", !right && "rotate-180")}
         aria-expanded={sidebarVisible}
         size="sm"
         onClick={toggleColumn}
@@ -244,6 +245,7 @@ export function Frame() {
     // off it is not drawn.
     <div className="flex h-full min-h-0 flex-col bg-bg text-fg" data-connection={connectionState}>
       <header className="flex shrink-0 items-center gap-1 border-b border-line bg-surface px-2 py-1 sm:gap-2 sm:px-3">
+        <Navigation key={serverKey} path={path} />
         {right ? null : sidebarToggle}
         <div ref={setTitleSlot} className="flex min-w-0 flex-1 items-center gap-1">
           {sessionId === null ? (

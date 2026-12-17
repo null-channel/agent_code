@@ -13,6 +13,7 @@ function WorkflowsPage() {
 
 export const feature = defineFeature({
   id: "workflows",
-  routes: [{ path: "/workflows", title: "Workflows", component: WorkflowsPage }],
-  sidebar: [{ id: "workflows", label: "Workflows", icon: "subagent", to: "/workflows", order: 5 }],
+  routes: [
+    { path: "/workflows", title: "Workflows", menuIcon: "subagent", component: WorkflowsPage },
+  ],
 });
