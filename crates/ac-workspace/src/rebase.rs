@@ -113,4 +113,50 @@ impl RemoteGit {
         }
         Ok(head)
     }
+
+    /// Identify work published on a branch that is still outside origin/main.
+    /// Publishing a branch at an unchanged base is not evidence of new work.
+    pub fn pending_main(&self, dir: &Path, branch: &str) -> Result<Option<String>, RemoteError> {
+        let published = format!("refs/remotes/origin/{branch}");
+        let tip = self.git_probe(dir, &["rev-parse", "--verify", &published])?;
+        let pending = self.git_probe(
+            dir,
+            &["rev-list", "-1", "refs/remotes/origin/main..HEAD", "--"],
+        )?;
+        Ok(tip.filter(|head| Some(head) == pending.as_ref()))
+    }
+
+    /// Local evidence only. A missing main ref, a checkout that moved on,
+    /// or a merge that rewrote the commit cannot confirm acceptance.
+    pub fn merged_into_main(
+        &self,
+        dir: &Path,
+        branch: &str,
+        head: &str,
+        origin: &str,
+    ) -> Result<bool, RemoteError> {
+        if self
+            .git_probe(
+                dir,
+                &[
+                    "merge-base",
+                    "--is-ancestor",
+                    "HEAD",
+                    "refs/remotes/origin/main",
+                ],
+            )?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        self.check_rebase_state(dir)?;
+        let status = self.status(dir)?;
+        Ok(status.branch.as_deref() == Some(branch)
+            && status.remote.is_some_and(|r| r.key == origin)
+            && status.changed == 0
+            && self
+                .git_probe(dir, &["rev-parse", "--verify", "HEAD"])?
+                .as_deref()
+                == Some(head))
+    }
 }

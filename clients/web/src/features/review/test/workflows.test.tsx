@@ -208,6 +208,7 @@ it("reviews files and sends the commit message with one confirmed finish request
   await user.click(await screen.findByRole("button", { name: finishLabel }));
   const dialog = within(screen.getByRole("dialog", { name: finishLabel }));
   await dialog.findByText("2 files to commit");
+  expect(dialog.getByText(/stays open until the new commit reaches main/)).toBeTruthy();
   expect(server.requests("workflow/run")).toHaveLength(0);
   const message = dialog.getByLabelText("Commit message");
   await user.clear(message);

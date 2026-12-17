@@ -288,7 +288,7 @@ export function PushDialog({
           <p className="text-muted">
             {changed === 0
               ? "Nothing to commit. The session stays open."
-              : "The session will be archived only after the new commit reaches the remote."}
+              : "The session stays open until the new commit reaches main."}
           </p>
         ) : status !== null && !todo && !forPullRequest ? (
           <p className="text-muted">

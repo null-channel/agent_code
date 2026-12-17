@@ -3,6 +3,7 @@
 //! Jobs never go through a client subscription, replay, or relay.
 
 pub(crate) mod editor;
+pub(crate) mod merge;
 mod worker;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,6 +22,7 @@ const BYTE_BUDGET: usize = 32 * 1024 * 1024;
 pub(crate) struct Hooks {
     active: Mutex<Active>,
     edit: tokio::sync::Mutex<()>,
+    merges: tokio::sync::Mutex<()>,
     budget: Arc<Semaphore>,
 }
 
@@ -63,6 +65,7 @@ impl Hooks {
         Self {
             active: Mutex::default(),
             edit: tokio::sync::Mutex::new(()),
+            merges: tokio::sync::Mutex::new(()),
             budget: Arc::new(Semaphore::new(BYTE_BUDGET)),
         }
     }

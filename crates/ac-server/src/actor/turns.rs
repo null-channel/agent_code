@@ -209,6 +209,8 @@ impl Actor {
             &mut batch,
             SessionPatch {
                 title: title.clone(),
+                // Continuing an archived conversation puts it back in active lists.
+                archived: self.session.archived.then_some(false),
                 ..SessionPatch::default()
             },
         );

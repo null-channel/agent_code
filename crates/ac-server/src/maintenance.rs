@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use ac_protocol::events::{EventPayload, SessionChangedData};
 use ac_protocol::methods::SessionListParams;
-use ac_protocol::model::{SessionPatch, SessionStatus, SessionSummary};
+use ac_protocol::model::{SessionPatch, SessionStatus, SessionSummary, Workspace};
 use ac_protocol::{SessionId, Timestamp};
 use ac_store::{EventRetention, SessionBatch};
 use tokio::task::JoinHandle;
@@ -45,11 +45,41 @@ pub(crate) fn archive_cutoff(now: Timestamp) -> Timestamp {
 
 pub(crate) fn stale(s: &SessionSummary, cutoff: Timestamp) -> bool {
     !s.archived
+        && !matches!(s.workspace, Workspace::Worktree(_))
         && s.updated_at < cutoff
         && matches!(
             s.status,
             SessionStatus::Idle | SessionStatus::Closed | SessionStatus::Error
         )
+}
+
+/// Neither age nor a successful turn establishes that Git work has landed.
+/// Keep the old inactivity rule for chats outside Git repositories.
+pub(crate) async fn outside_git(shared: &Shared, session: &SessionSummary) -> bool {
+    if crate::questions::is_questions(&session.project_id) {
+        return true;
+    }
+    let Workspace::InPlace(w) = &session.workspace else {
+        return false;
+    };
+    let id = session.project_id.clone();
+    let Ok(Some(project)) = shared
+        .db
+        .run(move |s| async move { s.project(id).await })
+        .await
+    else {
+        return false;
+    };
+    if project.git {
+        return false;
+    }
+    // A directory can become a repository after being added.
+    let workspace = &shared.services.workspace;
+    workspace.git().is_none()
+        || workspace
+            .inspect_project(&w.path)
+            .await
+            .is_ok_and(|p| !p.git)
 }
 
 pub(crate) fn archive_batch(sid: &SessionId, now: Timestamp) -> SessionBatch {
@@ -101,6 +131,9 @@ async fn archive_old(shared: &Arc<Shared>, cutoff: Timestamp) -> Result<(), ac_s
             .run(move |s| async move { s.list_sessions(params).await })
             .await?;
         for s in page.items.iter().filter(|s| stale(s, cutoff)) {
+            if !outside_git(shared, s).await {
+                continue;
+            }
             if let Err(e) = hub::call(shared, &s.id, |reply| Command::AutoArchive {
                 cutoff,
                 reply,
@@ -154,6 +187,9 @@ pub(crate) async fn run_once(shared: &Arc<Shared>) {
     }
     if let Err(e) = archive_old(shared, archive_cutoff(now)).await {
         tracing::warn!(error = %e, "listing sessions for archiving failed");
+    }
+    if let Err(e) = crate::workflows::merge::check(shared).await {
+        tracing::warn!(error = %e.message, "checking for merged sessions failed");
     }
 }
 

@@ -1,6 +1,6 @@
 // Feature: review, usage and settings (work package A8).
 //
-// - Session tabs: Changes (diffs by turn and for the whole session, revert) and Usage (the
+// - Session tabs: Changes (diffs and revert), Workflows (manual actions) and Usage (the
 //   six numbers for the session and by turn).
 // - Route /usage: totals by day, agent, model and project over a period, drill-down to the
 //   turns, export as CSV and JSON.
@@ -27,6 +27,7 @@ import { SessionUsageTab } from "./usage/SessionUsageTab";
 import { UsagePage } from "./usage/UsagePage";
 import { UsageSidebar } from "./usage/UsageSidebar";
 import { supportsWorkflows } from "./workflows/model";
+import { SessionWorkflows } from "./workflows/SessionWorkflows";
 import { WorkflowsPage } from "./workflows/WorkflowsPage";
 
 export const feature = defineFeature({
@@ -40,6 +41,17 @@ export const feature = defineFeature({
         label: "Changes",
         order: 10,
         component: ChangesTab,
+      },
+      {
+        id: "workflows",
+        label: "Workflows",
+        order: 15,
+        visible: ({ session, scopes, serverCapabilities }) =>
+          session.project_id !== QUESTIONS &&
+          supportsWorkflows(serverCapabilities) &&
+          hasScope(scopes, "admin") &&
+          hasScope(scopes, "operate"),
+        component: SessionWorkflows,
       },
       { id: "usage", label: "Usage", order: 20, component: SessionUsageTab },
     ],

@@ -67,6 +67,7 @@ export interface SessionServerOptions {
   /** The handshake says the server can push (`workspace.push`). */
   readonly push?: boolean;
   readonly workflows?: boolean;
+  readonly trusted?: boolean;
   /** The session's config. */
   readonly config?: Session["config"];
   /** The project is on this machine, which `machine/list` returns. */
@@ -102,6 +103,7 @@ export function sessionServer(options: SessionServerOptions = {}) {
   const project: Project = {
     id: session.project_id,
     name: "project",
+    ...(options.trusted ? { trusted: true } : {}),
     root: session.workspace.path,
     git: options.checkpoints ?? true,
     created_at: session.created_at,

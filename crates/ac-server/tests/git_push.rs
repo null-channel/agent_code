@@ -393,6 +393,12 @@ async fn pull_requests_are_opened_and_found() {
         .await
         .unwrap();
     assert_eq!(pr["created"], false);
+    ts.server.run_maintenance().await;
+    assert!(!stored(&ts, &sid).await.archived);
+    // The second PR lookup sent nothing, but it still names the pending tip.
+    r.repo.git(&["push", "origin", "feature:main"]);
+    ts.server.run_maintenance().await;
+    assert!(stored(&ts, &sid).await.archived);
     let calls = std::fs::read_to_string(r.base.join("gh.log")).unwrap();
     assert!(
         calls.contains("pr create --repo me/app --head feature --title Feature --body Why --draft"),

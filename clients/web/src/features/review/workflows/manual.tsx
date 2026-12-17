@@ -1,10 +1,18 @@
 import type { WorkspacePushResult, WorkspaceStatusResult } from "@agentcode/protocol";
-import { useState } from "react";
-import { Button, Dialog, type MenuItem, useConnectionInfo, useServerView } from "../../../common";
+import { useEffect, useState } from "react";
+import {
+  Button,
+  Dialog,
+  type MenuItem,
+  useConnectionInfo,
+  useServerView,
+  useTrust,
+} from "../../../common";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { PushDialog } from "../push/PushDialog";
 import { connectionKey, errorText, useLoad } from "../shared/load";
-import { manual, readWorkflows, supportsWorkflows, title } from "./model";
+import { installKind } from "./build";
+import { type Hook, manual, readWorkflows, supportsWorkflows, title } from "./model";
 import { Pipeline } from "./WorkflowsPage";
 
 // A session on a relayed machine has its own config. Only offer actions when
@@ -13,8 +21,10 @@ export function useManualWorkflows(
   { session, scopes, view, call }: SessionFeatureProps,
   busy: boolean,
   status: WorkspaceStatusResult | null,
+  showResults = false,
 ) {
   const connection = useConnectionInfo();
+  const { openTrust } = useTrust();
   const project = useServerView().projects.find((p) => p.id === session.project_id);
   const key =
     connection &&
@@ -27,7 +37,7 @@ export function useManualWorkflows(
       : null;
   const [loaded, reload] = useLoad(key, async () => {
     if (!connection) return null;
-    return { key, snapshot: await readWorkflows(connection.client) };
+    return { key, snapshot: await readWorkflows(connection.client, undefined, session.id) };
   });
   const data = loaded.state === "ok" && loaded.value?.key === key ? loaded.value?.snapshot : null;
   const [picked, setPicked] = useState<{
@@ -41,7 +51,18 @@ export function useManualWorkflows(
     message: string;
     error: boolean;
   } | null>(null);
-  const items: MenuItem[] = [];
+  const scoped = data?.session_id === session.id;
+  const active =
+    scoped &&
+    data?.runs.some((run) => run.status === "Queued" || run.status?.startsWith("Running"));
+  useEffect(() => {
+    if (!data || !active) return;
+    const timer = window.setTimeout(reload, 1500);
+    return () => window.clearTimeout(timer);
+  }, [active, data, reload]);
+  const disabled =
+    busy || sending || active || view.runningTurn !== null || session.status === "waiting";
+  const items: (MenuItem & { hook: Hook; progress: string | null })[] = [];
   if (data && connection) {
     data.workflows.hooks.forEach((hook, index) => {
       if (
@@ -55,7 +76,9 @@ export function useManualWorkflows(
         id: `workflow-${index}`,
         label: title(hook),
         icon: "execute",
-        disabled: busy || sending || view.runningTurn !== null,
+        disabled,
+        hook,
+        progress: scoped ? (data.runs[index]?.status ?? null) : null,
         onSelect: () => setPicked({ key, index, revision: data.revision }),
       });
     });
@@ -86,11 +109,15 @@ export function useManualWorkflows(
     setSending(true);
     try {
       await request();
-      setNotice({
-        key,
-        message: `${title(hook)} queued. View results in Settings → Workflows.`,
-        error: false,
-      });
+      setNotice(
+        scoped && showResults
+          ? null
+          : {
+              key,
+              message: `${title(hook)} queued. View results in ${scoped ? "the Workflows tab" : "Settings → Workflows"}.`,
+              error: false,
+            },
+      );
     } catch (e) {
       setNotice({ key, message: errorText(e), error: true });
     } finally {
@@ -100,8 +127,13 @@ export function useManualWorkflows(
     }
   };
   const blocked = hook?.workspace && !project?.trusted;
+  const kind = hook && installKind(hook);
   return {
     items,
+    data,
+    reload,
+    project,
+    loaded,
     feedback: (
       <>
         {hook?.commit_push_archive && (
@@ -124,23 +156,38 @@ export function useManualWorkflows(
                 <Button data-autofocus onClick={() => setPicked(null)}>
                   Cancel
                 </Button>
-                <Button
-                  variant="primary"
-                  disabled={blocked || busy || sending || view.runningTurn !== null}
-                  onClick={() => void run()}
-                >
+                <Button variant="primary" disabled={blocked || disabled} onClick={() => void run()}>
                   Run workflow
                 </Button>
               </>
             }
           >
+            {kind && (
+              <p className="mb-3 text-sm">
+                {kind === "local"
+                  ? "Replaces the desktop app and CLI on the server computer. Reopen the app after installation."
+                  : `Installs Agentcode Test · ${session.id.slice(-8)} with its own server, settings and chats. Your regular installation stays in place.`}
+              </p>
+            )}
             <Pipeline hook={hook} />
+            {blocked && (
+              <Button
+                className="mt-3"
+                icon="shield"
+                onClick={() => {
+                  setPicked(null);
+                  openTrust(session.project_id);
+                }}
+              >
+                Review project trust
+              </Button>
+            )}
             {hook.command.length > 0 && (
               <p className="mt-3 text-xs text-muted">
                 {blocked
                   ? "Trust this project before running workspace commands."
                   : hook.workspace
-                    ? `Runs in ${session.workspace.path}`
+                    ? `Runs in ${session.workspace.path}${session.workspace.mode === "worktree" ? ` · ${session.workspace.branch}` : ""}`
                     : "Runs in the server config directory."}
               </p>
             )}

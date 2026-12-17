@@ -139,3 +139,18 @@ async fn finish_rebases_worktree_onto_main_before_archiving() {
     assert_eq!(r.remote_head("finish"), None);
     assert!(stored(&ts, &sid).await.archived);
 }
+
+#[tokio::test]
+async fn finish_on_an_in_place_branch_defers_archive_until_main() {
+    let r = Remote::new();
+    let (ts, mut c, sid, run) = setup(&r, "never").await;
+    r.repo.git(&["switch", "-c", "review"]);
+    r.repo.write("change.txt", "one");
+    let result = c.request("workflow/run", run).await.unwrap();
+    assert_eq!(result["commit"], r.remote_head("review").unwrap());
+    ts.server.run_maintenance().await;
+    assert!(!stored(&ts, &sid).await.archived);
+    r.repo.git(&["push", "origin", "review:main"]);
+    ts.server.run_maintenance().await;
+    assert!(stored(&ts, &sid).await.archived);
+}

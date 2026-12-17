@@ -44,6 +44,7 @@ function Stage({
 
 export function WorkflowEditor({
   initial,
+  sessionOnly = false,
   projects,
   creating,
   busy,
@@ -52,6 +53,7 @@ export function WorkflowEditor({
   close,
 }: {
   initial: Hook;
+  sessionOnly?: boolean;
   projects: readonly Project[];
   creating: boolean;
   busy: boolean;
@@ -171,7 +173,7 @@ export function WorkflowEditor({
               <div className="grid gap-3 sm:grid-cols-2">
                 <SelectField
                   label="Trigger"
-                  disabled={finish}
+                  disabled={finish || sessionOnly}
                   value={event}
                   onChange={(e) => setEvent(e.target.value)}
                 >
@@ -184,6 +186,7 @@ export function WorkflowEditor({
                 </SelectField>
                 <SelectField
                   label="Project"
+                  disabled={sessionOnly}
                   value={project}
                   onChange={(e) => setProject(e.target.value)}
                 >
@@ -220,8 +223,8 @@ export function WorkflowEditor({
               )}
               {event === "manual" ? (
                 <p className="text-xs text-muted">
-                  The first matching button takes the place of Push in Changes. Push and other
-                  actions stay in its menu.
+                  Run this button from the Workflows tab of a session. The first matching button
+                  also appears in Changes.
                 </p>
               ) : (
                 <>
@@ -295,6 +298,7 @@ export function WorkflowEditor({
                   <div className="grid gap-3 sm:grid-cols-2">
                     <SelectField
                       label="Working directory"
+                      disabled={sessionOnly}
                       value={workspace ? "workspace" : "config"}
                       onChange={(e) => setWorkspace(e.target.value === "workspace")}
                     >
@@ -365,7 +369,7 @@ export function WorkflowEditor({
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="mr-1 text-xs text-muted">Test presets</span>
+                      <span className="mr-1 text-xs text-muted">Command presets</span>
                       {presets.map((p) => (
                         <Button
                           key={p.join(" ")}
@@ -451,8 +455,8 @@ export function WorkflowEditor({
             {finish && (
               <Stage number={3} label="Archive session">
                 <p>
-                  Only archive after a new commit reaches the remote. If either step fails or there
-                  is nothing to commit, the session stays open.
+                  Archive only after the new commit reaches main. Failed pushes and empty commits
+                  leave the session open.
                 </p>
               </Stage>
             )}
@@ -466,6 +470,12 @@ export function WorkflowEditor({
                   />
                   Archive session
                 </label>
+                {event === "success" && (
+                  <p>
+                    Only applies outside Git repositories. Git sessions wait for a push or merge to
+                    main.
+                  </p>
+                )}
               </Stage>
             )}
           </div>

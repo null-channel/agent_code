@@ -10,8 +10,7 @@ use serde_json::Value;
 use super::ConfigError;
 use super::tables::invalid;
 
-/// Which successful pushes archive the session. A pull request's internal
-/// push is only an intermediate step, never a completed push command.
+/// Which pushes can archive a session once the work reaches origin/main.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArchiveAfterPush {
@@ -22,7 +21,7 @@ pub enum ArchiveAfterPush {
     Manual,
     /// Explicit pushes and pushes after a turn that sent work.
     All,
-    /// Leave archiving to the user and normal maintenance.
+    /// Disable archiving by ordinary pushes and pull requests.
     Never,
 }
 
@@ -30,7 +29,7 @@ pub enum ArchiveAfterPush {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Workflows {
-    /// Built-in archive rule, applied in the push event's transaction.
+    /// Direct pushes to main apply the rule in the push transaction.
     pub archive_after_push: ArchiveAfterPush,
     /// Local programs that receive matching live events.
     pub(crate) hooks: Vec<Hook>,

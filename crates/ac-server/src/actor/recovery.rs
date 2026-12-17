@@ -269,7 +269,7 @@ pub(crate) async fn repair(
             .await?;
         sessions.extend(page.items.into_iter().map(|s| {
             let archive = archive_before.is_some_and(|cutoff| maintenance::stale(&s, cutoff));
-            (s.id, s.status, s.project_id, archive)
+            (s, archive)
         }));
         match page.next_cursor {
             Some(c) => cursor = Some(c),
@@ -280,17 +280,17 @@ pub(crate) async fn repair(
     // them (see `RepairGate::wait_project`).
     let in_turn =
         |st: &SessionStatus| matches!(st, SessionStatus::Running | SessionStatus::Waiting);
-    sessions.sort_by_key(|(_, st, ..)| !in_turn(st));
+    sessions.sort_by_key(|(s, _)| !in_turn(&s.status));
     shared.repair.listed(
-        sessions.iter().map(|(sid, ..)| sid.clone()),
+        sessions.iter().map(|(s, _)| s.id.clone()),
         sessions
             .iter()
-            .filter(|(sid, st, ..)| in_turn(st) && !shared.hub.is_live(sid))
-            .map(|(sid, _, pid, _)| (sid.clone(), pid.clone())),
+            .filter(|(s, _)| in_turn(&s.status) && !shared.hub.is_live(&s.id))
+            .map(|(s, _)| (s.id.clone(), s.project_id.clone())),
     );
-    for (sid, status, _, archive) in sessions {
-        let r = check_session(shared, &sid, &status, archive).await;
-        shared.repair.checked(&sid);
+    for (session, archive) in sessions {
+        let r = check_session(shared, &session, archive).await;
+        shared.repair.checked(&session.id);
         r?;
     }
     Ok(())
@@ -299,16 +299,19 @@ pub(crate) async fn repair(
 /// Repairs one listed session if it needs it.
 async fn check_session(
     shared: &Arc<Shared>,
-    sid: &SessionId,
-    status: &SessionStatus,
+    session: &SessionSummary,
     archive: bool,
 ) -> Result<(), ServerError> {
+    let sid = &session.id;
     if shared.hub.is_live(sid) {
         // A session this process made: its actor owns it, and nothing of
         // it was left over from the last stop.
         return Ok(());
     }
-    let in_turn = matches!(status, SessionStatus::Running | SessionStatus::Waiting);
+    let in_turn = matches!(
+        session.status,
+        SessionStatus::Running | SessionStatus::Waiting
+    );
     if !in_turn {
         let id = sid.clone();
         let items = shared
@@ -316,7 +319,7 @@ async fn check_session(
             .run(move |s| async move { s.in_progress_items(id).await })
             .await?;
         if items.is_empty() {
-            if archive {
+            if archive && maintenance::outside_git(shared, session).await {
                 maintenance::archive_at_start(shared, sid).await;
             }
             return Ok(());
