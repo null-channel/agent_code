@@ -51,6 +51,7 @@ export {
   useClient,
   useConnectionInfo,
   useConnectionStatus,
+  useOpenRequests,
   useServerView,
   useSessionView,
   useStore,

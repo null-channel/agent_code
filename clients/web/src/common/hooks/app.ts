@@ -15,6 +15,7 @@ import type { InitializeResult, SessionId } from "@agentcode/protocol";
 import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AppContext, type AppServices, ServerViewContext } from "../../app/context";
 import type { ConnectionInfo } from "../../extensions/types";
+import { sessionFrames } from "./session-frames";
 
 /** The app's services. Throws outside `App`, which is a programming error. */
 export function useApp(): AppServices {
@@ -80,7 +81,7 @@ export function useServerView(): ServerView {
  * Subscribes to a session for as long as the component is mounted, and returns its live
  * view. The subscription moves to a new client when the connection is replaced.
  */
-export function useSessionView(sessionId: SessionId): SessionView {
+function useSessionStore(sessionId: SessionId): ReadableStore<SessionView> {
   const client = useClient();
   const [store, setStore] = useState<SessionStore | null>(null);
   useEffect(() => {
@@ -95,8 +96,20 @@ export function useSessionView(sessionId: SessionId): SessionView {
     };
   }, [client, sessionId]);
   const fallback = useMemo(() => staticStore(emptyView(sessionId)), [sessionId]);
-  const active = store !== null && store.sessionId === sessionId ? store : fallback;
-  return useStore(active);
+  return store !== null && store.sessionId === sessionId ? store : fallback;
+}
+
+export function useSessionView(sessionId: SessionId): SessionView {
+  const active = useSessionStore(sessionId);
+  const frames = useMemo(() => sessionFrames(active), [active]);
+  return useStore(frames);
+}
+
+// The waiting indicator and jump shortcut need no update when only output changes.
+export function useOpenRequests(sessionId: SessionId): SessionView["openRequests"] {
+  const store = useSessionStore(sessionId);
+  const read = () => store.getSnapshot().openRequests;
+  return useSyncExternalStore(store.subscribe, read, read);
 }
 
 function staticStore<T>(value: T): ReadableStore<T> {

@@ -6,7 +6,7 @@
 // prompt typed on the project's page before the session existed is sent when the composer
 // first appears. With the Vim keys on the box is the prompt editor (PromptBox.tsx).
 
-import { type DragEvent, useEffect, useId, useRef, useState } from "react";
+import { type DragEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   hasCapability,
   hasScope,
@@ -15,6 +15,7 @@ import {
   TrustRefusal,
   takeFirstPrompt,
   useProject,
+  useStore,
 } from "../../common";
 import type { VimMode } from "../../common/editor";
 import { focusMainArea } from "../../common/hooks/focus";
@@ -22,28 +23,34 @@ import { useKeyEngine, useKeysEnabled } from "../../common/hooks/keys";
 import { AttachmentList } from "../../common/prompt/AttachmentList";
 import { isAttachableImage, pastedImages, readImages } from "../../common/prompt/attachments";
 import { draftBlocks, draftBytes, formatBytes, PROMPT_BUDGET } from "../../common/prompt/blocks";
-import { type Draft, EMPTY_DRAFT, isEmptyDraft } from "../../common/prompt/draft";
+import { type Draft, isEmptyDraft } from "../../common/prompt/draft";
+import { sessionPrompt } from "../../common/prompt/session-prompt";
 import { QUESTIONS } from "../../common/questions";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { CompletionList, optionDomId } from "./CompletionList";
 import { ComposerBar } from "./ComposerBar";
 import { type CompletionOption, completionAt, useCompletion } from "./completion";
 import { useComposerKeys } from "./composer-keys";
-import { loadDraft, removeMention, saveDraft, withoutAttachments, withoutSent } from "./draft";
+import { removeMention, withoutAttachments } from "./draft";
 import { describeError } from "./errors";
 import { pushHistory, useHistoryBrowse } from "./history";
 import { PromptBox, type PromptBoxHandle } from "./PromptBox";
 import type { KeyAction } from "./prompt-keys";
 import { registerPrompt } from "./request-state";
 
-export { withoutSent } from "./draft";
-
 export function Composer(props: SessionFeatureProps) {
   // A new session is a new composer: its own draft, caret and errors.
   return <SessionComposer key={props.session.id} {...props} />;
 }
 
-function SessionComposer({ view, session, capabilities, call, scopes }: SessionFeatureProps) {
+function SessionComposer({
+  view,
+  session,
+  capabilities,
+  call,
+  scopes,
+  client,
+}: SessionFeatureProps) {
   const sessionId = session.id;
   const ids = useId();
   const boxId = `prompt-${ids}`;
@@ -52,15 +59,19 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   const filePicker = useRef<HTMLInputElement>(null);
   const pendingCaret = useRef<number | null>(null);
 
-  const [draft, setDraftState] = useState<Draft>(() => loadDraft(sessionId));
+  const prompt = sessionPrompt(client, sessionId);
+  const draft = useStore(prompt.draft);
+  const setDraft = prompt.update;
+  const outgoing = useStore(prompt.outgoing);
+  const sending = outgoing?.accepted === null;
   const [caret, setCaret] = useState(draft.text.length);
   // The prompt editor's Vim mode: completion is offered while typing (INSERT) only.
   const [mode, setMode] = useState<VimMode>("insert");
   const [closedAt, setClosedAt] = useState<number | null>(null);
   const [active, setActive] = useState(0);
-  const [sending, setSending] = useState(false);
   const [interrupting, setInterrupting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const error = useStore(prompt.error);
+  const setError = (message: string | null) => prompt.error.set(message);
   // A turn the server refused because the session's project is not trusted (any more).
   const [trustError, setTrustError] = useState<string | null>(null);
   const project = useProject(session.project_id);
@@ -80,14 +91,6 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   const canOperate = hasScope(scopes, "operate");
   const vim = useKeysEnabled();
   const keys = useKeyEngine();
-
-  const setDraft = (next: Draft | ((d: Draft) => Draft)) => {
-    setDraftState((prev) => {
-      const value = typeof next === "function" ? next(prev) : next;
-      saveDraft(sessionId, value);
-      return value;
-    });
-  };
 
   // Completion: the token at the caret, unless the person closed it there.
   const questions = session.project_id === QUESTIONS;
@@ -155,7 +158,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
   };
 
   const sendDraft = async (sent: Draft) => {
-    if (sending || !canOperate) return;
+    if (prompt.outgoing.getSnapshot()?.accepted === null || !canOperate) return;
     if (running && !canSteer) {
       setNotice("The agent is working. Your prompt is kept; send it when the turn ends.");
       return;
@@ -173,27 +176,28 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
       return;
     }
     const steering = running;
-    setSending(true);
+    const pending = prompt.begin(sent, view);
+    history.reset();
+    setCaret(0);
+    setClosedAt(null);
+    setProblems([]);
     setError(null);
     setTrustError(null);
     setNotice(null);
     try {
-      if (steering) await call("turn/steer", { session_id: sessionId, input });
-      else await call("turn/start", { session_id: sessionId, input });
+      const result = await call(steering ? "turn/steer" : "turn/start", {
+        session_id: sessionId,
+        input,
+      });
+      prompt.outgoing.set({ ...pending, accepted: result.turn_id });
       pushHistory(sent.text);
-      history.reset();
-      // What was sent goes; anything added while the call was out (an image pasted or
-      // dropped) stays, without what was already sent.
-      setDraft((d) => (d === sent ? EMPTY_DRAFT : withoutSent(d, sent)));
-      setProblems([]);
       if (steering) setNotice("Added to the running turn.");
     } catch (err) {
+      prompt.restore(sent);
       // Only starting a turn reopens the session on its agent; steering never asks for trust.
       if (!steering && (await isTrustRefusalFor(call, err, project, session.agent_id))) {
         setTrustError(describeError(err));
       } else setError(`${steering ? "Not added to the turn" : "Not sent"}: ${describeError(err)}`);
-    } finally {
-      setSending(false);
     }
   };
   const send = () => sendDraft(draft);
@@ -202,14 +206,14 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
     box,
     draft,
     clearAttachments: () => setDraft(withoutAttachments),
-    attach: canImages && !sending ? () => filePicker.current?.click() : null,
+    attach: canImages ? () => filePicker.current?.click() : null,
     view,
   });
 
   // A prompt typed on the project's page before this session existed: it goes in the box and
   // is sent as the session's first turn, so a failure shows here with the text kept.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the composer appears.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const first = takeFirstPrompt(sessionId);
     if (first === null) return;
     setDraft(first);
@@ -322,7 +326,7 @@ function SessionComposer({ view, session, capabilities, call, scopes }: SessionF
     >
       <AttachmentList
         draft={draft}
-        disabled={sending}
+        disabled={false}
         onRemoveImage={(id) =>
           setDraft((d) => ({ ...d, images: d.images.filter((i) => i.id !== id) }))
         }

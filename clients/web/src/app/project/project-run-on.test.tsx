@@ -167,6 +167,8 @@ describe("a computer without a checkout", () => {
     await user.selectOptions(runOn(), "mch_laptop");
     await user.type(main().getByRole("textbox", { name: "New session" }), "Go{Enter}");
     expect(await main().findByRole("button", { name: "Cloning to laptop…" })).toBeTruthy();
+    expect(main().getByText("Go", { selector: "p" })).toBeTruthy();
+    expect(main().queryByRole("textbox", { name: "New session" })).toBeNull();
     expect(w.calls("project/create")).toEqual([
       expect.objectContaining({ url: REMOTE.url, machine_id: "mch_laptop" }),
     ]);

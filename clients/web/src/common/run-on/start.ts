@@ -47,8 +47,7 @@ export interface StartRequest {
   readonly agentId: string;
   readonly config: SessionConfig | undefined;
   readonly workspace?: SessionCreateParams["workspace"];
-  /** Called when a clone starts, before it is waited for. */
-  readonly onCloning?: () => void;
+  readonly onPhase?: (phase: "cloning" | "starting") => void;
 }
 
 function storage(): Storage | null {
@@ -90,9 +89,10 @@ export async function startOn(req: StartRequest): Promise<StartResult> {
   if (choice.member !== null) {
     project = choice.member.project;
   } else {
-    req.onCloning?.();
+    req.onPhase?.("cloning");
     try {
       project = await ensureCheckout({ call }, group, choice.machineId);
+      req.onPhase?.("starting");
     } catch (err) {
       return { ok: false, error: startError(err, computer) };
     }

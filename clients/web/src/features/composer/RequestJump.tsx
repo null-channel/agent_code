@@ -4,7 +4,7 @@
 // waiting indicator's "Show me".
 
 import type { SessionId } from "@agentcode/protocol";
-import { navigate, pathOf, useSessionView } from "../../common";
+import { navigate, pathOf, useOpenRequests } from "../../common";
 import { defineKeys, useKeys, useKeysEnabled } from "../../common/hooks/keys";
 import type { GlobalProps } from "../../extensions/types";
 import { rememberCursor, requestCardFocus } from "./request-state";
@@ -28,9 +28,9 @@ function SessionJump({
   readonly sessionId: SessionId;
   readonly serverView: GlobalProps["serverView"];
 }) {
-  const view = useSessionView(sessionId);
+  const openRequests = useOpenRequests(sessionId);
   return (
-    <Jump here={{ id: sessionId, waiting: view.openRequests.length > 0 }} serverView={serverView} />
+    <Jump here={{ id: sessionId, waiting: openRequests.length > 0 }} serverView={serverView} />
   );
 }
 

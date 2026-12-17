@@ -51,18 +51,12 @@ export function ComposerBar({
         disabled={false}
       />
       {canImages ? (
-        <IconButton
-          icon="attach"
-          size="sm"
-          label="Attach images"
-          disabled={sending}
-          onClick={onAttach}
-        />
+        <IconButton icon="attach" size="sm" label="Attach images" onClick={onAttach} />
       ) : null}
       <div ref={actions} className="ml-auto flex items-center gap-2">
         {running ? (
           <Button icon="stop" disabled={interrupting} onClick={onInterrupt}>
-            Interrupt
+            {interrupting ? "Stopping…" : "Interrupt"}
           </Button>
         ) : null}
         {running && canSteer ? (
@@ -73,13 +67,13 @@ export function ComposerBar({
               disabled={sending || !hasContent}
               onClick={onSend}
             >
-              Steer
+              {sending ? "Sending…" : "Steer"}
             </Button>
           </Tooltip>
         ) : null}
         {running ? null : (
           <Button variant="primary" icon="send" disabled={sending || !hasContent} onClick={onSend}>
-            Send
+            {sending ? "Sending…" : "Send"}
           </Button>
         )}
       </div>

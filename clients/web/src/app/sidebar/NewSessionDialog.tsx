@@ -166,7 +166,7 @@ function NewSessionForm({
               },
             }
           : {}),
-        onCloning: () => setPhase("cloning"),
+        onPhase: setPhase,
       });
       if (!result.ok) {
         setError(result.error);

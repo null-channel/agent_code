@@ -7,6 +7,9 @@ import { memo } from "react";
 import { Button, cx, DASH, formatCost, formatDuration, Icon } from "../../common";
 import { rowAttrs } from "../../common/hooks/keys";
 import { own } from "../../common/lookup";
+import { Progress, PromptPreview } from "../../common/prompt/PromptPreview";
+import type { Outgoing } from "../../common/prompt/session-prompt";
+import { isCursorRow } from "./cursor-rows";
 import { ItemView } from "./ItemView";
 import { Chevron } from "./parts";
 import { RequestRecord } from "./RequestRecord";
@@ -19,13 +22,15 @@ export type OlderState = "idle" | "loading" | "failed";
 /** The rows the timeline shows: the built rows plus the top of the history. */
 export type ListRow =
   | Row
+  | { readonly type: "outgoing"; readonly key: "outgoing"; readonly prompt: Outgoing }
+  | { readonly type: "working"; readonly key: "working" }
   | { readonly type: "older"; readonly key: "older"; readonly state: OlderState };
 
 export const RowView = memo(function RowView({ row }: { readonly row: ListRow }) {
   renderProbe.listener?.(`row:${row.key}`);
   // The rows the keys' cursor stops on (docs/keyboard.md 3.3); the engine makes them
   // focusable while the Vim keys are on, and the focus ring is the cursor.
-  const cursor = row.type !== "older" && row.type !== "empty" && row.type !== "orphans";
+  const cursor = isCursorRow(row);
   return (
     <div
       className="mx-auto w-full max-w-3xl rounded-sm px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
@@ -39,6 +44,16 @@ export const RowView = memo(function RowView({ row }: { readonly row: ListRow })
 
 function RowBody({ row }: { readonly row: ListRow }) {
   switch (row.type) {
+    case "outgoing":
+      return (
+        <PromptPreview draft={row.prompt.draft} label={row.prompt.accepted ? "Sent" : "Sending…"} />
+      );
+    case "working":
+      return (
+        <div className="py-2">
+          <Progress>Working…</Progress>
+        </div>
+      );
     case "older":
       return <Older state={row.state} />;
     case "empty":

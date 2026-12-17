@@ -39,6 +39,29 @@ async function open(options: Options = {}): Promise<World> {
 }
 
 describe("a project's page", () => {
+  it("keeps the first prompt visible while opening the session and starting the turn", async () => {
+    const user = userEvent.setup();
+    const w = await open();
+    const answer = w.server.handler;
+    w.server.handler = (req, server) => {
+      if (req.method === "session/subscribe" || req.method === "turn/start") return undefined;
+      return answer(req, server);
+    };
+    await user.click(box());
+    await user.keyboard("Fix the login test{Enter}");
+    await main().findByText("Opening session…");
+    expect(main().getByText("Fix the login test")).toBeTruthy();
+    expect(w.calls("turn/start")).toHaveLength(0);
+    await waitFor(() => expect(w.calls("session/subscribe")).toHaveLength(1));
+    const request = w.server.requests("session/subscribe")[0];
+    if (!request) throw new Error("missing subscription");
+    w.server.send({ jsonrpc: "2.0", id: request.id, result: answer(request, w.server) });
+    const timeline = within(await screen.findByTestId("timeline"));
+    expect(await timeline.findByText("Sending…")).toBeTruthy();
+    expect(timeline.getByText("Fix the login test")).toBeTruthy();
+    expect(w.calls("turn/start")).toHaveLength(1);
+  });
+
   it("starts a session with the prompt typed, on Enter", async () => {
     const user = userEvent.setup();
     const w = await open();

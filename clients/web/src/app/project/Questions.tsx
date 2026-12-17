@@ -7,6 +7,7 @@ import { useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { paneAttrs, promptAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { EMPTY_DRAFT } from "../../common/prompt/draft";
+import { PromptPreview } from "../../common/prompt/PromptPreview";
 import { QUESTIONS } from "../../common/questions";
 import { useProjectAgents } from "../../common/trust/agents";
 import { matchPath, navigate, pathOf, routeFocusesMain, usePath } from "../router";
@@ -92,7 +93,12 @@ export function Questions() {
               ))}
             </SelectField>
           )}
+          {action.busy && (
+            <PromptPreview draft={{ ...EMPTY_DRAFT, text }} label="Starting conversation…" />
+          )}
           <textarea
+            disabled={action.busy}
+            hidden={action.busy}
             {...promptAttrs}
             ref={box}
             aria-label="Your question"
@@ -100,7 +106,6 @@ export function Questions() {
             className="block w-full resize-y rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted focus:outline-2 focus:outline-accent"
             placeholder="What would you like to know?"
             value={text}
-            disabled={action.busy}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;

@@ -74,7 +74,8 @@ describe("the composer, after review", () => {
     await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
     fireEvent.paste(box, { clipboardData: { files: [pngFile("later.png")], getData: () => "" } });
     await screen.findByText("later.png");
-    expect(boxText(box)).toBe("first");
+    expect(boxText(box)).toBe("");
+    expect(within(screen.getByTestId("timeline")).getByText("first")).toBeTruthy();
     const start = s.server.requests("turn/start")[0];
     s.server.send({ jsonrpc: "2.0", id: start?.id, result: { turn_id: "trn_0001" } });
     await waitFor(() => expect(boxText(box)).toBe(""));
@@ -97,6 +98,8 @@ describe("request cards, after review", () => {
     await user.click(allow);
     await waitFor(() => expect(s.calls("request/respond")).toHaveLength(1));
     // Answered: no second answer before the server reports the outcome.
+    expect(within(card).getByText("Sending response…")).toBeTruthy();
+    expect(screen.queryByText("Working…")).toBeNull();
     expect(allow).toHaveProperty("disabled", true);
     // A browser drops the focus from a disabled button.
     (document.activeElement as HTMLElement | null)?.blur();

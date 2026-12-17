@@ -6,7 +6,7 @@
 
 import type { SessionId } from "@agentcode/protocol";
 import { useSyncExternalStore } from "react";
-import { Button, Icon, navigate, pathOf, useSessionView } from "../../common";
+import { Button, Icon, navigate, pathOf, useOpenRequests } from "../../common";
 import { isAsyncQuestion } from "../../common/requests";
 import type { GlobalProps } from "../../extensions/types";
 import { areCardsInView, onCardsInView, requestCardFocus } from "./request-state";
@@ -17,9 +17,9 @@ export function WaitingIndicator({ openSessionId }: GlobalProps) {
 }
 
 function SessionWaiting({ sessionId }: { readonly sessionId: SessionId }) {
-  const view = useSessionView(sessionId);
+  const openRequests = useOpenRequests(sessionId);
   const seen = useSyncExternalStore(onCardsInView, () => areCardsInView(sessionId));
-  const count = view.openRequests.length;
+  const count = openRequests.length;
   if (count === 0 || seen) return null;
   return (
     // Below the top bar on phones; on wider screens at the top right, over the session's own
@@ -32,7 +32,7 @@ function SessionWaiting({ sessionId }: { readonly sessionId: SessionId }) {
       >
         <Icon name="alert" className="shrink-0 text-warn" />
         <span className="min-w-0 truncate">
-          {view.openRequests.every(isAsyncQuestion)
+          {openRequests.every(isAsyncQuestion)
             ? "The agent has a question and is still working"
             : count === 1
               ? "This session is waiting for your answer"

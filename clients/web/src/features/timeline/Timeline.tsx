@@ -11,8 +11,10 @@
 //   timeline marks where they sit and records answered ones in place.
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, VirtualList, type VirtualListHandle } from "../../common";
+import { Button, useStore, VirtualList, type VirtualListHandle } from "../../common";
 import { paneAttrs } from "../../common/hooks/keys";
+import { hasEcho, sessionPrompt } from "../../common/prompt/session-prompt";
+import { isAsyncQuestion } from "../../common/requests";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { type ListRow, type OlderState, RowView } from "./RowView";
 import { isUndone, RowBuilder } from "./rows";
@@ -20,6 +22,7 @@ import { scrollerOf, topInView } from "./scroll";
 import { FullItemStore, TimelineContext, type TimelineState, ToggleStore } from "./state";
 import { useConversationKeys } from "./useConversationKeys";
 
+const WORKING: ListRow = { type: "working", key: "working" };
 const NO_TURNS: ReadonlySet<string> = new Set();
 
 /** A row's first guess at its height before it is measured, in px. */
@@ -59,10 +62,31 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
     () => perSession.builder.build(view, openUndone),
     [perSession, view, openUndone],
   );
-  const list = useMemo<readonly ListRow[]>(
-    () => (view.hasOlder ? [{ type: "older", key: "older", state: older }, ...rows] : rows),
-    [view.hasOlder, older, rows],
-  );
+  const outgoing = sessionPrompt(client, sessionId).outgoing;
+  const pending = useStore(outgoing);
+  const echoed = pending !== null && hasEcho(view, pending);
+  useEffect(() => {
+    if (echoed && pending?.accepted && outgoing.getSnapshot() === pending) outgoing.set(null);
+  }, [echoed, pending, outgoing]);
+
+  // Keep feedback in the list so it follows the conversation without covering
+  // older messages or moving someone who has scrolled up.
+  const quiet =
+    view.runningTurn !== null &&
+    !view.unreachable &&
+    view.openRequests.every(isAsyncQuestion) &&
+    !view.turns.at(-1)?.items.some((i) => i.status === "in_progress");
+  const tail = useMemo<ListRow | null>(() => {
+    if (pending && !echoed) return { type: "outgoing", key: "outgoing", prompt: pending };
+    return quiet ? WORKING : null;
+  }, [pending, echoed, quiet]);
+  const list = useMemo<readonly ListRow[]>(() => {
+    if (!view.hasOlder && !tail) return rows;
+    const list: ListRow[] = rows[0]?.type === "empty" && tail ? [] : [...rows];
+    if (view.hasOlder) list.unshift({ type: "older", key: "older", state: older });
+    if (tail) list.push(tail);
+    return list;
+  }, [view.hasOlder, older, rows, tail]);
 
   // Paging: one page at a time; a failure waits for the person to try again.
   const paging = perSession.paging;

@@ -14,7 +14,6 @@ import type {
 import { screen } from "@testing-library/react";
 import { FakeServer, type Received } from "../../test/fake-server";
 import { type RenderedApp, renderApp, savedServer } from "../../test/render";
-import { clearDrafts } from "./draft";
 import { resetRequestState } from "./request-state";
 
 export const SESSION_ID = "ses_0001" as const;
@@ -152,7 +151,6 @@ export interface OpenSession {
 
 /** Resets this feature's page-lifetime state; call in `beforeEach`. */
 export function resetComposerState(): void {
-  clearDrafts();
   resetRequestState();
 }
 

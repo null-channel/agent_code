@@ -7,6 +7,7 @@ import type { AnyItem, PermissionOption, Request, Resolution } from "@agentcode/
 import { isKnownRequest } from "@agentcode/protocol";
 import { forwardRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, cx, IconButton, Revealed, Tooltip } from "../../common";
+import { Progress } from "../../common/prompt/PromptPreview";
 import { isAsyncQuestion } from "../../common/requests";
 import { enterCard, useCardKeys } from "./card-keys";
 import { describeError } from "./errors";
@@ -207,6 +208,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
             {error}
           </p>
         ) : null}
+        {busy && <Progress>Sending response…</Progress>}
         {!canAnswer ? <p className="text-xs text-muted">This connection can only read.</p> : null}
         <Tooltip text="Decline without answering" className="ml-auto inline-flex">
           <Button size="sm" variant="ghost" disabled={disabled} onClick={dismiss}>

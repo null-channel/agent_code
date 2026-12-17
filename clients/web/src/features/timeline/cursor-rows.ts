@@ -28,7 +28,7 @@ export interface CursorIndex {
 }
 
 /** Whether the cursor stops on rows of this type: items, turns, request records, endings. */
-function isCursorRow(row: ListRow): row is Row {
+export function isCursorRow(row: ListRow): row is Row {
   return (
     row.type === "turn" || row.type === "item" || row.type === "request" || row.type === "turn-end"
   );

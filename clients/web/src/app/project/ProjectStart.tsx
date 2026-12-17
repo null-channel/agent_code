@@ -25,6 +25,7 @@ import { Icon } from "../../common/icons/icons";
 import { AttachmentList } from "../../common/prompt/AttachmentList";
 import { pastedImages } from "../../common/prompt/attachments";
 import { isEmptyDraft } from "../../common/prompt/draft";
+import { PromptPreview } from "../../common/prompt/PromptPreview";
 import { useRunOnAgents } from "../../common/run-on/agents";
 import { RunOnMenu } from "../../common/run-on/RunOnMenu";
 import { useRunOn } from "../../common/run-on/run-on";
@@ -158,7 +159,7 @@ export function ProjectStart({
         agentId: agent,
         config: startConfig.pickers.config,
         ...(canWorktree && worktree ? { workspace: { mode: "worktree" } } : {}),
-        onCloning: () => setPhase("cloning"),
+        onPhase: setPhase,
       });
       if (!result.ok) {
         setError(result.error);
@@ -225,52 +226,60 @@ export function ProjectStart({
         }}
       >
         <TrustBanner projectId={target?.id ?? ""} className="rounded-md border" />
-        {vim ? (
-          <>
-            <span id={`${boxId}-label`} className="text-sm font-semibold">
-              New session
-            </span>
-            <PromptEditor
-              handle={editor}
-              value={text}
-              rows={3}
-              labelledBy={`${boxId}-label`}
-              attributes={{ id: boxId }}
-              className="block w-full rounded-md border border-line bg-surface focus-within:outline-2 focus-within:outline-accent"
-              placeholder="What should the agent do in this project?"
-              disabled={!canOperate || busy}
-              onChange={(value) => setText(value)}
-              onPaste={onPaste}
-              onKey={onEditorKey}
-            />
-          </>
-        ) : (
-          <>
-            <label htmlFor={boxId} className="text-sm font-semibold">
-              New session
-            </label>
-            <textarea
-              {...promptAttrs}
-              id={boxId}
-              ref={box}
-              rows={3}
-              className="block w-full resize-none rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-fg placeholder:text-muted focus:outline-2 focus:outline-accent"
-              placeholder="What should the agent do in this project?"
-              value={text}
-              disabled={!canOperate || busy}
-              onChange={(e) => setText(e.target.value)}
-              onPaste={(e) => onPaste(e.nativeEvent)}
-              onKeyDown={onKeyDown}
-            />
-          </>
+        {busy && (
+          <PromptPreview
+            draft={prompt.draft}
+            label={phase === "cloning" ? `Cloning to ${computer}…` : "Starting session…"}
+          />
         )}
-        <AttachmentList
-          draft={prompt.draft}
-          disabled={busy || !canOperate}
-          onRemoveImage={(id) =>
-            prompt.update({ ...prompt.draft, images: images.filter((image) => image.id !== id) })
-          }
-        />
+        <div hidden={busy} className={busy ? undefined : "contents"}>
+          {vim ? (
+            <>
+              <span id={`${boxId}-label`} className="text-sm font-semibold">
+                New session
+              </span>
+              <PromptEditor
+                handle={editor}
+                value={text}
+                rows={3}
+                labelledBy={`${boxId}-label`}
+                attributes={{ id: boxId }}
+                className="block w-full rounded-md border border-line bg-surface focus-within:outline-2 focus-within:outline-accent"
+                placeholder="What should the agent do in this project?"
+                disabled={!canOperate || busy}
+                onChange={(value) => setText(value)}
+                onPaste={onPaste}
+                onKey={onEditorKey}
+              />
+            </>
+          ) : (
+            <>
+              <label htmlFor={boxId} className="text-sm font-semibold">
+                New session
+              </label>
+              <textarea
+                {...promptAttrs}
+                id={boxId}
+                ref={box}
+                rows={3}
+                className="block w-full resize-none rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-fg placeholder:text-muted focus:outline-2 focus:outline-accent"
+                placeholder="What should the agent do in this project?"
+                value={text}
+                disabled={!canOperate || busy}
+                onChange={(e) => setText(e.target.value)}
+                onPaste={(e) => onPaste(e.nativeEvent)}
+                onKeyDown={onKeyDown}
+              />
+            </>
+          )}
+          <AttachmentList
+            draft={prompt.draft}
+            disabled={!canOperate}
+            onRemoveImage={(id) =>
+              prompt.update({ ...prompt.draft, images: images.filter((image) => image.id !== id) })
+            }
+          />
+        </div>
         {prompt.problems.length > 0 ? (
           <p role="status" className="text-xs text-warn">
             {prompt.problems.join(" ")}

@@ -2,7 +2,7 @@
 // commands), starting versus steering, interrupting, the Enter setting, history, drafts
 // across navigation, and a failed send that keeps everything.
 
-import { ERROR_CODES } from "@agentcode/protocol";
+import { ERROR_CODES, type Item } from "@agentcode/protocol";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -12,12 +12,22 @@ import { rpcError } from "../../test/fake-server";
 import { loadTranscript } from "../../test/fixtures";
 import { renderApp, savedServer } from "../../test/render";
 import { ScenarioServer } from "../../test/scenario-server";
-import { withoutSent } from "./Composer";
 import { BARE_CAPS, CAPS, openSession, resetComposerState, runningTurn } from "./test-session";
 
 beforeEach(resetComposerState);
 
 const prompt = () => screen.findByLabelText<HTMLElement>("Prompt");
+
+function message(text: string): Item {
+  return {
+    id: "itm_1",
+    turn_id: runningTurn().id,
+    created_at: runningTurn().started_at,
+    status: "completed",
+    kind: "user_message",
+    content: [{ type: "text", text }],
+  };
+}
 
 function pngFile(name = "dot.png"): File {
   // The 1x1 PNG of the recorded `image` scenario.
@@ -280,30 +290,82 @@ describe("the composer", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
-  it("keeps what is typed while a send is out, and clears only what was sent", async () => {
+  it("shows the prompt immediately, keeps the next draft and bridges a late event", async () => {
     const s = await openSession({ handler: () => undefined });
     const user = userEvent.setup();
     const box = await prompt();
     await user.click(box);
     await user.keyboard("first part{Enter}");
-    await waitFor(() => expect(s.calls("turn/start")).toHaveLength(1));
-    // The answer has not come: typing goes on, nothing is dropped.
-    await user.keyboard(" and the next thought");
-    expect(boxText(box)).toBe("first part and the next thought");
+    const timeline = within(screen.getByTestId("timeline"));
+    expect(boxText(box)).toBe("");
+    expect(timeline.getByText("first part")).toBeTruthy();
+    expect(timeline.getByText("Sending…")).toBeTruthy();
+    expect(timeline.queryByText(/No turns yet/)).toBeNull();
+    await user.keyboard("first part again{Enter}");
+    expect(s.calls("turn/start")).toHaveLength(1);
     const id = s.server.requests("turn/start")[0]?.id;
     s.server.send({ jsonrpc: "2.0", id, result: { turn_id: "trn_0001" } });
-    await waitFor(() => expect(boxText(box)).toBe("and the next thought"));
+    await timeline.findByText("Sent");
+    expect(timeline.getByText("first part")).toBeTruthy();
+    expect(boxText(box)).toBe("first part again");
+
+    s.event("turn.started", { turn: runningTurn() });
+    await timeline.findByText("Running");
+    expect(timeline.getByText("first part")).toBeTruthy();
+    s.event("item.started", { item: message("first part") });
+    await timeline.findByText("Working…");
+    expect(timeline.getAllByText("first part")).toHaveLength(1);
+    expect(timeline.queryByText("Sent")).toBeNull();
+    s.event("item.started", {
+      item: { ...message(""), id: "itm_2", status: "in_progress", kind: "agent_message", text: "" },
+    });
+    await timeline.findByText("Writing…");
+    expect(timeline.queryByText("Working…")).toBeNull();
   });
 
-  it("leaves a draft changed in the middle whole after a send", () => {
-    const sent = { text: "fix @a.ts", images: [], mentions: ["a.ts"] };
-    expect(withoutSent(sent, sent)).toEqual({ text: "", images: [], mentions: [] });
-    expect(withoutSent({ ...sent, text: "fix @a.ts\nthen @a.ts" }, sent)).toEqual({
-      text: "then @a.ts",
-      images: [],
-      mentions: ["a.ts"],
+  it("shows work on an empty running turn without waiting for a message", async () => {
+    await openSession({ turns: [runningTurn()] });
+    expect(within(screen.getByTestId("timeline")).getByText("Working…")).toBeTruthy();
+  });
+
+  it("replaces an identical steer on the new event, even before the reply", async () => {
+    const s = await openSession({
+      keysOff: true,
+      turns: [runningTurn()],
+      items: [message("again")],
+      handler: () => undefined,
     });
-    expect(withoutSent({ ...sent, text: "please fix @a.ts" }, sent).text).toBe("please fix @a.ts");
+    const user = userEvent.setup();
+    await user.type(await prompt(), "again{Enter}");
+    const timeline = within(screen.getByTestId("timeline"));
+    expect(timeline.getAllByText("again")).toHaveLength(2);
+    s.event("item.started", { item: { ...message("again"), id: "itm_2" } });
+    await timeline.findByText("Working…");
+    expect(timeline.getAllByText("again")).toHaveLength(2);
+    const id = s.server.requests("turn/steer")[0]?.id;
+    s.server.send({ jsonrpc: "2.0", id, result: { turn_id: "trn_0001" } });
+    await screen.findByText("Added to the running turn.");
+    expect(timeline.getAllByText("again")).toHaveLength(2);
+    s.event("turn.completed", { turn: { ...runningTurn(), status: "completed" } });
+    await waitFor(() => expect(timeline.queryByText("Working…")).toBeNull());
+  });
+
+  it("restores a failed prompt alongside newer edits across navigation", async () => {
+    const s = await openSession({ handler: () => undefined });
+    const user = userEvent.setup();
+    await user.click(await prompt());
+    await user.keyboard("original{Enter}next");
+    window.location.hash = "#/settings";
+    await waitFor(() => expect(screen.queryByLabelText("Prompt")).toBeNull());
+    window.location.hash = "#/s/ses_0001";
+    const box = await prompt();
+    expect(boxText(box)).toBe("next");
+    expect(screen.getByRole("button", { name: "Sending…" })).toHaveProperty("disabled", true);
+    const id = s.server.requests("turn/start")[0]?.id;
+    s.server.send({ jsonrpc: "2.0", id, error: rpcError(ERROR_CODES.conflict, "busy") });
+    await screen.findByText("Not sent: busy");
+    expect(boxText(box)).toBe("original\nnext");
+    expect(within(screen.getByTestId("timeline")).queryByText("original")).toBeNull();
   });
 
   it("keeps the text and the attachments when sending fails, with what the server said", async () => {

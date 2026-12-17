@@ -13,6 +13,11 @@ export function queueFirstPrompt(sessionId: string, draft: Draft): void {
   queued.set(sessionId, draft);
 }
 
+/** For the loading view while the new session is subscribing. */
+export function peekFirstPrompt(sessionId: string): Draft | undefined {
+  return queued.get(sessionId);
+}
+
 /** The first prompt kept for `sessionId`, once: a second call finds nothing. */
 export function takeFirstPrompt(sessionId: string): Draft | null {
   const draft = queued.get(sessionId);

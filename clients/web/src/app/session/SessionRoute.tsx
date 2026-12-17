@@ -17,6 +17,7 @@ import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { PanelDivider } from "../../common/components/PanelDivider";
 import { StatusBadge } from "../../common/components/StatusBadge";
 import { TabPanel, Tabs } from "../../common/components/Tabs";
+import { peekFirstPrompt } from "../../common/first-prompt";
 import {
   useApp,
   useConnectionInfo,
@@ -27,6 +28,7 @@ import {
 import { paneAttrs, useBottomLineSlot, useKeys } from "../../common/hooks/keys";
 import { useMediaQuery } from "../../common/hooks/media";
 import { preloadMarkdown } from "../../common/markdown/Markdown";
+import { PromptPreview } from "../../common/prompt/PromptPreview";
 import { QUESTIONS } from "../../common/questions";
 import { isAsyncQuestion } from "../../common/requests";
 import { useComputerName } from "../../common/run-on/run-on";
@@ -103,6 +105,13 @@ export function SessionRoute({
   }
   if (view.session === null || view.capabilities === null || info === null) {
     if (view.unreachable !== null) return <Unreachable view={view} className="p-6" />;
+    const first = peekFirstPrompt(sessionId);
+    if (first)
+      return (
+        <div className="mx-auto max-w-3xl px-4 py-3">
+          <PromptPreview draft={first} label="Opening session…" />
+        </div>
+      );
     return (
       <div className="p-6 text-sm text-muted" role="status">
         Loading session…
