@@ -367,6 +367,7 @@ function SessionComposer({
         />
       </div>
       <ComposerBar
+        view={view}
         session={session}
         capabilities={capabilities}
         config={view.config ?? session.config}

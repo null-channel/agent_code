@@ -122,6 +122,8 @@ export function permissionRequest(over: Partial<Request> & Record<string, unknow
 }
 
 export interface OpenOptions {
+  readonly usage?: Session["usage"];
+  readonly rateLimit?: Session["rate_limit"];
   readonly caps?: Capabilities;
   readonly config?: SessionConfig;
   readonly turns?: Turn[];
@@ -170,7 +172,8 @@ export async function openSession(options: OpenOptions = {}): Promise<OpenSessio
     workspace: { mode: "in_place", path: "/home/user/project" },
     config: options.config ?? { model: "mock-small" },
     capabilities: options.caps ?? CAPS,
-    usage: {},
+    usage: options.usage ?? {},
+    ...(options.rateLimit ? { rate_limit: options.rateLimit } : {}),
     last_seq: 0,
     created_at: TS,
     updated_at: TS,

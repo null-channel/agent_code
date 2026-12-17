@@ -17,6 +17,7 @@ import {
   USAGE_LABELS,
   useServerView,
 } from "../../../common";
+import { PlanLimits, usePlanLimits } from "../../../common/components/PlanLimits";
 import { paneAttrs, rowAttrs } from "../../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { turnName } from "../changes/turns";
@@ -54,6 +55,7 @@ function turnDrill(turn: Turn): DrillDown {
 
 export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
   const server = useServerView();
+  const plan = usePlanLimits(view);
   // Whose rows are shown: the session's (the button), or one turn's (Enter on its row).
   const [shown, setShown] = useState<"session" | Turn | null>(null);
   // Bumped by `R`: the rows are loaded again.
@@ -99,6 +101,7 @@ export function SessionUsageTab({ view, session, call }: SessionFeatureProps) {
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
+      {plan ? <PlanLimits {...plan} /> : null}
       <div className="flex flex-col gap-4" {...paneAttrs(TOTALS_PANE)}>
         <section
           aria-label="Session usage"

@@ -20,6 +20,7 @@ use ac_store::{ImageData, Replay, Window};
 
 use super::{Actor, Subscriber};
 use crate::fit::{self, ENVELOPE_RESERVE, FitLimits, json_len};
+use crate::server::memory;
 
 impl Actor {
     /// Items in progress, fitted so that together they use at most about
@@ -152,7 +153,13 @@ impl Actor {
                 Ok(v) => {
                     sub.outbound.reset_session(&self.sid);
                     self.subscribers.insert(sub.conn, sub.outbound.clone());
-                    RpcResponse::success(rpc_id, v)
+                    if sub.outbound.push_response(RpcResponse::success(rpc_id, v)) {
+                        // Restore each window after the reply, preserving its
+                        // timestamp and leaving the latest one last for older clients.
+                        let limits = memory::lock(&self.notes).limits.clone();
+                        sub.outbound.restore_limits(&self.sid, &limits);
+                    }
+                    return;
                 }
                 Err(e) => RpcResponse::error(
                     Some(rpc_id),

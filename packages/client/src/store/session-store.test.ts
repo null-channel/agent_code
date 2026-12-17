@@ -86,6 +86,28 @@ function synced(): SessionStore {
 }
 
 describe("session store: identity", () => {
+  it("tracks each reported limit without changing the single-limit wire view", () => {
+    const store = synced();
+    const weekly = { limit: "1w", status: "allowed", used_fraction: 0.3 };
+    store.applySubscribeResult({
+      mode: "snapshot",
+      ...snapshot({ session: { ...session(), rate_limit: weekly } }),
+    });
+    expect(store.getSnapshot().rateLimits).toEqual([weekly]);
+    const short = { limit: "5h", status: "warning", used_fraction: 0.87 };
+    store.applyEvent(ev("rate_limit.updated", { info: short }));
+    const updated = { ...weekly, used_fraction: 0.4 };
+    store.applyEvent(ev("rate_limit.updated", { info: updated }));
+    expect(store.getSnapshot().session?.rate_limit).toEqual(updated);
+    expect(store.getSnapshot().rateLimits).toEqual([
+      { ...updated, reportedAt: TS },
+      { ...short, reportedAt: TS },
+    ]);
+    expect(store.applyEvent(ev("rate_limit.updated", { info: updated }))).toBe("unchanged");
+    store.applySubscribeResult({ mode: "snapshot", ...snapshot() });
+    expect(store.getSnapshot().rateLimits).toEqual([]);
+  });
+
   it("keeps the view's identity when nothing changes, and does not notify", () => {
     const store = synced();
     const before = store.getSnapshot();

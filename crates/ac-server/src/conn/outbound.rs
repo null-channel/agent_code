@@ -10,7 +10,7 @@
 //! - an `item.updated` replaces the newest queued delta or update for the
 //!   same item (its body is complete, so nothing is lost);
 //! - `usage.updated` and `rate_limit.updated` replace their queued
-//!   predecessor;
+//!   predecessor for the same turn or limit;
 //! - anything else for a session (a durable event, or an ephemeral one that
 //!   cannot be merged) makes the session's events "lost": every queued event
 //!   of that session is discarded, one `sync.lost` is queued, and later
@@ -23,7 +23,8 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ac_protocol::events::{EVENT_METHOD, Event, EventPayload, SyncLostData};
+use ac_protocol::driver::RateLimitInfo;
+use ac_protocol::events::{EVENT_METHOD, Event, EventPayload, RateLimitUpdatedData, SyncLostData};
 use ac_protocol::framing::MAX_MESSAGE_BYTES;
 use ac_protocol::{ErrorObject, ItemId, Message, RpcNotification, RpcResponse, SessionId};
 use tokio::sync::{Notify, watch};
@@ -183,6 +184,30 @@ impl Outbound {
         st.lost.remove(sid);
     }
 
+    /// Best-effort extra windows after a successful subscribe. Only use
+    /// spare capacity so a tiny queue cannot enter a resubscribe loop.
+    pub(crate) fn restore_limits(
+        &self,
+        sid: &SessionId,
+        limits: &[(ac_protocol::Timestamp, RateLimitInfo)],
+    ) {
+        let mut st = self.lock();
+        let room = self.capacity.saturating_sub(st.queue.len());
+        if st.closed || room == 0 || limits.is_empty() {
+            return;
+        }
+        for (ts, info) in &limits[limits.len().saturating_sub(room)..] {
+            let event = Event::ephemeral(
+                sid.clone(),
+                *ts,
+                EventPayload::RateLimitUpdated(RateLimitUpdatedData { info: info.clone() }),
+            );
+            st.queue.push_back(Entry::Session(Box::new(event)));
+        }
+        drop(st);
+        self.notify.notify_one();
+    }
+
     /// Closes the queue: messages already queued are still delivered, then
     /// [`Outbound::recv`] returns `None`.
     pub(crate) fn close(&self) {
@@ -303,11 +328,11 @@ fn try_merge(queue: &mut VecDeque<Entry>, sid: &SessionId, e: &Event) -> bool {
             });
             found.map(|ev| **ev = e.clone()).is_some()
         }
-        EventPayload::RateLimitUpdated(_) => {
+        EventPayload::RateLimitUpdated(update) => {
             let found = queue.iter_mut().rev().find_map(|en| match en {
                 Entry::Session(ev)
                     if ev.session_id.as_ref() == Some(sid)
-                        && matches!(ev.payload, EventPayload::RateLimitUpdated(_)) =>
+                        && matches!(&ev.payload, EventPayload::RateLimitUpdated(q) if q.info.limit == update.info.limit) =>
                 {
                     Some(ev)
                 }

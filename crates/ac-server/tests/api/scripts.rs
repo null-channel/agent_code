@@ -25,6 +25,34 @@ async fn session() -> (
 }
 
 #[tokio::test(start_paused = true)]
+async fn joining_and_reconnecting_restore_the_latest_report_per_limit() {
+    let (ts, mut c, sid) = session().await;
+    let events = run_turn(
+        &mut c,
+        &sid,
+        r#"script-json: {"steps":[
+        {"op":"rate_limit","info":{"limit":"5h","status":"allowed","used_fraction":0.2}},
+        {"op":"rate_limit","info":{"limit":"1w","status":"allowed","used_fraction":0.4}},
+        {"op":"rate_limit","info":{"limit":"5h","status":"warning","used_fraction":0.9}}
+    ]}"#,
+    )
+    .await;
+    let reports: Vec<_> = events
+        .iter()
+        .filter(|e| e.event_type() == "rate_limit.updated")
+        .collect();
+    assert_eq!(reports.len(), 3);
+    let mut other = ts.client().await.unwrap();
+    for after in [None, events.last().unwrap().seq] {
+        subscribe(&mut other, &sid, after).await;
+        for expected in &reports[1..] {
+            let received = other.until("rate_limit.updated").await.unwrap();
+            assert_eq!(received.last(), Some(*expected));
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn plain_records_user_message_and_reply() {
     let (_ts, mut c, sid) = session().await;
     let events = run_turn(&mut c, &sid, "hello").await;

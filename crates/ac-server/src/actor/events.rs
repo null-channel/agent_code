@@ -4,7 +4,7 @@
 
 use ac_driver_api::protocol::{DriverError, DriverEvent, DriverRequest, ReadyEvent};
 use ac_protocol::events::{
-    EventPayload, RateLimitUpdatedData, RequestOpenedData, UsageUpdatedData,
+    Event, EventPayload, RateLimitUpdatedData, RequestOpenedData, UsageUpdatedData,
 };
 use ac_protocol::model::{
     Durations, Liveness, Request, RequestStatus, SessionPatch, StopReason, Usage,
@@ -13,6 +13,7 @@ use ac_protocol::{DriverKind, RequestId};
 use tokio::time::Instant;
 
 use super::{Actor, OpenRequest};
+use crate::server::memory;
 
 impl Actor {
     pub(super) fn driver_kind(&self) -> DriverKind {
@@ -82,9 +83,13 @@ impl Actor {
                 let mut batch = self.batch();
                 batch.set_rate_limit(Some(r.info.clone()));
                 self.commit_logged(batch).await;
-                self.publish_ephemeral(EventPayload::RateLimitUpdated(RateLimitUpdatedData {
-                    info: r.info,
-                }));
+                let ts = self.shared.now();
+                memory::lock(&self.notes).record_limit(ts, r.info.clone());
+                self.publish(&Event::ephemeral(
+                    self.sid.clone(),
+                    ts,
+                    EventPayload::RateLimitUpdated(RateLimitUpdatedData { info: r.info }),
+                ));
             }
             DriverEvent::ConfigChanged(c) => {
                 let mut batch = self.batch();

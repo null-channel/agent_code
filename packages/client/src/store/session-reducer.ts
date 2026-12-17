@@ -85,6 +85,7 @@ export function applySnapshot(view: SessionView, s: SessionSnapshot): Step {
   let next: SessionView = {
     ...emptyView(view.sessionId),
     session: { ...s.session, last_seq: s.last_seq },
+    rateLimits: s.session.rate_limit ? [s.session.rate_limit] : [],
     lastPush: view.lastPush,
   };
   for (const turn of s.turns) next = upsertTurn(next, turn);
@@ -230,8 +231,20 @@ function applyPayload(view: SessionView, ev: Event): [SessionView, Applied] {
     }
     case "rate_limit.updated": {
       if (view.session === null) return [view, "unchanged"];
-      const session = share(view.session, { ...view.session, rate_limit: ev.data.info });
-      return changed(view, session === view.session ? view : { ...view, session });
+      const { info } = ev.data;
+      const session = share(view.session, { ...view.session, rate_limit: info });
+      // Keep the wire field intact for single-limit readers. Bound driver-provided
+      // names just as the server does, including when talking to older servers.
+      const rateLimits = share(view.rateLimits, [
+        { ...info, reportedAt: ev.ts },
+        ...view.rateLimits.filter((old) => old.limit !== info.limit).slice(0, 15),
+      ]);
+      return changed(
+        view,
+        session === view.session && rateLimits === view.rateLimits
+          ? view
+          : { ...view, session, rateLimits },
+      );
     }
     case "checkpoint.created": {
       const { position, checkpoint } = ev.data;

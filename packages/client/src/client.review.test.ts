@@ -39,6 +39,32 @@ const snapshot = {
 };
 
 describe("review regressions", () => {
+  it("keeps limit reports delivered alongside a subscribe reply", async () => {
+    const server = new FakeServer();
+    server.handler = (req) => {
+      if (req.method !== "session/subscribe") return {};
+      server.reply(req.id, snapshot);
+      for (const limit of ["5h", "1w"]) {
+        server.event({
+          scope: "session",
+          session_id: SID,
+          ts: TS,
+          type: "rate_limit.updated",
+          data: { info: { limit, status: "allowed" } },
+        });
+      }
+      return undefined;
+    };
+    const client = new AgentClient({ connect: server.connector, client: CLIENT_INFO });
+    client.start();
+    const store = client.session(SID);
+    await waitFor(() => store.getSnapshot().sync === "synced");
+    await settle();
+    expect(store.getSnapshot().rateLimits.map((r) => r.limit)).toEqual(["1w", "5h"]);
+    expect(store.getSnapshot().lastSeq).toBe(0);
+    client.close();
+  });
+
   it("keeps a server event that arrives while the lists load, even when a list predates it", async () => {
     const server = new FakeServer();
     let listId: number | undefined;

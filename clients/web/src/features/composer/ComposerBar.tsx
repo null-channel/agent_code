@@ -2,13 +2,16 @@
 // There is no line of help about the keys: Enter sends and Shift+Enter adds a line, and the
 // box does not say so.
 
+import type { SessionView } from "@agentcode/client";
 import type { Capabilities, Session, SessionConfig } from "@agentcode/protocol";
 import { Button, IconButton, Tooltip, useFocusRescue } from "../../common";
 import type { Call } from "../../extensions/types";
 import { Pickers } from "./Pickers";
+import { PlanPopover } from "./PlanPopover";
 import { focusPrompt } from "./request-state";
 
 export function ComposerBar({
+  view,
   session,
   capabilities,
   config,
@@ -23,6 +26,7 @@ export function ComposerBar({
   onSend,
   onInterrupt,
 }: {
+  readonly view: SessionView;
   readonly session: Session;
   readonly capabilities: Capabilities;
   readonly config: SessionConfig;
@@ -53,7 +57,8 @@ export function ComposerBar({
       {canImages ? (
         <IconButton icon="attach" size="sm" label="Attach images" onClick={onAttach} />
       ) : null}
-      <div ref={actions} className="ml-auto flex items-center gap-2">
+      <div ref={actions} className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+        <PlanPopover view={view} />
         {running ? (
           <Button icon="stop" disabled={interrupting} onClick={onInterrupt}>
             {interrupting ? "Stopping…" : "Interrupt"}

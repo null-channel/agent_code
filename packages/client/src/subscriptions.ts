@@ -110,8 +110,9 @@ export class SessionSubscriptions {
     const sub = ev.session_id === undefined ? undefined : this.subs.get(ev.session_id);
     if (sub === undefined) return;
     if (sub.phase === "subscribing") {
-      // Ephemeral events are covered by the result; durable ones are filtered against it.
-      if (typeof ev.seq !== "number") return;
+      // Additional limit windows can follow the reply in the same transport
+      // batch, before its promise resolves. The snapshot only covers one.
+      if (typeof ev.seq !== "number" && ev.type !== "rate_limit.updated") return;
       if (sub.held.length >= MAX_HELD) {
         sub.held = [];
         sub.overflowed = true;

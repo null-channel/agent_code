@@ -5,6 +5,7 @@ import type {
   Capabilities,
   ItemId,
   MachineId,
+  RateLimitInfo,
   Request,
   Session,
   SessionConfig,
@@ -64,6 +65,8 @@ export interface SessionView {
   /** Shortcuts into `session`. */
   readonly status: SessionStatus | null;
   readonly usage: Usage | null;
+  /** Latest report per window, newest first. Snapshots have no report time. */
+  readonly rateLimits: readonly (RateLimitInfo & { readonly reportedAt?: string })[];
   readonly config: SessionConfig | null;
   readonly capabilities: Capabilities | null;
   /** Held turns by `index`, oldest first. Rewound turns stay, with `rewound_at` set. */
@@ -104,6 +107,7 @@ export function emptyView(sessionId: SessionId): SessionView {
     session: null,
     status: null,
     usage: null,
+    rateLimits: [],
     config: null,
     capabilities: null,
     turns: [],
