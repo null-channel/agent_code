@@ -416,3 +416,35 @@ archive = true
         true
     );
 }
+
+#[tokio::test]
+async fn successful_turn_hook_leaves_git_session_active() {
+    let repo = crate::common::git::Repo::new();
+    let ts = repo
+        .server()
+        .server_config(ServerConfig {
+            workflow_editor: true,
+            workflows: serde_json::from_value(json!({"hooks":[{
+                "on":["turn.completed"], "when":{"/data/turn/status":"completed"}, "archive":true
+            }]}))
+            .unwrap(),
+            ..ServerConfig::default()
+        })
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let session = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &session.id, None).await;
+    run_turn(&mut c, &session.id, "first draft").await;
+    wait_status(&mut c, 0, "Skipped archive").await;
+    assert!(
+        !ts.server
+            .store()
+            .session(session.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .archived
+    );
+}

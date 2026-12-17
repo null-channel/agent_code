@@ -153,6 +153,7 @@ impl Actor {
             && self.requests.is_empty()
             && self.items.is_empty()
             && maintenance::stale(&SessionSummary::from(&self.session), cutoff)
+            && !self.project.git
         {
             self.commit(maintenance::archive_batch(&self.sid, self.shared.now()))
                 .await?;

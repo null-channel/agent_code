@@ -6,6 +6,7 @@ import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/type
 import { SettingRow, useSettingRows } from "../settings/rows";
 import { connectionKey, errorText, useLoad } from "../shared/load";
 import { LoadState } from "../shared/ui";
+import { installKind } from "./build";
 import {
   commands,
   commandText,
@@ -25,6 +26,7 @@ import { WorkflowEditor } from "./WorkflowEditor";
 
 export function Pipeline({ hook }: { hook: Hook }) {
   const steps = commands(hook);
+  const testCopy = installKind(hook) === "test";
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
       <span className="inline-flex items-center gap-1 rounded bg-accent/10 px-2 py-1 font-medium text-accent">
@@ -35,7 +37,16 @@ export function Pipeline({ hook }: { hook: Hook }) {
         // biome-ignore lint/suspicious/noArrayIndexKey: read-only step positions, commands can repeat.
         <span className="inline-flex min-w-0 items-center gap-1" key={`step-${i + 1}`}>
           <Icon name="chevronRight" className="shrink-0 text-muted" size={14} />
-          <code className="rounded bg-raised px-2 py-1 break-all">{commandText(args)}</code>
+          {testCopy && i === 2 ? (
+            <details className="min-w-0">
+              <summary className="cursor-pointer text-accent">Install isolated test copy</summary>
+              <pre className="mt-2 max-h-52 overflow-auto rounded bg-raised p-2 whitespace-pre-wrap break-all">
+                {args[2]}
+              </pre>
+            </details>
+          ) : (
+            <code className="rounded bg-raised px-2 py-1 break-all">{commandText(args)}</code>
+          )}
         </span>
       ))}
       {hook.commit_push_archive && (
@@ -176,10 +187,10 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
             </div>
             <p className="text-xs text-muted">
               {archive_after_push === "commit_and_push"
-                ? "Only when a manual push creates and sends a new commit."
+                ? "Wait for the new commit or pull request to reach main."
                 : archive_after_push === "never"
                   ? "Pushes leave the archive setting unchanged."
-                  : "Only when work reaches the remote. Pull request pushes are excluded."}
+                  : "Wait for the pushed commits to reach main."}
             </p>
           </div>
           <SettingRow inline id="archive-after-push">
@@ -314,7 +325,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
             label="Archive session after"
             value={rule}
             onChange={(e) => setRule(e.target.value as Rule)}
-            hint="Only successful pushes through agentcode that send work count. Pushes during Open pull request are excluded."
+            hint="Branch pushes and open pull requests stay visible until a fetch confirms the commit reached origin/main."
           >
             {Object.entries(rules).map(([value, label]) => (
               <option key={value} value={value}>

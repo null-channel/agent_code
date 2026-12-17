@@ -124,3 +124,62 @@ describe("install.sh and uninstall.sh", () => {
     expect(readFileSync(join(home, ".local/bin/agentcode"), "utf8")).toBe("my own agentcode");
   });
 });
+
+describe("session test copies", () => {
+  function install(id: string) {
+    execFileSync("bash", [join(scripts, "install-test-copy.sh")], {
+      cwd: join(scripts, "../../.."),
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        HOME: home,
+        AGENTCODE_SESSION_ID: id,
+        AGENTCODE_RELEASE_DIR: release,
+        AGENTCODE_SKIP_CLAUDE: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
+
+  it("keeps two worktrees, their daemons and the regular install separate", () => {
+    expect(run("install.sh").ok).toBe(true);
+    const regular = join(home, ".local/share/agentcode-desktop/bin/agentcode");
+    const before = readFileSync(regular, "utf8");
+    const share = join(home, "Data with spaces");
+    for (const id of ["ses_12345678", "ses_abcdefgh", "ses_12345678"]) {
+      for (const bin of ["agentcode", "agentcode-desktop"]) {
+        writeFileSync(
+          join(release, bin),
+          `#!/bin/sh\necho "${id} ${bin} $* $AGENTCODE_SOCKET $XDG_DATA_HOME $XDG_CONFIG_HOME $AGENTCODE_SHELL_ENV"\n`,
+        );
+      }
+      install(id);
+    }
+    for (const id of ["ses_12345678", "ses_abcdefgh"]) {
+      const base = join(home, ".local/share/agentcode-tests", id);
+      const launch = join(base, "launch");
+      expect(
+        readFileSync(
+          join(home, ".local/share/applications", `agentcode-test-${id}.desktop`),
+          "utf8",
+        ),
+      ).toContain(`Exec="${launch}"`);
+      for (const args of [[], ["--cli", "doctor"]]) {
+        const result = execFileSync(launch, args, {
+          env: {
+            HOME: home,
+            XDG_RUNTIME_DIR: root,
+            XDG_DATA_HOME: share,
+            AGENTCODE_SOCKET: "production",
+          },
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        expect(result.trim()).toBe(
+          `${id} ${args.length ? "agentcode doctor" : "agentcode-desktop "} ${root}/agentcode-test-${id}/server.sock ${base}/data ${base}/config 0`,
+        );
+      }
+    }
+    expect(readFileSync(regular, "utf8")).toBe(before);
+    expect(() => install("ses_../escape")).toThrow();
+  });
+});

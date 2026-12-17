@@ -13,6 +13,39 @@ unrelated settings. It refuses stale edits and symlinked config files.
 Restart after editing the file by hand. A project's `.agentcode/config.toml`
 cannot set workflows, even if you trust that project.
 
+## Run a workflow in a session
+
+Choose a session and open **Workflows** beside **Changes**. Check the
+branch and path, select **Run**, review the steps and confirm **Run workflow**.
+Manual commands run without starting a model turn. They use the files on
+disk, including uncommitted edits. Sessions in separate worktrees build
+different checkouts. In-place sessions share a checkout.
+
+Use **Add workflow → Custom command** to add a button for all sessions of
+the current project. Enter the executable and its arguments separately.
+For example, use `/usr/bin/env` with arguments `npm`, `run` and `build`.
+Trust the project before running workspace commands. The server checks
+trust again before each step. **Manage workflows** opens the server settings.
+
+For Agentcode on Linux, the two presets use the checkout's build tools.
+
+- **Build & install** runs `just install` and `just install-desktop`.
+  This replaces the server user's CLI and desktop app. Wait for success,
+  then reopen the app when the server is idle.
+- **Install test copy** builds the desktop app and sidecar and adds
+  **Agentcode Test · <last eight characters of session ID>** to the app
+  launcher. Run it once in each session you want to compare. Each copy
+  has a separate socket, settings and session database. It still runs as
+  your user and can access your files and credentials. Rebuilding updates
+  that session's copy. Its launcher is
+  `$XDG_DATA_HOME/agentcode-tests/<session ID>/launch` (default data home
+  `~/.local/share`). Pass `--cli` followed by arguments to use its CLI.
+
+The Workflows tab follows the current session's queued and running steps
+and shows success or the failed step. Runs of the same button queue in order.
+Wait for the turn to end before starting a workflow. Further session activity
+can interrupt a multi-step workspace workflow before the next step.
+
 ## Build a workflow
 
 - **Edit push rule** controls when agentcode archives sessions after pushing.
@@ -31,13 +64,13 @@ cannot set workflows, even if you trust that project.
   steps before choosing **Run workflow**. This also requires the operate scope.
 
 Commands in one workflow run in order. A nonzero exit, launch error or timeout
-stops the sequence. On a successful turn or a manual action, you can finish
-with **Archive session**. Archiving is skipped if the session changed or
-became busy during the workflow. Tests run independently of automatic pushes
-and do not prevent them.
+stops the sequence. You can finish a manual action with **Archive session**.
+A successful turn can archive only outside Git repositories. Archiving is
+skipped if the session changed or became busy during the workflow. Tests run
+independently of automatic pushes and do not prevent them.
 
 The **Commit, push and archive** button uses the same Git operation as Push.
-It archives only if this run creates a commit and successfully pushes it.
+It archives only after the new commit reaches `origin/main`.
 It leaves the session open if either step fails or there is nothing to
 commit. A rejected push leaves the commit local. You can fix the problem
 and use ordinary **Push** to send it. The server's **After a push** rule
@@ -53,7 +86,7 @@ on = ["manual"]
 commit_push_archive = true
 ```
 
-Refresh the page to see the latest result per workflow. Results are in memory
+Refresh Settings to see the latest result per workflow. Results are in memory
 and reset on restart. Editing, disabling or deleting a hook cancels that
 hook's active and queued commands. Other workflows continue.
 
@@ -89,27 +122,39 @@ server aborts it and leaves your commits on that branch. **Open pull request**
 and **Push after every turn** still push the session branch. In-place
 sessions push the checked-out branch.
 
-By default, **Commit and push** archives the session when it creates a
-commit and successfully sends it. The session leaves the active lists.
-You can still open it and choose **Unarchive**. To change that behavior,
-pick one value for `archive_after_push`.
+By default, **Commit and push** archives a session when its new commit
+reaches `origin/main`. Pushing a feature branch or opening a PR keeps the
+chat visible. Starting another turn in an archived chat brings it back to
+the active lists. You can also choose **Unarchive**.
+
+Choose which pushes qualify with `archive_after_push`.
 
 ```toml
 [workflows]
 archive_after_push = "commit_and_push"
 ```
 
-| Value | Archive when |
+| Value | Eligible pushes |
 | --- | --- |
 | `"commit_and_push"` (default) | A manual push creates a commit and sends work |
 | `"manual"` | A manual push sends work, including existing commits |
 | `"all"` | A manual push or **Push after every turn** sends work |
 | `"never"` | Leave the session open after a push |
 
-A failed push, a push with nothing to send, and the intermediate push in
-**Open pull request** leave the archive flag alone. The server skips sessions
-with outstanding requests or items in progress. It saves the archive and
-the push event together. The normal two-week inactivity rule is independent.
+A failed push or a push with nothing to send leaves the archive flag alone.
+Direct pushes to main save the archive and the push event together. The
+server skips sessions with outstanding requests or items in progress.
+
+For a qualifying branch push or a PR opened or found through agentcode
+(unless the rule is `never`), the server remembers the published commit.
+During maintenance (every ten minutes by default), it checks local Git
+history. A fetch must have brought the exact commit into `origin/main`.
+The checkout must still be clean on the same branch and commit. Further
+session activity, including a new turn or an explicit unarchive, cancels
+the pending archive. Maintenance makes no network requests for this check.
+Squash and rebase merges that replace the commit need manual archiving.
+
+The two-week inactivity rule applies only outside Git repositories.
 
 Only pushes through agentcode count. Git commands run directly in a terminal
 or by an agent's shell tool do not produce `workspace.pushed`.

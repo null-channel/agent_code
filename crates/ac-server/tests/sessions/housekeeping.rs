@@ -290,3 +290,43 @@ async fn a_probe_that_hangs_times_out() {
     // The server-wide probe is bounded too.
     ts.server.probe_agents().await;
 }
+
+#[tokio::test]
+async fn idle_git_sessions_survive_maintenance_and_startup_without_a_merge() {
+    let clock = Arc::new(ManualClock(Mutex::new(Timestamp::now())));
+    let repo = crate::common::git::Repo::new();
+    let ts = repo.server().clock(clock.clone()).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let here = create(&ts, &mut c, "mock").await;
+    let tree = c
+        .request(
+            "session/create",
+            json!({
+                "project_id":ts.project.id, "agent_id":"mock",
+                "workspace":{"mode":"worktree"}
+            }),
+        )
+        .await
+        .unwrap();
+    let sid = serde_json::from_value(tree["session"]["id"].clone()).unwrap();
+    let store = ts.server.store().clone();
+    clock.advance(Duration::from_secs(15 * 86400));
+    ts.server.run_maintenance().await;
+    for id in [&here.id, &sid] {
+        assert!(!store.session(id.clone()).await.unwrap().unwrap().archived);
+    }
+    ts.server.shutdown().await;
+    drop(c);
+    drop(ts);
+    let ts = repo
+        .server()
+        .store(store.clone())
+        .clock(clock)
+        .start()
+        .await
+        .unwrap();
+    ts.server.wait_repaired().await;
+    for id in [here.id, sid] {
+        assert!(!store.session(id).await.unwrap().unwrap().archived);
+    }
+}

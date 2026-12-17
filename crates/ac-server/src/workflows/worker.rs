@@ -1,9 +1,11 @@
 //! One ordered queue per configured hook.
+use std::collections::VecDeque;
 use std::io;
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
+use ac_protocol::{ErrorObject, SessionId};
 use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -15,11 +17,45 @@ use crate::config::workflows::Hook;
 use crate::server::Shared;
 use crate::server::session_agent::current_project;
 
+// Keep recent manual results separate when the same project button is
+// used in several worktrees. No command output goes into the session feed.
+#[derive(Default)]
+pub(super) struct Progress {
+    latest: Option<String>,
+    sessions: VecDeque<(SessionId, String)>,
+}
+
+impl Progress {
+    fn record(&mut self, id: Option<&SessionId>, message: String) {
+        if let Some(id) = id {
+            self.sessions.retain(|(key, _)| key != id);
+            self.sessions.push_front((id.clone(), message.clone()));
+            self.sessions.truncate(QUEUE * 2);
+        }
+        self.latest = Some(message);
+    }
+
+    pub fn finish(&mut self, id: &SessionId, message: String) {
+        self.record(Some(id), message);
+    }
+
+    fn get(&self, id: Option<&SessionId>) -> Option<&str> {
+        match id {
+            Some(id) => self
+                .sessions
+                .iter()
+                .find(|(key, _)| key == id)
+                .map(|(_, s)| s.as_str()),
+            None => self.latest.as_deref(),
+        }
+    }
+}
+
 pub(super) struct Worker {
     pub hook: Hook,
     pub tx: mpsc::Sender<Arc<Job>>,
     pub runs: u64,
-    status: Arc<Mutex<Option<String>>>,
+    status: Arc<Mutex<Progress>>,
     task: JoinHandle<()>,
 }
 
@@ -32,7 +68,7 @@ impl Drop for Worker {
 impl Worker {
     pub fn start(shared: &Arc<Shared>, hook: &Hook) -> Self {
         let (tx, mut rx) = mpsc::channel::<Arc<Job>>(QUEUE);
-        let status = Arc::new(Mutex::new(None));
+        let status = Arc::new(Mutex::new(Progress::default()));
         let task = {
             let status = status.clone();
             let hook = hook.clone();
@@ -40,16 +76,26 @@ impl Worker {
             let dir = shared.config.config_dir.clone();
             tokio::spawn(async move {
                 while let Some(job) = rx.recv().await {
-                    *status.lock().unwrap_or_else(PoisonError::into_inner) =
-                        Some("Running…".into());
-                    let message = match execute(&server, &hook, &dir, &job).await {
-                        Ok(()) => "Succeeded".into(),
+                    let id = job
+                        .session
+                        .as_ref()
+                        .filter(|_| hook.manual())
+                        .map(|s| &s.id);
+                    let report = |message| {
+                        status
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .record(id, message);
+                    };
+                    report("Running…".into());
+                    let message = match execute(&server, &hook, &dir, &job, report).await {
+                        Ok(message) => message.into(),
                         Err(error) => {
                             tracing::warn!(event = %job.name, %error, "workflow failed");
                             format!("Failed · {error}")
                         }
                     };
-                    *status.lock().unwrap_or_else(PoisonError::into_inner) = Some(message);
+                    report(message);
                 }
             })
         };
@@ -62,27 +108,49 @@ impl Worker {
         }
     }
 
-    pub fn status(&self) -> Option<String> {
+    pub fn status(&self, id: Option<&SessionId>) -> Option<String> {
         self.status
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+            .get(id)
+            .map(str::to_owned)
     }
 
-    pub fn start_push(&mut self) -> Result<Arc<Mutex<Option<String>>>, ac_protocol::ErrorObject> {
+    pub fn busy(&self, id: &SessionId) -> bool {
+        self.status(Some(id))
+            .is_some_and(|s| s == "Queued" || s.starts_with("Running"))
+    }
+
+    pub fn enqueue(&mut self, id: &SessionId, job: Arc<Job>) -> Result<(), ErrorObject> {
+        // Publish Queued before the worker can publish Running, even on
+        // another executor thread.
         let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
-        if status.as_deref() == Some("Running…") {
-            return Err(ac_protocol::ErrorObject::conflict(
-                "workflow already running",
-            ));
+        self.tx
+            .try_send(job)
+            .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
+        status.record(Some(id), "Queued".into());
+        self.runs += 1;
+        Ok(())
+    }
+
+    pub fn start_push(&mut self, id: &SessionId) -> Result<Arc<Mutex<Progress>>, ErrorObject> {
+        let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        if status.latest.as_deref() == Some("Running…") {
+            return Err(ErrorObject::conflict("workflow already running"));
         }
-        *status = Some("Running…".into());
+        status.record(Some(id), "Running…".into());
         self.runs += 1;
         Ok(self.status.clone())
     }
 }
 
-async fn execute(server: &Weak<Shared>, hook: &Hook, dir: &str, job: &Job) -> io::Result<()> {
+async fn execute(
+    server: &Weak<Shared>,
+    hook: &Hook,
+    dir: &str,
+    job: &Job,
+    report: impl Fn(String),
+) -> io::Result<&'static str> {
     let server = || {
         server
             .upgrade()
@@ -103,17 +171,45 @@ async fn execute(server: &Weak<Shared>, hook: &Hook, dir: &str, job: &Job) -> io
             if !project.trusted {
                 return Err(io::Error::other("project is not trusted"));
             }
-            session.workspace.path().unwrap_or(&project.root).to_owned()
+            if hook.manual() {
+                let current = crate::hub::call(&server()?, &session.id, |reply| {
+                    crate::actor::Command::GetSession { reply }
+                })
+                .await
+                .map_err(|e| io::Error::other(e.message))?;
+                if current.last_seq != job.seq {
+                    return Err(io::Error::other("session changed, run the workflow again"));
+                }
+            }
+            session
+                .workspace
+                .path()
+                .ok_or_else(|| io::Error::other("workspace unavailable"))?
+                .to_owned()
         } else {
             dir.to_owned()
         };
-        let status = run(command, hook.timeout_secs, &cwd, job).await?;
+        if hook.manual() {
+            report(format!(
+                "Running · step {} of {}",
+                index + 1,
+                1 + hook.next_commands.len()
+            ));
+        }
+        let status = run(command, hook.timeout_secs, &cwd, job)
+            .await
+            .map_err(|e| io::Error::other(format!("step {} · {e}", index + 1)))?;
         if !status.success() {
             return Err(io::Error::other(format!("step {} · {status}", index + 1)));
         }
     }
     if hook.archive {
-        crate::hub::call(&server()?, &session()?.id, |reply| {
+        let shared = server()?;
+        let session = session()?;
+        if !hook.manual() && !crate::maintenance::outside_git(&shared, session).await {
+            return Ok("Skipped archive · Git sessions wait for main");
+        }
+        crate::hub::call(&shared, &session.id, |reply| {
             crate::actor::Command::WorkflowArchive {
                 seq: job.seq,
                 reply,
@@ -122,7 +218,7 @@ async fn execute(server: &Weak<Shared>, hook: &Hook, dir: &str, job: &Job) -> io
         .await
         .map_err(|e| io::Error::other(e.message))?;
     }
-    Ok(())
+    Ok("Succeeded")
 }
 
 // Drop also covers cancellation at server shutdown. A command may have

@@ -42,8 +42,8 @@ export function ArchiveFields({
         ))}
       </div>
       <p className="mt-3 text-xs text-muted">
-        Only pushes that send work count. Opening a pull request, pending requests and work in
-        progress skip archiving.
+        Branch pushes and open pull requests stay visible until a fetch confirms the commit reached
+        origin/main. Pending requests and new work keep the session open.
       </p>
     </fieldset>
   );

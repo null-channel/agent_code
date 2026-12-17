@@ -30,6 +30,7 @@ export interface Workflows {
 }
 
 export interface Snapshot {
+  session_id?: string | null;
   revision: string;
   supports_commit_push_archive?: boolean;
   workflows: Workflows;
@@ -39,10 +40,11 @@ export interface Snapshot {
 export async function readWorkflows(
   client: AgentClient,
   change?: { revision: string; workflows: Workflows },
+  sessionId?: string,
 ): Promise<Snapshot> {
   const result = (await client.callRaw(
     change ? "workflow/set" : "workflow/get",
-    change,
+    change ?? (sessionId ? { session_id: sessionId } : undefined),
   )) as Snapshot;
   if (
     !Array.isArray(result?.workflows?.hooks) ||

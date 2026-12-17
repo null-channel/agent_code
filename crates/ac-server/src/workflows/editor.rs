@@ -44,13 +44,14 @@ fn revision(shared: &Shared, active: &Active) -> String {
     )
 }
 
-fn snapshot(shared: &Shared) -> Result<Value, ErrorObject> {
+fn snapshot(shared: &Shared, session_id: Option<&SessionId>) -> Result<Value, ErrorObject> {
     let state = shared.feed.hooks.state();
     let result = json!({
         "revision": revision(shared, &state),
+        "session_id": session_id,
         "supports_commit_push_archive": shared.services.workspace.capabilities().push,
         "workflows": state.settings(),
-        "runs": state.workers.iter().map(|w| json!({"ticket": w.runs, "status": w.status()})).collect::<Vec<_>>(),
+        "runs": state.workers.iter().map(|w| json!({"ticket": w.runs, "status": w.status(session_id)})).collect::<Vec<_>>(),
     });
     if !crate::fit::fits_in_response(&result) {
         return Err(ErrorObject::invalid_state(
@@ -72,7 +73,15 @@ pub(crate) async fn handle(
     }
     let hooks = &shared.feed.hooks;
     match method {
-        "workflow/get" => snapshot(shared).map(Reply::Value),
+        "workflow/get" => {
+            let sid: Option<SessionId> = params
+                .get("session_id")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| ErrorObject::invalid_params("invalid session_id"))?;
+            snapshot(shared, sid.as_ref()).map(Reply::Value)
+        }
         "workflow/set" => {
             let Set {
                 revision: expected,
@@ -105,7 +114,7 @@ pub(crate) async fn handle(
                 .map_err(|_| ErrorObject::internal("saving workflows failed"))??;
                 hooks.configure(shared, &settings);
             }
-            snapshot(shared).map(Reply::Value)
+            snapshot(shared, None).map(Reply::Value)
         }
         "workflow/run" => {
             if !scopes.contains(&Scope::Operate) {
@@ -129,7 +138,7 @@ pub(crate) async fn handle(
                 if revision(shared, &state) != run.revision {
                     return Err(stale());
                 }
-                let worker = state.workers.get_mut(run.index).ok_or_else(stale)?;
+                let worker = state.workers.get(run.index).ok_or_else(stale)?;
                 if !worker.hook.manual()
                     || worker.hook.disabled
                     || !applies(&worker.hook, Some(&summary))
@@ -149,8 +158,19 @@ pub(crate) async fn handle(
                         "commit_message must be supplied only for commit_push_archive",
                     ));
                 }
+                if worker.busy(&session.id)
+                    || ((worker.hook.workspace || worker.hook.commit_push_archive)
+                        && state.workers.iter().any(|w| {
+                            (w.hook.workspace || w.hook.commit_push_archive) && w.busy(&session.id)
+                        }))
+                {
+                    return Err(ErrorObject::conflict(
+                        "workflow already running for this session",
+                    ));
+                }
+                let worker = &mut state.workers[run.index];
                 if let Some(message) = run.commit_message {
-                    (worker.start_push()?, message)
+                    (worker.start_push(&session.id)?, message)
                 } else {
                     let input = format!(
                         "{}\n",
@@ -162,17 +182,16 @@ pub(crate) async fn handle(
                         .clone()
                         .try_acquire_many_owned(input.len() as u32)
                         .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
-                    worker
-                        .tx
-                        .try_send(Arc::new(Job {
+                    worker.enqueue(
+                        &session.id,
+                        Arc::new(Job {
                             name: "manual".into(),
                             input,
                             session: Some(summary),
                             seq: session.last_seq,
                             _bytes: permit,
-                        }))
-                        .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
-                    worker.runs += 1;
+                        }),
+                    )?;
                     return Ok(Reply::Value(json!({})));
                 }
             };
@@ -186,10 +205,16 @@ pub(crate) async fn handle(
                 }
             })
             .await;
-            *status.lock().unwrap_or_else(PoisonError::into_inner) = Some(match &result {
-                Err(e) | Ok(Reply::Pushed(Err(e))) => format!("Failed · {}", e.message),
-                _ => "Succeeded".into(),
-            });
+            status
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .finish(
+                    &session.id,
+                    match &result {
+                        Err(e) | Ok(Reply::Pushed(Err(e))) => format!("Failed · {}", e.message),
+                        _ => "Succeeded".into(),
+                    },
+                );
             result
         }
         _ => Err(ErrorObject::invalid_params("unknown workflow method")),

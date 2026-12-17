@@ -34,7 +34,7 @@ pub(super) enum PushSource {
 }
 
 impl PushSource {
-    fn should_archive(self, rule: ArchiveAfterPush, data: &WorkspacePushedData) -> bool {
+    fn eligible(self, rule: ArchiveAfterPush, data: &WorkspacePushedData) -> bool {
         if !data.pushed || data.error.is_some() || self == Self::PullRequest {
             return false;
         }
@@ -191,15 +191,18 @@ impl Actor {
                 automatic: source == PushSource::AfterTurn,
                 error: attempt.result.as_ref().err().map(RemoteError::sentence),
             };
-            let archive = source.should_archive(self.shared.feed.hooks.archive_rule(), &data);
+            let rule = self.shared.feed.hooks.archive_rule();
+            let eligible = source.eligible(rule, &data)
+                && !self.session.archived
+                && self.requests.is_empty()
+                && self.items.is_empty();
+            // The destination is what matters. A published session branch
+            // can still be waiting for review.
+            let archive = eligible && data.branch == "main";
             batch.append_event_at(self.shared.now(), EventPayload::WorkspacePushed(data));
             // The archive and its event must survive a restart together with
             // the push. Never hide a session that is still waiting for input.
-            if archive
-                && !self.session.archived
-                && self.requests.is_empty()
-                && self.items.is_empty()
-            {
+            if archive {
                 self.add_patch(
                     &mut batch,
                     SessionPatch {
@@ -208,8 +211,16 @@ impl Actor {
                     },
                 );
             }
-            if source == PushSource::Finish && archive {
+            if eligible || source == PushSource::PullRequest {
                 self.commit(batch).await?;
+                if eligible
+                    && !archive
+                    && let Some(branch) = &attempt.branch
+                {
+                    let policy = (source != PushSource::Finish).then_some(rule);
+                    crate::workflows::merge::track(&self.shared, &self.session, branch, policy)
+                        .await;
+                }
             } else {
                 self.commit_logged(batch).await;
             }
@@ -272,7 +283,8 @@ impl Actor {
             .await?;
         let body = p.body.unwrap_or_default();
         let draft = p.draft;
-        blocking(move || {
+        let head = branch.clone();
+        let result = blocking(move || {
             let dir = Path::new(&path);
             if let Some(url) = rg.open_pull_request(dir, &repo, &branch)? {
                 return Ok(WorkspacePullRequestResult {
@@ -293,7 +305,14 @@ impl Actor {
             Ok(WorkspacePullRequestResult { url, created: true })
         })
         .await?
-        .map_err(|e: RemoteError| e.to_error_object())
+        .map_err(|e: RemoteError| e.to_error_object())?;
+        // Only a successfully opened or found PR qualifies. Its branch
+        // might already have been pushed before this request.
+        let rule = self.shared.feed.hooks.archive_rule();
+        if rule != ArchiveAfterPush::Never && head != "main" && !self.session.archived {
+            crate::workflows::merge::track(&self.shared, &self.session, &head, Some(rule)).await;
+        }
+        Ok(result)
     }
 
     /// After a turn completed, with `auto_push` on: what `workspace/push`
