@@ -74,10 +74,8 @@ export function Sidebar({
       },
     };
   }
-  const settings = shown.includes("settings")
-    ? settingsPages(registry.settings).filter((p) => isVisible(p, info))
-    : [];
-  // Render in visual order so Tab and the Vim cursor follow each bar into its list.
+  const settings = settingsPages(registry.settings).filter((p) => isVisible(p, info));
+  // Keep the bars in a fixed order. Opening time only decides which section closes next.
   const sections = [
     <SidebarBar
       key="projects"
@@ -235,8 +233,6 @@ export function Sidebar({
       </nav>
     </SidebarBar>,
   ];
-  // The newest open section comes first. Closed bars keep their original order.
-  sections.sort((a, b) => shown.indexOf(b.key ?? "") - shown.indexOf(a.key ?? ""));
   return (
     <div ref={root} className="flex h-full flex-col overflow-y-auto bg-surface">
       {onClose && (

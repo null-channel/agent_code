@@ -1,6 +1,6 @@
 // Each list occupies space below its own bar. Open lists share the remaining
 // height and scroll independently, so all four controls stay within reach.
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../../common/components/cx";
 import { Link } from "../../common/components/Link";
 import { activateAttrs, rowAttrs } from "../../common/hooks/keys";
@@ -28,25 +28,33 @@ export function SidebarBar({
   onNavigate?: (() => void) | undefined;
 }) {
   const id = useId();
-  const header = useRef<HTMLDivElement>(null);
-  const start = useRef<number | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(open);
+
+  // Keep the list visible but inert while its space shrinks. A quick reversal
+  // cancels cleanup, and reduced motion leaves no transitions to wait for.
   useLayoutEffect(() => {
-    const from = start.current;
-    start.current = null;
-    const el = header.current;
-    if (from === null || !el || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+    if (open) {
+      setMounted(true);
       return;
-    const distance = from - el.getBoundingClientRect().top;
-    if (distance)
-      el.animate?.([{ transform: `translateY(${distance}px)` }, { transform: "translateY(0)" }], {
-        duration: open ? 180 : 140,
-        easing: "ease-out",
-      });
-  }, [open]);
+    }
+    if (!mounted) return;
+    const transitions = panel.current?.getAnimations?.() ?? [];
+    if (!transitions.length) {
+      setMounted(false);
+      return;
+    }
+    let closing = true;
+    void Promise.allSettled(transitions.map((t) => t.finished)).then(() => {
+      if (closing) setMounted(false);
+    });
+    return () => {
+      closing = false;
+    };
+  }, [open, mounted]);
   return (
     <>
       <div
-        ref={header}
         {...rowAttrs(row, { copy: name })}
         className={cx(
           "flex h-12 shrink-0 items-center gap-0.5 border-t border-line px-2",
@@ -58,10 +66,7 @@ export function SidebarBar({
           type="button"
           aria-expanded={open}
           aria-controls={id}
-          onClick={() => {
-            start.current = header.current?.getBoundingClientRect().top ?? null;
-            toggle();
-          }}
+          onClick={toggle}
           className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent"
         >
           <Icon name={icon} className={cx("shrink-0", open && "text-accent")} />
@@ -88,8 +93,18 @@ export function SidebarBar({
         )}
         {actions}
       </div>
-      <div id={id} hidden={!open} className="min-h-28 flex-1 overflow-y-auto overscroll-contain">
-        {open && <div className="py-3">{children}</div>}
+      {/* Animate the space below the bar so the heading and list move together. */}
+      <div
+        ref={panel}
+        id={id}
+        aria-hidden={!open}
+        inert={!open}
+        className={cx(
+          "basis-0 overflow-y-auto overscroll-contain transition-[flex-grow,min-height] duration-180 ease-out motion-reduce:transition-none",
+          open ? "min-h-28 grow" : "min-h-0 grow-0",
+        )}
+      >
+        {(open || mounted) && <div className="py-3">{children}</div>}
       </div>
     </>
   );

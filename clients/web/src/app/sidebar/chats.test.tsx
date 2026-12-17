@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { QUESTIONS } from "../../common/questions";
@@ -28,12 +28,66 @@ function world() {
 }
 
 describe("sidebar bars", () => {
-  it("moves each bar above its list, closes the oldest of two and restores the layout", async () => {
+  const order = () =>
+    sidebar()
+      .getAllByRole("button", { name: /^(Projects|Chats|Usage|Settings)$/ })
+      .map((b) => b.textContent);
+  const expected = ["Projects", "Chats", "Usage", "Settings"];
+
+  it("keeps Projects above Chats when toggling either section and restoring both", async () => {
     const user = userEvent.setup();
-    const order = () =>
-      sidebar()
-        .getAllByRole("button", { name: /^(Projects|Chats|Usage|Settings)$/ })
-        .map((b) => b.textContent);
+    world();
+    await sidebar().findByText("Fix the tests");
+    for (const name of ["Chats", "Projects", "Projects", "Chats", "Chats"]) {
+      await user.click(bar(name));
+      expect(order()).toEqual(expected);
+      expect(document.activeElement).toBe(bar(name));
+    }
+    cleanup();
+    world();
+    await sidebar().findByText("Which telescope?");
+    expect(sidebar().getByText("Fix the tests")).toBeTruthy();
+    expect(order()).toEqual(expected);
+  });
+
+  it("keeps the list with its bar until collapse finishes and supports reversing mid-slide", async () => {
+    const user = userEvent.setup();
+    world();
+    await sidebar().findByText("Fix the tests");
+    const chats = bar("Chats");
+    const panel = document.getElementById(chats.getAttribute("aria-controls") ?? "");
+    if (!panel) throw new Error("Missing Chats panel");
+
+    // jsdom has no CSS transition clock. Hold each collapse until we finish it.
+    let finish: () => void = () => {};
+    Object.defineProperty(panel, "getAnimations", {
+      value: () => [
+        {
+          finished: new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+        },
+      ],
+    });
+    await user.click(chats);
+    const list = sidebar().getByRole("navigation", { name: "Text-only chats" });
+    expect(panel.contains(list)).toBe(true);
+    await user.click(chats);
+    expect(list.isConnected).toBe(true);
+    expect(panel.hasAttribute("inert")).toBe(true);
+    expect(sidebar().queryByRole("navigation", { name: "Text-only chats" })).toBeNull();
+
+    await user.click(chats);
+    await act(async () => finish());
+    expect(sidebar().getByRole("navigation", { name: "Text-only chats" })).toBe(list);
+    expect(panel.hasAttribute("inert")).toBe(false);
+    await user.click(chats);
+    await act(async () => finish());
+    expect(list.isConnected).toBe(false);
+  });
+
+  it("keeps each heading above its list, closes the oldest of two and restores the layout", async () => {
+    const user = userEvent.setup();
     const w = world();
     await sidebar().findByText("Fix the tests");
     expect(sidebar().queryByText("Which telescope?")).toBeNull();
@@ -42,7 +96,7 @@ describe("sidebar bars", () => {
     await user.click(bar("Chats"));
     expect(folder("Ungrouped").getByText("Which telescope?")).toBeTruthy();
     expect(sidebar().getByText("Fix the tests")).toBeTruthy();
-    expect(order()).toEqual(["Chats", "Projects", "Usage", "Settings"]);
+    expect(order()).toEqual(expected);
     const body = document.getElementById(bar("Chats").getAttribute("aria-controls") ?? "");
     expect(
       (body?.compareDocumentPosition(bar("Chats")) ?? 0) & Node.DOCUMENT_POSITION_PRECEDING,
@@ -50,7 +104,7 @@ describe("sidebar bars", () => {
     await user.click(bar("Usage"));
     expect(await sidebar().findByText(/13 turns/)).toBeTruthy();
     expect(w.calls("usage/summary")).toHaveLength(1);
-    expect(order()).toEqual(["Usage", "Chats", "Projects", "Settings"]);
+    expect(order()).toEqual(expected);
     expect(bar("Projects").getAttribute("aria-expanded")).toBe("false");
     expect(sidebar().queryByText("Fix the tests")).toBeNull();
     await user.click(bar("Settings"));
@@ -61,7 +115,7 @@ describe("sidebar bars", () => {
     cleanup();
     world();
     await sidebar().findByText(/13 turns/);
-    expect(order()).toEqual(["Settings", "Usage", "Projects", "Chats"]);
+    expect(order()).toEqual(expected);
     expect(bar("Settings").getAttribute("aria-expanded")).toBe("true");
     await user.click(bar("Settings"));
     expect(sidebar().queryByRole("link", { name: "Appearance" })).toBeNull();
@@ -100,6 +154,7 @@ describe("sidebar bars", () => {
     const search = screen.getByRole("searchbox", { name: "Search sessions" });
     await user.type(search, "astron");
     expect(folder("Astronomy").getByText("Which telescope?")).toBeTruthy();
+    expect(order()).toEqual(expected);
     expect(sidebar().queryByText("Fix the tests")).toBeNull();
     await user.clear(search);
     expect(bar("Chats").getAttribute("aria-expanded")).toBe("false");

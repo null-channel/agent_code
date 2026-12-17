@@ -690,9 +690,9 @@ changes), so the tab order and the engine's `h` and `l`, which go by the documen
 follow the eye. The phone's drawer opens from the same side; the key towards it opens it
 (`l` on the right, `h` on the left) and the key towards the main area closes it.
 
-Opening a sidebar section moves it to the top, with its list below the heading.
-Two sections can stay open and scroll independently. Opening a third closes the
-oldest. Collapsed sections stay at the bottom.
+The sidebar keeps Projects, Chats, Usage and Settings in that order. Each
+section expands below its heading. Two sections can stay open and scroll
+independently. Opening a third closes the oldest.
 
 The sidebar (`src/app/sidebar`) lists the projects in the server's order (`position`, then
 name; `ServerView.projects` is kept in it) with their sessions, newest first. A project
