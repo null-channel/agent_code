@@ -16,13 +16,16 @@ import { turnName } from "./turns";
 
 type PreviewFile = FileDiff & { readonly truncated?: boolean };
 
-function reportedFiles(items: readonly AnyItem[]): PreviewFile[] {
+function reportedFiles(items: readonly AnyItem[], root: string): PreviewFile[] {
+  // Tools can report either form. Use the same relative path as the checkpoint diff.
+  const prefix = root.endsWith("/") ? root : `${root}/`;
   const files = new Map<string, PreviewFile>();
   for (const item of items) {
     if (!isKnownItem(item) || item.kind !== "tool_call") continue;
     for (const block of item.content) {
       if (block.type === "diff") {
-        files.set(block.path, { ...block, binary: false, change: "" });
+        const path = block.path.startsWith(prefix) ? block.path.slice(prefix.length) : block.path;
+        files.set(path, { ...block, path, binary: false, change: "" });
       }
     }
   }
@@ -79,6 +82,7 @@ export function ConversationChanges(props: SessionFeatureProps) {
         <TurnDiff
           key={JSON.stringify([connection, latest.turn.id])}
           latest={latest}
+          root={props.session.workspace.path}
           call={props.call}
           checkpoints={props.serverCapabilities.workspace.checkpoints}
         />
@@ -91,10 +95,12 @@ export function ConversationChanges(props: SessionFeatureProps) {
 
 function TurnDiff({
   latest,
+  root,
   call,
   checkpoints,
 }: {
   latest: TurnView;
+  root: string;
   call: SessionFeatureProps["call"];
   checkpoints: boolean;
 }) {
@@ -104,7 +110,7 @@ function TurnDiff({
   const [diff, reload] = useLoad(checkpoint ?? null, () =>
     call("workspace/diff", { session_id: turn.session_id, from: turn.id, to: turn.id }),
   );
-  const reported = useMemo(() => reportedFiles(items), [items]);
+  const reported = useMemo(() => reportedFiles(items, root), [items, root]);
   const complete = checkpoint !== undefined && diff.state === "ok";
   const files = complete ? diff.value.files : reported;
   const error = diff.state === "error" ? diff.error : undefined;

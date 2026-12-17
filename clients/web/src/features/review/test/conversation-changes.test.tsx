@@ -43,6 +43,29 @@ it("previews the focused file as j and k move through turn changes", async () =>
   expect(s.calls("workspace/diff")).toHaveLength(1);
 });
 
+it("groups streamed patches by workspace-relative path and keeps outside paths intact", async () => {
+  wideWindow();
+  const running = makeTurn(0, { status: "running" });
+  const s = await openSession({ turns: [running] });
+  const root = s.session.workspace.path;
+  const patch = { type: "diff", added: 1, removed: 0, truncated: false };
+  act(() =>
+    s.event("item.started", {
+      item: toolCall(running, "edit", [
+        { ...patch, path: "src/lib.rs", unified: "@@ -0,0 +1 @@\n+first\n" },
+        { ...patch, path: `${root}/src/lib.rs`, unified: "@@ -0,0 +1 @@\n+latest\n" },
+        { ...patch, path: `${root}-other/src/lib.rs`, unified: "" },
+      ]),
+    }),
+  );
+  const panel = within(pane());
+  const table = await panel.findByRole("table", { name: "Diff of src/lib.rs" });
+  expect(table.textContent).toContain("latest");
+  expect(panel.getAllByText("src/lib.rs")).toHaveLength(2);
+  expect(panel.getByRole("button", { name: `${root}-other/src/lib.rs` })).toBeTruthy();
+  expect(panel.queryByText(`${root}/src/lib.rs`)).toBeNull();
+});
+
 it("shows streamed edits, then the full checkpoint diff without moving out of Conversation", async () => {
   wideWindow();
   const running = makeTurn(0, { status: "running" });
