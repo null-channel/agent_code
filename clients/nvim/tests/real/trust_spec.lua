@@ -134,10 +134,8 @@ h.test("trust: notice once, preview, no, yes, then the project's agent runs a tu
   t.contains(text, "    runs: evil-agent --stdio 'two words'")
   t.contains(text, "    driver: mock")
   t.eq(server_trusted(env), false, "No changed nothing")
-  vim.cmd("checkhealth agentcode")
-  local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  local health = h.checkhealth()
   t.contains(health, "has its own configuration (.agentcode/), not loaded: not trusted")
-  vim.cmd("bwipeout!")
 
   -- Yes.
   answer("Yes")
@@ -146,10 +144,8 @@ h.test("trust: notice once, preview, no, yes, then the project's agent runs a tu
     return #t.notified("is trusted") == 1
   end, "trusted")
   t.eq(server_trusted(env), true)
-  vim.cmd("checkhealth agentcode")
-  health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  health = h.checkhealth()
   t.contains(health, "trusted; its own configuration (.agentcode/) is loaded")
-  vim.cmd("bwipeout!")
   h.wait(function()
     return header(s):find("project config not trusted", 1, true) == nil
   end, "the marker to go")

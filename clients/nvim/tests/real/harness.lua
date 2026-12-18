@@ -378,6 +378,19 @@ function M.wait(cond, what, timeout)
   end
 end
 
+--- Neovim 0.13 opens the health buffer immediately but writes the report
+--- asynchronously. A single plugin's report arrives in one buffer update.
+function M.checkhealth()
+  vim.cmd("checkhealth agentcode")
+  local buf = vim.api.nvim_get_current_buf()
+  M.wait(function()
+    return vim.api.nvim_buf_line_count(buf) > 1
+  end, "the agentcode health report")
+  local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+  vim.api.nvim_buf_delete(buf, { force = true })
+  return text
+end
+
 --- Opens a session with `:AgentCode new` and waits until it is loaded.
 function M.new_session()
   local ac = require("agentcode")
