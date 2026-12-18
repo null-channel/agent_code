@@ -5,6 +5,7 @@
 // `data-status`, `aria-current`, the waiting marker's test id). Under the title: the agent,
 // the computer when the session is on another one ("Codex on laptop"), and when it changed.
 
+import { subagentRuns } from "@agentcode/client";
 import type { SessionId, SessionSummary } from "@agentcode/protocol";
 import { useRef, useState } from "react";
 import { cx } from "../../common/components/cx";
@@ -14,7 +15,7 @@ import { RelativeTime } from "../../common/components/RelativeTime";
 import { Tooltip } from "../../common/components/Tooltip";
 import { formatDateTime } from "../../common/format";
 import { useAction } from "../../common/hooks/action";
-import { useConnectionInfo } from "../../common/hooks/app";
+import { useConnectionInfo, useSessionView } from "../../common/hooks/app";
 import { rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
@@ -170,6 +171,7 @@ export function SessionRow({
           </span>
         ) : null}
       </div>
+      {active && <SessionSubagents sessionId={session.id} onNavigate={onNavigate} />}
       {archive.error !== null ? (
         <p role="alert" className="flex items-start gap-2 px-3 pb-1 text-xs text-danger">
           <span className="min-w-0 flex-1 break-words">{archive.error}</span>
@@ -189,5 +191,34 @@ export function SessionRow({
         title={session.title}
       />
     </li>
+  );
+}
+
+// Only the selected session shares the route's existing subscription.
+// Listing a project must never subscribe to every session in it.
+function SessionSubagents({
+  sessionId,
+  onNavigate,
+}: {
+  sessionId: SessionId;
+  onNavigate: (() => void) | undefined;
+}) {
+  const runs = subagentRuns(useSessionView(sessionId));
+  if (!runs.length) return null;
+  const running = runs.filter((r) => r.item.status === "in_progress").length;
+  const failed = runs.filter((r) => r.item.status === "failed").length;
+  return (
+    <div className="ml-5 border-l border-line pl-2" {...rowAttrs(`subagents:${sessionId}`)}>
+      <Link
+        to={pathOf("s", sessionId, "subagents")}
+        onClick={onNavigate}
+        className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-muted hover:bg-raised hover:text-fg"
+      >
+        <Icon name="subagent" size={14} />
+        {runs.length} {runs.length === 1 ? "subagent" : "subagents"}
+        {running > 0 && <span className="text-accent">{running} running</span>}
+        {failed > 0 && <span className="text-danger">{failed} failed</span>}
+      </Link>
+    </div>
   );
 }

@@ -133,6 +133,20 @@ pub fn map_item(item: &ThreadItem, prev: Option<&ItemBody>) -> Option<(ItemBody,
             };
             (notice(NoticeCode::Other, &text), in_progress)
         }
+        // Child lifetimes are emitted separately by the session pump. Keep
+        // the operation (e.g. a wait on several agents) in the audit trail.
+        ThreadItem::Activity(_) => return None,
+        ThreadItem::Collaboration(c, raw) => (
+            tool(
+                &c.tool,
+                ToolKind::Other,
+                None,
+                Some(raw.clone()),
+                vec![],
+                vec![],
+            ),
+            status(&c.status),
+        ),
         ThreadItem::Unknown { kind, raw, .. } => {
             let st = raw
                 .get("status")

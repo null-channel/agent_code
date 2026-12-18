@@ -18,6 +18,7 @@ use crate::items::{file_change, map_item};
 use crate::ratelimit;
 use crate::requests;
 use crate::rpc::Inbound;
+use crate::wire::items::ThreadItem;
 use crate::wire::notify::{DeltaKind, ItemEvent, Notification, PlanStep};
 use crate::wire::server::ServerRequest;
 use crate::wire::{METHOD_NOT_FOUND, RequestId, RpcErrorObject};
@@ -240,6 +241,7 @@ async fn notification(shared: &Shared, st: &mut State, n: Notification) -> R {
                 }
                 _ => (StopReason::Other, None),
             };
+            super::subagents::end_turn(shared, st).await?;
             let usage = st.usage.turn_completed();
             let r = em.turn_completed(stop, usage, error).await;
             // The emitter withdrew the turn's requests. A request opened
@@ -267,6 +269,11 @@ async fn item_started(shared: &Shared, st: &mut State, e: ItemEvent) -> R {
     if !current(shared, st, &e.thread_id, &e.turn_id) || st.items.contains_key(e.item.id()) {
         return Ok(());
     }
+    // Activity markers can arrive while a coordination call is still pending.
+    if matches!(&e.item, ThreadItem::Activity(a) if a.kind == "started") {
+        st.item_id(e.item.id());
+        return super::subagents::observe(shared, st, &e.item).await;
+    }
     let Some((body, status)) = map_item(&e.item, None) else {
         return Ok(());
     };
@@ -292,6 +299,11 @@ async fn item_completed(shared: &Shared, st: &mut State, e: ItemEvent) -> R {
     if !current(shared, st, &e.thread_id, &e.turn_id) {
         return Ok(());
     }
+    if matches!(&e.item, ThreadItem::Activity(a) if a.kind == "started" && st.items.contains_key(&a.id))
+    {
+        return Ok(());
+    }
+    super::subagents::observe(shared, st, &e.item).await?;
     let id = match st.items.get(e.item.id()) {
         Some(id) => id.clone(),
         None => st.item_id(e.item.id()),

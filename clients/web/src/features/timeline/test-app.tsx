@@ -74,6 +74,7 @@ export async function openConversation(
     readonly requests?: Request[];
     readonly handler?: (req: Received) => unknown;
     readonly keysOff?: boolean;
+    readonly tab?: string;
   } = {},
 ): Promise<OpenedConversation> {
   const session = {
@@ -122,7 +123,7 @@ export async function openConversation(
     }
   };
   if (options.keysOff === true) window.localStorage.setItem("agentcode.web.keys.enabled", "off");
-  window.location.hash = `#/s/${SID}`;
+  window.location.hash = `#/s/${SID}${options.tab ? `/${options.tab}` : ""}`;
   const { services } = renderApp({ connectorFor: server.connectorFor, saved: [savedServer()] });
   await screen.findByRole("heading", { level: 1, name: "Keys" });
   let seq = 0;

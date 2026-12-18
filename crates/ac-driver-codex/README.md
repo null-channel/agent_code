@@ -42,6 +42,7 @@ the turn history returned with the thread.
 | fork | `thread/fork` (`lastTurnId`), then `thread/unsubscribe` for the fork; the token opens it with `thread/resume` |
 | rewind | `thread/revert` (`beforeTurnId`); conversation only, files are the server's job |
 | items | `item/started`, `item/completed`, `item/agentMessage/delta`, `item/plan/delta`, `item/reasoning/summaryTextDelta`, `item/reasoning/summaryPartAdded`, `item/commandExecution/outputDelta`, `item/fileChange/patchUpdated`, `item/mcpToolCall/progress`, `turn/plan/updated` |
+| subagents | `subAgentActivity` and child states from `collabAgentToolCall`, grouped by thread within the parent turn |
 | requests | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput`, `mcpServer/elicitation/request`; `serverRequest/resolved` withdraws a request still open |
 | usage | `thread/tokenUsage/updated`, thread totals minus the total when the turn started |
 | rate limits | `account/rateLimits/updated` |
@@ -50,6 +51,13 @@ the turn history returned with the thread.
 | account | `account/read`, `account/updated` (ChatGPT sign-in is `subscription`, an API key `metered`) |
 | notices | `error` with `willRetry` (retry), `model/rerouted`, `contextCompaction` items |
 | session title | `thread/name/updated` for the session's thread; otherwise a title request in its own thread (below) |
+
+The driver tracks each delegation from the parent thread's reports.
+A successful spawn starts tracking. Per-child states and activity markers
+supply outcomes, and reported replies appear as nested messages. A child
+without a final report when the turn ends gets a cancelled tracking item
+with an explanation. The driver does not open the child thread or issue a
+cancellation command.
 
 An `agentMessage` with structured `questions` also opens a linked question
 card. The message stays in history. The card uses the open `liveness` value

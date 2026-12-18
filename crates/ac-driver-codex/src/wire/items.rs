@@ -1,6 +1,8 @@
 //! `ThreadItem`: the items of a turn, with a fallback for item types this
 //! version does not know.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -78,8 +80,11 @@ pub enum ThreadItem {
         /// Item id.
         id: String,
     },
-    /// Any other type (`dynamicToolCall`, `collabAgentToolCall`,
-    /// `subAgentActivity`, `sleep`, `imageGeneration`, and types added
+    /// A snapshot of a child thread in the parent timeline.
+    Activity(Activity),
+    /// A delegation or coordination call. Preserve its original input for inspection.
+    Collaboration(Collaboration, Value),
+    /// Any other type (`dynamicToolCall`, `sleep`, `imageGeneration`, and types added
     /// later), shown as a generic tool call.
     Unknown {
         /// Item id.
@@ -89,6 +94,39 @@ pub enum ThreadItem {
         /// The whole item.
         raw: Value,
     },
+}
+
+/// A `subAgentActivity` item.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activity {
+    pub(crate) id: String,
+    pub(crate) agent_thread_id: String,
+    pub(crate) agent_path: String,
+    pub(crate) kind: String,
+    pub(crate) model: Option<String>,
+}
+
+/// A `collabAgentToolCall` reports the operation and the children separately.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Collaboration {
+    pub(crate) id: String,
+    pub(crate) tool: String,
+    pub(crate) status: String,
+    pub(crate) prompt: Option<String>,
+    pub(crate) model: Option<String>,
+    #[serde(default)]
+    pub(crate) receiver_thread_ids: Vec<String>,
+    #[serde(default)]
+    pub(crate) agents_states: BTreeMap<String, AgentState>,
+}
+
+/// Last known child state.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct AgentState {
+    pub(crate) status: String,
+    pub(crate) message: Option<String>,
 }
 
 /// One question in an asynchronous agent message.
@@ -221,6 +259,14 @@ impl ThreadItem {
                 summary: str_list(&v, "summary"),
                 content: str_list(&v, "content"),
             },
+            "subAgentActivity" => match Activity::deserialize(&v) {
+                Ok(a) => Self::Activity(a),
+                Err(_) => Self::Unknown { id, kind, raw: v },
+            },
+            "collabAgentToolCall" => match Collaboration::deserialize(&v) {
+                Ok(c) => Self::Collaboration(c, v),
+                Err(_) => Self::Unknown { id, kind, raw: v },
+            },
             "commandExecution" => match serde_json::from_value(v.clone()) {
                 Ok(c) => Self::CommandExecution(c),
                 Err(_) => Self::Unknown { id, kind, raw: v },
@@ -265,6 +311,8 @@ impl ThreadItem {
             | Self::ReviewMode { id, .. }
             | Self::Hidden { id }
             | Self::Unknown { id, .. } => id,
+            Self::Activity(a) => &a.id,
+            Self::Collaboration(c, _) => &c.id,
             Self::CommandExecution(c) => &c.id,
             Self::FileChange(c) => &c.id,
             Self::McpToolCall(c) => &c.id,

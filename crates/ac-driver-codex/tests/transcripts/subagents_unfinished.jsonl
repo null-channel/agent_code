@@ -1,0 +1,3 @@
+{"comment":"An early activity marker followed by a failed spawn and a parent turn ending without a child result."}
+{"send":{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"id":"start","type":"subAgentActivity","agentPath":"/root/scout","agentThreadId":"one","kind":"started"}}}}
+{"send":{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"id":"failed","type":"collabAgentToolCall","tool":"spawnAgent","status":"failed","senderThreadId":"$THREAD","receiverThreadIds":[],"prompt":"Find tests","agentsStates":{}}}}}

@@ -44,6 +44,8 @@ pub struct State {
     pub rewound: HashSet<String>,
     /// Codex item id to our item id, for items of the running turn.
     pub items: HashMap<String, String>,
+    /// Child thread to subagent item in this turn (including finished children).
+    pub(super) children: std::collections::BTreeMap<String, super::subagents::Child>,
     /// Every item id handed out.
     pub used_items: HashSet<String>,
     /// Our id of the running turn's plan item.
@@ -85,6 +87,7 @@ impl State {
             turns: Vec::new(),
             rewound: HashSet::new(),
             items: HashMap::new(),
+            children: Default::default(),
             used_items: HashSet::new(),
             plan_item: None,
             requests: HashMap::new(),
@@ -135,6 +138,7 @@ impl State {
     pub fn end_turn(&mut self) {
         self.turn = None;
         self.items.clear();
+        self.children.clear();
         self.async_questions.clear();
         self.plan_item = None;
         self.turn_error = None;
@@ -155,7 +159,7 @@ pub fn capabilities(models: &[Model], model: Option<&str>) -> Capabilities {
         reasoning: Reasoning::Summary,
         plan: true,
         questions: true,
-        subagents: false,
+        subagents: true,
         usage: UsageDetail::PerTurn,
         cost: CostDetail::None,
         rate_limits: true,

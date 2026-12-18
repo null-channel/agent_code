@@ -95,6 +95,13 @@ Conversation and any feature tabs. On Conversation, the **timeline** scrolls abo
 shows or hides the six usage numbers. The browser remembers that choice
 (`agentcode.web.session.usage.v1`).
 
+When an agent delegates work, open **Subagents** from the session tabs or
+the count beneath the selected session in the sidebar. Each task shows its
+turn, status, steps and any pending requests. Select one to see the input,
+output and nested activity reported by the driver. **Answer in conversation**
+returns to the request cards. Counts cover loaded history and exclude undone
+turns. **Load earlier history** retrieves another page from that session.
+
 Drag the border of the project sidebar, turn changes, or prompt box to resize it.
 The navigation panes in Settings and Changes resize the same way. Sizes are saved on
 this device. Focus a divider and use the arrow keys for keyboard resizing, or

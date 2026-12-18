@@ -124,3 +124,31 @@ bundled first (the Claude bridge does this with `vite build`, see
 `drivers/claude/README.md`).
 
 Check this package with `just check-pkg driver-sdk`.
+
+## Reporting subagents
+
+Set `subagents: true` in your capabilities. During a turn, call
+`startSubagent` once per delegation with a unique item ID. Your driver runs
+the child and enforces its permissions. The helper reports its activity in
+the parent session, using the same tool kind and parent IDs as a native
+agent's `task` tool.
+
+```ts
+import { startSubagent } from "@agentcode/driver-sdk";
+
+const child = startSubagent(events, {
+  id: "task-1",
+  agent: "scout",
+  description: "Find the parser",
+  prompt: "Which file parses command-line flags?",
+});
+child.step({ id: "msg-1", kind: "agent_message", status: "completed", text: "Checking src/." });
+child.finish("completed", "The parser is in src/args.rs.");
+```
+
+Use `parentId: child.id` to delegate another task inside this one. For a
+streamed step, start it with `status: "in_progress"` and use
+`events.itemDelta` and `events.completeOpenItem` with the step ID. Finish
+steps before their task, and finish tasks before the turn. Report failures
+with `child.finish("failed", message)` and interruptions with
+`child.finish("cancelled")`. Prompts and results become session history.

@@ -43,5 +43,6 @@ export {
 } from "./lower.js";
 export { type ServeOptions, serveDriver } from "./server.js";
 export { runStdioDriver } from "./stdio.js";
+export { type SubagentTask, startSubagent } from "./subagent.js";
 export type { Driver, DriverSessionHandler, Logger, OpenedSession } from "./types.js";
 export { checkEventSequence } from "./validate.js";

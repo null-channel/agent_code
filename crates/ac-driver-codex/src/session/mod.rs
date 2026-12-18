@@ -3,6 +3,7 @@
 mod async_questions;
 mod pump;
 pub(crate) mod state;
+mod subagents;
 
 use std::sync::Arc;
 

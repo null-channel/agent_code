@@ -87,9 +87,20 @@ export class FullItemStore {
   }
 }
 
-export interface TimelineState {
+interface ItemState {
   readonly toggles: ToggleStore;
   readonly full: FullItemStore;
+}
+
+export const ItemContext = createContext<ItemState | null>(null);
+
+function useItemState(): ItemState {
+  const state = useContext(ItemContext);
+  if (state === null) throw new Error("items must be inside an item view");
+  return state;
+}
+
+export interface TimelineState extends ItemState {
   /** Shows or hides the items of an undone turn. */
   readonly setUndoneOpen: (turnId: string, open: boolean) => void;
   /** Loads the next page of older items (a no-op while one is loading). */
@@ -106,7 +117,7 @@ export function useTimelineState(): TimelineState {
 
 /** An open/closed toggle that survives the row being scrolled out of view. */
 export function useToggle(key: string, fallback: boolean): [boolean, (open: boolean) => void] {
-  const { toggles } = useTimelineState();
+  const { toggles } = useItemState();
   const subscribe = useCallback((l: Listener) => toggles.subscribe(key, l), [toggles, key]);
   const value = useSyncExternalStore(subscribe, () => toggles.get(key, fallback));
   const set = useCallback((open: boolean) => toggles.set(key, open), [toggles, key]);
@@ -115,7 +126,7 @@ export function useToggle(key: string, fallback: boolean): [boolean, (open: bool
 
 /** The item fetched in full, and a function that starts fetching it. */
 export function useFullItem(id: ItemId): [FullItem | undefined, () => void] {
-  const { full } = useTimelineState();
+  const { full } = useItemState();
   const subscribe = useCallback((l: Listener) => full.subscribe(id, l), [full, id]);
   const value = useSyncExternalStore(subscribe, () => full.get(id));
   const fetch = useCallback(() => full.fetch(id), [full, id]);

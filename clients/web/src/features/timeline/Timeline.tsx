@@ -19,7 +19,13 @@ import type { SessionFeatureProps } from "../../extensions/types";
 import { type ListRow, type OlderState, RowView } from "./RowView";
 import { isUndone, RowBuilder } from "./rows";
 import { scrollerOf, topInView } from "./scroll";
-import { FullItemStore, TimelineContext, type TimelineState, ToggleStore } from "./state";
+import {
+  FullItemStore,
+  ItemContext,
+  TimelineContext,
+  type TimelineState,
+  ToggleStore,
+} from "./state";
 import { useConversationKeys } from "./useConversationKeys";
 
 const WORKING: ListRow = { type: "working", key: "working" };
@@ -199,35 +205,37 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
 
   return (
     <TimelineContext.Provider value={state}>
-      <div
-        ref={wrapper}
-        className="relative h-full min-h-0"
-        data-testid="timeline"
-        data-session={sessionId}
-        {...paneAttrs("conversation", { primary: true })}
-      >
-        <VirtualList
-          items={list}
-          getKey={rowKey}
-          renderItem={renderRow}
-          estimateSize={ESTIMATED_ROW}
-          follow
-          onReachStart={onReachStart}
-          onAtEndChange={setAtEnd}
-          handleRef={list$}
-          overscan={8}
-          label="Conversation"
-          className="h-full pb-4"
-          initialRect={INITIAL_RECT}
-          pinnedStart={view.hasOlder ? 1 : 0}
-          keepMounted={keepMounted}
-        />
-        {atEnd ? null : (
-          <JumpToEnd onClick={() => list$.current?.scrollToEnd()}>
-            {running ? "Jump to latest (live)" : "Jump to latest"}
-          </JumpToEnd>
-        )}
-      </div>
+      <ItemContext.Provider value={state}>
+        <div
+          ref={wrapper}
+          className="relative h-full min-h-0"
+          data-testid="timeline"
+          data-session={sessionId}
+          {...paneAttrs("conversation", { primary: true })}
+        >
+          <VirtualList
+            items={list}
+            getKey={rowKey}
+            renderItem={renderRow}
+            estimateSize={ESTIMATED_ROW}
+            follow
+            onReachStart={onReachStart}
+            onAtEndChange={setAtEnd}
+            handleRef={list$}
+            overscan={8}
+            label="Conversation"
+            className="h-full pb-4"
+            initialRect={INITIAL_RECT}
+            pinnedStart={view.hasOlder ? 1 : 0}
+            keepMounted={keepMounted}
+          />
+          {atEnd ? null : (
+            <JumpToEnd onClick={() => list$.current?.scrollToEnd()}>
+              {running ? "Jump to latest (live)" : "Jump to latest"}
+            </JumpToEnd>
+          )}
+        </div>
+      </ItemContext.Provider>
     </TimelineContext.Provider>
   );
 }
