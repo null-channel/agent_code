@@ -49,6 +49,11 @@ include others. Avoid summing rows or treating totals as elapsed run time.
 - `STORE_QUEUE` measures scheduling delay before the blocking pool starts a
   server database job. `STORE_CALL` includes the store's worker queue and
   execution. `COMMIT` also includes updating the actor and publishing events.
+- `CHECKPOINT_BEFORE` measures the workspace checkpoint before the driver
+  starts. `CHECKPOINT_AFTER` and `CHECKPOINT_CHANGES` measure the final
+  checkpoint and change counts before completion is published. All three
+  fall outside the usage duration. Use a Git workspace to measure real
+  checkpoint costs. The mock workload uses a lightweight workspace service.
 - `contended` counts acquisitions that failed the initial try-lock. `wait`
   measures the subsequent wait through acquisition, including rescheduling.
   `held` measures through unlock, including awaits. Rows combine all instances

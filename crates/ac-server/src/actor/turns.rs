@@ -99,13 +99,11 @@ impl Actor {
         let before = if crate::questions::is_questions(&self.project.id) {
             None
         } else {
-            match self
-                .shared
-                .services
-                .workspace
-                .checkpoint(&ctx, &turn_id, CheckpointPosition::Before)
-                .await
-            {
+            let ws = &self.shared.services.workspace;
+            match crate::probes::profile_future!(
+                crate::profile::CHECKPOINT_BEFORE,
+                ws.checkpoint(&ctx, &turn_id, CheckpointPosition::Before)
+            ) {
                 Ok(c) => c,
                 Err(e) => {
                     tracing::warn!(error = %e, "checkpoint before the turn failed");
@@ -368,12 +366,16 @@ impl Actor {
         let mut after = None;
         let mut changes = None;
         if let Some(b) = &before {
-            match ws
-                .checkpoint(&ctx, &rt.turn.id, CheckpointPosition::After)
-                .await
-            {
+            match crate::probes::profile_future!(
+                crate::profile::CHECKPOINT_AFTER,
+                ws.checkpoint(&ctx, &rt.turn.id, CheckpointPosition::After)
+            ) {
                 Ok(Some(a)) => {
-                    changes = ws.changes(&ctx, b, &a).await.ok();
+                    changes = crate::probes::profile_future!(
+                        crate::profile::CHECKPOINT_CHANGES,
+                        ws.changes(&ctx, b, &a)
+                    )
+                    .ok();
                     after = Some(a);
                 }
                 Ok(None) => {}

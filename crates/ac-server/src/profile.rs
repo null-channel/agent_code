@@ -8,7 +8,7 @@ use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{LazyLock, Mutex, PoisonError, TryLockError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use ac_protocol::methods::CLIENT_METHODS;
@@ -28,6 +28,9 @@ counters!(
     ACTOR_REPLY,
     STORE_QUEUE,
     STORE_CALL,
+    CHECKPOINT_BEFORE,
+    CHECKPOINT_AFTER,
+    CHECKPOINT_CHANGES,
     COMMIT,
     PUBLISH,
     RESPONSE,
@@ -139,6 +142,19 @@ impl Lock {
                     mutex.lock().unwrap_or_else(PoisonError::into_inner),
                     Some(start),
                 )
+            }
+        }
+    }
+
+    pub(crate) async fn lock_owned<T>(
+        &self,
+        mutex: &Arc<tokio::sync::Mutex<T>>,
+    ) -> Guard<'_, tokio::sync::OwnedMutexGuard<T>> {
+        match mutex.clone().try_lock_owned() {
+            Ok(g) => self.acquired(g, None),
+            Err(_) => {
+                let start = Instant::now();
+                self.acquired(mutex.clone().lock_owned().await, Some(start))
             }
         }
     }
