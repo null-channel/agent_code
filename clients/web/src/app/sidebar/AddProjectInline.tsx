@@ -51,7 +51,7 @@ export function AddProjectInline({ first, onAdded, onBack }: AddProjectInlinePro
           onKeyDown={onKeyDown}
         />
       )}
-      {p.createRepo}
+      {p.repositoryControls}
       {p.oneField ? <Disclosure label="Options">{p.options}</Disclosure> : null}
       <div className="flex gap-2">
         <Button

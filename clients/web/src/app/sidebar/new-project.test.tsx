@@ -31,7 +31,7 @@ async function openDialog(options: WorldOptions, projects = [project("prj_a", "a
 describe("the new-project field", () => {
   it("creates a project from a name, with local git where gh is missing", async () => {
     const { w, user, dialog, field } = await openDialog({ capabilities: caps(false) });
-    expect(dialog.queryByLabelText("Repository")).toBeNull();
+    expect(dialog.getByLabelText<HTMLInputElement>("Initialize Git repository").checked).toBe(true);
     // No `gh` on this computer: nothing offers a GitHub repository.
     expect(dialog.queryByLabelText("Create GitHub repository")).toBeNull();
     await user.type(field, "my-app");
@@ -50,10 +50,8 @@ describe("the new-project field", () => {
     const box = dialog.getByLabelText("Create GitHub repository") as HTMLInputElement;
     expect(box.checked).toBe(false);
     await user.click(dialog.getByRole("button", { name: "Options" }));
-    // Unchecked, the choice left is git or nothing; who sees it is not asked.
+    // Visibility only applies to GitHub.
     expect(dialog.queryByLabelText("Visibility")).toBeNull();
-    const repo = dialog.getByLabelText("Repository") as HTMLSelectElement;
-    expect(Array.from(repo.options).map((o) => o.textContent)).toEqual(["Local git", "None"]);
     await user.type(field, "notes");
     await user.click(dialog.getByRole("button", { name: "Create project" }));
     await waitFor(() =>
@@ -62,14 +60,29 @@ describe("the new-project field", () => {
     expect(w.calls("project/create")[0]).not.toHaveProperty("visibility");
   });
 
-  it("makes a project without git when Options says none", async () => {
+  it("creates a plain folder with spaces without opening Options", async () => {
     const { w, user, dialog, field } = await openDialog({ capabilities: caps(true) });
-    await user.click(dialog.getByRole("button", { name: "Options" }));
-    await user.selectOptions(dialog.getByLabelText("Repository"), "none");
-    await user.type(field, "scratch");
+    await user.type(field, "AI Games");
+    await user.click(dialog.getByLabelText("Initialize Git repository"));
+    expect(dialog.queryByLabelText("Create GitHub repository")).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Create project" }));
     await waitFor(() =>
-      expect(w.calls("project/create")).toMatchObject([{ name: "scratch", repository: "none" }]),
+      expect(w.calls("project/create")).toMatchObject([{ name: "AI Games", repository: "none" }]),
+    );
+  });
+
+  it("clears GitHub validation and the GitHub choice when Git is turned off", async () => {
+    const { w, user, dialog, field } = await openDialog({ capabilities: caps(true) });
+    await user.click(dialog.getByLabelText("Create GitHub repository"));
+    await user.type(field, "AI Games");
+    await user.click(dialog.getByRole("button", { name: "Add project" }));
+    expect(dialog.getByRole("alert").textContent).toContain("GitHub");
+    expect(w.calls("project/create")).toEqual([]);
+    await user.click(dialog.getByLabelText("Initialize Git repository"));
+    expect(dialog.queryByRole("alert")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Create project" }));
+    await waitFor(() =>
+      expect(w.calls("project/create")).toMatchObject([{ name: "AI Games", repository: "none" }]),
     );
   });
 
@@ -77,8 +90,6 @@ describe("the new-project field", () => {
     const { w, user, dialog, field } = await openDialog({ capabilities: caps(true) });
     await user.click(dialog.getByLabelText("Create GitHub repository"));
     await user.click(dialog.getByRole("button", { name: "Options" }));
-    // Checked, the choice is who sees it; git is no longer a question.
-    expect(dialog.queryByLabelText("Repository")).toBeNull();
     const visibility = dialog.getByLabelText("Visibility") as HTMLSelectElement;
     expect(visibility.value).toBe("private");
     expect(Array.from(visibility.options).map((o) => o.textContent)).toEqual(["Private", "Public"]);
@@ -137,7 +148,7 @@ describe("the new-project field", () => {
     await user.type(field, "git@github.com:me/app.git");
     expect(field.dataset.kind).toBe("url");
     expect(dialog.queryByLabelText("Create GitHub repository")).toBeNull();
-    expect(dialog.queryByLabelText("Repository")).toBeNull();
+    expect(dialog.queryByLabelText("Initialize Git repository")).toBeNull();
     expect(dialog.getByLabelText("Directory")).toBeTruthy();
     await user.clear(field);
     await user.type(field, "~/work/app");
@@ -174,9 +185,9 @@ describe("the new-project field", () => {
 
   it("refuses what is neither and shows the server's message with what git printed", async () => {
     const { w, user, dialog, field } = await openDialog({ capabilities: caps(false) });
-    await user.type(field, "my app");
+    await user.type(field, "my/app");
     await user.click(dialog.getByRole("button", { name: "Add project" }));
-    expect(dialog.getByRole("alert").textContent).toContain("letters, digits");
+    expect(dialog.getByRole("alert").textContent).toContain("cannot contain");
     expect(w.calls("project/create")).toEqual([]);
 
     w.failing.set("project/create", {
@@ -204,7 +215,7 @@ describe("the new-project field", () => {
     await user.click(dialog.getByRole("button", { name: "Options" }));
     const computer = dialog.getByLabelText("Computer") as HTMLSelectElement;
     expect(Array.from(computer.options).map((o) => o.textContent)).toEqual(["devbox", "laptop"]);
-    expect((dialog.getByLabelText("Repository") as HTMLSelectElement).value).toBe("local");
+    expect(dialog.getByLabelText<HTMLInputElement>("Initialize Git repository").checked).toBe(true);
     // This computer has no gh; that one does, so the box is offered once it is chosen.
     expect(dialog.queryByLabelText("Create GitHub repository")).toBeNull();
     await user.selectOptions(computer, "mch_a");
@@ -233,8 +244,10 @@ describe("the new-project field", () => {
 });
 
 describe("the new-project form in the new-session dialog", () => {
-  it("creates the project and offers it", async () => {
-    const w = new World([], [], { capabilities: caps(false) }).render();
+  it("starts a session in a plain folder without requesting a worktree", async () => {
+    const w = new World([], [], {
+      capabilities: { ...caps(false), workspace: { checkpoints: true, worktrees: true } },
+    }).render();
     const user = userEvent.setup();
     await waitFor(() => expect(w.calls("agent/list").length).toBeGreaterThan(0));
     await user.click(
@@ -242,8 +255,15 @@ describe("the new-project form in the new-session dialog", () => {
     );
     const dialog = within(await screen.findByRole("dialog", { name: "New session" }));
     const field = dialog.getByLabelText("New project");
-    await user.type(field, "fresh{Enter}");
-    await waitFor(() => expect(w.calls("project/create")).toMatchObject([{ name: "fresh" }]));
+    await user.click(dialog.getByLabelText("Initialize Git repository"));
+    await user.type(field, "AI Games{Enter}");
+    await waitFor(() =>
+      expect(w.calls("project/create")).toMatchObject([{ name: "AI Games", repository: "none" }]),
+    );
     await waitFor(() => expect(dialog.queryByTestId("add-project-inline")).toBeNull());
+    expect(dialog.queryByLabelText("Work in a new git worktree")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Start session" }));
+    await waitFor(() => expect(w.calls("session/create")).toHaveLength(1));
+    expect(w.calls("session/create")[0]).not.toHaveProperty("workspace");
   });
 });

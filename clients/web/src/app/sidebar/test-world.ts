@@ -286,6 +286,7 @@ export class World {
         const name = (p.name as string | undefined) ?? root.split("/").pop() ?? root;
         const made = project(`prj_new${this.projects.length + 1}`, name, {
           root,
+          git: p.repository !== "none",
           ...(typeof p.machine_id === "string" ? { machine_id: p.machine_id as MachineId } : {}),
           ...(url !== null ? { remote: { url, key: url } } : {}),
         });

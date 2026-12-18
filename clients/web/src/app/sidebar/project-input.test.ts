@@ -30,9 +30,24 @@ describe("readProjectInput", () => {
     }
   });
 
-  it("refuses what is none of them", () => {
-    for (const text of ["my app", "-app", ".app", "a/b", "app!", "ü", "a".repeat(101)]) {
-      expect(readProjectInput(text, true)).toEqual({ kind: "invalid" });
+  it("allows spaces and Unicode locally but keeps GitHub's naming rules", () => {
+    for (const name of ["AI Games", "app!", "ü", "ü".repeat(50)]) {
+      expect(readProjectInput(`  ${name}  `, true)).toEqual({ kind: "name", name });
+      expect(readProjectInput(name, true, "github").kind).toBe("invalid");
+    }
+  });
+
+  it("refuses invalid folder names and enforces the UTF-8 byte limit", () => {
+    for (const text of [
+      "-app",
+      ".app",
+      "a/b",
+      "a\tb",
+      "a\u007fb",
+      "a".repeat(101),
+      "ü".repeat(51),
+    ]) {
+      expect(readProjectInput(text, true).kind).toBe("invalid");
     }
     expect(readProjectInput("a".repeat(100), true).kind).toBe("name");
   });

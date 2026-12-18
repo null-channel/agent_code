@@ -3,12 +3,9 @@
 //
 // The field takes a name (`project/create {name, repository}`), something `git clone` takes
 // (`project/create {url}`) or a path (`project/add {root}`, with the directories there
-// suggested), told apart by `readProjectInput`. Under the field, where that computer has
-// `gh` and the field does not hold a path or a repository: "Create GitHub repository", off
-// until it is checked and then as it was last left (`create-repo.ts`). Behind "Options",
-// hidden at first: for a new one, whether that repository is private or public, or without
-// it whether the directory gets git at all; the directory it goes in (empty: the computer's
-// default); and, when the server connects to other computers, which computer. A clone or a
+// suggested), told apart by `readProjectInput`. A new folder gets Git by default. Where
+// `gh` is available, the GitHub checkbox remembers its last setting (`create-repo.ts`).
+// "Options" holds GitHub visibility, the parent directory and the computer. A clone or a
 // new GitHub repository can take minutes: the call has no time limit, the button says what
 // is under way, and the dialog around it can still be closed (the server finishes on its
 // own).
@@ -17,13 +14,7 @@
 // before: `oneField` is false and the forms draw what they always drew.
 
 import { isRpcError, machineById } from "@agentcode/client";
-import type {
-  MachineId,
-  Project,
-  ProjectCreateParams,
-  RepositoryKind,
-  ServerCapabilities,
-} from "@agentcode/protocol";
+import type { MachineId, Project, RepositoryKind, ServerCapabilities } from "@agentcode/protocol";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { SelectField } from "../../common/components/Field";
 import { PathField } from "../../common/components/PathField";
@@ -33,23 +24,8 @@ import { Icon } from "../../common/icons/icons";
 import { browserStorage, createRepoDefault, rememberCreateRepo } from "./create-repo";
 import { type ProjectInput, projectAction, readProjectInput } from "./project-input";
 
-/** The repository a new project from a name gets. */
-export type RepositoryChoice = "github-private" | "github-public" | "local" | "none";
-
 /** Who can see a new GitHub repository. */
 type Visibility = "private" | "public";
-
-/** What a new project's directory gets when no GitHub repository is made. */
-type LocalKind = "local" | "none";
-
-/** The params of `project/create` for a repository choice. */
-export function repositoryParams(
-  choice: RepositoryChoice,
-): Pick<ProjectCreateParams, "repository" | "visibility"> {
-  const repository: RepositoryKind =
-    choice === "github-private" || choice === "github-public" ? "github" : choice;
-  return choice === "github-public" ? { repository, visibility: "public" } : { repository };
-}
 
 /** The failure's text: the server's message, then what the program printed, when it says. */
 export function newProjectError(error: unknown): string {
@@ -77,11 +53,8 @@ export interface NewProject {
   readonly machineId: MachineId | null;
   /** Makes it; resolves with the project, or null after a failure (shown in `error`). */
   readonly submit: () => Promise<Project | null>;
-  /**
-   * The "Create GitHub repository" checkbox, drawn under the field; null where it does not
-   * apply (the computer has no `gh`, or the field holds a path or a repository).
-   */
-  readonly createRepo: ReactNode;
+  /** Git and GitHub choices, shown only for a new folder. */
+  readonly repositoryControls: ReactNode;
   /** The options' controls. */
   readonly options: ReactNode;
 }
@@ -95,9 +68,10 @@ export function useNewProject(): NewProject {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [chosenMachine, setMachine] = useState<MachineId | null>(null);
-  const [createRepo, setCreateRepoState] = useState(() => createRepoDefault(browserStorage()));
+  const [choice, setChoice] = useState<RepositoryKind>(() =>
+    createRepoDefault(browserStorage()) ? "github" : "local",
+  );
   const [visibility, setVisibility] = useState<Visibility>("private");
-  const [localKind, setLocalKind] = useState<LocalKind>("local");
   const [directory, setDirectory] = useState("");
   const live = useRef(true);
   useEffect(() => {
@@ -118,20 +92,16 @@ export function useNewProject(): NewProject {
   const canCreate = caps?.projects?.create === true;
   const github = caps?.projects?.github === true;
 
-  const input = readProjectInput(text, oneField && canCreate);
+  const repository = choice === "github" && !github ? "local" : choice;
+  const input = readProjectInput(text, oneField && canCreate, repository);
   const action = projectAction(input);
   // What the repository controls are about: a new project, not a path or a clone.
   const fromName = oneField && canCreate && input.kind !== "path" && input.kind !== "url";
-  const onGithub = github && createRepo;
-  const repo: RepositoryChoice = onGithub
-    ? visibility === "public"
-      ? "github-public"
-      : "github-private"
-    : localKind;
 
-  const setCreateRepo = (on: boolean) => {
-    setCreateRepoState(on);
-    rememberCreateRepo(browserStorage(), on);
+  const setRepository = (next: RepositoryKind) => {
+    setError(null);
+    setChoice(next);
+    rememberCreateRepo(browserStorage(), next === "github");
   };
 
   const setText = (next: string) => {
@@ -151,7 +121,7 @@ export function useNewProject(): NewProject {
         );
         return null;
       case "invalid":
-        setError("A name uses only letters, digits, “.”, “-” and “_”.");
+        setError(input.message);
         return null;
       case "path": {
         const n = oneField ? "" : name.trim();
@@ -173,7 +143,8 @@ export function useNewProject(): NewProject {
             "project/create",
             {
               name: input.name,
-              ...repositoryParams(repo),
+              repository,
+              ...(repository === "github" && visibility === "public" ? { visibility } : {}),
               ...(dir ? { directory: dir } : {}),
               ...on,
             },
@@ -194,35 +165,49 @@ export function useNewProject(): NewProject {
     }
   };
 
-  const createRepoBox =
-    fromName && github ? (
+  const repositoryControls = fromName ? (
+    <div className="flex flex-col gap-2">
       <label className="inline-flex items-center gap-1.5 self-start text-sm">
         <input
           type="checkbox"
-          checked={createRepo}
+          checked={repository !== "none"}
           disabled={busy !== null}
-          onChange={(e) => setCreateRepo(e.target.checked)}
-          data-testid="new-project-create-repo"
+          onChange={(e) => setRepository(e.target.checked ? "local" : "none")}
         />
-        Create GitHub repository
+        Initialize Git repository
       </label>
-    ) : null;
+      {repository === "none" ? (
+        <p className="text-xs text-muted">
+          Sessions work directly in this folder without Git checkpoints or worktrees.
+        </p>
+      ) : github ? (
+        <label className="inline-flex items-center gap-1.5 self-start text-sm">
+          <input
+            type="checkbox"
+            checked={repository === "github"}
+            disabled={busy !== null}
+            onChange={(e) => setRepository(e.target.checked ? "github" : "local")}
+            data-testid="new-project-create-repo"
+          />
+          Create GitHub repository
+        </label>
+      ) : null}
+    </div>
+  ) : null;
 
   const options = (
     <NewProjectOptions
-      repository={
-        !fromName
-          ? null
-          : onGithub
-            ? { kind: "github", visibility, onVisibility: setVisibility }
-            : { kind: "local", local: localKind, onLocal: setLocalKind }
-      }
+      visibility={fromName && repository === "github" ? visibility : null}
+      onVisibility={setVisibility}
       directory={directory}
       onDirectory={setDirectory}
       machines={view.machines.length > 0 ? machines : null}
       here={info?.server.server.name ?? "This computer"}
       machineId={machineId}
-      onMachine={setMachine}
+      onMachine={(id) => {
+        setError(null);
+        setMachine(id);
+      }}
     />
   );
 
@@ -239,26 +224,14 @@ export function useNewProject(): NewProject {
     label: action.label,
     machineId,
     submit,
-    createRepo: createRepoBox,
+    repositoryControls,
     options,
   };
 }
 
-/** The repository option that goes with the checkbox's state. */
-type RepositoryOption =
-  | {
-      readonly kind: "github";
-      readonly visibility: Visibility;
-      readonly onVisibility: (v: Visibility) => void;
-    }
-  | {
-      readonly kind: "local";
-      readonly local: LocalKind;
-      readonly onLocal: (k: LocalKind) => void;
-    };
-
 function NewProjectOptions({
-  repository,
+  visibility,
+  onVisibility,
   directory,
   onDirectory,
   machines,
@@ -266,8 +239,8 @@ function NewProjectOptions({
   machineId,
   onMachine,
 }: {
-  /** Null when the field holds a path or a repository: there is nothing to choose. */
-  readonly repository: RepositoryOption | null;
+  readonly visibility: Visibility | null;
+  readonly onVisibility: (v: Visibility) => void;
   readonly directory: string;
   readonly onDirectory: (dir: string) => void;
   /** The connected computers; null when the server connects to none. */
@@ -293,24 +266,14 @@ function NewProjectOptions({
           ))}
         </SelectField>
       ) : null}
-      {repository?.kind === "github" ? (
+      {visibility !== null ? (
         <SelectField
           label="Visibility"
-          value={repository.visibility}
-          onChange={(e) => repository.onVisibility(e.target.value as Visibility)}
+          value={visibility}
+          onChange={(e) => onVisibility(e.target.value as Visibility)}
         >
           <option value="private">Private</option>
           <option value="public">Public</option>
-        </SelectField>
-      ) : null}
-      {repository?.kind === "local" ? (
-        <SelectField
-          label="Repository"
-          value={repository.local}
-          onChange={(e) => repository.onLocal(e.target.value as LocalKind)}
-        >
-          <option value="local">Local git</option>
-          <option value="none">None</option>
         </SelectField>
       ) : null}
       <PathField

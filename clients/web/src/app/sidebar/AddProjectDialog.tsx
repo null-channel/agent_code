@@ -1,5 +1,5 @@
 // Adding a project. Where the server can create projects: one field (a name, a repository
-// or a path; `new-project.tsx`) with the repository, the directory and the computer behind
+// or a path; `new-project.tsx`) with the directory and the computer behind
 // "Options". Elsewhere, as before: the path of a directory on the server's machine, absolute
 // or from `~/`, with the directories there suggested while it is typed, and a name.
 
@@ -58,7 +58,7 @@ function AddProjectForm({ onClose }: { onClose: () => void }) {
           label={p.oneField ? "Name, repository or path" : "Path"}
           required
         />
-        {p.createRepo}
+        {p.repositoryControls}
         {p.oneField ? (
           <Disclosure label="Options">{p.options}</Disclosure>
         ) : (
