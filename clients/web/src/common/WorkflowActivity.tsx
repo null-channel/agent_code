@@ -10,6 +10,8 @@ import {
   useReducer,
   useState,
 } from "react";
+import { cx } from "./components/cx";
+import { Link } from "./components/Link";
 import { useConnectionInfo, useConnectionStatus } from "./hooks/app";
 import { Icon } from "./icons/icons";
 import { own } from "./lookup";
@@ -99,19 +101,47 @@ export function WorkflowActivityProvider({ children }: { children: ReactNode }) 
   );
 }
 
-export function WorkflowIndicator({ sessionId }: { sessionId: SessionId }) {
+export function useWorkflowActivity(sessionId: SessionId) {
   const activity = own(useContext(Activity), sessionId);
   if (!activity) return null;
   const { running, queued } = activity;
   if (!Number.isSafeInteger(running) || !Number.isSafeInteger(queued) || !(running || queued))
     return null;
   const count = running || queued;
-  const label = count === 1 ? "Workflow" : `${count} workflows`;
-  return (
-    <span className="flex items-center gap-1 text-xs font-medium text-accent">
-      <Icon name="refresh" size={13} className={running ? "motion-safe:animate-spin" : undefined} />
-      {label} {running ? "running" : "queued"}
-      {running > 0 && queued > 0 && ` · ${queued} queued`}
-    </span>
+  const subject = count === 1 ? "Workflow" : `${count} workflows`;
+  const extra = running && queued ? ` · ${queued} queued` : "";
+  return {
+    running: running > 0,
+    label: `${subject} ${running ? "running" : "queued"}${extra}`,
+  };
+}
+
+export function WorkflowIndicator({
+  activity,
+  to,
+}: {
+  activity: NonNullable<ReturnType<typeof useWorkflowActivity>>;
+  to?: string | undefined;
+}) {
+  const className = cx(
+    "inline-flex max-w-full items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent",
+    to && "hover:bg-accent/20 focus-visible:outline-2 focus-visible:outline-accent",
+  );
+  const content = (
+    <>
+      <Icon
+        name="refresh"
+        size={13}
+        className={cx("shrink-0", activity.running && "motion-safe:animate-spin")}
+      />
+      {activity.label}
+    </>
+  );
+  return to ? (
+    <Link to={to} title="View session workflows" className={className}>
+      {content}
+    </Link>
+  ) : (
+    <span className={className}>{content}</span>
   );
 }

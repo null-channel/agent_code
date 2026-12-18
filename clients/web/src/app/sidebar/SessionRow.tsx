@@ -19,7 +19,7 @@ import { useConnectionInfo, useSessionView } from "../../common/hooks/app";
 import { rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
-import { WorkflowIndicator } from "../../common/WorkflowActivity";
+import { useWorkflowActivity, WorkflowIndicator } from "../../common/WorkflowActivity";
 import { navigate, pathOf } from "../router";
 import { RenameSessionDialog } from "../session/RenameSessionDialog";
 import { SessionDot } from "../session/SessionDot";
@@ -95,7 +95,7 @@ export function SessionRow({
         !reachable && "opacity-50",
       )}
     >
-      <SessionDot session={session} />
+      <SessionDot session={session} workflowLabelVisible />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{title}</span>
         <span className="block truncate text-xs text-muted">
@@ -104,7 +104,7 @@ export function SessionRow({
           {" · "}
           <RelativeTime ts={session.updated_at} />
         </span>
-        <WorkflowIndicator sessionId={session.id} />
+        <SidebarWorkflow sessionId={session.id} />
       </span>
       {!reachable && <span className="sr-only">Its computer is not connected</span>}
       {waiting ? (
@@ -194,6 +194,11 @@ export function SessionRow({
       />
     </li>
   );
+}
+
+function SidebarWorkflow({ sessionId }: { sessionId: SessionId }) {
+  const workflow = useWorkflowActivity(sessionId);
+  return workflow && <WorkflowIndicator activity={workflow} />;
 }
 
 // Only the selected session shares the route's existing subscription.

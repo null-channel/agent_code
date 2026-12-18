@@ -70,7 +70,9 @@ it("runs a reviewed command on the current session without pushing or prompting"
   await view.findByText("Workflow running");
   expect(run.hasAttribute("disabled")).toBe(true);
   await user.click(screen.getByRole("tab", { name: "Conversation" }));
-  expect(view.getByText("Workflow running")).toBeTruthy();
+  await user.click(view.getByRole("link", { name: "Workflow running" }));
+  await view.findByText("Running · step 2 of 3");
+  expect(view.queryByRole("link", { name: "Workflow running" })).toBeNull();
   expect(server.requests("workflow/run").map((r) => r.params)).toEqual([
     { session_id: session.id, revision: "a", ticket: 3, index: 0 },
   ]);

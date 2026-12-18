@@ -34,7 +34,11 @@ it("shows background workflows per session and clears them independently of agen
   const running = "2 workflows running · 1 queued";
   await screen.findByTestId("session-view");
   await header().findByText(running);
-  expect(sidebar.getByRole("link", { name: /First/ }).textContent).toContain(running);
+  expect(header().queryByText("Idle")).toBeNull();
+  const first = sidebar.getByRole("link", { name: /First/ });
+  expect(first.textContent).toContain(running);
+  expect(within(first).getByTitle(running)).toBeTruthy();
+  expect(within(first).queryByTitle("Idle")).toBeNull();
   const second = sidebar.getByRole("link", { name: /Second/ });
   expect(second.textContent).toContain("Workflow queued");
   expect(second.textContent).toContain("Needs answer");
@@ -43,10 +47,12 @@ it("shows background workflows per session and clears them independently of agen
   await user.click(second);
   await waitFor(() => expect(header().getByText("Workflow queued")).toBeTruthy());
   expect(header().queryByText(running)).toBeNull();
+  expect(header().getByText("Waiting for you")).toBeTruthy();
   expect(sidebar.getByText(running)).toBeTruthy();
   active = false;
   await waitFor(() => expect(screen.queryAllByText("Workflow queued")).toHaveLength(0));
   expect(screen.queryByText(running)).toBeNull();
+  expect(within(first).getByTitle("Idle")).toBeTruthy();
   expect(sidebar.getByText("Needs answer")).toBeTruthy();
 });
 

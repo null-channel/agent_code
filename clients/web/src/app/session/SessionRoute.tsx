@@ -8,7 +8,7 @@
 // "Loading session…" or above the conversation it last showed, until the session is back.
 
 import { machineById, type SessionView, sessionMachine } from "@agentcode/client";
-import { ERROR_CODES, type SessionId } from "@agentcode/protocol";
+import { ERROR_CODES, type SessionId, type SessionStatus } from "@agentcode/protocol";
 import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../common/components/Button";
@@ -35,7 +35,7 @@ import { useComputerName } from "../../common/run-on/run-on";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustBanner } from "../../common/trust/TrustBanner";
-import { WorkflowIndicator } from "../../common/WorkflowActivity";
+import { useWorkflowActivity, WorkflowIndicator } from "../../common/WorkflowActivity";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
 import { SessionActions } from "./SessionActions";
@@ -44,6 +44,35 @@ import { SESSION_KEYS, useSessionKeys } from "./session-keys";
 import { UsageStrip } from "./UsageStrip";
 
 const CONVERSATION = "conversation";
+
+function SessionHeaderStatus({
+  sessionId,
+  status,
+  unread,
+  linkToWorkflows,
+}: {
+  sessionId: SessionId;
+  status: SessionStatus;
+  unread: boolean;
+  linkToWorkflows: boolean;
+}) {
+  const workflow = useWorkflowActivity(sessionId);
+  return (
+    <>
+      <span aria-live="polite" aria-atomic="true" className="empty:hidden">
+        {workflow && (
+          <WorkflowIndicator
+            activity={workflow}
+            to={linkToWorkflows ? pathOf("s", sessionId, "workflows") : undefined}
+          />
+        )}
+      </span>
+      {(!workflow || status !== "idle" || unread) && (
+        <StatusBadge status={status} unread={unread} />
+      )}
+    </>
+  );
+}
 
 /** Turns the session has had: held turns, or the newest index + 1 when older ones are not held. */
 export function turnCount(view: SessionView): number {
@@ -321,10 +350,9 @@ function SessionLayout({
                 {showChanges ? "Hide changes" : "Show changes"}
               </Button>
             ) : null}
-            <span aria-live="polite" aria-atomic="true" className="empty:hidden">
-              <WorkflowIndicator sessionId={session.id} />
-            </span>
-            <StatusBadge
+            <SessionHeaderStatus
+              sessionId={session.id}
+              linkToWorkflows={selected !== "workflows" && tabs.some((t) => t.id === "workflows")}
               status={workingWithQuestions ? "running" : session.status}
               unread={unread}
             />

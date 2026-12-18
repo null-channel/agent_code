@@ -3,6 +3,7 @@ import type { SessionSummary } from "@agentcode/protocol";
 import { useEffect } from "react";
 import { StatusDot, statusLabel } from "../../common/components/StatusBadge";
 import { useApp, useServerView, useStore } from "../../common/hooks/app";
+import { useWorkflowActivity } from "../../common/WorkflowActivity";
 import { isUnread } from "../connection/session-reviews";
 
 function useUnread(session: SessionSummary) {
@@ -10,8 +11,27 @@ function useUnread(session: SessionSummary) {
   return isUnread(session, pending);
 }
 
-export function SessionDot({ session }: { readonly session: SessionSummary }) {
+export function SessionDot({
+  session,
+  workflowLabelVisible = false,
+}: {
+  readonly session: SessionSummary;
+  readonly workflowLabelVisible?: boolean;
+}) {
   const unread = useUnread(session);
+  const workflow = useWorkflowActivity(session.id);
+  if (workflow && !unread && session.status === "idle") {
+    return (
+      <>
+        <span
+          aria-hidden="true"
+          title={workflow.label}
+          className="h-2 w-2 shrink-0 rounded-full bg-accent ring-2 ring-accent/25"
+        />
+        {!workflowLabelVisible && <span className="sr-only">{workflow.label}</span>}
+      </>
+    );
+  }
   return (
     <>
       <StatusDot status={session.status} unread={unread} />
