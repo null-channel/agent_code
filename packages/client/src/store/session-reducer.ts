@@ -17,12 +17,15 @@ import type {
   AnyEvent,
   AnyItem,
   Event,
+  ItemId,
   MachineId,
   Request,
   SessionItemsResult,
   SessionReplay,
   SessionSnapshot,
   SessionSubscribeResult,
+  Turn,
+  TurnId,
 } from "@agentcode/protocol";
 import {
   applyItemDelta,
@@ -80,6 +83,36 @@ export function applySubscribeResult(view: SessionView, result: SessionSubscribe
   return { view, applied: "needs_resync" };
 }
 
+/** Build an ordered snapshot without searching the growing view or copying each item list
+ * on every insert. An unusual snapshot can still use the full replacement/orphan rules. */
+function snapshotTurns(view: SessionView, s: SessionSnapshot): SessionView {
+  const buckets = new Map<TurnId, AnyItem[]>();
+  const turns = [];
+  let lastIndex = -1;
+  for (const turn of s.turns) {
+    if (turn.index <= lastIndex) return unorderedSnapshot(view, s);
+    lastIndex = turn.index;
+    const items: AnyItem[] = [];
+    buckets.set(turn.id, items);
+    turns.push({ turn, items });
+  }
+  const seen = new Set<ItemId>();
+  for (const item of s.items) {
+    const items = buckets.get(item.turn_id);
+    if (!items || seen.has(item.id)) return unorderedSnapshot(view, s);
+    seen.add(item.id);
+    items.push(item);
+  }
+  return { ...view, turns };
+}
+
+function unorderedSnapshot(view: SessionView, s: SessionSnapshot): SessionView {
+  let next = view;
+  for (const turn of s.turns) next = upsertTurn(next, turn);
+  for (const item of s.items) next = upsertItem(next, item);
+  return next;
+}
+
 /** Replaces everything with a snapshot, sharing whatever did not change. */
 export function applySnapshot(view: SessionView, s: SessionSnapshot): Step {
   let next: SessionView = {
@@ -88,8 +121,7 @@ export function applySnapshot(view: SessionView, s: SessionSnapshot): Step {
     rateLimits: s.session.rate_limit ? [s.session.rate_limit] : [],
     lastPush: view.lastPush,
   };
-  for (const turn of s.turns) next = upsertTurn(next, turn);
-  for (const item of s.items) next = upsertItem(next, item);
+  next = snapshotTurns(next, s);
   for (const item of s.in_flight) next = insertInFlight(next, item);
   next = {
     ...next,
@@ -274,32 +306,72 @@ function applyPayload(view: SessionView, ev: Event): [SessionView, Applied] {
   }
 }
 
+/** A page normally prepends an ordered run of turns, possibly overlapping the first
+ * held turn. Retain the usual conflict and adoption rules for other cases. */
+function pageTurns(view: SessionView, turns: readonly Turn[]): SessionView {
+  if (turns.length === 0) return view;
+  const held = new Set(view.turns.map((t) => t.turn.id));
+  const first = view.turns[0]?.turn.index ?? Infinity;
+  const prefix = [];
+  let lastIndex = -1;
+  for (const turn of turns) {
+    if (held.has(turn.id)) continue;
+    if (view.orphans.length > 0 || turn.index <= lastIndex || turn.index >= first) {
+      let next = view;
+      for (const t of turns) {
+        if (!next.turns.some((tv) => tv.turn.id === t.id)) next = upsertTurn(next, t);
+      }
+      return next;
+    }
+    held.add(turn.id);
+    lastIndex = turn.index;
+    prefix.push({ turn, items: [] });
+  }
+  return prefix.length === 0 ? view : { ...view, turns: [...prefix, ...view.turns] };
+}
+
+/** Index held IDs once per page, including orphans, then copy each changed list once. */
+function pageItems(view: SessionView, items: readonly AnyItem[]): SessionView {
+  if (items.length === 0) return view;
+  const seen = new Set<ItemId>();
+  for (const group of view.turns) for (const item of group.items) seen.add(item.id);
+  for (const group of view.orphans) for (const item of group.items) seen.add(item.id);
+
+  const older = new Map<TurnId, AnyItem[]>();
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    const list = older.get(item.turn_id) ?? [];
+    list.push(item);
+    older.set(item.turn_id, list);
+  }
+  if (older.size === 0) return view;
+  const groups = older.size;
+  const turns = view.turns.map((tv) => {
+    const list = older.get(tv.turn.id);
+    if (!list) return tv;
+    older.delete(tv.turn.id);
+    return { turn: tv.turn, items: [...list, ...tv.items] };
+  });
+  let next = older.size === groups ? view : { ...view, turns };
+  for (const [id, list] of older) {
+    const held = next.orphans.find((g) => g.turnId === id)?.items ?? [];
+    next = setItemsOfTurn(next, id, [...list, ...held]);
+  }
+  return next;
+}
+
 /**
  * Applies a `session/items` page: older turns, items and requests go before what is held.
  * What is already held wins: it is newer.
  */
 export function applyPage(view: SessionView, page: SessionItemsResult): Step {
-  let next = view;
-  for (const turn of page.turns) {
-    if (!next.turns.some((t) => t.turn.id === turn.id)) next = upsertTurn(next, turn);
+  let next = pageItems(pageTurns(view, page.turns), page.items);
+  if (page.requests.length > 0) {
+    const held = new Set(next.requests.map((r) => r.id));
+    const fresh = page.requests.filter((r) => !held.has(r.id));
+    if (fresh.length > 0) next = { ...next, requests: [...fresh, ...next.requests] };
   }
-  const older = new Map<string, AnyItem[]>();
-  for (const item of page.items) {
-    if (findItem(next, item.id) !== undefined) continue;
-    const list = older.get(item.turn_id) ?? [];
-    list.push(item);
-    older.set(item.turn_id, list);
-  }
-  for (const [turnId, items] of older) {
-    const id = turnId as AnyItem["turn_id"];
-    const held =
-      next.turns.find((t) => t.turn.id === id)?.items ??
-      next.orphans.find((g) => g.turnId === id)?.items ??
-      [];
-    next = setItemsOfTurn(next, id, [...items, ...held]);
-  }
-  const fresh = page.requests.filter((r) => !next.requests.some((h) => h.id === r.id));
-  if (fresh.length > 0) next = { ...next, requests: [...fresh, ...next.requests] };
   if (next.hasOlder !== page.has_older) next = { ...next, hasOlder: page.has_older };
   return step(view, next, "changed");
 }

@@ -161,6 +161,25 @@ describe("session store: identity", () => {
 });
 
 describe("session store: rules", () => {
+  it("groups interleaved snapshot items and keeps replacement and orphan semantics", () => {
+    const store = new SessionStore(SID);
+    const a = message("a", "trn_1", 11);
+    const b = message("b", "trn_0", 1);
+    const c = message("c", "trn_1", 13);
+    const items = [a, b, c];
+    store.applySubscribeResult({ mode: "snapshot", ...snapshot({ items, in_flight: [] }) });
+    expect(store.getSnapshot().turns.map((t) => t.items)).toEqual([[b], [a, c]]);
+
+    const moved = message("a", "trn_0", 2);
+    const orphan = message("d", "trn_9", 15);
+    store.applySubscribeResult({
+      mode: "snapshot",
+      ...snapshot({ items: [...items, moved, orphan], in_flight: [] }),
+    });
+    expect(store.getSnapshot().turns.map((t) => t.items)).toEqual([[b, moved], [c]]);
+    expect(store.getSnapshot().orphans).toEqual([{ turnId: "trn_9", items: [orphan] }]);
+  });
+
   it("places in_flight items after held items created no later", () => {
     const store = new SessionStore(SID);
     store.applySubscribeResult({
@@ -332,6 +351,66 @@ describe("session store: rules", () => {
 });
 
 describe("session store: paging", () => {
+  it("reads item IDs a bounded number of times across snapshot and page loads", () => {
+    const store = new SessionStore(SID);
+    let reads = 0;
+    const items = Array.from({ length: 512 }, (_, i) => {
+      const item = message(String(i), "trn_0", 1);
+      return {
+        ...item,
+        get id() {
+          reads++;
+          return item.id;
+        },
+      };
+    });
+    store.applySubscribeResult({ mode: "snapshot", ...snapshot({ items, in_flight: [] }) });
+    store.applyPage({ turns: [], items, requests: [], has_older: false });
+    expect(store.getSnapshot().turns[0]?.items).toHaveLength(items.length);
+    expect(reads).toBeLessThan(items.length * 10);
+  });
+
+  it("keeps the first page copy of new IDs and the held copy of overlapping IDs", () => {
+    const store = new SessionStore(SID);
+    const held = message("held", "trn_1", 16);
+    const older = message("older", "trn_1", 12);
+    const first = message("first", "trn_0", 1);
+    store.applySubscribeResult({
+      mode: "snapshot",
+      ...snapshot({ turns: [turn(1), turn(2)], items: [held], in_flight: [], has_older: true }),
+    });
+    const before = store.getSnapshot();
+    const page = {
+      turns: [turn(0), turn(1, "running")],
+      items: [first, message("first", "trn_1", 11), older, message("held", "trn_1", 14)],
+      requests: [],
+      has_older: false,
+    };
+    store.applyPage(page);
+    const after = store.getSnapshot();
+    expect(after.turns.map((t) => t.items)).toEqual([[first], [older, held], []]);
+    expect(after.turns[1]?.turn).toBe(before.turns[0]?.turn);
+    expect(after.turns[2]).toBe(before.turns[1]);
+    expect(before.turns[0]?.items).toEqual([held]);
+    store.applyPage(page);
+    expect(store.getSnapshot()).toBe(after);
+  });
+
+  it("adopts an orphan when its turn is paged in, keeping held content", () => {
+    const store = synced();
+    const orphan = message("orphan", "trn_9", 15, "in_progress");
+    store.applyEvent(ev("item.started", { item: orphan }, 11));
+    const older = message("older", "trn_9", 13);
+    store.applyPage({
+      turns: [turn(9)],
+      items: [older, message("orphan", "trn_9", 14)],
+      requests: [],
+      has_older: false,
+    });
+    expect(store.getSnapshot().orphans).toEqual([]);
+    expect(store.getSnapshot().turns.at(-1)?.items).toEqual([older, orphan]);
+  });
+
   it("pages back from the oldest held item of a partial turn", () => {
     const t = loadTranscript("paging.jsonl");
     const run = runTranscript(t);
