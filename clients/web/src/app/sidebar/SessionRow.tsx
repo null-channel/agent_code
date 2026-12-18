@@ -19,6 +19,7 @@ import { useConnectionInfo, useSessionView } from "../../common/hooks/app";
 import { rowAttrs } from "../../common/hooks/keys";
 import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
+import { WorkflowIndicator } from "../../common/WorkflowActivity";
 import { navigate, pathOf } from "../router";
 import { RenameSessionDialog } from "../session/RenameSessionDialog";
 import { SessionDot } from "../session/SessionDot";
@@ -103,6 +104,7 @@ export function SessionRow({
           {" · "}
           <RelativeTime ts={session.updated_at} />
         </span>
+        <WorkflowIndicator sessionId={session.id} />
       </span>
       {!reachable && <span className="sr-only">Its computer is not connected</span>}
       {waiting ? (

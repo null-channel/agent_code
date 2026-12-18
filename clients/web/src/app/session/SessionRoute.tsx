@@ -35,6 +35,7 @@ import { useComputerName } from "../../common/run-on/run-on";
 import { Revealed } from "../../common/text/Revealed";
 import { useAgentNames } from "../../common/trust/agents";
 import { TrustBanner } from "../../common/trust/TrustBanner";
+import { WorkflowIndicator } from "../../common/WorkflowActivity";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { navigate, pathOf } from "../router";
 import { SessionActions } from "./SessionActions";
@@ -320,6 +321,9 @@ function SessionLayout({
                 {showChanges ? "Hide changes" : "Show changes"}
               </Button>
             ) : null}
+            <span aria-live="polite" aria-atomic="true" className="empty:hidden">
+              <WorkflowIndicator sessionId={session.id} />
+            </span>
             <StatusBadge
               status={workingWithQuestions ? "running" : session.status}
               unread={unread}

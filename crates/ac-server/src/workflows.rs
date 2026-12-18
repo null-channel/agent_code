@@ -163,7 +163,7 @@ impl Hooks {
             {
                 continue;
             }
-            if worker.tx.try_send(job.clone()).is_err() {
+            if worker.enqueue(job.clone()).is_err() {
                 tracing::warn!(event = name, "workflow queue unavailable, dropping event");
             }
         }

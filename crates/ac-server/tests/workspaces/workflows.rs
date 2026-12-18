@@ -207,6 +207,10 @@ timeout_secs = 1
     let mut c = ts.client().await.unwrap();
     let s = create(&ts, &mut c, "mock").await;
     wait_for(&dir.join("started")).await;
+    assert_eq!(
+        c.request("workflow/activity", json!({})).await.unwrap(),
+        json!({"sessions":{(s.id.as_str()): {"running":1,"queued":0}}})
+    );
     c.request("session/delete", json!({"session_id": s.id}))
         .await
         .unwrap();
@@ -229,7 +233,12 @@ async fn editor_requires_admin_and_rejects_stale_or_invalid_writes() {
         .unwrap();
     let mut other = ts.raw_client(ac_server::PeerInfo::network(None));
     other.initialize(token["secret"].as_str()).await.unwrap();
-    for method in ["workflow/get", "workflow/set", "workflow/run"] {
+    for method in [
+        "workflow/activity",
+        "workflow/get",
+        "workflow/set",
+        "workflow/run",
+    ] {
         let e = other.request(method, json!({})).await.unwrap_err();
         assert_eq!(e.rpc().unwrap().code, ErrorCode::FORBIDDEN);
     }
@@ -391,6 +400,7 @@ archive = true
         .await
         .unwrap();
     assert_eq!(init["capabilities"]["workflows"], true);
+    assert_eq!(init["capabilities"]["workflow_activity"], true);
     let session = create(&ts, &mut c, "mock").await;
     let settings = c.request("workflow/get", json!({})).await.unwrap();
     let request = |index: usize| json!({"revision":settings["revision"],"session_id":session.id,"ticket":0,"index":index});

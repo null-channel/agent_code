@@ -21,6 +21,11 @@ Manual commands run without starting a model turn. They use the files on
 disk, including uncommitted edits. Sessions in separate worktrees build
 different checkouts. In-place sessions share a checkout.
 
+The session header and sidebar show queued and running workflows, including
+automatic runs. The indicator updates every two seconds while the app is
+visible and clears when the last run ends. The agent can still be idle
+while a workflow runs.
+
 Use **Add workflow → Custom command** to add a button for all sessions of
 the current project. Enter the executable and its arguments separately.
 For example, use `/usr/bin/env` with arguments `npm`, `run` and `build`.

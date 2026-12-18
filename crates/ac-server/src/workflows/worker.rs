@@ -1,5 +1,5 @@
 //! One ordered queue per configured hook.
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -17,10 +17,20 @@ use crate::config::workflows::Hook;
 use crate::server::Shared;
 use crate::server::session_agent::current_project;
 
+#[derive(Default, serde::Serialize)]
+pub(super) struct Activity {
+    running: usize,
+    queued: usize,
+}
+
 // Keep recent manual results separate when the same project button is
 // used in several worktrees. No command output goes into the session feed.
 #[derive(Default)]
 pub(super) struct Progress {
+    // Each hook runs one job at a time. Track live jobs independently of
+    // manual results: automatic hooks can queue repeatedly for one session.
+    running: Option<SessionId>,
+    queued: VecDeque<SessionId>,
     latest: Option<String>,
     sessions: VecDeque<(SessionId, String)>,
 }
@@ -35,8 +45,9 @@ impl Progress {
         self.latest = Some(message);
     }
 
-    pub fn finish(&mut self, id: &SessionId, message: String) {
-        self.record(Some(id), message);
+    pub fn finish(&mut self, id: Option<&SessionId>, message: String) {
+        self.running = None;
+        self.record(id, message);
     }
 
     fn get(&self, id: Option<&SessionId>) -> Option<&str> {
@@ -53,7 +64,7 @@ impl Progress {
 
 pub(super) struct Worker {
     pub hook: Hook,
-    pub tx: mpsc::Sender<Arc<Job>>,
+    tx: mpsc::Sender<Arc<Job>>,
     pub runs: u64,
     status: Arc<Mutex<Progress>>,
     task: JoinHandle<()>,
@@ -76,18 +87,19 @@ impl Worker {
             let dir = shared.config.config_dir.clone();
             tokio::spawn(async move {
                 while let Some(job) = rx.recv().await {
-                    let id = job
-                        .session
-                        .as_ref()
-                        .filter(|_| hook.manual())
-                        .map(|s| &s.id);
+                    let session = job.session.as_ref().map(|s| &s.id);
+                    let id = session.filter(|_| hook.manual());
+                    {
+                        let mut progress = status.lock().unwrap_or_else(PoisonError::into_inner);
+                        progress.running = session.and_then(|_| progress.queued.pop_front());
+                        progress.record(id, "Running…".into());
+                    }
                     let report = |message| {
                         status
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
                             .record(id, message);
                     };
-                    report("Running…".into());
                     let message = match execute(&server, &hook, &dir, &job, report).await {
                         Ok(message) => message.into(),
                         Err(error) => {
@@ -95,7 +107,10 @@ impl Worker {
                             format!("Failed · {error}")
                         }
                     };
-                    report(message);
+                    status
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .finish(id, message);
                 }
             })
         };
@@ -121,15 +136,31 @@ impl Worker {
             .is_some_and(|s| s == "Queued" || s.starts_with("Running"))
     }
 
-    pub fn enqueue(&mut self, id: &SessionId, job: Arc<Job>) -> Result<(), ErrorObject> {
+    pub fn activity(&self, sessions: &mut BTreeMap<SessionId, Activity>) {
+        let progress = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(id) = &progress.running {
+            sessions.entry(id.clone()).or_default().running += 1;
+        }
+        for id in &progress.queued {
+            sessions.entry(id.clone()).or_default().queued += 1;
+        }
+    }
+
+    pub fn enqueue(&self, job: Arc<Job>) -> Result<(), ErrorObject> {
         // Publish Queued before the worker can publish Running, even on
         // another executor thread.
         let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
-        self.tx
-            .try_send(job)
+        let permit = self
+            .tx
+            .try_reserve()
             .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
-        status.record(Some(id), "Queued".into());
-        self.runs += 1;
+        if let Some(session) = &job.session {
+            status.queued.push_back(session.id.clone());
+            if self.hook.manual() {
+                status.record(Some(&session.id), "Queued".into());
+            }
+        }
+        permit.send(job);
         Ok(())
     }
 
@@ -138,6 +169,7 @@ impl Worker {
         if status.latest.as_deref() == Some("Running…") {
             return Err(ErrorObject::conflict("workflow already running"));
         }
+        status.running = Some(id.clone());
         status.record(Some(id), "Running…".into());
         self.runs += 1;
         Ok(self.status.clone())

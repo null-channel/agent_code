@@ -16,7 +16,12 @@ use crate::config::{Workflows, paths::CONFIG_FILE, workflows};
 use crate::dispatch::{Ctx, Reply, via_actor};
 use crate::server::Shared;
 
-pub(crate) const METHODS: [&str; 3] = ["workflow/get", "workflow/set", "workflow/run"];
+pub(crate) const METHODS: [&str; 4] = [
+    "workflow/activity",
+    "workflow/get",
+    "workflow/set",
+    "workflow/run",
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,6 +78,13 @@ pub(crate) async fn handle(
     }
     let hooks = &shared.feed.hooks;
     match method {
+        "workflow/activity" => {
+            let mut sessions = std::collections::BTreeMap::new();
+            for worker in &hooks.state().workers {
+                worker.activity(&mut sessions);
+            }
+            Ok(Reply::Value(json!({ "sessions": sessions })))
+        }
         "workflow/get" => {
             let sid: Option<SessionId> = params
                 .get("session_id")
@@ -182,16 +194,14 @@ pub(crate) async fn handle(
                         .clone()
                         .try_acquire_many_owned(input.len() as u32)
                         .map_err(|_| ErrorObject::conflict("workflow queue full"))?;
-                    worker.enqueue(
-                        &session.id,
-                        Arc::new(Job {
-                            name: "manual".into(),
-                            input,
-                            session: Some(summary),
-                            seq: session.last_seq,
-                            _bytes: permit,
-                        }),
-                    )?;
+                    worker.enqueue(Arc::new(Job {
+                        name: "manual".into(),
+                        input,
+                        session: Some(summary),
+                        seq: session.last_seq,
+                        _bytes: permit,
+                    }))?;
+                    worker.runs += 1;
                     return Ok(Reply::Value(json!({})));
                 }
             };
@@ -209,7 +219,7 @@ pub(crate) async fn handle(
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .finish(
-                    &session.id,
+                    Some(&session.id),
                     match &result {
                         Err(e) | Ok(Reply::Pushed(Err(e))) => format!("Failed · {}", e.message),
                         _ => "Succeeded".into(),

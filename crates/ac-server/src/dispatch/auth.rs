@@ -86,12 +86,13 @@ pub(super) async fn initialize(
             machines: crate::relay::enabled(),
         },
     })?;
-    // CONTRACT: add workflows to ServerCapabilities. Embedded servers without
+    // CONTRACT: add workflows and workflow_activity to ServerCapabilities. Embedded servers without
     // a user config directory have nothing for the editor to persist.
     if ctx.shared.config.workflow_editor
         && let Reply::Value(value) = &mut result
     {
         value["capabilities"]["workflows"] = serde_json::Value::Bool(true);
+        value["capabilities"]["workflow_activity"] = serde_json::Value::Bool(true);
     }
     Ok(result)
 }

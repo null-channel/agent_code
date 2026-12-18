@@ -27,6 +27,9 @@ function open(trusted = true) {
       base_ref: "main",
     },
     handle(req) {
+      if (req.method === "workflow/activity") {
+        return { sessions: running ? { [session.id]: { running: 1, queued: 0 } } : {} };
+      }
       if (req.method === "workflow/run") {
         running = true;
         return {};
@@ -63,7 +66,11 @@ it("runs a reviewed command on the current session without pushing or prompting"
   expect(server.requests("workflow/run")).toHaveLength(0);
   await user.click(confirm.getByRole("button", { name: "Run workflow" }));
   await screen.findByText("Running · step 2 of 3");
+  const view = within(screen.getByTestId("session-view"));
+  await view.findByText("Workflow running");
   expect(run.hasAttribute("disabled")).toBe(true);
+  await user.click(screen.getByRole("tab", { name: "Conversation" }));
+  expect(view.getByText("Workflow running")).toBeTruthy();
   expect(server.requests("workflow/run").map((r) => r.params)).toEqual([
     { session_id: session.id, revision: "a", ticket: 3, index: 0 },
   ]);

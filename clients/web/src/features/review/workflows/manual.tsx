@@ -8,6 +8,7 @@ import {
   useServerView,
   useTrust,
 } from "../../../common";
+import { useTrackWorkflow } from "../../../common/WorkflowActivity";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { PushDialog } from "../push/PushDialog";
 import { connectionKey, errorText, useLoad } from "../shared/load";
@@ -24,6 +25,7 @@ export function useManualWorkflows(
   showResults = false,
 ) {
   const connection = useConnectionInfo();
+  const trackWorkflow = useTrackWorkflow();
   const { openTrust } = useTrust();
   const project = useServerView().projects.find((p) => p.id === session.project_id);
   const key =
@@ -87,13 +89,16 @@ export function useManualWorkflows(
   const hook = data?.workflows.hooks[index];
   const request = async (commit_message?: string) => {
     if (!connection || !data) throw new Error("Workflow unavailable.");
-    return connection.client.callRaw("workflow/run", {
-      session_id: session.id,
-      revision: data.revision,
-      index,
-      ticket: data.runs[index]?.ticket,
-      ...(commit_message !== undefined ? { commit_message } : {}),
-    });
+    return trackWorkflow(
+      connection.client.callRaw("workflow/run", {
+        session_id: session.id,
+        revision: data.revision,
+        index,
+        ticket: data.runs[index]?.ticket,
+        ...(commit_message !== undefined ? { commit_message } : {}),
+      }),
+      commit_message !== undefined ? session.id : undefined,
+    );
   };
   const finish = async (message: string) => {
     try {

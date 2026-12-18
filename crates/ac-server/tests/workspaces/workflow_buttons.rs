@@ -95,9 +95,21 @@ async fn project_button_queues_and_reports_each_session_independently() {
     assert!(c.request("workflow/run", run(a, 1)).await.is_err());
     c.request("workflow/run", run(b, 1)).await.unwrap();
     assert_eq!(status(&mut c, b).await, "Queued");
+    let activity = c.request("workflow/activity", json!({})).await.unwrap();
+    assert_eq!(
+        activity,
+        json!({"sessions": {
+            (a["id"].as_str().unwrap()): {"running":1,"queued":0},
+            (b["id"].as_str().unwrap()): {"running":0,"queued":1}
+        }})
+    );
     fs::write(first.join("ready"), "").unwrap();
     wait(&mut c, b, "Failed · step 2").await;
     assert_eq!(status(&mut c, a).await, "Succeeded");
+    assert_eq!(
+        c.request("workflow/activity", json!({})).await.unwrap(),
+        json!({"sessions":{}})
+    );
     assert!(!repo.root.join("result").exists());
     for (session, path) in [(a, first), (b, second)] {
         assert_eq!(

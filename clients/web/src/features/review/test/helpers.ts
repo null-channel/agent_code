@@ -97,7 +97,7 @@ export function sessionServer(options: SessionServerOptions = {}) {
         ...(options.push === true ? { push: true } : {}),
       },
       ...(options.machine !== undefined ? { machines: true } : {}),
-      ...(options.workflows ? { workflows: true } : {}),
+      ...(options.workflows ? { workflows: true, workflow_activity: true } : {}),
     },
   };
   const project: Project = {

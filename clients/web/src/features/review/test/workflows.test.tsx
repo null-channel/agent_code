@@ -29,6 +29,8 @@ function open(hooks: Hook[] = [], changes = false, rejectPush = false) {
     workflows: true,
     handle(req) {
       switch (req.method) {
+        case "workflow/activity":
+          return { sessions: {} };
         case "workflow/get":
           return current;
         case "workflow/set": {
@@ -226,6 +228,28 @@ it("reviews files and sends the commit message with one confirmed finish request
   ]);
   expect(server.requests("workspace/push")).toHaveLength(0);
   expect(server.requests("session/update")).toHaveLength(0);
+});
+
+it("shows activity while a finish workflow holds the connection, even after closing its dialog", async () => {
+  const { server } = open([finishHook()], true);
+  const handle = server.handler;
+  server.handler = (req, source) =>
+    req.method === "workflow/run" ? undefined : handle(req, source);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: finishLabel }));
+  const dialog = within(screen.getByRole("dialog", { name: finishLabel }));
+  await dialog.findByText("2 files to commit");
+  await user.click(dialog.getByRole("button", { name: finishLabel }));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const view = within(screen.getByTestId("session-view"));
+  expect(view.getByText("Workflow running")).toBeTruthy();
+  server.send({
+    jsonrpc: "2.0",
+    id: server.requests("workflow/run")[0]?.id,
+    result: { commit: "a".repeat(40), pushed: true },
+  });
+  await waitFor(() => expect(view.queryByText("Workflow running")).toBeNull());
 });
 
 it("keeps a rejected push visible and prevents a push-only retry from finishing", async () => {

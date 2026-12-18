@@ -5,6 +5,7 @@ import type { ClientInfo } from "@agentcode/protocol";
 import { StrictMode } from "react";
 import { type ExternalLink, HostContext, type HostWording } from "../common/host";
 import { TrustProvider } from "../common/trust/context";
+import { WorkflowActivityProvider } from "../common/WorkflowActivity";
 import { loadRegistry, type Registry } from "../extensions/registry";
 import { KEYBOARD_SETTINGS, KeyEngine, KeysRoot } from "../keys";
 import { Connection, type ConnectorFor } from "./connection/connection";
@@ -139,7 +140,9 @@ export function App({
       <HostContext.Provider value={services.host ?? NO_HOST}>
         <ServerFeedProvider>
           <TrustProvider>
-            <Frame />
+            <WorkflowActivityProvider>
+              <Frame />
+            </WorkflowActivityProvider>
             <KeysRoot desktop={services.desktop === true} />
           </TrustProvider>
         </ServerFeedProvider>
