@@ -12,7 +12,7 @@ import {
   type GlobalProps,
   type Registry,
 } from "@agentcode/web";
-import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { AttentionTracker } from "./attention";
 import type { DesktopContext } from "./context";
 import { LinkConfirm } from "./links";
@@ -34,22 +34,24 @@ function useDesktop(): DesktopContext {
 
 function AttentionWatcher({ connection }: GlobalProps) {
   const ctx = useDesktop();
-  const tracker = useMemo(() => new AttentionTracker(), []);
-  const lastWaiting = useRef(-1);
   const client = connection?.client ?? null;
   useEffect(() => {
     if (client === null) return;
+    const tracker = new AttentionTracker();
+    let lastWaiting = -1;
+    let lastRunning = false;
     // The feed's store itself rather than the rendered view, so a change that comes and
     // goes between two renders (a short turn: running, then idle) is still seen.
     const store = client.server();
     const check = () => {
       const server = ctx.services.servers.current();
       const view = store.getSnapshot();
-      if (server === null || view.sync === "empty") return;
-      const { notes, waiting } = tracker.update(server.id, view.sessions);
-      if (waiting !== lastWaiting.current) {
-        lastWaiting.current = waiting;
-        ctx.host.invoke("set_attention", { waiting }).catch(() => {});
+      if (server === null || view.sync !== "synced") return;
+      const { notes, waiting, running } = tracker.update(server.id, view.sessions);
+      if (waiting !== lastWaiting || running !== lastRunning) {
+        lastWaiting = waiting;
+        lastRunning = running;
+        ctx.host.invoke("set_attention", { waiting, running }).catch(() => {});
       }
       if (!ctx.prefs.getSnapshot().notifications) return;
       for (const note of notes) ctx.host.invoke("notify", { note }).catch(() => {});
@@ -59,14 +61,9 @@ function AttentionWatcher({ connection }: GlobalProps) {
     return () => {
       off();
       client.releaseServer();
+      ctx.host.invoke("set_attention", { waiting: 0, running: false }).catch(() => {});
     };
-  }, [client, tracker, ctx]);
-  useEffect(
-    () => () => {
-      ctx.host.invoke("set_attention", { waiting: 0 }).catch(() => {});
-    },
-    [ctx],
-  );
+  }, [client, ctx]);
   return null;
 }
 

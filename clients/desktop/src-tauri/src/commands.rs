@@ -206,6 +206,6 @@ pub fn notify(app: AppHandle, state: State<'_, AppState>, note: Note) -> bool {
 }
 
 #[tauri::command]
-pub fn set_attention(app: AppHandle, waiting: u32) {
-    notify::set_attention(&app, waiting);
+pub fn set_attention(app: AppHandle, waiting: u32, running: bool) {
+    notify::set_attention(&app, waiting, running);
 }

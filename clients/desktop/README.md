@@ -6,6 +6,10 @@ it over its Unix socket, reaches your other servers over ssh or WebSocket, keeps
 list and tokens, opens links from agent output in your browser, and sends a notification when
 a session finishes a turn or needs an answer.
 
+The tray shows a mint prompt with a steady cursor. The cursor turns into three typing dots
+while any unarchived session on the connected server is running. Waiting for an answer stops
+the dots unless another session is still running. The tooltip shows the waiting count.
+
 - Owner: work packages **A9**, **D1** (see `docs/build-plan.md` and `AGENTS.md`).
 - Governed by: `docs/clients.md` section 4; `docs/architecture.md` sections 6, 7 and 11 (O2);
   `docs/metrics.md` section 2.1 (the first-launch telemetry question).
@@ -14,8 +18,8 @@ a session finishes a turn or needs an answer.
 
 You need: Rust (the toolchain in `rust-toolchain.toml`), Node 22 and pnpm, and the
 WebKitGTK 4.1 development files (`webkit2gtk-4.1`; on Debian and Ubuntu
-`libwebkit2gtk-4.1-dev`, on Fedora `webkit2gtk4.1-devel`, on Arch `webkit2gtk-4.1`), plus
-`libayatana-appindicator` for the tray icon (optional). To run Claude sessions you need
+`libwebkit2gtk-4.1-dev`, on Fedora `webkit2gtk4.1-devel`, on Arch `webkit2gtk-4.1`). The Linux tray
+uses StatusNotifierItem. To run Claude sessions you need
 Node 18.14 or later on your `PATH`, and npm or pnpm at install time.
 
 ```sh
@@ -262,7 +266,7 @@ src/
   links.tsx                  links from agent output: open_link, the dialog showing the address
   wording.ts                 where servers and tokens are kept, for the web app's sentences
   storage.ts                 the web app's storage, kept by the shell
-  attention.ts               status changes -> notifications and the waiting count
+  attention.ts               status changes -> notifications, activity and the waiting count
   telemetry.tsx              the first-launch telemetry question
   feature.tsx, settings.tsx  the desktop feature and its settings page
   outdated.tsx, restart.tsx  the older-server notice, `:restart` and its confirmation
@@ -433,7 +437,7 @@ and `listen(event, handler)`, with these commands and events:
 | `link_send`                      | `{ id, messages: string[] }`                                                                        |                                                                                                                         |
 | `link_close`                     | `{ id }`                                                                                            |                                                                                                                         |
 | `notify`                         | `{ note: {title, body, serverId, sessionId} }`                                                      | whether it was shown                                                                                                    |
-| `set_attention`                  | `{ waiting }`                                                                                       |                                                                                                                         |
+| `set_attention`                  | `{ waiting, running }`                                                                              |                                                                                                                         |
 | `open_link`                      | `{ url, text, confirmed }`                                                                          | `{kind: "opened", url}` or `{kind: "confirm", url, host, reasons}` (show `url`, then ask again with it and `confirmed`) |
 | event `agentcode://open-session` | `{ serverId, sessionId }`                                                                           |                                                                                                                         |
 

@@ -19,6 +19,8 @@ export interface AttentionUpdate {
   readonly notes: readonly Note[];
   /** Sessions waiting for an answer now. */
   readonly waiting: number;
+  /** At least one visible session is working. */
+  readonly running: boolean;
 }
 
 function noteFor(before: SessionStatus, now: SessionStatus): string | null {
@@ -46,10 +48,12 @@ export class AttentionTracker {
     }
     const notes: Note[] = [];
     let waiting = 0;
+    let running = false;
     const seen = new Set<string>();
     for (const s of sessions) {
       if (s.archived) continue;
       seen.add(s.id);
+      if (s.status === "running") running = true;
       if (s.status === "waiting") waiting += 1;
       const before = this.last.get(s.id);
       this.last.set(s.id, s.status);
@@ -70,7 +74,7 @@ export class AttentionTracker {
       }
     }
     for (const id of [...this.last.keys()]) if (!seen.has(id)) this.last.delete(id);
-    return { notes, waiting };
+    return { notes, waiting, running };
   }
 
   /** Forgets everything (no server is current). */

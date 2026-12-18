@@ -137,6 +137,7 @@ pub fn run() {
                 && let Some(state) = webview.try_state::<AppState>()
             {
                 state.links.close_all();
+                notify::set_attention(webview.app_handle(), 0, false);
             }
         })
         .invoke_handler(tauri::generate_handler![

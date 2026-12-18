@@ -23,6 +23,7 @@ describe("attention", () => {
     expect(t.update("srv", [s("a", "running"), s("b", "waiting")])).toEqual({
       notes: [],
       waiting: 1,
+      running: true,
     });
 
     const u = t.update("srv", [s("a", "waiting"), s("b", "running")]);
@@ -58,6 +59,14 @@ describe("attention", () => {
         sessionId: "n",
       },
     ]);
+  });
+
+  it("stays busy until the last unarchived session stops running", () => {
+    const t = new AttentionTracker();
+    const archived = s("old", "running", { archived: true });
+    expect(t.update("srv", [s("a", "running"), s("b", "running")]).running).toBe(true);
+    expect(t.update("srv", [s("a", "idle"), s("b", "running")]).running).toBe(true);
+    expect(t.update("srv", [archived, s("b", "waiting")]).running).toBe(false);
   });
 
   it("starts over on another server", () => {

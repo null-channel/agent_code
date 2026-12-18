@@ -8,7 +8,7 @@
 //! notification ([`Notifier`], bounded by [`pending::MAX_PENDING`]); on macOS
 //! the notification is shown without a click action.
 //!
-//! The tray icon's tooltip (and on Linux its label) and the dock or taskbar
+//! The tray icon's tooltip and the dock or taskbar
 //! badge show how many sessions wait for an answer ([`set_attention`]).
 
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,9 @@ use tauri::{AppHandle, Manager};
 pub const OPEN_SESSION_EVENT: &str = "agentcode://open-session";
 /// The main window's label (see `tauri.conf.json`).
 pub const MAIN_WINDOW: &str = "main";
-const TRAY_ID: &str = "main";
+const TRAY_ID: &str = "dev.agentcode.desktop";
+
+mod activity;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
@@ -110,7 +112,7 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show agentcode", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("agentcode")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -129,10 +131,8 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
                 bring_up(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    builder.build(app)?;
+    let tray = builder.icon(activity::icon(None)).build(app)?;
+    app.manage(activity::Animation::start(tray));
     Ok(())
 }
 
@@ -147,9 +147,16 @@ pub fn attention_text(waiting: u32) -> String {
 
 /// Shows how many sessions wait for an answer on the tray icon and the
 /// window's badge. Platforms without one of them ignore it.
-pub fn set_attention(app: &AppHandle, waiting: u32) {
+pub fn set_attention(app: &AppHandle, waiting: u32, running: bool) {
+    if let Some(animation) = app.try_state::<activity::Animation>() {
+        animation.set_running(running);
+    }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_tooltip(Some(attention_text(waiting)));
+        let mut tooltip = attention_text(waiting);
+        if running {
+            tooltip.push_str(" · Working");
+        }
+        let _ = tray.set_tooltip(Some(tooltip));
         let label = (waiting > 0).then(|| waiting.to_string());
         let _ = tray.set_title(label);
     }

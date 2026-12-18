@@ -48,13 +48,25 @@ describe("the desktop page", () => {
       serverId: expect.any(String),
       sessionId: "ses_1",
     });
-    await waitFor(() => expect(d.host.callsOf("set_attention").at(-1)).toEqual({ waiting: 1 }));
+    expect(d.host.callsOf("set_attention").at(-1)).toEqual({ waiting: 1, running: false });
 
     d.event(summary("ses_1", "Fix the retry test", "running"));
     d.event(summary("ses_1", "Fix the retry test", "idle"));
     await waitFor(() => expect(d.host.callsOf("notify")).toHaveLength(2));
     expect(d.host.callsOf("notify")[1]?.note).toMatchObject({ title: "Finished a turn" });
-    await waitFor(() => expect(d.host.callsOf("set_attention").at(-1)).toEqual({ waiting: 0 }));
+    expect(d.host.callsOf("set_attention").slice(-2)).toEqual([
+      { waiting: 0, running: true },
+      { waiting: 0, running: false },
+    ]);
+  });
+
+  it("animates the initial running session and clears the tray on disconnect", async () => {
+    const d = desktop();
+    await start(d);
+    const latest = () => d.host.callsOf("set_attention").at(-1);
+    await waitFor(() => expect(latest()).toEqual({ waiting: 0, running: true }));
+    stop();
+    expect(latest()).toEqual({ waiting: 0, running: false });
   });
 
   it("a clicked notification opens its session", async () => {
