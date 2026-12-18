@@ -49,28 +49,33 @@ function SessionHeaderStatus({
   sessionId,
   status,
   unread,
-  linkToWorkflows,
 }: {
   sessionId: SessionId;
   status: SessionStatus;
   unread: boolean;
-  linkToWorkflows: boolean;
 }) {
   const workflow = useWorkflowActivity(sessionId);
+  if (workflow && status === "idle" && !unread) return null;
+  return <StatusBadge status={status} unread={unread} />;
+}
+
+function SessionWorkflow({ sessionId, link }: { sessionId: SessionId; link: boolean }) {
+  const workflow = useWorkflowActivity(sessionId);
+  // Reserve the icon's width so starting a workflow can't add a scrollbar to the tabs.
   return (
-    <>
-      <span aria-live="polite" aria-atomic="true" className="empty:hidden">
-        {workflow && (
-          <WorkflowIndicator
-            activity={workflow}
-            to={linkToWorkflows ? pathOf("s", sessionId, "workflows") : undefined}
-          />
-        )}
-      </span>
-      {(!workflow || status !== "idle" || unread) && (
-        <StatusBadge status={status} unread={unread} />
+    <span
+      aria-live="polite"
+      aria-atomic="true"
+      className="@container/workflow flex min-w-8 flex-1 items-center"
+    >
+      {workflow && (
+        <WorkflowIndicator
+          activity={workflow}
+          title={workflow.label}
+          to={link ? pathOf("s", sessionId, "workflows") : undefined}
+        />
       )}
-    </>
+    </span>
   );
 }
 
@@ -306,23 +311,29 @@ function SessionLayout({
         {/* The three equal tracks after the changes pane belong to the conversation.
             Its middle track centers the model over the messages as either sidebar toggles. */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center @min-[42rem]:grid-cols-[var(--changes-width)_repeat(3,minmax(0,1fr))]">
-          {tabs.length > 0 ? (
-            <Tabs
-              className="col-span-2 row-start-1 min-w-0 px-2"
-              label="Session views"
-              idBase={idBase}
-              selected={selected}
-              tabs={[{ id: CONVERSATION, label: "Conversation" }, ...tabs]}
-              onSelect={(id) =>
-                navigate(
-                  id === CONVERSATION ? pathOf("s", session.id) : pathOf("s", session.id, id),
-                  {
-                    replace: true,
-                  },
-                )
-              }
+          <div className="@container/views col-span-2 row-start-1 flex min-w-0 items-center">
+            {tabs.length > 0 ? (
+              <Tabs
+                className="min-w-0 px-2 @max-[26rem]/views:[&>button]:px-1.5"
+                label="Session views"
+                idBase={idBase}
+                selected={selected}
+                tabs={[{ id: CONVERSATION, label: "Conversation" }, ...tabs]}
+                onSelect={(id) =>
+                  navigate(
+                    id === CONVERSATION ? pathOf("s", session.id) : pathOf("s", session.id, id),
+                    {
+                      replace: true,
+                    },
+                  )
+                }
+              />
+            ) : null}
+            <SessionWorkflow
+              sessionId={session.id}
+              link={selected !== "workflows" && tabs.some((t) => t.id === "workflows")}
             />
-          ) : null}
+          </div>
           <p className="col-start-1 min-w-0 truncate px-3 py-1 text-xs text-muted @min-[42rem]:col-start-3 @min-[42rem]:row-start-1 @min-[42rem]:text-center">
             <span data-testid="session-agent">
               {/* A project's agent is named by its files: drawn with hidden characters marked. */}
@@ -352,7 +363,6 @@ function SessionLayout({
             ) : null}
             <SessionHeaderStatus
               sessionId={session.id}
-              linkToWorkflows={selected !== "workflows" && tabs.some((t) => t.id === "workflows")}
               status={workingWithQuestions ? "running" : session.status}
               unread={unread}
             />

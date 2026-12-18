@@ -118,9 +118,11 @@ export function useWorkflowActivity(sessionId: SessionId) {
 
 export function WorkflowIndicator({
   activity,
+  title,
   to,
 }: {
   activity: NonNullable<ReturnType<typeof useWorkflowActivity>>;
+  title?: string;
   to?: string | undefined;
 }) {
   const className = cx(
@@ -134,14 +136,18 @@ export function WorkflowIndicator({
         size={13}
         className={cx("shrink-0", activity.running && "motion-safe:animate-spin")}
       />
-      {activity.label}
+      <span className="@max-[9rem]/workflow:sr-only @min-[9rem]/workflow:truncate">
+        {activity.label}
+      </span>
     </>
   );
   return to ? (
-    <Link to={to} title="View session workflows" className={className}>
+    <Link to={to} title={title} className={className}>
       {content}
     </Link>
   ) : (
-    <span className={className}>{content}</span>
+    <span title={title} className={className}>
+      {content}
+    </span>
   );
 }

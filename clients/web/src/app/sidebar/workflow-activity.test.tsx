@@ -33,7 +33,8 @@ it("shows background workflows per session and clears them independently of agen
   const header = () => within(screen.getByTestId("session-view"));
   const running = "2 workflows running · 1 queued";
   await screen.findByTestId("session-view");
-  await header().findByText(running);
+  const indicator = await header().findByRole("link", { name: running });
+  expect(indicator.title).toBe(running);
   expect(header().queryByText("Idle")).toBeNull();
   const first = sidebar.getByRole("link", { name: /First/ });
   expect(first.textContent).toContain(running);
