@@ -80,6 +80,20 @@ local function ev(seq, type_, data)
   return { scope = "session", session_id = SID, seq = seq, type = type_, data = data }
 end
 
+t.test("reducer: orphan detection indexes held turns once and sorts missing turns", function()
+  local s = state.new(SID)
+  local a = { id = "a", turn_id = "trn_2" }
+  local b = { id = "b", turn_id = "trn_0" }
+  s:apply_subscribe(snapshot({ items = { a, { id = "held", turn_id = "trn_1" }, b } }))
+  local scans, turn = 0, s.turn
+  s.turn = function(...)
+    scans = scans + 1
+    return turn(...)
+  end
+  t.eq(s:orphan_items(), { b, a })
+  t.eq(scans, 0)
+end)
+
 t.test("reducer: unknown event types advance the cursor", function()
   local s = state.new(SID)
   s:apply_subscribe(snapshot())

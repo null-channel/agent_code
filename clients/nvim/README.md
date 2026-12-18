@@ -160,6 +160,7 @@ lua/agentcode/
   commands.lua      :AgentCode subcommands (register more with commands.register)
   pickers/          vim.ui.select, or Telescope, fzf-lua, snacks.nvim when installed
   ui/render.lua     state to lines (pure)
+  ui/session_layout.lua  session block order and redraw selection
   ui/session.lua    the session buffer: blocks with extmarks, coalesced redraws, folds
   ui/requests.lua   request keys, interactive answers, notifications
   ui/prompt.lua     the prompt buffer, attachments, history

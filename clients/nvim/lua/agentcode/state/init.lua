@@ -142,9 +142,12 @@ end
 --- Items whose turn is not held, grouped by turn id in sorted order.
 ---@return table[]
 function State:orphan_items()
-  local turn_ids = {}
+  local held, turn_ids = {}, {}
+  for _, turn in ipairs(self.turns) do
+    held[turn.id] = true
+  end
   for turn_id in pairs(self.order) do
-    if not self:turn(turn_id) then
+    if not held[turn_id] then
       turn_ids[#turn_ids + 1] = turn_id
     end
   end
@@ -261,6 +264,10 @@ function State:upsert_item(item)
   self.items[id] = item
   self.changes.items[id] = true
   if old and old.turn_id == turn_id then
+    -- A request with no item is placed among the items by creation time.
+    if old.created_at ~= item.created_at then
+      self.changes.structure = true
+    end
     return
   end
   if old and self.order[old.turn_id] then

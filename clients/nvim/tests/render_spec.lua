@@ -242,6 +242,64 @@ t.test("render: reasoning and tool details are folded", function()
   end)
 end)
 
+t.test("render: item edits refresh tracked blocks without walking the history", function()
+  local s, view = fake_session(SID)
+  local snap = snapshot({
+    { id = "a", turn_id = "trn_1", kind = "reasoning", status = "in_progress", text = "a" },
+    { id = "b", turn_id = "trn_1", kind = "agent_message", status = "in_progress", text = "b" },
+  })
+  snap.requests = {
+    { id = "r", kind = "permission", status = "open", item_id = "a", turn_id = "trn_1" },
+  }
+  snap.has_older = true
+  s.state:apply_subscribe(snap)
+  view:flush()
+  local scans, turn_items = 0, s.state.turn_items
+  s.state.turn_items = function(...)
+    scans = scans + 1
+    return turn_items(...)
+  end
+  s.state:apply_event(ev(2, "session.updated", { title = "Updated" }))
+  for _, id in ipairs({ "a", "b" }) do
+    s.state:apply_event(ev(nil, "item.delta", { item_id = id, channel = "text", text = "\nmore" }))
+  end
+  view:flush()
+  t.eq(scans, 0)
+  s.state.turn_items = turn_items
+  t.eq(view:lines(), fresh_lines(s.state))
+end)
+
+t.test("render: an item replacement can move a request placed by time", function()
+  local s, view = fake_session(SID)
+  local item = {
+    id = "a",
+    turn_id = "trn_1",
+    kind = "agent_message",
+    status = "in_progress",
+    text = "a",
+    created_at = "2026-01-01T00:00:01Z",
+  }
+  local snap = snapshot({ item })
+  snap.requests = {
+    {
+      id = "r",
+      kind = "permission",
+      status = "open",
+      turn_id = "trn_1",
+      created_at = "2026-01-01T00:00:02Z",
+    },
+  }
+  s.state:apply_subscribe(snap)
+  view:flush()
+  t.eq(view.blocks[#view.blocks].key, "req:r")
+  local done =
+    vim.tbl_extend("force", item, { status = "completed", created_at = "2026-01-01T00:00:03Z" })
+  s.state:apply_event(ev(2, "item.completed", { item = done }))
+  view:flush()
+  t.eq(view.blocks[#view.blocks].key, "item:a")
+  t.eq(view:lines(), fresh_lines(s.state))
+end)
+
 t.test("render: a fast stream is coalesced into few buffer updates", function()
   local s, view = fake_session(SID)
   s.state:apply_subscribe(snapshot())

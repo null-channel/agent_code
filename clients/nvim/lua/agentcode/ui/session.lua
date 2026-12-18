@@ -16,9 +16,8 @@
 -- it, so no edit ever starts at another block's mark.
 
 local config = require("agentcode.config")
-local render = require("agentcode.ui.render")
+local layout = require("agentcode.ui.session_layout")
 local text = require("agentcode.text")
-local ts_key = require("agentcode.state").ts_key
 
 local api = vim.api
 local uv = vim.uv or vim.loop
@@ -292,9 +291,9 @@ function View:rebuild(desired)
   end
 end
 
---- Writes block i's new lines, from the first line that differs.
-function View:update(i, block)
-  local b = self.blocks[i]
+--- Writes the block's new lines, from the first line that differs.
+---@param b agentcode.Block
+function View:update(b, block)
   local new, old = content(block), b.lines
   b.fold = block.fold
   b.fold_end = block.fold_end
@@ -305,7 +304,7 @@ function View:update(i, block)
   if p > #old and p > #new then
     return
   end
-  local s = self:row_of(i)
+  local s = api.nvim_buf_get_extmark_by_id(self.buf, M.ns, b.mark, {})[1]
   api.nvim_buf_set_lines(self.buf, s + p - 1, s + #old, false, slice(new, p))
   b.lines = new
 end
@@ -337,121 +336,6 @@ function View:delete(i)
 end
 
 -- ---------------------------------------------------------------------------
--- What to show
-
-local function item_depth(st, item)
-  local depth, seen = 0, {}
-  local parent = item.parent_id
-  while parent and depth < 4 and not seen[parent] do
-    seen[parent] = true
-    local p = st:item(parent)
-    if not p then
-      break
-    end
-    depth = depth + 1
-    parent = p.parent_id
-  end
-  return depth
-end
-
---- The blocks to show, in order, each with a key and a render function.
----@return {key: string, render: fun(): table}[]
-function View:desired()
-  local session = self.session
-  local st = session.state
-  local client = require("agentcode.client")
-  local agent = st.session and st.session.agent_id
-  local out = {}
-  local function add(key, fn)
-    out[#out + 1] = { key = key, render = fn }
-  end
-  add("header", function()
-    local conn = client.is_disconnected() and "reconnecting" or nil
-    -- A session on another computer says which, and when that computer
-    -- is not connected, says so in place of its status.
-    local machines = require("agentcode.machines")
-    local mid = session.unavailable or machines.of_session(session)
-    local where
-    if mid then
-      where = "on " .. machines.name(mid)
-      if not conn and (session.unavailable or not machines.connected(mid)) then
-        conn = machines.name(mid) .. " is not connected"
-      end
-    end
-    return render.header(st, conn, where)
-  end)
-  if st.has_older then
-    add("older", function()
-      return render.older(st)
-    end)
-  end
-  local by_item, by_turn, placed = {}, {}, {}
-  for _, r in ipairs(st.requests) do
-    if r.status == "open" and render.async_question(r) then
-      -- Leave it unplaced until the end, just above the prompt. Once closed,
-      -- its record goes back beside the message that asked it.
-    elseif r.item_id and st:item(r.item_id) then
-      by_item[r.item_id] = by_item[r.item_id] or {}
-      table.insert(by_item[r.item_id], r)
-    elseif r.turn_id then
-      by_turn[r.turn_id] = by_turn[r.turn_id] or {}
-      table.insert(by_turn[r.turn_id], r)
-    end
-  end
-  local function add_request(r)
-    placed[r.id] = true
-    add("req:" .. r.id, function()
-      return render.request(r, {
-        answering = session.answering[r.id],
-        item = r.item_id and st:item(r.item_id) or nil,
-      })
-    end)
-  end
-  local function add_item(item)
-    add("item:" .. item.id, function()
-      return render.item(item, { agent = agent, depth = item_depth(st, item) })
-    end)
-    for _, r in ipairs(by_item[item.id] or {}) do
-      add_request(r)
-    end
-  end
-  local waiting = {}
-  for _, r in ipairs(st:open_requests()) do
-    if r.turn_id and not render.async_question(r) then
-      waiting[r.turn_id] = true
-    end
-  end
-  for _, turn in ipairs(st.turns) do
-    add("turn:" .. turn.id, function()
-      return render.turn(turn, { waiting = waiting[turn.id] })
-    end)
-    -- A request not about an item goes where it happened among the items.
-    local loose, next_loose = by_turn[turn.id] or {}, 1
-    for _, item in ipairs(st:turn_items(turn.id)) do
-      while loose[next_loose] and ts_key(loose[next_loose].created_at) < ts_key(item.created_at) do
-        add_request(loose[next_loose])
-        next_loose = next_loose + 1
-      end
-      add_item(item)
-    end
-    for i = next_loose, #loose do
-      if not placed[loose[i].id] then
-        add_request(loose[i])
-      end
-    end
-  end
-  for _, item in ipairs(st:orphan_items()) do
-    add_item(item)
-  end
-  for _, r in ipairs(st.requests) do
-    if not placed[r.id] then
-      add_request(r)
-    end
-  end
-  return out
-end
-
--- ---------------------------------------------------------------------------
 -- Redraw
 
 --- Brings the buffer up to date now.
@@ -469,35 +353,26 @@ function View:flush()
     follow[win] = api.nvim_win_get_cursor(win)[1] >= last
   end
 
-  local dirty = {}
-  for id in pairs(changes.items) do
-    dirty["item:" .. id] = true
-  end
-  for id in pairs(changes.turns) do
-    dirty["turn:" .. id] = true
-  end
-  for id in pairs(changes.requests) do
-    dirty["req:" .. id] = true
-    -- The turn's heading says whether it waits for an answer.
-    local r = st:request(id)
-    if r and r.turn_id then
-      dirty["turn:" .. r.turn_id] = true
-    end
-  end
-  for _, r in ipairs(st:open_requests()) do
-    dirty["req:" .. r.id] = true
-  end
-  dirty.header = true
-  dirty.older = true
-
-  local desired = self:desired()
+  local desired
   local old_header = self.blocks[1] and self.blocks[1].lines
   vim.bo[buf].modifiable = true
   local ok, err = pcall(function()
     if changes.reset or #self.blocks == 0 then
+      desired = layout.desired(self.session)
       self:rebuild(desired)
+    elseif
+      next(changes.items)
+      and not changes.structure
+      and not next(changes.turns)
+      and not next(changes.requests)
+    then
+      -- Extmarks track each block even when another edit moves it.
+      for _, d in ipairs(layout.desired(self.session, changes.items)) do
+        self:update(self.by_key[d.key], d.render())
+      end
     else
-      self:reconcile(desired, dirty)
+      desired = layout.desired(self.session)
+      self:reconcile(desired, layout.dirty(st, changes))
     end
   end)
   vim.bo[buf].modifiable = false
@@ -505,7 +380,9 @@ function View:flush()
   if not ok then
     -- Never leave a half-drawn buffer: draw everything again.
     vim.bo[buf].modifiable = true
-    pcall(self.rebuild, self, desired)
+    pcall(function()
+      self:rebuild(desired or layout.desired(self.session))
+    end)
     vim.bo[buf].modifiable = false
     require("agentcode.text").notify("redraw failed: " .. tostring(err), vim.log.levels.DEBUG)
   end
@@ -529,14 +406,14 @@ function View:reconcile(desired, dirty)
     local cur = self.blocks[j]
     if cur and cur.key == d.key then
       if dirty[d.key] then
-        self:update(j, d.render())
+        self:update(cur, d.render())
       end
     elseif self.by_key[d.key] then
       while self.blocks[j].key ~= d.key do
         self:delete(j)
       end
       if dirty[d.key] then
-        self:update(j, d.render())
+        self:update(self.blocks[j], d.render())
       end
     else
       self:insert(j, d.key, d.render())
