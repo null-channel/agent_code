@@ -28,6 +28,7 @@ import { ChangeBadge } from "../diff/DiffView";
 import { useLoad } from "../shared/load";
 import { LoadState } from "../shared/ui";
 import { finishLabel } from "../workflows/model";
+import { suggestCommitMessage } from "./commit-message";
 import { type PushDialogMode, pullRequest, push, pushStore } from "./state";
 import { pushLabel, useOpenOutside } from "./use-push";
 
@@ -86,7 +87,9 @@ export function PushDialog({
   const worktree = session.workspace.mode === "worktree";
   const toMain = worktree && !forPullRequest;
 
-  const [message, setMessage] = useState(session.title ?? "");
+  const [message, setMessage] = useState(() =>
+    forPullRequest ? (session.title ?? "") : suggestCommitMessage(session.title),
+  );
   const [body, setBody] = useState("");
   const [draft, setDraft] = useState(false);
   // An earlier failure is under the button already; only one from here is shown here.
@@ -117,7 +120,7 @@ export function PushDialog({
   const writesMessage = !forPullRequest && changed > 0;
 
   // The message is what there is to write: it takes the focus, its text selected so that
-  // typing replaces the title. With nothing to write, the button does.
+  // typing replaces the suggestion. With nothing to write, the button does.
   const messageField = useRef<HTMLTextAreaElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const placed = useRef(false);
@@ -156,12 +159,8 @@ export function PushDialog({
   };
 
   const branch = status?.branch ?? null;
-  const where =
-    status === null
-      ? undefined
-      : branch !== null && status.remote !== undefined
-        ? `${branch} → ${status.remote.key}`
-        : (branch ?? undefined);
+  const remote = status?.remote;
+  const destination = toMain ? "main" : branch;
   const action = finish
     ? finishLabel
     : forPullRequest
@@ -183,7 +182,7 @@ export function PushDialog({
       open
       onClose={onClose}
       title={finish ? finishLabel : forPullRequest ? "Open pull request" : "Push"}
-      {...(where !== undefined ? { description: where } : {})}
+      {...(remote && { description: remote.key })}
       footer={
         <>
           <Button onClick={onClose}>{working !== null ? "Close" : "Cancel"}</Button>
@@ -210,6 +209,16 @@ export function PushDialog({
           void submit();
         }}
       >
+        {branch && remote ? (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
+            <dt className="text-muted">From</dt>
+            <dd className="break-all font-mono text-xs">{branch}</dd>
+            <dt className="text-muted">Push to</dt>
+            <dd className="justify-self-start break-all rounded bg-accent/10 px-2 py-1 font-mono text-xs font-medium text-accent">
+              origin/{destination}
+            </dd>
+          </dl>
+        ) : null}
         {forPullRequest ? (
           <>
             <TextField

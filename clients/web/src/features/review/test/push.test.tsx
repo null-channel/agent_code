@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Received } from "../../../test/fake-server";
 import { renderApp, savedServer } from "../../../test/render";
+import { suggestCommitMessage } from "../push/commit-message";
 import { resetPushState } from "../push/state";
 import { makeTurn, type SessionServerOptions, sessionServer } from "./helpers";
 
@@ -174,6 +175,8 @@ describe("the Push button", () => {
     const user = userEvent.setup();
     await user.click(await pushButton());
     const dialog = await pushDialog();
+    expect(dialog.getByText(WORKTREE.branch)).toBeTruthy();
+    expect(dialog.getByText("origin/main")).toBeTruthy();
     expect(dialog.getByText(/Rebase .*origin\/main and push directly to main/)).toBeTruthy();
     expect(dialog.queryByText(/will be refused/)).toBeNull();
     expect(confirm().disabled).toBe(false);
@@ -205,7 +208,10 @@ describe("the Push button", () => {
     expect(screen.getByTestId("push-button").textContent).toBe("Pushing…");
     expect(confirm().textContent).toBe("Pushing…");
     expect(confirm().disabled).toBe(true);
-    expect(server.requests("workspace/push")[0]?.params).toMatchObject({ session_id: "ses_0001" });
+    expect(server.requests("workspace/push")[0]?.params).toMatchObject({
+      session_id: "ses_0001",
+      message: "chore: review",
+    });
     current = status({ changed: 0 });
     act(() =>
       server.send({
@@ -303,6 +309,20 @@ describe("the Push button", () => {
   });
 });
 
+describe("commit message suggestions", () => {
+  it.each([
+    ["Improve Subagent Visibility", "feat: improve subagent visibility"],
+    ["Add Tests For PushDialog", "test: add tests for PushDialog"],
+    ["Fix missing links", "fix: fix missing links"],
+    ["Document the API", "docs: document the API"],
+    ["API cleanup", "chore: API cleanup"],
+    ["feat(web)!: replace the editor", "feat(web)!: replace the editor"],
+    ["  ", "chore: update session files"],
+  ])("suggests a Conventional Commit for %j", (title, expected) => {
+    expect(suggestCommitMessage(title)).toBe(expected);
+  });
+});
+
 describe("the Push dialog", () => {
   it("lists the files to commit and the commits to push, and takes the message", async () => {
     const { server } = open({
@@ -317,7 +337,9 @@ describe("the Push dialog", () => {
     await user.click(await pushButton());
     const dialog = await pushDialog();
     expect(detailRequests(server)).toHaveLength(1);
-    expect(dialog.getByText("agentcode/review → github.com/me/project")).toBeTruthy();
+    expect(dialog.getByText("github.com/me/project")).toBeTruthy();
+    expect(dialog.getByText("agentcode/review")).toBeTruthy();
+    expect(dialog.getByText("origin/agentcode/review")).toBeTruthy();
 
     const files = within(dialog.getByRole("region", { name: "3 files to commit" }));
     expect(files.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -333,11 +355,11 @@ describe("the Push dialog", () => {
     expect(rows[0]).toContain("Ann");
     expect(rows[1]).toContain("Add the parser");
 
-    // The session's title is offered, selected; a second line with Shift+Enter.
+    // The suggestion is selected. Shift+Enter still adds a second line.
     const message = dialog.getByLabelText("Commit message") as HTMLTextAreaElement;
-    expect(message.value).toBe("Review");
+    expect(message.value).toBe("chore: review");
     await waitFor(() => expect(document.activeElement).toBe(message));
-    expect([message.selectionStart, message.selectionEnd]).toEqual([0, 6]);
+    expect([message.selectionStart, message.selectionEnd]).toEqual([0, message.value.length]);
     await user.keyboard(
       "Parse the header{Shift>}{Enter}{/Shift}{Shift>}{Enter}{/Shift}Before the body.",
     );
@@ -503,6 +525,7 @@ describe("the Push menu", () => {
     await user.click(screen.getByRole("menuitem", { name: "Open pull request" }));
     // The dialog asks first, with the session's title as the pull request's.
     const dialog = await pushDialog("Open pull request");
+    expect(dialog.getByText("origin/agentcode/review")).toBeTruthy();
     expect(dialog.queryByText(/push directly to main/)).toBeNull();
     expect(server.requests("workspace/pull_request")).toHaveLength(0);
     const title = dialog.getByLabelText("Title") as HTMLInputElement;
