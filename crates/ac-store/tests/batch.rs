@@ -321,6 +321,65 @@ async fn usage_rows_update_session_totals(store: Store) {
     );
 }
 
+async fn patches_cannot_overwrite_usage_or_cancel_recomputation(store: Store) {
+    let (_, s) = setup(&store).await;
+    let t = turn(&s.id, 0);
+    let patch = SessionPatch {
+        usage: Some(Default::default()),
+        ..Default::default()
+    };
+    let usage = serde_json::from_value(json!({"tool_calls": 3})).unwrap();
+    let mut b = SessionBatch::new(s.id.clone());
+    b.put_turn(t.clone())
+        .patch_session(patch.clone())
+        .insert_usage(usage_row(&s, Some(&t.id), 1, usage))
+        .patch_session(patch.clone());
+    let c = store.commit(b).await.unwrap();
+    assert_eq!(c.session.usage.tool_calls, Some(3));
+
+    let mut b = SessionBatch::new(s.id.clone());
+    b.patch_session(patch);
+    let c = store.commit(b).await.unwrap();
+    assert_eq!(c.session.usage.tool_calls, Some(3));
+    assert_eq!(
+        store.session(s.id).await.unwrap().unwrap().usage,
+        c.session.usage
+    );
+}
+
+#[tokio::test]
+async fn status_patch_reuses_totals_until_explicit_repair() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agentcode.db");
+    let store = Store::open(&path).await.unwrap();
+    let (_, s) = setup(&store).await;
+    let t = turn(&s.id, 0);
+    let usage = serde_json::from_value(json!({"tool_calls": 3})).unwrap();
+    let mut b = SessionBatch::new(s.id.clone());
+    b.put_turn(t.clone())
+        .insert_usage(usage_row(&s, Some(&t.id), 1, usage));
+    store.commit(b).await.unwrap();
+
+    // Simulate an out-of-band correction to distinguish a full rollup from
+    // reuse of the stored total without relying on timing.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE usage_turn SET tool_calls = 4", [])
+        .unwrap();
+    let mut b = SessionBatch::new(s.id.clone());
+    b.patch_session(SessionPatch {
+        status: Some(SessionStatus::Running),
+        ..Default::default()
+    });
+    let c = store.commit(b).await.unwrap();
+    assert_eq!(c.session.status, SessionStatus::Running);
+    assert_eq!(c.session.usage.tool_calls, Some(3));
+
+    let repaired = store.recompute_session_usage(s.id.clone()).await.unwrap();
+    assert_eq!(repaired.tool_calls, Some(4));
+    assert_eq!(store.session(s.id).await.unwrap().unwrap().usage, repaired);
+}
+
 both!(
     commit_returns_sequenced_events,
     sequences_are_gapless_under_concurrency,
@@ -329,4 +388,5 @@ both!(
     session_fields_round_trip,
     unknown_variants_and_values_reload_losslessly,
     usage_rows_update_session_totals,
+    patches_cannot_overwrite_usage_or_cancel_recomputation,
 );

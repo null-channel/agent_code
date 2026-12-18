@@ -257,11 +257,13 @@ fn apply(tx: &Transaction<'_>, batch: SessionBatch) -> Result<Committed> {
                 rows::write_session(tx, &s)?;
                 usage_changed = true;
             }
-            Op::PatchSession(p) => {
+            Op::PatchSession(mut p) => {
+                // Keep the stored total. Only a full session write or a usage
+                // row in this batch needs a fresh rollup.
+                p.usage = None;
                 let mut s = rows::require_session(tx, &sid)?;
                 s.apply_patch(&p);
                 rows::write_session(tx, &s)?;
-                usage_changed = true;
             }
             Op::RateLimit(r) => {
                 let v = r.as_ref().map(|r| to_json("rate limit", r)).transpose()?;
