@@ -23,7 +23,7 @@ use std::path::Path;
 
 use crate::checkpoint::Repo;
 use crate::error::Result;
-use crate::snapshot::parse_listing;
+use crate::snapshot::{IndexEntry, parse_listing};
 
 /// A submodule entry whose id was replaced by a placeholder.
 pub(crate) struct Masked {
@@ -65,14 +65,14 @@ fn record(oid: &str, path: &[u8]) -> Vec<u8> {
 
 impl Repo<'_> {
     /// Gives every populated submodule entry of `index` a placeholder id.
-    pub(crate) fn mask_gitlinks(&self, index: &Path) -> Result<Vec<Masked>> {
-        let listing = self
-            .snapshot_cmd(index)
-            .args(["ls-files", "-s", "-v", "-z"])
-            .output()?;
+    pub(crate) fn mask_gitlinks(
+        &self,
+        index: &Path,
+        entries: &[IndexEntry<'_>],
+    ) -> Result<Vec<Masked>> {
         let top = &self.info.toplevel;
-        let masked: Vec<Masked> = parse_listing(&listing)
-            .into_iter()
+        let masked: Vec<Masked> = entries
+            .iter()
             .filter(|e| {
                 e.mode == "160000"
                     && e.stage == "0"

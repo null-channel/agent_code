@@ -117,6 +117,7 @@ impl<'a> Repo<'a> {
     pub(crate) fn head_commit(&self) -> Result<Option<String>> {
         Ok(self
             .top_cmd()
+            .no_filters()
             .args(["rev-parse", "--verify", "-q", "HEAD^{commit}"])
             .probe()?)
     }
@@ -125,6 +126,7 @@ impl<'a> Repo<'a> {
     fn commit_tree(&self, tree: &str, message: &str) -> Result<String> {
         Ok(self
             .top_cmd()
+            .no_filters()
             .env("GIT_AUTHOR_NAME", "agentcode")
             .env("GIT_AUTHOR_EMAIL", "agentcode@localhost")
             .env("GIT_COMMITTER_NAME", "agentcode")
@@ -136,6 +138,7 @@ impl<'a> Repo<'a> {
     /// Runs `update-ref --stdin` with reflogs off.
     pub(crate) fn update_refs(&self, script: String) -> Result<()> {
         self.top_cmd()
+            .no_filters()
             .args(["-c", "core.logAllRefUpdates=false", "update-ref", "--stdin"])
             .stdin(script.into_bytes())
             .output()?;
@@ -178,21 +181,21 @@ impl<'a> Repo<'a> {
         Ok(cp)
     }
 
-    pub(crate) fn ref_commit(&self, git_ref: &str) -> Result<Option<String>> {
+    fn resolve(&self, rev: &str) -> Result<Option<String>> {
         Ok(self
             .top_cmd()
-            .args([
-                "rev-parse",
-                "--verify",
-                "-q",
-                "--end-of-options",
-                &format!("{git_ref}^{{commit}}"),
-            ])
+            .no_filters()
+            .args(["rev-parse", "--verify", "-q", "--end-of-options", rev])
             .probe()?)
     }
 
-    /// The commit id behind a stored point. `Now` has none.
-    pub(crate) fn commit_of(&self, session: &SessionId, point: &Point) -> Result<String> {
+    pub(crate) fn ref_commit(&self, git_ref: &str) -> Result<Option<String>> {
+        self.resolve(&format!("{git_ref}^{{commit}}"))
+    }
+
+    /// Resolves a stored point in one git call. Always peel to a commit
+    /// first, so a bare tree id cannot be used as a checkpoint.
+    fn resolve_point(&self, session: &SessionId, point: &Point, suffix: &str) -> Result<String> {
         let git_ref = match point {
             Point::Start => repo::start_ref(session)?,
             Point::Before(t) => repo::turn_ref(session, t, Side::Before.as_str())?,
@@ -211,10 +214,15 @@ impl<'a> Repo<'a> {
                 });
             }
         };
-        self.ref_commit(&git_ref)?
+        self.resolve(&format!("{git_ref}^{{commit}}{suffix}"))?
             .ok_or_else(|| WorkspaceError::CheckpointNotFound {
                 point: point.label(),
             })
+    }
+
+    /// The commit id behind a stored point. `Now` has none.
+    pub(crate) fn commit_of(&self, session: &SessionId, point: &Point) -> Result<String> {
+        self.resolve_point(session, point, "")
     }
 
     /// The tree id at a point. `Now` snapshots the working tree without
@@ -223,16 +231,7 @@ impl<'a> Repo<'a> {
         if *point == Point::Now {
             return self.snapshot_tree();
         }
-        let commit = self.commit_of(session, point)?;
-        Ok(self
-            .top_cmd()
-            .args([
-                "rev-parse",
-                "--verify",
-                "--end-of-options",
-                &format!("{commit}^{{tree}}"),
-            ])
-            .text()?)
+        self.resolve_point(session, point, "^{tree}")
     }
 
     /// Every hidden ref of a session.

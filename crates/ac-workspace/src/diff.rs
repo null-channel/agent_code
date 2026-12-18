@@ -68,6 +68,11 @@ fn raw_and_numstat(
     renames: bool,
     numstat: bool,
 ) -> Result<(Vec<RawEntry>, Vec<NumStat>)> {
+    // Both ids have already been resolved to trees. Distinct checkpoint
+    // commits often share a tree, especially on turns with no edits.
+    if a == b {
+        return Ok((Vec::new(), Vec::new()));
+    }
     let mut git = diff_tree(repo, renames).args(["-z", "--raw"]);
     if numstat {
         git = git.arg("--numstat");

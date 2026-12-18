@@ -302,3 +302,49 @@ async fn sparse_checkouts_keep_files_outside_the_cone() {
         assert!(ws.matches_checkpoint(&s, Point::Start).await.unwrap());
     }
 }
+
+/// An unchanged turn still needs two independent snapshots, but only one
+/// index listing per side and no diff process after resolving the trees.
+#[tokio::test]
+async fn unchanged_turn_lists_once_per_side_and_skips_the_diff() {
+    let mut r = TestRepo::new();
+    r.git.program = r.home.join("count-git");
+    common::script(
+        &r.git.program,
+        r#"for arg do
+            case "$arg" in
+                ls-files|rev-parse|diff-tree) echo "$arg" >> "$HOME/calls"; break ;;
+            esac
+        done
+        exec git "$@""#,
+    );
+    let calls = r.home.join("calls");
+    let ws = r.ws().await;
+    let (s, t) = (session(), turn());
+    let before = ws.checkpoint(&s, &t, Side::Before).await.unwrap();
+    let after = ws.checkpoint(&s, &t, Side::After).await.unwrap();
+    assert_ne!(before.id, after.id);
+    let log = std::fs::read_to_string(&calls).unwrap();
+    assert_eq!(log.lines().filter(|l| *l == "ls-files").count(), 2);
+
+    std::fs::write(&calls, "").unwrap();
+    let changes = ws.turn_changes(&s, &t).await.unwrap();
+    assert_eq!((changes.files, changes.added, changes.removed), (0, 0, 0));
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap(),
+        "rev-parse\nrev-parse\n"
+    );
+}
+
+#[tokio::test]
+async fn resolving_a_checkpoint_tree_still_requires_a_commit() {
+    let r = TestRepo::new();
+    let ws = r.ws().await;
+    let s = session();
+    let tree = r.git(&["rev-parse", "HEAD^{tree}"]).trim().to_owned();
+    let err = ws
+        .changes(&s, Point::Checkpoint(tree.clone()), Point::Now)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, WorkspaceError::CheckpointNotFound { point } if point == tree));
+}

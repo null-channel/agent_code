@@ -87,7 +87,7 @@ enum Filters {
     Here,
     /// In another directory, where a child process of the command runs.
     From(PathBuf),
-    /// Not at all: this is the listing itself, or `git --version`.
+    /// Skip discovery for commands that cannot invoke file conversion filters.
     Skip,
 }
 
@@ -115,8 +115,9 @@ impl<'a> Git<'a> {
         self
     }
 
-    /// Lists no filter drivers, for a command that reads configuration or
-    /// refs only and so never runs a filter (`config --get`, `rev-parse`).
+    /// Only for metadata operations that cannot convert file contents,
+    /// such as listing index entries, resolving objects or updating refs.
+    /// Keep all other git hardening, including the hook overrides.
     pub(crate) fn no_filters(mut self) -> Self {
         self.filters = Filters::Skip;
         self

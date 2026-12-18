@@ -113,6 +113,7 @@ impl<'a> Repo<'a> {
     fn is_sparse(&self) -> Result<bool> {
         let value = self
             .top_cmd()
+            .no_filters()
             .args(["config", "--type=bool", "--get", "core.sparseCheckout"])
             .probe()?;
         Ok(value.as_deref() == Some("true"))
@@ -138,14 +139,27 @@ impl<'a> Repo<'a> {
 
     pub(crate) fn snapshot_into(&self, index: &Path, copied: bool) -> Result<String> {
         let base = || self.snapshot_cmd(index);
+        if !copied {
+            if self.is_sparse()? {
+                return Err(WorkspaceError::SparseCheckout(
+                    "the repository's index could not be used, and a snapshot built from \
+                     HEAD would record every file outside the sparse checkout as deleted"
+                        .to_owned(),
+                ));
+            }
+            if let Some(head) = self.head_commit()? {
+                base().args(["read-tree", &head]).output()?;
+            }
+        }
+        let listing = base()
+            .no_filters()
+            .args(["ls-files", "-s", "-v", "-z"])
+            .output()?;
+        let entries = parse_listing(&listing);
         let mut kept = BTreeSet::new();
         if copied {
-            // Entries marked assume-unchanged would hide real edits from
-            // `add -A`; clear the bit in the copy. Skip-worktree entries
-            // (`S`, or `s` with assume-unchanged too) are outside a sparse
-            // cone and must survive `add -A`.
-            let listing = base().args(["ls-files", "-s", "-v", "-z"]).output()?;
-            let entries = parse_listing(&listing);
+            // Clear assume-unchanged so edits are visible to `add -A`. Entries
+            // outside the sparse cone must survive even when absent on disk.
             let mut hidden = Vec::new();
             for e in &entries {
                 if e.tag.eq_ignore_ascii_case(&b's') {
@@ -163,21 +177,14 @@ impl<'a> Repo<'a> {
                     .output()?;
             }
             self.restat_filtered(index, &entries, &kept)?;
-        } else {
-            if self.is_sparse()? {
-                return Err(WorkspaceError::SparseCheckout(
-                    "the repository's index could not be used, and a snapshot built from \
-                     HEAD would record every file outside the sparse checkout as deleted"
-                        .to_owned(),
-                ));
-            }
-            if let Some(head) = self.head_commit()? {
-                base().args(["read-tree", &head]).output()?;
-            }
         }
         // Keeps `add -A` from running `git status` inside submodules; see
         // `gitlink.rs`.
-        let masked = self.mask_gitlinks(index)?;
+        // Neither clearing assume-unchanged nor restatting filtered files
+        // changes a gitlink's id, stage or skip-worktree bit. Reuse the listing.
+        let masked = self.mask_gitlinks(index, &entries)?;
+        drop(entries);
+        drop(listing);
         base().args(["add", "-A", "--", ":/"]).output()?;
         self.unmask_gitlinks(index, &masked)?;
         if !kept.is_empty() {
@@ -197,11 +204,14 @@ impl<'a> Repo<'a> {
         kept: &BTreeSet<Vec<u8>>,
     ) -> Result<()> {
         let drivers = Git::filter_drivers(self.git, &self.info.toplevel)?;
+        if drivers.is_empty() {
+            return Ok(());
+        }
         let candidates: Vec<&IndexEntry<'_>> = entries
             .iter()
             .filter(|e| e.stage == "0" && e.mode != "160000" && !kept.contains(e.path))
             .collect();
-        if drivers.is_empty() || candidates.is_empty() {
+        if candidates.is_empty() {
             return Ok(());
         }
         let mut paths = Vec::new();
