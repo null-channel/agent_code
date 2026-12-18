@@ -3,6 +3,7 @@
 import type { AnyItem, Item, Turn } from "@agentcode/protocol";
 import { isKnownItem } from "@agentcode/protocol";
 import type { SessionView } from "./session-view.js";
+import { withSubagentActivity } from "./subagent-activity.js";
 
 type Call = Extract<Item, { kind: "tool_call" }>;
 
@@ -63,7 +64,7 @@ export function subagentRuns(view: SessionView): readonly SubagentRun[] {
   const open = new Set(view.openRequests.map((r) => r.item_id));
   const result: SubagentRun[] = [];
   function add(items: readonly AnyItem[], turn?: Turn) {
-    for (const run of index(items)) {
+    for (const run of index(withSubagentActivity(items, turn))) {
       const needsAnswer =
         open.size > 0 && (open.has(run.item.id) || run.steps.some((i) => open.has(i.id)));
       result.push({ ...run, turn, needsAnswer });

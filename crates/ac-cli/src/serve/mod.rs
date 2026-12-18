@@ -150,6 +150,10 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
         );
     }
     let mut setup = ServerSetup::new(config, store, drivers.registry, zone);
+    setup.subagent_history.insert(
+        ac_driver_codex::CODEX_KIND.into(),
+        ac_driver_codex::subagent_history::read,
+    );
     setup.transports = transports;
     setup.catalog = Some(Arc::new(catalog));
     setup.rule_enforcing = drivers.rule_enforcing;

@@ -146,9 +146,20 @@ impl Clock for SystemClock {
     }
 }
 
+/// Optional driver-specific lookup for the full detail of a stored delegation.
+/// Called on a blocking worker with server-resolved settings and resume token.
+/// Only the resulting display details are sent to clients.
+pub type SubagentHistory = fn(
+    &ac_protocol::driver::ResumeToken,
+    &serde_json::Map<String, serde_json::Value>,
+    &ac_protocol::model::Item,
+) -> Option<serde_json::Value>;
+
 /// The services a server uses. Every member has a default.
 #[derive(Clone)]
 pub struct Services {
+    /// Full-item lookups registered by driver kind.
+    pub subagent_history: std::collections::BTreeMap<DriverKind, SubagentHistory>,
     /// Checkpoints, diffs, revert, files, worktrees.
     pub workspace: Arc<dyn WorkspaceService>,
     /// A turn's final and live usage, with costs completed.
@@ -164,6 +175,7 @@ pub struct Services {
 impl Default for Services {
     fn default() -> Self {
         Self {
+            subagent_history: Default::default(),
             workspace: Arc::new(NoWorkspace),
             usage: Arc::new(CatalogUsage::without_prices()),
             telemetry: Arc::new(TelemetryOff),

@@ -9,7 +9,7 @@
 // the memoised row components skip it. A delta to one item therefore re-renders that item
 // alone, however long the session.
 
-import type { SessionView, TurnView } from "@agentcode/client";
+import { type SessionView, type TurnView, withSubagentActivity } from "@agentcode/client";
 import type { AnyItem, Request, Turn, TurnId } from "@agentcode/protocol";
 
 /** An item with the items produced inside it (`parent_id`), recursively. */
@@ -117,7 +117,7 @@ export class RowBuilder {
     const orphanRows = new Map<string, Row>();
     for (const g of view.orphans) {
       const fresh: Row[] = [{ type: "orphans", key: `orphans:${g.turnId}`, turnId: g.turnId }];
-      for (const node of tree(g.items, requests.byItem)) {
+      for (const node of tree(withSubagentActivity(g.items), requests.byItem)) {
         fresh.push({ type: "item", key: node.item.id, node, undone: false });
       }
       for (const row of fresh) {
@@ -183,7 +183,7 @@ function turnRows(
   const { turn, items } = tv;
   const undone = isUndone(turn);
   const fresh: Row[] = [];
-  const nodes = tree(items, requests.byItem);
+  const nodes = tree(withSubagentActivity(items, turn), requests.byItem);
   fresh.push({ type: "turn", key: `turn:${turn.id}`, turn, open, count: nodes.length });
   if (open) {
     // Requests about an item this turn does not hold, or about no item, go in place by time.

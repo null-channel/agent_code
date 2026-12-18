@@ -1,8 +1,8 @@
 // A session's delegation history. Keep selection by invocation ID as reports
 // arrive. The same item renderer as the conversation shows the full subtree.
 import { type SubagentRun, subagentRuns } from "@agentcode/client";
-import { isKnownItem, type Request } from "@agentcode/protocol";
-import { useMemo, useState } from "react";
+import { isKnownItem } from "@agentcode/protocol";
+import { useState } from "react";
 import {
   Button,
   cx,
@@ -15,10 +15,9 @@ import {
   useAction,
 } from "../../common";
 import type { SessionFeatureProps } from "../../extensions/types";
-import { ItemView } from "./ItemView";
 import { ItemStatusText } from "./parts";
-import { tree } from "./rows";
-import { FullItemStore, ItemContext, ToggleStore } from "./state";
+import { SubagentActivity } from "./SubagentActivity";
+import { subagentInfo } from "./subagent-info";
 
 export function SubagentsTab(props: SessionFeatureProps) {
   return <Tracker key={props.session.id} {...props} />;
@@ -28,28 +27,10 @@ function Tracker({ view, client, call, session }: SessionFeatureProps) {
   const runs = subagentRuns(view);
   const [selected, select] = useState<string>();
   const older = useAction();
-  const state = useMemo(
-    () => ({
-      toggles: new ToggleStore(),
-      full: new FullItemStore(call, session.id),
-    }),
-    [session.id, call],
-  );
   const active =
     runs.find((r) => r.item.id === selected) ??
     runs.findLast((r) => r.item.status === "in_progress") ??
     runs.at(-1);
-  const requests = useMemo(() => {
-    const map = new Map<string, Request[]>();
-    for (const req of view.requests) {
-      if (!req.item_id) continue;
-      const list = map.get(req.item_id) ?? [];
-      list.push(req);
-      map.set(req.item_id, list);
-    }
-    return map;
-  }, [view.requests]);
-  const node = active && tree([active.item, ...active.steps], requests)[0];
   const running = runs.filter((r) => r.item.status === "in_progress").length;
   return (
     <div className="@container mx-auto max-w-6xl p-4">
@@ -75,7 +56,7 @@ function Tracker({ view, client, call, session }: SessionFeatureProps) {
           {older.error}
         </p>
       )}
-      {!active || !node ? (
+      {!active ? (
         <p className="text-sm text-muted">
           {view.hasOlder
             ? "No subagents in the loaded history."
@@ -106,9 +87,7 @@ function Tracker({ view, client, call, session }: SessionFeatureProps) {
                 Answer in conversation
               </Link>
             )}
-            <ItemContext.Provider value={state}>
-              <ItemView node={node} />
-            </ItemContext.Provider>
+            <SubagentActivity run={active} view={view} call={call} />
           </section>
         </div>
       )}
@@ -126,6 +105,7 @@ function Task({
   onSelect: () => void;
 }) {
   const { item, steps, turn, parent } = run;
+  const { title, task, model, effort } = subagentInfo(item);
   const elapsed = item.completed_at
     ? Date.parse(item.completed_at) - Date.parse(item.created_at)
     : undefined;
@@ -151,11 +131,25 @@ function Task({
         <ItemStatusText status={item.status} />
       </span>
       <span className="line-clamp-2 break-words text-sm font-medium text-fg">
-        <Revealed text={item.tool.title ?? item.tool.name} />
+        <Revealed text={title} />
       </span>
+      {model && (
+        <span className="w-full truncate">
+          <Revealed text={model} />
+          {effort && (
+            <>
+              {" "}
+              · <Revealed text={effort} />
+            </>
+          )}
+        </span>
+      )}
+      {task && task !== title && (
+        <Revealed className="line-clamp-2 [overflow-wrap:anywhere]" text={task.slice(0, 300)} />
+      )}
       {parent && (
         <span className="w-full truncate">
-          From <Revealed text={parent.tool.title ?? parent.tool.name} />
+          From <Revealed text={subagentInfo(parent).title} />
         </span>
       )}
       <span className="flex flex-wrap gap-x-2">

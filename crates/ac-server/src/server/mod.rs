@@ -133,6 +133,16 @@ pub struct ServerBuilder {
 }
 
 impl ServerBuilder {
+    /// Register an optional history reader for one driver's delegated tasks.
+    pub fn subagent_history(
+        mut self,
+        kind: DriverKind,
+        reader: crate::services::SubagentHistory,
+    ) -> Self {
+        self.services.subagent_history.insert(kind, reader);
+        self
+    }
+
     /// How the relayed machines are reached (default: SSH,
     /// [`crate::relay::SshConnector`]).
     pub fn machine_connector(mut self, c: Arc<dyn crate::relay::MachineConnector>) -> Self {

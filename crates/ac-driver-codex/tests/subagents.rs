@@ -24,6 +24,14 @@ async fn follows_children_through_activity_and_waits() {
             }
             DriverEvent::ItemCompleted(e) => match &e.item.body {
                 ItemBody::ToolCall(t) if t.tool.kind == ToolKind::Subagent => {
+                    if t.input.as_ref().is_some_and(|v| v["thread"] == "one") {
+                        assert_eq!(
+                            t.input,
+                            Some(
+                                serde_json::json!({"thread":"one","agent":"/root/scout","prompt":"Read tests","model":"m","reasoningEffort":"high"})
+                            )
+                        );
+                    }
                     done.push((&e.item.id, &e.item.status, t.tool.title.as_deref()));
                 }
                 ItemBody::AgentMessage(m) => {

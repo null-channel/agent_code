@@ -82,6 +82,7 @@ export {
 } from "./store/session-view.js";
 export { deepEqual, share } from "./store/share.js";
 export { type ReadableStore, ValueStore } from "./store/store.js";
+export { withSubagentActivity } from "./store/subagent-activity.js";
 export { type SubagentRun, subagentRuns } from "./store/subagents.js";
 export { createMemoryPair, type MemoryPair, memoryConnector } from "./transport/memory.js";
 export type { CloseInfo, Connector, Transport, TransportState } from "./transport/transport.js";

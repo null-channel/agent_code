@@ -89,6 +89,8 @@ pub struct ServerSetup {
     /// Drivers made for one trusted project (default: none). See
     /// [`ProjectDrivers`].
     pub project_drivers: Option<Arc<dyn ProjectDrivers>>,
+    /// Optional delegation detail readers for session/item.
+    pub subagent_history: std::collections::BTreeMap<DriverKind, crate::services::SubagentHistory>,
     /// The home directory of the server's user, which a path beginning
     /// with `~` means in `project/add` and `project/browse` (default:
     /// `$HOME` when it is an absolute path, read like the configuration
@@ -140,6 +142,7 @@ impl ServerSetup {
             default_agents: Vec::new(),
             background_repair: true,
             project_drivers: None,
+            subagent_history: Default::default(),
             home_dir: home_from_env(),
             built_at: None,
         }
@@ -161,6 +164,7 @@ impl ServerSetup {
             default_agents: wanted,
             background_repair,
             project_drivers,
+            subagent_history,
             home_dir,
             built_at,
         } = self;
@@ -236,6 +240,9 @@ impl ServerSetup {
             .user_mcp(config.mcp_servers.clone())
             .user_rules(config.permission_rules.clone())
             .rule_enforcing(rule_enforcing);
+        for (kind, reader) in subagent_history {
+            builder = builder.subagent_history(kind, reader);
+        }
         if let Some(d) = project_drivers {
             builder = builder.project_drivers(d);
         }

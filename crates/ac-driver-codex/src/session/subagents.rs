@@ -25,6 +25,7 @@ struct Report<'a> {
     path: Option<&'a str>,
     prompt: Option<&'a str>,
     model: Option<&'a str>,
+    effort: Option<&'a str>,
     status: &'a str,
     message: Option<&'a str>,
 }
@@ -43,6 +44,7 @@ pub(super) async fn observe(
                 Report {
                     path: Some(&a.agent_path),
                     model: a.model.as_deref(),
+                    effort: a.reasoning_effort.as_deref(),
                     status: &a.kind,
                     ..Report::default()
                 },
@@ -95,6 +97,7 @@ pub(super) async fn observe(
                             None
                         },
                         model: c.model.as_deref(),
+                        effort: c.reasoning_effort.as_deref(),
                         message: state.and_then(|s| s.message.as_deref()),
                         ..Report::default()
                     },
@@ -164,10 +167,19 @@ async fn record(
             },
         };
         if let Some(input) = call.input.as_mut() {
-            if let Some(model) = report.model {
+            if let Some(model) = report.model
+                && (report.path.is_some() || input["model"].is_null())
+            {
                 input["model"] = json!(model);
             }
-            if let Some(prompt) = report.prompt {
+            if let Some(effort) = report.effort
+                && (report.path.is_some() || input["reasoningEffort"].is_null())
+            {
+                input["reasoningEffort"] = json!(effort);
+            }
+            if let Some(prompt) = report.prompt
+                && input["prompt"].is_null()
+            {
                 input["prompt"] = json!(prompt);
             }
             if let Some(path) = report.path {

@@ -10,6 +10,7 @@
 // - Open requests are answered on cards drawn by another feature above the composer; the
 //   timeline marks where they sit and records answered ones in place.
 
+import { withSubagentActivity } from "@agentcode/client";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, useStore, VirtualList, type VirtualListHandle } from "../../common";
 import { paneAttrs } from "../../common/hooks/keys";
@@ -17,6 +18,7 @@ import { hasEcho, sessionPrompt } from "../../common/prompt/session-prompt";
 import { isAsyncQuestion } from "../../common/requests";
 import type { SessionFeatureProps } from "../../extensions/types";
 import { type ListRow, type OlderState, RowView } from "./RowView";
+import { RunningSubagents } from "./RunningSubagents";
 import { isUndone, RowBuilder } from "./rows";
 import { scrollerOf, topInView } from "./scroll";
 import {
@@ -77,11 +79,13 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
 
   // Keep feedback in the list so it follows the conversation without covering
   // older messages or moving someone who has scrolled up.
+  const latest = view.turns.at(-1);
   const quiet =
     view.runningTurn !== null &&
     !view.unreachable &&
     view.openRequests.every(isAsyncQuestion) &&
-    !view.turns.at(-1)?.items.some((i) => i.status === "in_progress");
+    (!latest ||
+      !withSubagentActivity(latest.items, latest.turn).some((i) => i.status === "in_progress"));
   const tail = useMemo<ListRow | null>(() => {
     if (pending && !echoed) return { type: "outgoing", key: "outgoing", prompt: pending };
     return quiet ? WORKING : null;
@@ -206,34 +210,37 @@ function SessionTimeline({ view, call, client, session }: SessionFeatureProps) {
   return (
     <TimelineContext.Provider value={state}>
       <ItemContext.Provider value={state}>
-        <div
-          ref={wrapper}
-          className="relative h-full min-h-0"
-          data-testid="timeline"
-          data-session={sessionId}
-          {...paneAttrs("conversation", { primary: true })}
-        >
-          <VirtualList
-            items={list}
-            getKey={rowKey}
-            renderItem={renderRow}
-            estimateSize={ESTIMATED_ROW}
-            follow
-            onReachStart={onReachStart}
-            onAtEndChange={setAtEnd}
-            handleRef={list$}
-            overscan={8}
-            label="Conversation"
-            className="h-full pb-4"
-            initialRect={INITIAL_RECT}
-            pinnedStart={view.hasOlder ? 1 : 0}
-            keepMounted={keepMounted}
-          />
-          {atEnd ? null : (
-            <JumpToEnd onClick={() => list$.current?.scrollToEnd()}>
-              {running ? "Jump to latest (live)" : "Jump to latest"}
-            </JumpToEnd>
-          )}
+        <div className="flex h-full min-h-0 flex-col">
+          <RunningSubagents view={view} call={call} />
+          <div
+            ref={wrapper}
+            className="relative min-h-0 flex-1"
+            data-testid="timeline"
+            data-session={sessionId}
+            {...paneAttrs("conversation", { primary: true })}
+          >
+            <VirtualList
+              items={list}
+              getKey={rowKey}
+              renderItem={renderRow}
+              estimateSize={ESTIMATED_ROW}
+              follow
+              onReachStart={onReachStart}
+              onAtEndChange={setAtEnd}
+              handleRef={list$}
+              overscan={8}
+              label="Conversation"
+              className="h-full pb-4"
+              initialRect={INITIAL_RECT}
+              pinnedStart={view.hasOlder ? 1 : 0}
+              keepMounted={keepMounted}
+            />
+            {atEnd ? null : (
+              <JumpToEnd onClick={() => list$.current?.scrollToEnd()}>
+                {running ? "Jump to latest (live)" : "Jump to latest"}
+              </JumpToEnd>
+            )}
+          </div>
         </div>
       </ItemContext.Provider>
     </TimelineContext.Provider>

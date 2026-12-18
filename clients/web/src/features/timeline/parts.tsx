@@ -58,6 +58,7 @@ const ITEM_STATUS: Readonly<Record<string, string>> = {
   completed: "Done",
   failed: "Failed",
   cancelled: "Cancelled",
+  unknown: "Unknown",
 };
 
 const ITEM_STATUS_CLASS: Readonly<Record<string, string>> = {

@@ -105,6 +105,7 @@ pub struct Activity {
     pub(crate) agent_path: String,
     pub(crate) kind: String,
     pub(crate) model: Option<String>,
+    pub(crate) reasoning_effort: Option<String>,
 }
 
 /// A `collabAgentToolCall` reports the operation and the children separately.
@@ -116,6 +117,7 @@ pub struct Collaboration {
     pub(crate) status: String,
     pub(crate) prompt: Option<String>,
     pub(crate) model: Option<String>,
+    pub(crate) reasoning_effort: Option<String>,
     #[serde(default)]
     pub(crate) receiver_thread_ids: Vec<String>,
     #[serde(default)]

@@ -38,6 +38,7 @@ pub mod ratelimit;
 pub mod requests;
 pub mod rpc;
 pub mod session;
+pub mod subagent_history;
 pub mod title;
 pub mod token;
 pub mod transport;

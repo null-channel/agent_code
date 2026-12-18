@@ -10,6 +10,7 @@ import { CodeBlock, cx, Revealed, ScrollArea, ToolKindIcon, toolKindLabel } from
 import { commandLines } from "./commands";
 import { Chevron, CopyButton, ItemStatusText, Shortened } from "./parts";
 import { useToggle } from "./state";
+import { subagentInfo } from "./subagent-info";
 
 type ToolCall = Extract<Item, { kind: "tool_call" }>;
 
@@ -41,14 +42,18 @@ export function ToolCall({
   const [open, setOpen] = useToggle(`tool:${item.id}`, OPEN_BY_DEFAULT.has(kind));
   const only = item.content.length === 1 ? item.content[0] : undefined;
   const terminal = only && isKnownToolContent(only) && only.type === "terminal" ? only : undefined;
-  const title = item.tool.title;
+  const subagent = kind === "subagent" ? subagentInfo(item) : null;
+  const title = subagent?.title ?? item.tool.title;
   const command = terminal?.command;
   const preview =
     command &&
     (!title || title === command || title === `Run ${command}` || title.startsWith("Run `"));
   return (
     <div
-      className="rounded-md border border-line bg-surface text-sm"
+      className={cx(
+        "rounded-md border border-line bg-surface text-sm",
+        subagent && item.status === "in_progress" && "border-l-2 border-l-accent",
+      )}
       data-tool-call=""
       data-tool-kind-of={kind}
     >
@@ -74,6 +79,16 @@ export function ToolCall({
       {requests}
       {open ? (
         <div className="flex flex-col gap-2 border-t border-line px-3 py-2">
+          {subagent?.task && subagent.task !== title && (
+            <p className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <Revealed text={subagent.task.slice(0, INPUT_LIMIT)} />
+            </p>
+          )}
+          {subagent?.model && (
+            <span className="text-xs text-muted [overflow-wrap:anywhere]">
+              Model <Revealed text={subagent.model} />
+            </span>
+          )}
           {item.locations.length > 0 ? (
             <ul className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-muted">
               {item.locations.map((l, i) => (
@@ -203,7 +218,7 @@ function Summary({ item, childCount }: { readonly item: ToolCall; readonly child
 }
 
 /** The input as the agent gave it, as JSON. */
-function Input({ input }: { readonly input: unknown }) {
+export function Input({ input }: { readonly input: unknown }) {
   if (input === undefined || input === null) return null;
   let text: string;
   try {
