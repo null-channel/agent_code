@@ -199,10 +199,10 @@ export function ProjectSection({
           <Icon name={expanded ? "chevronDown" : "chevronRight"} size={12} />
         </button>
         <h3
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-[15px] leading-5 font-semibold tracking-wide text-muted uppercase"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-base leading-5 font-semibold tracking-wide text-fg uppercase"
           title={project?.root}
         >
-          <Icon name="folder" size={14} className="shrink-0" />
+          <Icon name="folder" size={18} className="shrink-0 fill-accent/15 text-accent" />
           {project !== null ? (
             // The directory, which the heading's `title` gives on hover, on keyboard focus too;
             // drawn over the page, so the sidebar's scrolling box neither cuts it nor scrolls.
@@ -230,7 +230,7 @@ export function ProjectSection({
           <TrustMarker project={project} />
           {!expanded ? (
             <span
-              className="shrink-0 text-xs font-normal tracking-normal normal-case"
+              className="shrink-0 text-xs font-normal tracking-normal text-muted normal-case"
               data-testid="session-count"
             >
               {group.sessions.length}

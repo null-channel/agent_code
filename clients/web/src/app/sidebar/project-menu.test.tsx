@@ -82,13 +82,15 @@ describe("a project's bar", () => {
     expect(window.location.hash).toBe(before);
   });
 
-  it("draws the name larger than a session's title", async () => {
+  it("accents the folder and keeps the larger project name in the normal text color", async () => {
     three();
     await ready();
     const heading = within(bar("alpha")).getByRole("heading", { name: /alpha/ });
     const title = sidebar().getByRole("link", { name: /One/ });
     // The sizes themselves are measured in a browser (clients/desktop/e2e/sidebar.ts).
-    expect(heading.className).toContain("text-[15px]");
+    expect(heading.classList.contains("text-base")).toBe(true);
+    expect(heading.classList.contains("text-fg")).toBe(true);
+    expect(heading.querySelector("svg")?.classList.contains("text-accent")).toBe(true);
     expect(title.className).toContain("text-sm");
   });
 });
