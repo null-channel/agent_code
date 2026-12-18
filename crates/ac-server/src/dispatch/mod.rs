@@ -59,7 +59,7 @@ pub(crate) async fn via_actor(
 ) -> Result<Reply, ErrorObject> {
     let (responder, rx) = Responder::new(ctx.out.clone(), ctx.id.clone());
     crate::hub::send(ctx.shared, sid, make(responder)).await?;
-    match rx.await {
+    match crate::probes::profile_future!(crate::profile::ACTOR_REPLY, rx) {
         Ok(r) => Ok(Reply::Pushed(r)),
         // Dropped unanswered: nothing was queued, so the caller answers.
         Err(_) => Err(ErrorObject::internal(

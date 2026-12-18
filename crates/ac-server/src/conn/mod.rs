@@ -363,7 +363,10 @@ async fn run(
         };
         let Some(msg) = msg else { break };
         if let Message::Request(req) = msg {
-            crate::dispatch::handle(&shared, &mut state, &out, req).await;
+            crate::probes::profile_future!(
+                crate::profile::rpc(&req.method),
+                crate::dispatch::handle(&shared, &mut state, &out, req)
+            );
         }
         if state.close {
             break;

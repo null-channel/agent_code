@@ -64,7 +64,7 @@ pub(crate) fn workspace() -> Workspace {
 }
 
 pub(crate) async fn project(shared: &Arc<Shared>, id: ProjectId) -> Result<Project, ErrorObject> {
-    let _guard = shared.arrange.lock().await;
+    let _guard = crate::probes::profile_async_lock!(ARRANGE, shared.arrange);
     let key = id.clone();
     if let Some(p) = shared
         .db

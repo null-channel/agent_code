@@ -98,7 +98,7 @@ pub(crate) async fn run_keyed(
     let method = call.method().to_owned();
     let lock_key = key.clone();
     let lock = ctx.shared.key_locks.get(&key);
-    let guard = lock.lock().await;
+    let guard = crate::probes::profile_async_lock!(IDEMPOTENCY, lock);
     let looked = {
         let (k, m, p) = (key.clone(), method.clone(), params.clone());
         ctx.shared

@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use ac_protocol::events::{Event, EventPayload};
 use ac_protocol::{ErrorObject, SessionId};
@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::actor::{Actor, Command};
 use crate::conn::outbound::Outbound;
+use crate::probes::{MutexGuard, profile_lock};
 use crate::server::Shared;
 use crate::services::Clock;
 use crate::workflows::Hooks;
@@ -47,7 +48,7 @@ pub(crate) struct Hub {
 
 impl Hub {
     fn lock(&self) -> MutexGuard<'_, HashMap<SessionId, ActorHandle>> {
-        self.actors.lock().unwrap_or_else(PoisonError::into_inner)
+        profile_lock!(HUB, self.actors)
     }
 
     /// A fresh generation number and a command channel holding `capacity`
@@ -176,7 +177,7 @@ pub(crate) async fn call<T>(
 ) -> Result<T, ErrorObject> {
     let (tx, rx) = oneshot::channel();
     send(shared, sid, make(tx)).await?;
-    rx.await
+    crate::probes::profile_future!(crate::profile::ACTOR_REPLY, rx)
         .map_err(|_| ErrorObject::internal("the session stopped before answering"))?
 }
 
@@ -199,9 +200,7 @@ impl Feed {
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<ConnectionId, Arc<Outbound>>> {
-        self.subscribers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        profile_lock!(FEED, self.subscribers)
     }
 
     pub(crate) fn subscribe(&self, conn: ConnectionId, out: Arc<Outbound>) {

@@ -7,6 +7,10 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# Development only, even when building a release with --all-features.
+profiling = []
+
 [dependencies]
 ac-driver-api = { path = "../ac-driver-api" }
 ac-protocol = { path = "../ac-protocol" }
@@ -45,7 +49,7 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "syst
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "test-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "test-util"] }
 
 [lints]
 workspace = true

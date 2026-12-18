@@ -32,6 +32,8 @@ impl Actor {
         if batch.is_empty() {
             return Ok(());
         }
+        #[cfg(server_profiling)]
+        let _timer = crate::profile::COMMIT.start();
         let before = SessionSummary::from(&self.session);
         let committed = match self
             .shared
@@ -79,6 +81,8 @@ impl Actor {
             d.push(Deferred::Session(e.clone()));
             return;
         }
+        #[cfg(server_profiling)]
+        let _timer = crate::profile::PUBLISH.start();
         self.shared.feed.hooks.dispatch(e, Some(&self.session));
         self.subscribers
             .retain(|_, out| out.push_session_event(e) == Pushed::Queued);

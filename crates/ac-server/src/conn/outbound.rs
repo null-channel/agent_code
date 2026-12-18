@@ -21,7 +21,7 @@
 //! queue reaches a hard limit.
 
 use std::collections::{HashSet, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use ac_protocol::driver::RateLimitInfo;
 use ac_protocol::events::{EVENT_METHOD, Event, EventPayload, RateLimitUpdatedData, SyncLostData};
@@ -30,6 +30,7 @@ use ac_protocol::{ErrorObject, ItemId, Message, RpcNotification, RpcResponse, Se
 use tokio::sync::{Notify, watch};
 
 use crate::fit::MAX_DELTA_BYTES;
+use crate::probes::{MutexGuard, profile_lock};
 use crate::services::Observer;
 
 enum Entry {
@@ -97,7 +98,7 @@ impl Outbound {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        profile_lock!(OUTBOUND, self.state)
     }
 
     fn push_message(&self, m: Message) -> bool {
@@ -121,6 +122,8 @@ impl Outbound {
     /// Queues a response. A response over the frame limit is replaced by an
     /// `internal_error`. Returns `false` when the connection is closed.
     pub(crate) fn push_response(&self, r: RpcResponse) -> bool {
+        #[cfg(server_profiling)]
+        let _timer = crate::profile::RESPONSE.start();
         let size = serde_json::to_vec(&r).map_or(usize::MAX, |b| b.len());
         let r = if size > MAX_MESSAGE_BYTES {
             tracing::error!(size, "response over the frame limit");

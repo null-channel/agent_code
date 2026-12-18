@@ -62,6 +62,9 @@ mod error;
 mod fit;
 mod hub;
 mod maintenance;
+mod probes;
+#[cfg(server_profiling)]
+mod profile;
 mod questions;
 pub mod relay;
 mod secrets;

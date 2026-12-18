@@ -56,8 +56,16 @@ impl Db {
         T: Send + 'static,
     {
         let store = self.store.clone();
-        let r = match tokio::task::spawn_blocking(move || futures::executor::block_on(f(store)))
-            .await
+        #[cfg(server_profiling)]
+        let queued = crate::profile::STORE_QUEUE.start();
+        let r = match tokio::task::spawn_blocking(move || {
+            #[cfg(server_profiling)]
+            drop(queued);
+            #[cfg(server_profiling)]
+            let _timer = crate::profile::STORE_CALL.start();
+            futures::executor::block_on(f(store))
+        })
+        .await
         {
             Ok(r) => r,
             Err(e) => Err(ac_store::Error::Internal(format!("store task failed: {e}"))),

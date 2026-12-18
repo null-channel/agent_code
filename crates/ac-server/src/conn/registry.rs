@@ -2,12 +2,13 @@
 //! connections that authenticated with it.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use ac_protocol::{Timestamp, TokenId};
 
 use crate::conn::outbound::Outbound;
 use crate::hub::ConnectionId;
+use crate::probes::{MutexGuard, profile_lock};
 
 struct Entry {
     token: Option<TokenId>,
@@ -22,7 +23,7 @@ pub(crate) struct ConnRegistry {
 
 impl ConnRegistry {
     fn lock(&self) -> MutexGuard<'_, HashMap<ConnectionId, Entry>> {
-        self.conns.lock().unwrap_or_else(PoisonError::into_inner)
+        profile_lock!(CONNECTIONS, self.conns)
     }
 
     pub(crate) fn add(&self, id: ConnectionId, outbound: Arc<Outbound>) {

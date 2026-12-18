@@ -32,7 +32,7 @@ impl Bindings {
         db: &Db,
         f: impl FnOnce(&mut BTreeMap<String, String>) -> (T, bool),
     ) -> Result<T, ErrorObject> {
-        let mut guard = self.map.lock().await;
+        let mut guard = crate::probes::profile_async_lock!(BINDINGS, self.map);
         let map = match guard.as_mut() {
             Some(m) => m,
             None => {

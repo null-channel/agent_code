@@ -147,7 +147,7 @@ impl AgentEntry {
     /// A probe that takes longer than `timeout` reports the agent as
     /// failing (`error`), saying it timed out.
     pub(crate) async fn probe(&self, now: Timestamp, timeout: Duration) -> (AgentInfo, bool) {
-        let mut last = self.probing.lock().await;
+        let mut last = crate::probes::profile_async_lock!(PROBE, self.probing);
         let result = self.probe_now(now, timeout).await;
         *last = Some(tokio::time::Instant::now());
         result
@@ -160,7 +160,7 @@ impl AgentEntry {
         now: Timestamp,
         timeout: Duration,
     ) -> (AgentInfo, bool) {
-        let mut last = self.probing.lock().await;
+        let mut last = crate::probes::profile_async_lock!(PROBE, self.probing);
         if last.is_some_and(|t| t.elapsed() < PROBE_COOLDOWN) {
             return (self.info(), false);
         }

@@ -405,11 +405,11 @@ impl Actor {
             let idle_timeout = self.shared.config.limits.idle_timeout;
             tokio::select! {
                 cmd = self.rx.recv() => match cmd {
-                    Some(c) => self.handle(c).await,
+                    Some(c) => crate::probes::profile_future!(crate::profile::ACTOR_COMMAND, self.handle(c)),
                     None => break,
                 },
                 ev = next_event(&mut self.driver) => match ev {
-                    Some(e) => self.on_driver_event(e).await,
+                    Some(e) => crate::probes::profile_future!(crate::profile::DRIVER_EVENT, self.on_driver_event(e)),
                     None => self.on_driver_gone().await,
                 },
                 () = tokio::time::sleep(idle_timeout), if idle => {

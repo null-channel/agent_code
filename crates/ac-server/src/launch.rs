@@ -239,6 +239,8 @@ impl ServerSetup {
         if let Some(d) = project_drivers {
             builder = builder.project_drivers(d);
         }
+        #[cfg(server_profiling)]
+        let builder = builder.task(tokio::spawn(crate::profile::periodic()));
         let server = builder
             .config(server_config)
             .workspace(Arc::new(GitWorkspace::new(&data_dir, workspace)))

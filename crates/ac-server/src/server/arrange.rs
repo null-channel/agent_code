@@ -55,7 +55,7 @@ pub(crate) async fn set_archived(
     id: &ProjectId,
     archived: bool,
 ) -> Result<Project, ErrorObject> {
-    let _turn = shared.arrange.lock().await;
+    let _turn = crate::probes::profile_async_lock!(ARRANGE, shared.arrange);
     let pid = id.clone();
     let before = shared
         .db
@@ -103,7 +103,7 @@ pub(crate) async fn reorder(
             format!("`{twice}` is listed more than once"),
         ));
     }
-    let _turn = shared.arrange.lock().await;
+    let _turn = crate::probes::profile_async_lock!(ARRANGE, shared.arrange);
     let before = listed(shared).await?;
     let known: HashSet<&ProjectId> = before.iter().map(|p| &p.id).collect();
     if let Some(unknown) = ids.iter().find(|id| !known.contains(id)) {

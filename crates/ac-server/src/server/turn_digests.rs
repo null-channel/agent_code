@@ -46,7 +46,7 @@ impl TurnDigests {
         db: &Db,
         f: impl FnOnce(&mut BTreeMap<String, String>) -> bool + Send + 'static,
     ) -> Result<(), ErrorObject> {
-        let _guard = self.lock.lock().await;
+        let _guard = crate::probes::profile_async_lock!(TURN_DIGESTS, self.lock);
         let mut map = db
             .rpc(|s| async move { s.setting(TURN_CONFIG_DIGESTS).await })
             .await?
@@ -82,7 +82,7 @@ impl TurnDigests {
         db: &Db,
         f: impl FnOnce(&mut Settled) -> bool + Send + 'static,
     ) -> Result<(), ErrorObject> {
-        let _guard = self.lock.lock().await;
+        let _guard = crate::probes::profile_async_lock!(TURN_DIGESTS, self.lock);
         let mut map = db
             .rpc(|s| async move { s.setting(SETTLED_CONFIG_DIGESTS).await })
             .await?
@@ -162,7 +162,7 @@ impl TurnDigests {
         project: &ProjectId,
         session: &SessionId,
     ) -> Result<Option<ConfigDigest>, ErrorObject> {
-        let _guard = self.lock.lock().await;
+        let _guard = crate::probes::profile_async_lock!(TURN_DIGESTS, self.lock);
         let map = db
             .rpc(|s| async move { s.setting(SETTLED_CONFIG_DIGESTS).await })
             .await?
@@ -179,7 +179,7 @@ impl TurnDigests {
         db: &Db,
         session: &SessionId,
     ) -> Result<Option<ConfigDigest>, ErrorObject> {
-        let _guard = self.lock.lock().await;
+        let _guard = crate::probes::profile_async_lock!(TURN_DIGESTS, self.lock);
         let map = db
             .rpc(|s| async move { s.setting(TURN_CONFIG_DIGESTS).await })
             .await?

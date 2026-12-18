@@ -458,6 +458,8 @@ impl Server {
         for w in waits {
             let _ = w.await;
         }
+        #[cfg(server_profiling)]
+        crate::profile::report();
     }
 }
 
