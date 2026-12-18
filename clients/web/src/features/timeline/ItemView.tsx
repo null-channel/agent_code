@@ -102,6 +102,26 @@ function Children({ node }: { readonly node: ItemNode }) {
   );
 }
 
+// Parsing a long, rich Markdown document on each frame can take longer than the
+// frame itself. Keep all text visible while it grows, then format the whole item
+// when it settles (including fenced code or links spanning multiple deltas).
+const LIVE_MARKDOWN_LIMIT = 4096;
+
+function StreamingMarkdown({
+  text,
+  inProgress,
+  className = "",
+}: {
+  readonly text: string;
+  readonly inProgress: boolean;
+  readonly className?: string;
+}) {
+  if (inProgress && text.length > LIVE_MARKDOWN_LIMIT) {
+    return <p className={cx("min-w-0 break-words whitespace-pre-wrap", className)}>{text}</p>;
+  }
+  return <Markdown text={text} className={className} />;
+}
+
 function AgentMessage({
   item,
   inProgress,
@@ -111,7 +131,11 @@ function AgentMessage({
 }) {
   return (
     <div className="group relative" data-agent-message="">
-      <Markdown text={item.text} className="text-sm leading-relaxed" />
+      <StreamingMarkdown
+        text={item.text}
+        inProgress={inProgress}
+        className="text-sm leading-relaxed"
+      />
       {inProgress ? <span className="text-xs text-muted">Writing…</span> : null}
       {item.text !== "" ? (
         <CopyButton
@@ -149,7 +173,7 @@ function Reasoning({
       </button>
       {open ? (
         <div className="mt-1 border-l-2 border-line pl-3 italic">
-          <Markdown text={item.text} />
+          <StreamingMarkdown text={item.text} inProgress={inProgress} />
         </div>
       ) : null}
     </div>

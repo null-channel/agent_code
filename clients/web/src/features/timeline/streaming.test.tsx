@@ -2,10 +2,19 @@
 
 import { applyEvent, type SessionView } from "@agentcode/client";
 import type { AnyItem } from "@agentcode/protocol";
-import { act } from "@testing-library/react";
+import { act, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderProbe } from "./state";
-import { agentText, delta, started, toolCall, turn, turnView, userText } from "./test-builders";
+import {
+  agentText,
+  delta,
+  item,
+  started,
+  toolCall,
+  turn,
+  turnView,
+  userText,
+} from "./test-builders";
 import { fakeLayout, makeView, mount, recordedSession, viewStore } from "./test-helpers";
 
 afterEach(() => {
@@ -68,6 +77,38 @@ async function stream(
 }
 
 describe("streaming", () => {
+  it.each(["agent_message", "reasoning"])(
+    "%s shows large streams as live text and formats them on completion",
+    async (kind) => {
+      const session = recordedSession();
+      const t = turn(session.id, 0, { status: "running" });
+      const start = "# Results\n\n";
+      const live =
+        kind === "reasoning"
+          ? item(t, { kind, text: start, summarized: false }, { status: "in_progress" })
+          : agentText(t, start, { status: "in_progress" });
+      const store = viewStore(makeView(session, { turns: [turnView(t, [live])] }));
+      const { container, getByRole } = mount(store);
+      if (kind === "reasoning") fireEvent.click(getByRole("button", { name: /Reasoning/ }));
+      await waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Results"));
+
+      const body = `<img src="x">\n\n${"long line ".repeat(500)}`;
+      await stream(store, 1, 1, () => delta(session.id, live.id, body));
+      const row = container.querySelector(`[data-item-id="${live.id}"]`);
+      expect(row?.querySelector("h1, img")).toBeNull();
+      expect(row?.querySelector("p")?.textContent).toBe(start + body);
+      const end = "\n\n**Done**";
+      await stream(store, 1, 1, () => delta(session.id, live.id, end));
+      expect(row?.querySelector("p")?.textContent).toBe(start + body + end);
+
+      const done = { ...live, text: start + body + end, status: "completed" };
+      await act(async () => store.set(makeView(session, { turns: [turnView(t, [done])] })));
+      expect(row?.querySelector("h1")?.textContent).toBe("Results");
+      expect(row?.querySelector("strong")?.textContent).toBe("Done");
+      expect(row?.querySelector("img")).toBeNull();
+    },
+  );
+
   it("several thousand text deltas re-render only the growing message", {
     timeout: 60_000,
   }, async () => {
