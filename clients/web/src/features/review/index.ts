@@ -19,6 +19,7 @@ import { ChangesTab } from "./changes/ChangesTab";
 import { ConversationChanges } from "./changes/ConversationChanges";
 import { SessionCommands } from "./changes/SessionCommands";
 import { ReviewCommands } from "./commands";
+import { ModelServersPage } from "./local-models/ModelServersPage";
 import { AboutPage } from "./settings/AboutPage";
 import { AccessPage } from "./settings/AccessPage";
 import { AgentsPage } from "./settings/AgentsPage";
@@ -74,6 +75,13 @@ export const feature = defineFeature({
         supportsWorkflows(connection.server.capabilities),
     },
     { id: "agents", title: "Agents", order: 30, component: AgentsPage },
+    {
+      id: "model-servers",
+      title: "Model Servers",
+      order: 32,
+      visible: ({ connection }) => connection !== null && hasScope(connection.scopes, "admin"),
+      component: ModelServersPage,
+    },
     {
       id: "access",
       title: "Access",

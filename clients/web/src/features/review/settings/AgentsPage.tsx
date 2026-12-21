@@ -4,9 +4,10 @@
 
 import type { AgentInfo } from "@agentcode/protocol";
 import { useState } from "react";
-import { Button, cx, Markdown, RelativeTime, useServerView } from "../../../common";
+import { Button, cx, hasScope, Link, Markdown, RelativeTime, useServerView } from "../../../common";
 import { activateAttrs } from "../../../common/hooks/keys";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
+import { MODEL_SETTINGS_PATH } from "../local-models/model";
 import { ErrorLine, Muted } from "../shared/ui";
 import {
   availabilityLabel,
@@ -15,7 +16,7 @@ import {
   levelLines,
   modesLine,
 } from "./capabilities";
-import { ROW_FOCUS, settingRowAttrs, useSettingRows } from "./rows";
+import { ROW_FOCUS, SettingRow, settingRowAttrs, useSettingRows } from "./rows";
 
 /** The newer of two descriptions of one agent, by when each was probed. */
 function newer(a: AgentInfo, b: AgentInfo | undefined): AgentInfo {
@@ -41,6 +42,17 @@ function Agents({ connection }: { readonly connection: ConnectionInfo }) {
         The agents this server can run, as it last checked them. What each one can do comes from its
         driver; how much usage and cost it reports decides what the usage pages can show.
       </p>
+      {hasScope(connection.scopes, "admin") && (
+        <SettingRow id="manage-model-servers">
+          <Link
+            {...activateAttrs}
+            to={MODEL_SETTINGS_PATH}
+            className="text-sm font-medium text-accent underline underline-offset-2"
+          >
+            Manage model servers and model-backed agents
+          </Link>
+        </SettingRow>
+      )}
       <ul className="flex flex-col gap-3">
         {server.agents.map((a) => (
           <AgentCard
