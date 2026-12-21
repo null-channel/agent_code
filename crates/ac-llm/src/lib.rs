@@ -47,6 +47,7 @@ pub use events::{
     AssistantTurn, ModelStream, StopReason, StreamEvent, ToolCall, ToolInputProblem, Usage,
     parse_tool_input,
 };
+pub use openai_compatible::{CompatibleReport, test_compatible};
 pub use provider::ModelProvider;
 pub use registry::{Registry, Resolved, build_provider};
 pub use secret::{ApiKey, ApiKeySource, SecretError};

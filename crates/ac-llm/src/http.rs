@@ -9,7 +9,7 @@ use futures::{Stream, StreamExt};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::Value;
 
-use crate::config::ProviderConfig;
+use crate::config::{ProviderConfig, ProviderKind};
 use crate::error::{LlmError, parse_retry_after};
 use crate::events::{ModelStream, StreamEvent};
 use crate::secret::ApiKey;
@@ -20,7 +20,14 @@ use crate::sse::{SseDecoder, SseEvent};
 pub(crate) fn build_client(cfg: &ProviderConfig) -> Result<reqwest::Client, LlmError> {
     let connect = Duration::from_secs(cfg.options.connect_timeout_secs.unwrap_or(30));
     let mut b = reqwest::Client::builder().connect_timeout(connect);
-    if cfg.base_url.as_ref().is_some_and(is_loopback) {
+    let compatible = cfg.kind == ProviderKind::OpenAiCompatible;
+    if compatible {
+        // A configured endpoint must not forward credentials or chat history.
+        b = b.redirect(reqwest::redirect::Policy::none());
+    }
+    if cfg.base_url.as_ref().is_some_and(is_loopback)
+        || (compatible && cfg.options.direct == Some(true))
+    {
         // A local server is reached directly, never through a system proxy.
         b = b.no_proxy();
     }
@@ -89,6 +96,30 @@ pub(crate) async fn send(req: reqwest::RequestBuilder) -> Result<reqwest::Respon
         "provider returned an error status"
     );
     Err(status_error(status.as_u16(), retry_after, &body))
+}
+
+/// Check the HTTP status without reading a response body supplied by the server.
+pub(crate) async fn send_status_only(
+    req: reqwest::RequestBuilder,
+) -> Result<reqwest::Response, LlmError> {
+    let resp = req.send().await.map_err(|err| {
+        let message = if err.is_timeout() {
+            "request timed out"
+        } else {
+            "could not reach the endpoint"
+        };
+        LlmError::Network(message.to_owned())
+    })?;
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(resp);
+    }
+    let retry_after = resp
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_retry_after);
+    Err(status_error(status.as_u16(), retry_after, ""))
 }
 
 /// The parts of a provider error body we use.
@@ -265,6 +296,7 @@ struct Driver<S, P> {
     parser: P,
     queue: VecDeque<Result<StreamEvent, LlmError>>,
     finished: bool,
+    remaining_bytes: Option<usize>,
 }
 
 impl<S, P> Driver<S, P>
@@ -308,6 +340,13 @@ where
             }
             match self.body.next().await {
                 Some(Ok(chunk)) => {
+                    if let Some(remaining) = &mut self.remaining_bytes {
+                        let Some(left) = remaining.checked_sub(chunk.len()) else {
+                            self.enqueue(Vec::new(), Err(response_too_large()));
+                            continue;
+                        };
+                        *remaining = left;
+                    }
                     let mut evs = Vec::new();
                     self.decoder.push(&chunk, &mut evs);
                     self.absorb(evs);
@@ -336,12 +375,25 @@ where
 /// Wrap an SSE response in a [`ModelStream`]. The stream owns the response
 /// body, so dropping it closes the connection.
 pub(crate) fn sse_stream<P: EventParser>(resp: reqwest::Response, parser: P) -> ModelStream {
+    sse_stream_with_limit(resp, parser, None)
+}
+
+pub(crate) fn response_too_large() -> LlmError {
+    LlmError::Protocol("response exceeded the size limit".to_owned())
+}
+
+pub(crate) fn sse_stream_with_limit<P: EventParser>(
+    resp: reqwest::Response,
+    parser: P,
+    remaining_bytes: Option<usize>,
+) -> ModelStream {
     let driver = Driver {
         body: Box::pin(resp.bytes_stream()),
         decoder: SseDecoder::default(),
         parser,
         queue: VecDeque::new(),
         finished: false,
+        remaining_bytes,
     };
     ModelStream::new(futures::stream::unfold(driver, |mut d| async move {
         d.next().await.map(|item| (item, d))

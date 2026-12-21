@@ -66,6 +66,8 @@ pub struct ProviderOptions {
     /// openai_compatible: request a usage chunk with
     /// `stream_options.include_usage`. Default true.
     pub stream_usage: Option<bool>,
+    /// openai_compatible: bypass system proxies for this endpoint.
+    pub direct: Option<bool>,
     /// All kinds: connect timeout in seconds. Default 30.
     pub connect_timeout_secs: Option<u64>,
 }

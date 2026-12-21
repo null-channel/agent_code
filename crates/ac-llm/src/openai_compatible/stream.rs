@@ -24,6 +24,7 @@ struct Call {
 
 #[derive(Default)]
 pub(crate) struct Parser {
+    redact_errors: bool,
     started: bool,
     model: Option<String>,
     text: String,
@@ -52,6 +53,13 @@ pub(crate) fn parse_usage(u: &Value) -> Usage {
 }
 
 impl Parser {
+    pub(super) fn new(redact_errors: bool) -> Self {
+        Self {
+            redact_errors,
+            ..Self::default()
+        }
+    }
+
     fn chunk(&mut self, v: &Value, out: &mut Vec<StreamEvent>) -> Result<(), LlmError> {
         if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
             let st = |k: &str| e.get(k).and_then(Value::as_str);
@@ -60,11 +68,12 @@ impl Parser {
                     .map(str::to_owned)
                     .or_else(|| c.as_u64().map(|n| n.to_string()))
             });
-            return Err(stream_error(
-                st("type"),
-                code.as_deref(),
-                st("message").unwrap_or(""),
-            ));
+            let message = if self.redact_errors {
+                "server reported a chat stream error"
+            } else {
+                st("message").unwrap_or("")
+            };
+            return Err(stream_error(st("type"), code.as_deref(), message));
         }
         if !self.started {
             self.started = true;

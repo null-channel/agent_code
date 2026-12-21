@@ -50,7 +50,7 @@ struct Body<'a> {
     tools: Vec<WireTool<'a>>,
 }
 
-pub(crate) fn build(req: &ModelRequest, s: Settings) -> Result<String, LlmError> {
+pub(crate) fn build(req: &ModelRequest, s: Settings, streaming: bool) -> Result<String, LlmError> {
     let mut defs: Vec<_> = req.tools.iter().collect();
     defs.sort_by(|a, b| a.name.cmp(&b.name));
     let mut messages = Vec::new();
@@ -60,8 +60,8 @@ pub(crate) fn build(req: &ModelRequest, s: Settings) -> Result<String, LlmError>
     convert(&req.messages, &mut messages)?;
     let body = Body {
         model: &req.model,
-        stream: true,
-        stream_options: s.stream_usage.then_some(StreamOptions {
+        stream: streaming,
+        stream_options: (streaming && s.stream_usage).then_some(StreamOptions {
             include_usage: true,
         }),
         max_tokens: req.max_output_tokens,
