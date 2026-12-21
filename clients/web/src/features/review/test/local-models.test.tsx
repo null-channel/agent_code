@@ -1,5 +1,5 @@
 import type { Scope } from "@agentcode/protocol";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { type Received, rpcError } from "../../../test/fake-server";
@@ -13,6 +13,8 @@ function setup({
   providers = [],
   agents = [],
   reservedIds = [],
+  tools,
+  mcpServers,
   testError,
 }: {
   page?: string;
@@ -20,6 +22,8 @@ function setup({
   providers?: Provider[];
   agents?: ModelAgent[];
   reservedIds?: string[];
+  tools?: string[];
+  mcpServers?: string[];
   testError?: string;
 } = {}) {
   let revision = 0;
@@ -29,6 +33,8 @@ function setup({
     providers,
     agents,
     reserved_ids: reservedIds,
+    ...(tools === undefined ? {} : { tools }),
+    ...(mcpServers === undefined ? {} : { mcp_servers: mcpServers }),
   });
   const handle = ({ method, params }: Received) => {
     if (method === "localModels/get") return snapshot();
@@ -219,4 +225,84 @@ it("omits Model Servers and sends no model settings requests without admin scope
   expect(await screen.findByRole("heading", { name: "Agents" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Manage model servers/ })).toBeNull();
   expect(server.requests("localModels/get")).toHaveLength(0);
+});
+
+it("preserves the difference between all built-in tools and explicitly disabling them", async () => {
+  const server = setup({
+    providers: [{ ...lan, readonly: false }],
+    agents: [
+      {
+        id: "local",
+        name: "Local",
+        provider: lan.id,
+        model: "local/reasoner",
+        permission_mode: "ask",
+        titles: false,
+      },
+    ],
+    tools: ["read_file", "edit_file"],
+    mcpServers: ["docs"],
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Edit agent" }));
+  let dialog = within(screen.getByRole("dialog", { name: "Edit model-backed agent" }));
+  await user.click(dialog.getByText("Advanced settings"));
+  let all = dialog.getByRole<HTMLInputElement>("checkbox", { name: /Use all built-in tools/ });
+  const read = dialog.getByRole<HTMLInputElement>("checkbox", { name: "read_file" });
+  expect(all.checked).toBe(true);
+  expect(read.checked).toBe(true);
+  expect(read.disabled).toBe(true);
+  expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: "docs" }).checked).toBe(false);
+
+  await user.click(all);
+  await user.click(read);
+  await user.click(dialog.getByRole("checkbox", { name: "edit_file" }));
+  await user.click(dialog.getByRole("checkbox", { name: "docs" }));
+  await user.click(dialog.getByRole("button", { name: "Save agent" }));
+  await screen.findByText("Saved agent Local.");
+  expect(server.requests("localModels/setAgent")[0]?.params.agent).toMatchObject({
+    tools: [],
+    mcp: ["docs"],
+  });
+
+  await user.click(screen.getByRole("button", { name: "Edit agent" }));
+  dialog = within(screen.getByRole("dialog", { name: "Edit model-backed agent" }));
+  all = dialog.getByRole<HTMLInputElement>("checkbox", { name: /Use all built-in tools/ });
+  expect(all.checked).toBe(false);
+  expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: "read_file" }).checked).toBe(false);
+  expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: "docs" }).checked).toBe(true);
+  await user.click(all);
+  await user.click(dialog.getByRole("checkbox", { name: "docs" }));
+  await user.click(dialog.getByRole("button", { name: "Save agent" }));
+  await screen.findByText("Saved agent Local.");
+  const updated = server.requests("localModels/setAgent")[1]?.params.agent;
+  expect(updated).not.toHaveProperty("tools");
+  expect(updated).not.toHaveProperty("mcp");
+});
+
+it("warns about non-loopback HTTP endpoints", async () => {
+  setup();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Add model server" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Add model server" }));
+  const address = dialog.getByLabelText("OpenAI-compatible base URL");
+  const warning = /Prompts, code and any API key will be sent unencrypted/;
+  for (const value of [
+    "http://localhost:8080/v1",
+    "http://127.30.2.10:8080/v1",
+    "http://[::1]:8080/v1",
+    "http://[::ffff:127.0.0.1]:8080/v1",
+    "https://192.168.1.10:8080/v1",
+  ]) {
+    fireEvent.change(address, { target: { value } });
+    expect(dialog.queryByText(warning)).toBeNull();
+  }
+  for (const value of [
+    "http://192.168.1.10:8080/v1",
+    "http://[fd00::1]:8080/v1",
+    "http://127.models.lan:8080/v1",
+  ]) {
+    fireEvent.change(address, { target: { value } });
+    expect(dialog.getByText(warning)).toBeTruthy();
+  }
 });

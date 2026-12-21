@@ -4,6 +4,7 @@ import { Button, Dialog, SelectField, TextAreaField, TextField } from "../../../
 import { ErrorLine } from "../shared/ui";
 import { ID_HINT, ID_PATTERN, type ModelAgent, type Provider, providerInput } from "./model";
 import { Discovery, ProbeFeedback, useModelProbe } from "./probes";
+import { type ToolCatalog, ToolSettings } from "./ToolSettings";
 
 const limits = [
   { id: "context_tokens", label: "Input context tokens", min: 1024, max: 16_777_216 },
@@ -23,6 +24,7 @@ export function AgentEditor({
   initial,
   providers,
   unavailableIds,
+  toolCatalog,
   editing,
   lockedId,
   saving,
@@ -34,6 +36,7 @@ export function AgentEditor({
   initial: ModelAgent;
   providers: readonly Provider[];
   unavailableIds: readonly string[];
+  toolCatalog: ToolCatalog;
   editing: boolean;
   lockedId: boolean;
   saving: boolean;
@@ -52,6 +55,8 @@ export function AgentEditor({
   const change = (patch: Partial<ModelAgent>) => setDraft((old) => ({ ...old, ...patch }));
   const usingAdvanced =
     initial.titles ||
+    initial.tools !== undefined ||
+    (initial.mcp?.length ?? 0) > 0 ||
     initial.permission_mode !== "ask" ||
     limits.some(({ id }) => initial[id] !== undefined);
   return (
@@ -221,6 +226,7 @@ export function AgentEditor({
                   />
                 ))}
               </div>
+              <ToolSettings catalog={toolCatalog} agent={draft} onChange={change} />
             </div>
           </details>
         </fieldset>

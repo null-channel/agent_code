@@ -14,6 +14,21 @@ import { Discovery, ProbeFeedback, useModelProbe } from "./probes";
 
 const empty: ProviderInput = { id: "", base_url: "", auth: false, stream_usage: false };
 
+function usesRemoteHttp(address: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(address);
+    const loopback =
+      hostname === "localhost" ||
+      hostname === "localhost." ||
+      hostname === "[::1]" ||
+      (hostname.startsWith("127.") && /^(?:\d+\.){3}\d+$/.test(hostname)) ||
+      /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]+\]$/.test(hostname);
+    return protocol === "http:" && !loopback;
+  } catch {
+    return false;
+  }
+}
+
 export function ProviderEditor({
   client,
   provider,
@@ -108,7 +123,17 @@ export function ProviderEditor({
             spellCheck={false}
             autoCapitalize="none"
             placeholder="http://localhost:11434/v1"
-            hint="Use an HTTP or HTTPS address reachable from the agentcode server. Include the API path, usually /v1."
+            hint={
+              <>
+                Use an HTTP or HTTPS address reachable from the agentcode server. Include the API
+                path, usually /v1.
+                {usesRemoteHttp(details.base_url) && (
+                  <span className="mt-1 block text-warn">
+                    Prompts, code and any API key will be sent unencrypted over HTTP.
+                  </span>
+                )}
+              </>
+            }
             onChange={(event) => change({ base_url: event.target.value })}
           />
           <label className="flex items-start gap-2 text-sm">

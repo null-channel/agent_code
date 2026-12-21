@@ -63,7 +63,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
       </div>
     );
   }
-  const { revision, providers, agents, reserved_ids } = loaded.value;
+  const { revision, providers, agents, reserved_ids, tools, mcp_servers } = loaded.value;
   const agentIds = [...reserved_ids, ...agents.map((agent) => agent.id)];
 
   async function save(change: ModelChange, success: string) {
@@ -300,6 +300,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
           initial={edit.agent}
           providers={providers}
           unavailableIds={agentIds}
+          toolCatalog={{ tools, mcpServers: mcp_servers }}
           editing={edit.editing}
           lockedId={edit.lockedId}
           saving={saving}

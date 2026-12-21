@@ -23,6 +23,8 @@ export interface ModelAgent {
   context_tokens?: number;
   max_output_tokens?: number;
   max_model_calls?: number;
+  tools?: string[] | undefined;
+  mcp?: string[] | undefined;
 }
 
 export interface ModelSettings {
@@ -30,6 +32,8 @@ export interface ModelSettings {
   providers: Provider[];
   agents: ModelAgent[];
   reserved_ids: string[];
+  tools?: string[];
+  mcp_servers?: string[];
 }
 
 export interface ProbeResult {
