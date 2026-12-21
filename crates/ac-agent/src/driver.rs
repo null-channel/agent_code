@@ -330,7 +330,7 @@ impl Driver for NativeDriver {
     fn descriptor(&self) -> DriverDescriptor {
         DriverDescriptor {
             kind: DriverKind::from(NATIVE_KIND),
-            name: "Native".to_owned(),
+            name: "Nullius".to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }

@@ -277,6 +277,12 @@ mod tests {
         let native = d.default_agents.last().unwrap();
         assert_eq!(native.kind.as_str(), NATIVE_KIND);
         assert_eq!(native.settings["model"], "local/m");
+        let agents = ac_server::config::default_agents(&d.registry, &d.default_agents);
+        let native = agents
+            .iter()
+            .find(|a| a.id.as_str() == NATIVE_KIND)
+            .unwrap();
+        assert_eq!(native.name, "Nullius");
         assert!(d.warnings.is_empty(), "{:?}", d.warnings);
 
         let d = assemble(&config(PROVIDER), &catalog, dir.path(), false).unwrap();
