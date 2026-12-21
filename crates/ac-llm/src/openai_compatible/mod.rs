@@ -106,7 +106,11 @@ fn base_url(cfg: &ProviderConfig) -> Result<&Url, LlmError> {
 #[async_trait]
 impl ModelProvider for ChatCompletionsProvider {
     async fn models(&self) -> Result<Vec<ModelInfo>, LlmError> {
-        list_models(&self.client, &self.base_url, &self.headers).await
+        if self.direct {
+            probe::bounded_models(self).await
+        } else {
+            list_models(&self.client, &self.base_url, &self.headers).await
+        }
     }
 
     async fn stream(&self, req: ModelRequest) -> Result<ModelStream, LlmError> {

@@ -5,7 +5,8 @@ mod common;
 
 use std::time::Duration;
 
-use ac_llm::{LlmError, ProviderConfig, ProviderKind, test_compatible};
+use ac_llm::openai_compatible::ChatCompletionsProvider;
+use ac_llm::{ApiKey, LlmError, ModelProvider, ProviderConfig, ProviderKind, test_compatible};
 use common::{End, Reply, serve, sse};
 use serde_json::{Value, json};
 
@@ -55,7 +56,7 @@ async fn discovery_only_filters_and_bounds_model_ids() {
     let mut entries = vec![
         json!({"id":"model\u{1b}[1m"}),
         json!({"id":"mock-credential"}),
-        json!({"id":"a".repeat(300)}),
+        json!({"id":"a".repeat(513)}),
         json!({"id":""}),
         json!({"id":"model-000"}),
     ];
@@ -74,6 +75,39 @@ async fn discovery_only_filters_and_bounds_model_ids() {
     assert_eq!(mock.requests().len(), 1);
     assert_eq!(mock.last().uri, "/prefix/v1/models");
     assert_eq!(mock.last().method, "GET");
+}
+
+#[tokio::test]
+async fn direct_model_listing_redacts_credentials_and_ignores_error_bodies() {
+    let long_id = "a".repeat(512);
+    let entries = json!({"data":[
+        {"id":"contains-raw-bearer-key"},
+        {"id":"custom-secret"},
+        {"id":long_id}
+    ]});
+    let mock = serve(vec![
+        Reply::json(200, &entries.to_string()),
+        Reply::json(403, "reflected credential").ending(End::Hang),
+    ])
+    .await;
+    let mut cfg = config(&mock.base);
+    cfg.headers
+        .insert("x-api-key".to_owned(), "custom-secret".to_owned());
+    let provider = ChatCompletionsProvider::new(&cfg, Some(ApiKey::new("raw-bearer-key"))).unwrap();
+
+    let list = provider.models().await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, long_id);
+    assert_eq!(
+        mock.last().headers["authorization"],
+        "Bearer raw-bearer-key"
+    );
+
+    let error = tokio::time::timeout(Duration::from_secs(2), provider.models())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(matches!(error, LlmError::Permission(message) if message == "HTTP 403"));
 }
 
 #[tokio::test]
@@ -218,6 +252,24 @@ async fn streaming_error_does_not_expose_server_body() {
     assert!(message.contains("server reported a chat stream error"));
     assert!(!message.contains("reflected credential"));
     assert!(!message.contains("untrusted code"));
+}
+
+#[tokio::test]
+async fn followup_does_not_expose_unknown_finish_reason() {
+    let mock = serve(vec![
+        models(),
+        tool_request(r#"{"value":"probe"}"#),
+        stream(&[chunk(
+            json!({"content":"nullius-probe-ready"}),
+            "reflected credential",
+        )]),
+    ])
+    .await;
+    let report = test_compatible(&config(&mock.base), Some("local/model"))
+        .await
+        .unwrap();
+    assert!(report.streaming && !report.tools);
+    assert!(!report.message.unwrap().contains("reflected credential"));
 }
 
 #[tokio::test]

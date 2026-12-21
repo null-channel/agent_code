@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use reqwest::header::AUTHORIZATION;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -10,7 +11,7 @@ use crate::config::{ProviderConfig, ProviderKind};
 use crate::error::LlmError;
 use crate::events::{AssistantTurn, StopReason, Usage};
 use crate::http;
-use crate::types::{ContentBlock, Message, ModelRequest, ToolDefinition};
+use crate::types::{ContentBlock, Message, ModelInfo, ModelRequest, ToolDefinition};
 
 use super::{ChatCompletionsProvider, base_url, stream};
 
@@ -19,7 +20,7 @@ const TURN_TIMEOUT: Duration = Duration::from_secs(30);
 const GENERATION_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const MAX_MODELS: usize = 100;
-const MAX_MODEL_ID_BYTES: usize = 256;
+const MAX_MODEL_ID_BYTES: usize = 512;
 
 const TOOL_NAME: &str = "probe_status";
 const TOOL_RESULT: &str = "nullius-probe-ready";
@@ -62,19 +63,11 @@ pub async fn test_compatible(
         .map(|source| source.load())
         .transpose()
         .map_err(|e| LlmError::Config(e.to_string()))?;
-    let provider = ChatCompletionsProvider::with_base(cfg, key.clone(), base)?;
+    let provider = ChatCompletionsProvider::with_base(cfg, key, base)?;
     let mut report = CompatibleReport::default();
-    let listed = list_models(&provider, |id| {
-        !key.as_ref().is_some_and(|key| id.contains(key.expose()))
-            && !cfg
-                .headers
-                .values()
-                .any(|value| !value.is_empty() && id.contains(value))
-    })
-    .await;
-    let list_error = match listed {
-        Ok(ids) => {
-            report.models = ids.into_iter().collect();
+    let list_error = match bounded_models(&provider).await {
+        Ok(models) => {
+            report.models = models.into_iter().map(|model| model.id).collect();
             None
         }
         Err(error) if model.is_none() => return Err(error),
@@ -100,10 +93,9 @@ fn valid_model_id(id: &str) -> bool {
         && !id.chars().any(char::is_control)
 }
 
-async fn list_models(
+pub(super) async fn bounded_models(
     provider: &ChatCompletionsProvider,
-    accept_id: impl Fn(&str) -> bool,
-) -> Result<BTreeSet<String>, LlmError> {
+) -> Result<Vec<ModelInfo>, LlmError> {
     let request = provider
         .client
         .get(http::join(&provider.base_url, "models"))
@@ -118,14 +110,40 @@ async fn list_models(
     for id in data
         .iter()
         .filter_map(|item| item.get("id").and_then(Value::as_str))
-        .filter(|id| valid_model_id(id) && accept_id(id))
+        .filter(|id| valid_model_id(id) && !reflects_header_value(provider, id))
     {
         ids.insert(id.to_owned());
         if ids.len() >= MAX_MODELS {
             break;
         }
     }
-    Ok(ids)
+    Ok(ids
+        .into_iter()
+        .map(|id| ModelInfo {
+            id,
+            display_name: None,
+            context_window: None,
+            max_output_tokens: None,
+        })
+        .collect())
+}
+
+fn reflects_header_value(provider: &ChatCompletionsProvider, id: &str) -> bool {
+    provider.headers.iter().any(|(name, value)| {
+        let Ok(value) = std::str::from_utf8(value.as_bytes()) else {
+            return false;
+        };
+        let value = value.trim();
+        if !value.is_empty() && id.contains(value) {
+            return true;
+        }
+        // A reflected Authorization token can omit its scheme.
+        name == AUTHORIZATION
+            && value
+                .split_once(char::is_whitespace)
+                .map(|(_, credential)| credential.trim())
+                .is_some_and(|credential| !credential.is_empty() && id.contains(credential))
+    })
 }
 
 async fn read_json(mut response: reqwest::Response) -> Result<Value, LlmError> {

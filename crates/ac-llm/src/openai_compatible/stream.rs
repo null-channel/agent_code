@@ -225,6 +225,9 @@ impl Parser {
             },
             Some("stop") | None => StopReason::EndTurn,
             Some("tool_calls") | Some("function_call") => StopReason::ToolUse,
+            Some(_) if self.redact_errors => {
+                StopReason::Other("unknown chat finish reason".to_owned())
+            }
             Some(other) => StopReason::Other(other.to_owned()),
         };
         AssistantTurn {
@@ -265,8 +268,14 @@ impl EventParser for Parser {
         if data.is_empty() {
             return Ok(());
         }
-        let v: Value = serde_json::from_str(data)
-            .map_err(|e| LlmError::Protocol(format!("chunk is not JSON: {e}")))?;
+        let v: Value = serde_json::from_str(data).map_err(|error| {
+            let message = if self.redact_errors {
+                "chat stream chunk is not valid JSON".to_owned()
+            } else {
+                format!("chunk is not JSON: {error}")
+            };
+            LlmError::Protocol(message)
+        })?;
         self.chunk(&v, out)
     }
 
