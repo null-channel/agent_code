@@ -224,7 +224,12 @@ impl Loop {
             return n;
         }
         let (_, out) = self.core.driver.limits(&self.model).await;
-        out.map_or(32_000, |o| o.min(64_000) as u32)
+        let fallback = if self.core.settings.provider.is_some() {
+            crate::models::SCOPED_OUTPUT_TOKENS
+        } else {
+            32_000
+        };
+        out.map_or(fallback, |o| o.min(64_000) as u32)
     }
 
     pub async fn request(&self, tools: &ToolSet, messages: Vec<Message>) -> ModelRequest {
@@ -406,7 +411,7 @@ impl Loop {
 
     /// Streams one request, retrying failures that may pass.
     async fn call_model(&mut self, mut req: ModelRequest, tools: &ToolSet) -> ModelOutcome {
-        let resolved = match self.core.driver.registry.resolve(&self.model) {
+        let resolved = match self.core.resolve_model(&self.model) {
             Ok(r) => r,
             Err(e) => return ModelOutcome::End(LoopEnd::error(e.to_string())),
         };

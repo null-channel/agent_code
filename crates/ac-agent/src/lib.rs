@@ -59,6 +59,7 @@ mod core;
 mod cut;
 pub mod driver;
 mod journal;
+mod models;
 pub mod names;
 mod prompt;
 mod requests;

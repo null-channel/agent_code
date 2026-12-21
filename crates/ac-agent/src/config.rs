@@ -89,26 +89,8 @@ pub fn effect_of(key: &str) -> ConfigEffect {
 
 /// The config options for a session whose model list is `models`.
 pub fn options(models: &[String], current_model: &str) -> Vec<ConfigOption> {
-    let mut ids: Vec<String> = models.to_vec();
-    if !ids.iter().any(|m| m == current_model) {
-        ids.insert(0, current_model.to_owned());
-    }
     vec![
-        ConfigOption {
-            key: "model".to_owned(),
-            label: "Model".to_owned(),
-            description: Some("The model, as provider/model. Applies from the next turn.".into()),
-            kind: ConfigOptionKind::Select,
-            choices: ids
-                .into_iter()
-                .map(|id| ConfigChoice {
-                    value: ConfigValue::String(id.clone()),
-                    label: id,
-                    description: None,
-                })
-                .collect(),
-            default: Some(ConfigValue::String(current_model.to_owned())),
-        },
+        model_option(models, Some(current_model)),
         ConfigOption {
             key: "effort".to_owned(),
             label: "Effort".to_owned(),
@@ -129,6 +111,37 @@ pub fn options(models: &[String], current_model: &str) -> Vec<ConfigOption> {
             default: None,
         },
     ]
+}
+
+fn model_option(models: &[String], current_model: Option<&str>) -> ConfigOption {
+    let mut ids = models.to_vec();
+    if let Some(current) = current_model
+        && !ids.iter().any(|m| m == current)
+    {
+        ids.insert(0, current.to_owned());
+    }
+    ConfigOption {
+        key: "model".to_owned(),
+        label: "Model".to_owned(),
+        description: Some("The model, as provider/model. Applies from the next turn.".into()),
+        kind: ConfigOptionKind::Select,
+        choices: ids
+            .into_iter()
+            .map(|id| ConfigChoice {
+                value: ConfigValue::String(id.clone()),
+                label: id,
+                description: None,
+            })
+            .collect(),
+        default: current_model.map(ConfigValue::from),
+    }
+}
+
+/// The capabilities of an agent restricted to one provider.
+pub(crate) fn scoped_capabilities(models: &[String], current_model: Option<&str>) -> Capabilities {
+    let mut caps = capabilities(vec![model_option(models, current_model)], false);
+    caps.images = false;
+    caps
 }
 
 /// The capabilities of a native session.

@@ -37,6 +37,9 @@ struct TaskInput {
 
 impl Loop {
     pub(crate) async fn run_task(&self, input: Value, item_id: &str) -> ToolResult {
+        if self.core.settings.provider.is_some() {
+            return ToolResult::error("This agent does not run subagents.");
+        }
         let input: TaskInput = match serde_json::from_value(input) {
             Ok(i) => i,
             Err(e) => {
@@ -68,7 +71,7 @@ impl Loop {
             ));
         }
         let model = def.model.clone().unwrap_or_else(|| self.model.clone());
-        if let Err(e) = self.core.driver.registry.resolve(&model) {
+        if let Err(e) = self.core.resolve_model(&model) {
             return ToolResult::error(format!("The subagent cannot run: {e}"));
         }
         let effort = match &def.effort {

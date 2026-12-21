@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use ac_driver_api::lower::lower_input;
+use ac_driver_api::lower::{has_images, lower_input};
 use ac_driver_api::{DriverSession, EmitError, unsupported};
 use ac_protocol::driver::{DriverError, Resolution, ResumeToken};
 use ac_protocol::model::{
@@ -125,6 +125,16 @@ impl NativeSession {
             return check_mode(&PermissionMode::parse(mode))
                 .map_err(|_| unsupported("permission_mode"));
         }
+        if key == "model" && self.core.settings.provider.is_some() {
+            let model = value
+                .as_str()
+                .ok_or_else(|| invalid_params("`model` takes a string".into()))?;
+            return self
+                .core
+                .resolve_model(model)
+                .map(|_| ())
+                .map_err(|e| invalid_params(e.to_string()));
+        }
         let caps = lock(&self.core.caps).clone();
         let Some(option) = caps.config.iter().find(|o| o.key == key) else {
             return Err(unsupported("config"));
@@ -140,15 +150,20 @@ impl NativeSession {
             "model" => {
                 let m = value.as_str().unwrap_or_default();
                 self.core
-                    .driver
-                    .registry
-                    .resolve(m)
+                    .resolve_model(m)
                     .map_err(|e| invalid_params(format!("model `{m}`: {e}")))?;
             }
             "effort" => {
                 parse_effort(value.as_str().unwrap_or_default()).map_err(invalid_params)?;
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn check_input(&self, input: &[ContentBlock]) -> Result<(), DriverError> {
+        if self.core.settings.provider.is_some() && has_images(input) {
+            return Err(unsupported("images"));
         }
         Ok(())
     }
@@ -218,6 +233,7 @@ impl DriverSession for NativeSession {
         if let Some(t) = self.turn.take() {
             let _ = t.task.await;
         }
+        self.check_input(&input)?;
         let mut blocks = to_model_blocks(&input);
         let turn_id = uuid::Uuid::new_v4().simple().to_string();
         // Steering opens before the turn shows as running; anything
@@ -335,6 +351,7 @@ impl DriverSession for NativeSession {
         if !self.turn_running().await {
             return Err(invalid_state("no turn is running"));
         }
+        self.check_input(&input)?;
         let mut steer = lock(&self.core.steer);
         if steer.closed {
             return Err(invalid_state("the turn is completing"));

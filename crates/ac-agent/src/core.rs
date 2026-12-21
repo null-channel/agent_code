@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use ac_driver_api::EventEmitter;
 use ac_llm::{Catalog, Registry};
@@ -18,21 +17,10 @@ use ac_tools::mcp::{McpClient, McpSettings};
 use tokio::sync::oneshot;
 
 use crate::journal::{SessionLog, SessionStore};
+use crate::models::ModelDiscovery;
 use crate::rules::{Layer, Rule, RuleSet};
 use crate::settings::{AgentDefinition, NativeSettings};
 use crate::store::{Entry, RuleStore, SessionRecord};
-
-/// How long listing a provider's models may take.
-const LIST_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// A model as listed by a configured provider.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ModelEntry {
-    /// `provider/model`.
-    pub id: String,
-    pub context_window: Option<u64>,
-    pub max_output_tokens: Option<u64>,
-}
 
 /// What every session of one driver shares.
 pub(crate) struct DriverInner {
@@ -44,7 +32,7 @@ pub(crate) struct DriverInner {
     pub mcp_settings: McpSettings,
     /// Directories writes to which always ask (see `rules::guard`).
     pub protected_dirs: Vec<PathBuf>,
-    models: tokio::sync::OnceCell<Vec<ModelEntry>>,
+    pub models: ModelDiscovery,
     rule_stores: tokio::sync::Mutex<HashMap<PathBuf, Arc<RuleStore>>>,
 }
 
@@ -58,6 +46,7 @@ impl DriverInner {
         protected_dirs: Vec<PathBuf>,
     ) -> Self {
         Self {
+            models: ModelDiscovery::new(&registry),
             registry,
             catalog,
             sessions: SessionStore::new(&state_dir),
@@ -65,67 +54,26 @@ impl DriverInner {
             agents,
             mcp_settings,
             protected_dirs,
-            models: tokio::sync::OnceCell::new(),
             rule_stores: tokio::sync::Mutex::new(HashMap::new()),
         }
     }
 
-    /// Every configured provider's models, listed once per driver. A
-    /// provider that fails or times out contributes nothing.
-    pub async fn models(&self) -> &[ModelEntry] {
-        self.models
-            .get_or_init(|| async {
-                let names: Vec<String> = self.registry.names().map(str::to_owned).collect();
-                let lists = futures::future::join_all(names.iter().map(|name| async move {
-                    let Some(provider) = self.registry.provider(name) else {
-                        return Vec::new();
-                    };
-                    match tokio::time::timeout(LIST_TIMEOUT, provider.models()).await {
-                        Ok(Ok(models)) => models
-                            .into_iter()
-                            .map(|m| ModelEntry {
-                                id: format!("{name}/{}", m.id),
-                                context_window: m.context_window,
-                                max_output_tokens: m.max_output_tokens,
-                            })
-                            .collect(),
-                        Ok(Err(e)) => {
-                            tracing::warn!(provider = %name, "listing models failed: {e}");
-                            Vec::new()
-                        }
-                        Err(_) => {
-                            tracing::warn!(provider = %name, "listing models timed out");
-                            Vec::new()
-                        }
-                    }
-                }))
-                .await;
-                lists.into_iter().flatten().collect()
-            })
-            .await
-    }
-
-    /// A model's context window and output limit: from the provider's own
-    /// listing, else from the catalog.
+    /// A model's context window and output limit: from its provider's most
+    /// recent listing, else from the catalog.
     pub async fn limits(&self, model_id: &str) -> (Option<u64>, Option<u64>) {
-        let listed = self
-            .models()
-            .await
-            .iter()
-            .find(|m| m.id == model_id)
-            .cloned();
+        let listed = self.models.limits(model_id).await;
         let cat = self
             .registry
             .catalog_key(model_id)
-            .and_then(|k| self.catalog.get(&k).cloned());
+            .and_then(|k| self.catalog.get(&k));
         let ctx = listed
             .as_ref()
             .and_then(|m| m.context_window)
-            .or_else(|| cat.as_ref().and_then(|c| c.context_window));
+            .or_else(|| cat.and_then(|c| c.context_window));
         let out = listed
             .as_ref()
             .and_then(|m| m.max_output_tokens)
-            .or_else(|| cat.as_ref().and_then(|c| c.max_output_tokens));
+            .or_else(|| cat.and_then(|c| c.max_output_tokens));
         (ctx, out)
     }
 
@@ -203,6 +151,10 @@ impl Core {
 
     pub fn config(&self) -> SessionConfig {
         lock(&self.record).config.clone()
+    }
+
+    pub fn resolve_model(&self, model: &str) -> Result<ac_llm::Resolved, ac_llm::LlmError> {
+        self.settings.resolve_model(&self.driver.registry, model)
     }
 
     pub fn mode(&self) -> PermissionMode {

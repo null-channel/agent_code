@@ -30,6 +30,10 @@
 //! - `model` (`provider/model`), `effort` (`low` to `max`) and
 //!   `permission_mode` (`ask`, `accept_edits`, `plan`, `full_access`) are the
 //!   defaults; `OpenParams.config` overrides each when set.
+//! - `provider` restricts model discovery and requests to one configured
+//!   provider. Scoped sessions have no subagents, images or effort setting.
+//! - `instructions` supplies a system prompt when the server has not provided
+//!   one separately.
 //! - `permissions` are the agent file's rules; `user_permissions` and
 //!   `project_permissions` the rules from the user's and the project's
 //!   config (`[permissions] rules`). The server sets both for every
@@ -59,6 +63,7 @@
 //!   `subagent_depth` (how deep subagents may nest; 0 turns the `task` tool
 //!   off).
 
+use ac_llm::{LlmError, ModelId, Registry, Resolved};
 use ac_protocol::model::PermissionMode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -159,6 +164,10 @@ impl Default for Limits {
 pub struct NativeSettings {
     /// Default model, `provider/model`.
     pub model: Option<String>,
+    /// The only configured provider this agent may use, when set.
+    pub provider: Option<String>,
+    /// Agent instructions when the server does not pass a system prompt.
+    pub instructions: Option<String>,
     /// Default effort.
     pub effort: Option<String>,
     /// Default permission mode.
@@ -192,6 +201,15 @@ impl NativeSettings {
     pub fn parse(map: &Map<String, Value>) -> Result<Self, String> {
         let s: Self = serde_json::from_value(Value::Object(map.clone()))
             .map_err(|e| format!("invalid native agent settings: {e}"))?;
+        if let Some(provider) = &s.provider {
+            if provider.trim().is_empty() || provider.trim() != provider || provider.contains('/') {
+                return Err("`provider` must name a configured provider".to_owned());
+            }
+            if let Some(model) = &s.model {
+                s.check_model_scope(model)
+                    .map_err(|e| format!("`model`: {e}"))?;
+            }
+        }
         if let Some(e) = &s.effort {
             crate::config::parse_effort(e)?;
         }
@@ -199,9 +217,33 @@ impl NativeSettings {
             crate::config::check_mode(m)?;
         }
         if let Some(m) = &s.title_model {
-            ac_llm::ModelId::parse(m).map_err(|e| format!("`title_model`: {e}"))?;
+            s.check_model_scope(m)
+                .map_err(|e| format!("`title_model`: {e}"))?;
         }
         Ok(s)
+    }
+
+    pub(crate) fn check_model_scope(&self, model: &str) -> Result<ModelId, LlmError> {
+        let id = ModelId::parse(model)?;
+        if let Some(provider) = &self.provider
+            && &id.provider != provider
+        {
+            return Err(LlmError::Config(format!(
+                "model `{model}` must use this agent's provider `{provider}`"
+            )));
+        }
+        Ok(id)
+    }
+
+    pub(crate) fn resolve_model(
+        &self,
+        registry: &Registry,
+        model: &str,
+    ) -> Result<Resolved, LlmError> {
+        if self.provider.is_some() {
+            self.check_model_scope(model)?;
+        }
+        registry.resolve(model)
     }
 
     /// Whether a new session asks the model for a title (`titles`).

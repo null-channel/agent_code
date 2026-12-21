@@ -78,6 +78,13 @@ impl Loop {
             return Some(b);
         }
         let (ctx, _) = self.core.driver.limits(&self.model).await;
+        let ctx = ctx.or_else(|| {
+            self.core
+                .settings
+                .provider
+                .as_ref()
+                .map(|_| crate::models::SCOPED_CONTEXT_WINDOW)
+        });
         let reserve = u64::from(self.max_output().await);
         ctx.map(|c| c.saturating_sub(reserve) * 9 / 10)
     }
@@ -163,7 +170,7 @@ impl Loop {
     /// Asks the model for a summary of `old`. `None` when it fails or is
     /// interrupted (the loop then goes on uncompacted).
     async fn summarise(&self, old: &[Message], tools: &ToolSet) -> Option<String> {
-        let resolved = self.core.driver.registry.resolve(&self.model).ok()?;
+        let resolved = self.core.resolve_model(&self.model).ok()?;
         let mut messages = old.to_vec();
         messages.push(Message::user_text(SUMMARY_PROMPT));
         let mut req = self.request(tools, messages).await;

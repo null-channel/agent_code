@@ -103,14 +103,19 @@ async fn run(core: Arc<Core>, model: String, text: String) {
 
 /// Makes the request; returns the title and the request's usage.
 async fn request(core: &Core, model: &str, text: String) -> Result<(String, Usage), String> {
-    let resolved = core
-        .driver
-        .registry
-        .resolve(model)
-        .map_err(|e| e.to_string())?;
+    let resolved = core.resolve_model(model).map_err(|e| e.to_string())?;
     let mut req = ModelRequest::new(resolved.model.clone(), vec![Message::user_text(text)]);
     req.system = Some(SYSTEM.to_owned());
-    req.max_output_tokens = Some(MAX_OUTPUT);
+    let max_output = if core.settings.provider.is_some() {
+        core.settings
+            .limits
+            .max_output_tokens
+            .unwrap_or(MAX_OUTPUT)
+            .min(MAX_OUTPUT)
+    } else {
+        MAX_OUTPUT
+    };
+    req.max_output_tokens = Some(max_output);
     let mut stream = resolved
         .provider
         .stream(req)

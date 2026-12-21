@@ -10,7 +10,7 @@ use ac_protocol::driver::{
     ReadyEvent,
 };
 use ac_protocol::ids::DriverKind;
-use ac_protocol::model::{ModelInfo, NoticeCode, NoticeLevel, PermissionMode, SessionConfig};
+use ac_protocol::model::{NoticeCode, NoticeLevel, PermissionMode, SessionConfig};
 use ac_tools::ToolRegistry;
 use ac_tools::mcp::{McpClient, McpSettings};
 use async_trait::async_trait;
@@ -202,11 +202,12 @@ impl NativeDriver {
                 "no model: set `model` (provider/model) in the agent settings or the session config",
             ));
         };
-        self.inner
-            .registry
-            .resolve(model)
+        settings
+            .resolve_model(&self.inner.registry, model)
             .map_err(|e| invalid(format!("model `{model}`: {e}")))?;
-        if let Some(e) = &c.effort {
+        if settings.provider.is_some() {
+            c.effort = None;
+        } else if let Some(e) = &c.effort {
             parse_effort(e).map_err(invalid)?;
         }
         c.permission_mode.get_or_insert(PermissionMode::Ask);
@@ -226,6 +227,9 @@ impl NativeDriver {
         let mut settings = NativeSettings::parse(&params.agent_settings).map_err(invalid)?;
         if questions_only(&params.config) {
             settings.mcp = Some(Vec::new());
+            settings.subagents = Some(Vec::new());
+        }
+        if settings.provider.is_some() {
             settings.subagents = Some(Vec::new());
         }
         if settings.model.is_none() {
@@ -294,6 +298,13 @@ impl NativeDriver {
                     .open(&data.session, None)
                     .await
                     .map_err(open_error)?;
+                if settings.provider.is_some()
+                    && let Some(model) = &record.config.model
+                {
+                    settings
+                        .check_model_scope(model)
+                        .map_err(|e| invalid(e.to_string()))?;
+                }
                 let config =
                     self.resolve_config(&settings, record.config.clone(), &params.config)?;
                 let changed = (config != record.config).then(|| config.clone());
@@ -336,50 +347,12 @@ impl Driver for NativeDriver {
     }
 
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
-        let models = self.inner.models().await.to_vec();
-        let settings = NativeSettings::parse(&params.agent_settings);
-        // An agent file's `model` reaches the server's default config, not
-        // the settings; the driver has the file's definition too.
-        let model = settings
-            .as_ref()
-            .ok()
-            .and_then(|s| s.model.clone())
-            .or_else(|| self.definition_model(&params.agent_id.0));
-        let mut report = ProbeReport {
-            installed: true,
-            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
-            ..ProbeReport::default()
-        };
-        report.models = models
-            .iter()
-            .map(|m| ModelInfo {
-                id: m.id.clone(),
-                name: None,
-                default: Some(&m.id) == model.as_ref(),
-                efforts: config::EFFORTS.iter().map(|e| (*e).to_owned()).collect(),
-                context_size: m.context_window,
-            })
-            .collect();
-        match (&settings, &model) {
-            (Err(e), _) => report.message = Some(e.clone()),
-            (Ok(_), Some(m)) => match self.inner.registry.resolve(m) {
-                Ok(_) => report.authenticated = Some(true),
-                Err(e) => {
-                    report.authenticated = Some(false);
-                    report.message = Some(format!("model `{m}`: {e}"));
-                }
-            },
-            (Ok(_), None) => {
-                report.message = Some("no default model: set `model` in the agent settings".into());
-            }
-        }
-        let ids: Vec<String> = models.iter().map(|m| m.id.clone()).collect();
-        if let Some(m) = &model {
-            report.config = config::options(&ids, m);
-            let subagents = self.inner.agents.iter().any(|a| a.mode.is_subagent());
-            report.capabilities = Some(capabilities(report.config.clone(), subagents));
-        }
-        report
+        crate::models::probe(
+            &self.inner,
+            NativeSettings::parse(&params.agent_settings),
+            self.definition_model(&params.agent_id.0),
+        )
+        .await
     }
 
     async fn open(
@@ -392,13 +365,18 @@ impl Driver for NativeDriver {
         let model = p.record.config.model.clone().unwrap_or_default();
         let ids: Vec<String> = self
             .inner
-            .models()
+            .models
+            .available(&self.inner.registry, p.settings.provider.as_deref(), false)
             .await
             .iter()
             .map(|m| m.id.clone())
             .collect();
         let questions_only = questions_only(&p.record.config);
-        let mut caps = capabilities(config::options(&ids, &model), !p.subagents.is_empty());
+        let mut caps = if p.settings.provider.is_some() {
+            config::scoped_capabilities(&ids, Some(&model))
+        } else {
+            capabilities(config::options(&ids, &model), !p.subagents.is_empty())
+        };
         if questions_only {
             caps.fork = false;
             caps.rewind = ac_protocol::model::Rewind::None;
@@ -419,7 +397,10 @@ impl Driver for NativeDriver {
             "Answer questions using only this conversation. You have no tools or access to files or commands.".to_owned()
         } else {
             system_prompt(
-                params.system_prompt.as_deref(),
+                params
+                    .system_prompt
+                    .as_deref()
+                    .or(p.settings.instructions.as_deref()),
                 agents_md.as_deref(),
                 &p.root,
             )
