@@ -1,16 +1,16 @@
 //! Model discovery and health reporting for the native driver.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use ac_llm::{LlmError, ModelId, Registry};
 use ac_protocol::driver::ProbeReport;
 use ac_protocol::model::ModelInfo;
-use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 use crate::config;
-use crate::core::DriverInner;
+use crate::core::{DriverInner, lock};
 use crate::settings::NativeSettings;
 
 /// Delay between automatic listings during session opens. Probes always refresh.
@@ -32,12 +32,21 @@ pub(crate) struct ModelEntry {
 type ModelList = Result<Vec<ModelEntry>, LlmError>;
 
 struct CachedList {
+    generation: u64,
     at: Instant,
     result: ModelList,
 }
 
+#[derive(Default)]
+struct ProviderListing {
+    /// Serializes discovery requests for this provider.
+    fetching: tokio::sync::Mutex<()>,
+    /// Read by turns, including while discovery is in progress.
+    cached: Mutex<Option<CachedList>>,
+}
+
 pub(crate) struct ModelDiscovery {
-    listings: HashMap<String, Mutex<Option<CachedList>>>,
+    listings: HashMap<String, ProviderListing>,
 }
 
 impl ModelDiscovery {
@@ -45,13 +54,13 @@ impl ModelDiscovery {
         Self {
             listings: registry
                 .names()
-                .map(|name| (name.to_owned(), Mutex::new(None)))
+                .map(|name| (name.to_owned(), ProviderListing::default()))
                 .collect(),
         }
     }
 
     pub async fn list(&self, registry: &Registry, name: &str, refresh: bool) -> ModelList {
-        let Some(cache) = self.listings.get(name) else {
+        let Some(listing) = self.listings.get(name) else {
             return Err(LlmError::Config(format!(
                 "no provider named `{name}` is configured"
             )));
@@ -61,17 +70,22 @@ impl ModelDiscovery {
                 "no provider named `{name}` is configured"
             )));
         };
-        let mut cached = cache.lock().await;
-        if !refresh
-            && let Some(entry) = cached.as_ref()
-            && entry.at.elapsed()
-                < if entry.result.is_ok() {
+        let generation = lock(&listing.cached)
+            .as_ref()
+            .map_or(0, |entry| entry.generation);
+        let _fetching = listing.fetching.lock().await;
+        {
+            let cached = lock(&listing.cached);
+            if let Some(entry) = cached.as_ref() {
+                let ttl = if entry.result.is_ok() {
                     SUCCESS_TTL
                 } else {
                     FAILURE_TTL
+                };
+                if entry.generation != generation || (!refresh && entry.at.elapsed() < ttl) {
+                    return entry.result.clone();
                 }
-        {
-            return entry.result.clone();
+            }
         }
         let result = match tokio::time::timeout(LIST_TIMEOUT, provider.models()).await {
             Ok(result) => result,
@@ -92,7 +106,8 @@ impl ModelDiscovery {
         if let Err(error) = &result {
             tracing::debug!(provider = %name, "listing models failed: {error}");
         }
-        *cached = Some(CachedList {
+        *lock(&listing.cached) = Some(CachedList {
+            generation: generation.wrapping_add(1),
             at: Instant::now(),
             result: result.clone(),
         });
@@ -120,9 +135,9 @@ impl ModelDiscovery {
         .collect()
     }
 
-    pub async fn limits(&self, model: &str) -> Option<ModelEntry> {
+    pub fn limits(&self, model: &str) -> Option<ModelEntry> {
         let id = ModelId::parse(model).ok()?;
-        let cache = self.listings.get(&id.provider)?.lock().await;
+        let cache = lock(&self.listings.get(&id.provider)?.cached);
         let entry = cache.as_ref()?;
         entry
             .result
@@ -229,7 +244,7 @@ async fn scoped_probe(
     let ids: Vec<_> = models.iter().map(|m| m.id.clone()).collect();
     report.models = report_models(models, model, true, settings.limits.context_tokens);
     if can_configure {
-        let caps = config::scoped_capabilities(&ids, model);
+        let caps = config::scoped_capabilities(&ids, model, settings);
         report.config = caps.config.clone();
         report.capabilities = Some(caps);
     }

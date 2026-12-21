@@ -60,8 +60,8 @@ impl DriverInner {
 
     /// A model's context window and output limit: from its provider's most
     /// recent listing, else from the catalog.
-    pub async fn limits(&self, model_id: &str) -> (Option<u64>, Option<u64>) {
-        let listed = self.models.limits(model_id).await;
+    pub fn limits(&self, model_id: &str) -> (Option<u64>, Option<u64>) {
+        let listed = self.models.limits(model_id);
         let cat = self
             .registry
             .catalog_key(model_id)

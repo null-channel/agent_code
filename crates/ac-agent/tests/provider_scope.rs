@@ -6,8 +6,9 @@ mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use ac_agent::{AgentDefinition, NativeDriver, NativeDriverConfig};
+use ac_agent::{AgentDefinition, NativeDriver, NativeDriverConfig, builtin_tool_names};
 use ac_driver_api::Driver;
 use ac_llm::{
     Catalog, LlmError, ModelInfo, ModelProvider, ModelRequest, ModelStream, ProviderKind, Registry,
@@ -16,12 +17,14 @@ use ac_protocol::driver::{DriverError, DriverEvent, DriverProbeParams, OpenParam
 use ac_protocol::model::{ConfigValue, ContentBlock, ImageBlock};
 use async_trait::async_trait;
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
-use common::{Bed, FakeProvider, S, call, ends_with_results, is_title_request, text};
+use common::{Bed, FakeProvider, S, call, ends_with_results, is_title_request, results, text};
 
 struct ListingProvider {
     calls: AtomicUsize,
     listing: Mutex<Result<Vec<ModelInfo>, LlmError>>,
+    pause_listing: Mutex<Option<Arc<Notify>>>,
     model: Arc<FakeProvider>,
 }
 
@@ -30,6 +33,7 @@ impl ListingProvider {
         Arc::new(Self {
             calls: AtomicUsize::new(0),
             listing: Mutex::new(listing),
+            pause_listing: Mutex::new(None),
             model,
         })
     }
@@ -43,6 +47,10 @@ impl ListingProvider {
 impl ModelProvider for ListingProvider {
     async fn models(&self) -> Result<Vec<ModelInfo>, LlmError> {
         self.calls.fetch_add(1, Ordering::Relaxed);
+        let pause = self.pause_listing.lock().unwrap().clone();
+        if let Some(pause) = pause {
+            pause.notified().await;
+        }
         self.listing.lock().unwrap().clone()
     }
 
@@ -112,7 +120,11 @@ impl ScopeBed {
     }
 
     async fn probe(&self) -> ac_protocol::driver::ProbeReport {
-        let params = self.params(json!({}));
+        self.probe_with(json!({})).await
+    }
+
+    async fn probe_with(&self, extras: Value) -> ac_protocol::driver::ProbeReport {
+        let params = self.params(extras);
         self.driver
             .probe(&DriverProbeParams {
                 agent_id: params.agent_id,
@@ -303,4 +315,79 @@ async fn a_manual_scoped_model_can_stream_without_discovery() {
     assert_eq!(requests[0].max_output_tokens, Some(1_024));
     assert_eq!(bed.local.calls.load(Ordering::Relaxed), 1);
     assert_eq!(bed.other.calls.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn scoped_tool_allowlists_remove_tools_and_reject_calls_to_them() {
+    let model = FakeProvider::queue(vec![
+        call(
+            "forged_write",
+            "write",
+            json!({"path": "disabled.txt", "content": "do not write"}),
+        ),
+        text("Done"),
+        text("Done"),
+    ]);
+    let bed = ScopeBed::new(model.clone());
+    let available = builtin_tool_names();
+    assert!(available.iter().any(|tool| tool == "read"));
+    assert!(available.iter().any(|tool| tool == "question"));
+    assert!(!available.iter().any(|tool| tool == "task"));
+
+    let settings = json!({"tools": ["read"], "permission_mode": "full_access"});
+    let report = bed.probe_with(settings.clone()).await;
+    let caps = report.capabilities.unwrap();
+    assert!(!caps.questions && !caps.plan);
+    let mut session = S::open(&bed.driver, bed.params(settings)).await;
+    assert!(!session.caps.questions && !session.caps.plan);
+    session.turn("Try to write").await;
+    session.finish().await;
+    assert!(bed.bed.read("disabled.txt").is_none());
+
+    let requests = model.requests();
+    assert_eq!(requests[0].tools.len(), 1);
+    assert_eq!(requests[0].tools[0].name, "read");
+    let rejected = results(&requests[1]);
+    assert!(rejected[0].2 && rejected[0].1.contains("no tool named `write`"));
+
+    let mut session = S::open(&bed.driver, bed.params(json!({"tools": []}))).await;
+    session.turn("No built-in tools").await;
+    session.finish().await;
+    assert!(model.requests()[2].tools.is_empty());
+}
+
+#[tokio::test]
+async fn concurrent_discovery_shares_a_fetch_and_does_not_delay_a_turn() {
+    let provider = FakeProvider::queue(vec![text("No wait")]);
+    let bed = ScopeBed::new(provider.clone());
+    let mut manual = model("manual");
+    manual.max_output_tokens = Some(300);
+    bed.local.set_listing(Ok(vec![manual]));
+    let mut session = S::open(&bed.driver, bed.params(json!({}))).await;
+    let release = Arc::new(Notify::new());
+    *bed.local.pause_listing.lock().unwrap() = Some(release.clone());
+
+    let mut first = std::pin::pin!(bed.probe());
+    let mut second = std::pin::pin!(bed.probe());
+    assert!(futures::poll!(&mut first).is_pending());
+    assert!(futures::poll!(&mut second).is_pending());
+    assert_eq!(bed.local.calls.load(Ordering::Relaxed), 2);
+
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        session.turn("Use cached model limits"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(provider.requests()[0].max_output_tokens, Some(300));
+
+    release.notify_one();
+    let (first, second) = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(first, second)
+    })
+    .await
+    .unwrap();
+    assert_eq!(first, second);
+    assert_eq!(bed.local.calls.load(Ordering::Relaxed), 2);
+    session.finish().await;
 }

@@ -77,4 +77,4 @@ pub use driver::{NATIVE_KIND, NativeDriver, NativeDriverConfig};
 pub use rules::{Effect, Rule, RuleAction};
 pub use session::NativeSession;
 pub use settings::{AgentDefinition, AgentMode, Limits, NativeSettings};
-pub use toolset::{QUESTION, TASK};
+pub use toolset::{QUESTION, TASK, builtin_tool_names};

@@ -11,8 +11,8 @@ use ac_protocol::driver::{
 };
 use ac_protocol::ids::DriverKind;
 use ac_protocol::model::{NoticeCode, NoticeLevel, PermissionMode, SessionConfig};
-use ac_tools::ToolRegistry;
 use ac_tools::mcp::{McpClient, McpSettings};
+use ac_tools::{ToolRegistry, builtin::builtin_tools};
 use async_trait::async_trait;
 
 use crate::config::{self, capabilities, check_mode, parse_effort};
@@ -373,7 +373,7 @@ impl Driver for NativeDriver {
             .collect();
         let questions_only = questions_only(&p.record.config);
         let mut caps = if p.settings.provider.is_some() {
-            config::scoped_capabilities(&ids, Some(&model))
+            config::scoped_capabilities(&ids, Some(&model), &p.settings)
         } else {
             capabilities(config::options(&ids, &model), !p.subagents.is_empty())
         };
@@ -409,11 +409,14 @@ impl Driver for NativeDriver {
 
         // Nothing below fails before `ready` except the channel closing.
         let startup = McpClient::connect_all(&p.servers, &p.root, self.inner.mcp_settings).await;
-        let mut tools = if questions_only {
-            ToolRegistry::new()
-        } else {
-            ToolRegistry::with_builtins()
-        };
+        let mut tools = ToolRegistry::new();
+        if !questions_only {
+            for tool in builtin_tools() {
+                if p.settings.allows_builtin(&tool.spec().name) {
+                    let _ = tools.register(tool);
+                }
+            }
+        }
         let (mcp_tools, list_errors) = startup.client.tools().await;
         let skipped = tools.register_sorted(mcp_tools);
         let mut problems: Vec<String> = startup.errors.iter().map(|e| e.to_string()).collect();

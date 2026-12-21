@@ -18,6 +18,9 @@ use ac_protocol::model::{
     CostDetail, PermissionMode, Reasoning, Rewind, SystemPrompt, UsageDetail,
 };
 
+use crate::settings::NativeSettings;
+use crate::toolset::QUESTION;
+
 /// The efforts offered, low to high.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -138,9 +141,15 @@ fn model_option(models: &[String], current_model: Option<&str>) -> ConfigOption 
 }
 
 /// The capabilities of an agent restricted to one provider.
-pub(crate) fn scoped_capabilities(models: &[String], current_model: Option<&str>) -> Capabilities {
+pub(crate) fn scoped_capabilities(
+    models: &[String],
+    current_model: Option<&str>,
+    settings: &NativeSettings,
+) -> Capabilities {
     let mut caps = capabilities(vec![model_option(models, current_model)], false);
     caps.images = false;
+    caps.questions = settings.allows_builtin(QUESTION);
+    caps.plan = settings.allows_builtin("todo");
     caps
 }
 

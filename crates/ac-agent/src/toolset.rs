@@ -11,7 +11,7 @@
 
 use ac_llm::ToolDefinition;
 use ac_protocol::model::ToolKind;
-use ac_tools::ToolSpec;
+use ac_tools::{ToolSpec, builtin::builtin_tools};
 use serde_json::json;
 
 use crate::names::ToolNames;
@@ -22,6 +22,15 @@ use crate::settings::AgentDefinition;
 pub const QUESTION: &str = "question";
 /// The name of the subagent tool.
 pub const TASK: &str = "task";
+
+/// Every selectable built-in tool for a provider-scoped agent.
+pub fn builtin_tool_names() -> Vec<String> {
+    builtin_tools()
+        .into_iter()
+        .map(|tool| tool.spec().name)
+        .chain(std::iter::once(QUESTION.to_owned()))
+        .collect()
+}
 
 /// Who runs a tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,12 +169,15 @@ impl ToolSet {
         rules: &RuleSet,
         mcp_servers: Option<&[String]>,
         subagents: &[AgentDefinition],
+        questions: bool,
     ) -> Self {
         let mut candidates: Vec<(ToolSpec, ToolImpl)> = registry_specs
             .into_iter()
             .map(|s| (s, ToolImpl::Registry))
             .collect();
-        candidates.push((question_spec(), ToolImpl::Question));
+        if questions {
+            candidates.push((question_spec(), ToolImpl::Question));
+        }
         candidates.push((task_spec(subagents), ToolImpl::Task));
         let names = ToolNames::new(candidates.iter().map(|(s, _)| s.name.as_str()));
         let mut tools = Vec::new();

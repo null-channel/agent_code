@@ -73,11 +73,11 @@ pub(crate) fn estimate(messages: &[Message]) -> u64 {
 }
 
 impl Loop {
-    async fn budget(&self) -> Option<u64> {
+    fn budget(&self) -> Option<u64> {
         if let Some(b) = self.core.settings.limits.context_tokens {
             return Some(b);
         }
-        let (ctx, _) = self.core.driver.limits(&self.model).await;
+        let (ctx, _) = self.core.driver.limits(&self.model);
         let ctx = ctx.or_else(|| {
             self.core
                 .settings
@@ -85,7 +85,7 @@ impl Loop {
                 .as_ref()
                 .map(|_| crate::models::SCOPED_CONTEXT_WINDOW)
         });
-        let reserve = u64::from(self.max_output().await);
+        let reserve = u64::from(self.max_output());
         ctx.map(|c| c.saturating_sub(reserve) * 9 / 10)
     }
 
@@ -111,7 +111,7 @@ impl Loop {
     pub(crate) async fn maybe_compact(&mut self, tools: &ToolSet) {
         let history = self.history();
         let forced = std::mem::take(&mut self.force_compact);
-        let budget = self.budget().await;
+        let budget = self.budget();
         if !forced {
             let Some(budget) = budget else {
                 return;
@@ -173,7 +173,7 @@ impl Loop {
         let resolved = self.core.resolve_model(&self.model).ok()?;
         let mut messages = old.to_vec();
         messages.push(Message::user_text(SUMMARY_PROMPT));
-        let mut req = self.request(tools, messages).await;
+        let mut req = self.request(tools, messages);
         req.model = resolved.model.clone();
         let run = async {
             let mut stream = resolved.provider.stream(req).await.ok()?;

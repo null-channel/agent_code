@@ -97,6 +97,8 @@ async fn mcp_tools_are_offered_under_model_safe_names() {
     let bed = Bed::new(provider.clone());
     let mut params = bed.params(json!({
         "mcp": ["kb"],
+        "provider": "fake",
+        "tools": [],
         "permissions": [{"action": "mcp", "resource": "kb:look_up", "effect": "allow"}]
     }));
     params.mcp_servers = vec![McpServer::Http(McpHttpServer {
@@ -129,10 +131,7 @@ async fn mcp_tools_are_offered_under_model_safe_names() {
 
     let reqs = provider.requests();
     let names: Vec<&str> = reqs[0].tools.iter().map(|t| t.name.as_str()).collect();
-    assert!(
-        names.contains(&"kb_look_up") && names.contains(&"kb_look_up_2"),
-        "{names:?}"
-    );
+    assert_eq!(names, ["kb_look_up", "kb_look_up_2"]);
     for n in &names {
         assert!(
             n.bytes()

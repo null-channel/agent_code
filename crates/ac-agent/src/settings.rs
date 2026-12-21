@@ -40,6 +40,9 @@
 //!   session on a rule-enforcing driver, replacing whatever an agent file
 //!   says, and the project's only while the project is trusted. See
 //!   [`crate::rules`] for how they combine.
+//! - `tools` is the built-in tool allowlist for provider-scoped agents.
+//!   Omit it to allow all built-ins, or use an empty list to turn them off.
+//!   MCP tools are configured separately.
 //! - `mcp` names which of the MCP servers passed in `OpenParams.mcp_servers`
 //!   this agent uses. Absent: all of them. A name that was not passed is an
 //!   error.
@@ -178,6 +181,8 @@ pub struct NativeSettings {
     pub user_permissions: Vec<Rule>,
     /// The project config's rules.
     pub project_permissions: Vec<Rule>,
+    /// Built-in tool names to use. Absent: all built-in tools.
+    pub tools: Option<Vec<String>>,
     /// MCP server names to use. Absent: all passed.
     pub mcp: Option<Vec<String>>,
     /// Subagent ids the `task` tool may run. Absent: all.
@@ -210,6 +215,15 @@ impl NativeSettings {
                     .map_err(|e| format!("`model`: {e}"))?;
             }
         }
+        if let Some(tools) = &s.tools {
+            if s.provider.is_none() {
+                return Err("`tools` requires a provider-scoped agent".to_owned());
+            }
+            let available = crate::builtin_tool_names();
+            if let Some(name) = tools.iter().find(|name| !available.contains(name)) {
+                return Err(format!("`{name}` is not a selectable built-in tool"));
+            }
+        }
         if let Some(e) = &s.effort {
             crate::config::parse_effort(e)?;
         }
@@ -221,6 +235,12 @@ impl NativeSettings {
                 .map_err(|e| format!("`title_model`: {e}"))?;
         }
         Ok(s)
+    }
+
+    pub(crate) fn allows_builtin(&self, name: &str) -> bool {
+        self.tools
+            .as_ref()
+            .is_none_or(|tools| tools.iter().any(|tool| tool == name))
     }
 
     pub(crate) fn check_model_scope(&self, model: &str) -> Result<ModelId, LlmError> {

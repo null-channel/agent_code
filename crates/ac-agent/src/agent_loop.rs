@@ -215,15 +215,16 @@ impl Loop {
             &rules,
             self.mcp_servers.as_deref(),
             &self.subagents,
+            self.core.settings.allows_builtin(crate::QUESTION),
         )
     }
 
     /// The output limit for a request.
-    pub async fn max_output(&self) -> u32 {
+    pub fn max_output(&self) -> u32 {
         if let Some(n) = self.core.settings.limits.max_output_tokens {
             return n;
         }
-        let (_, out) = self.core.driver.limits(&self.model).await;
+        let (_, out) = self.core.driver.limits(&self.model);
         let fallback = if self.core.settings.provider.is_some() {
             crate::models::SCOPED_OUTPUT_TOKENS
         } else {
@@ -232,12 +233,12 @@ impl Loop {
         out.map_or(fallback, |o| o.min(64_000) as u32)
     }
 
-    pub async fn request(&self, tools: &ToolSet, messages: Vec<Message>) -> ModelRequest {
+    pub fn request(&self, tools: &ToolSet, messages: Vec<Message>) -> ModelRequest {
         let mut req = ModelRequest::new(String::new(), messages);
         req.system = Some(self.system.clone());
         req.tools = tools.definitions();
         req.effort = self.effort;
-        req.max_output_tokens = Some(self.max_output().await);
+        req.max_output_tokens = Some(self.max_output());
         req
     }
 
@@ -278,7 +279,7 @@ impl Loop {
             }
             let history = self.history();
             let history_len = history.len();
-            let req = self.request(&tools, history).await;
+            let req = self.request(&tools, history);
             calls += 1;
             let (turn, items) = match self.call_model(req, &tools).await {
                 ModelOutcome::Turn(t, items) => (*t, items),
@@ -479,7 +480,7 @@ impl Loop {
         let model_id = format!("{provider}/{served}");
         let cost = self.core.driver.cost(&model_id, &turn.usage);
         let context = if self.parent.is_none() {
-            self.core.driver.limits(&self.model).await.0
+            self.core.driver.limits(&self.model).0
         } else {
             None
         };
