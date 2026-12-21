@@ -108,7 +108,7 @@ pub(crate) async fn handle(
                     "limit workflows to 256 hooks and 512 KiB",
                 ));
             }
-            let _guard = hooks.edit.lock().await;
+            let _guard = shared.config_edit.lock().await;
             let old = {
                 let state = hooks.state();
                 if revision(shared, &state) != expected {

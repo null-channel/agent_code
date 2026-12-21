@@ -43,7 +43,7 @@ async fn agents_for(
     project: Option<ProjectId>,
 ) -> Result<Vec<Arc<AgentEntry>>, ErrorObject> {
     let Some(pid) = project else {
-        return Ok(ctx.shared.agents.all().to_vec());
+        return Ok(ctx.shared.agents.all());
     };
     if crate::questions::is_questions(&pid) {
         return Ok(ctx
@@ -97,7 +97,7 @@ pub(super) async fn agent_probe(
     // A project's agent is announced only to those who ask with the
     // project (as is the server's agent probed in a project's root); the
     // feed carries the server's agents.
-    if changed && entry.is_servers_own() {
+    if changed && entry.is_servers_own() && ctx.shared.agents.current(&entry) {
         ctx.shared
             .feed
             .publish(EventPayload::AgentChanged(AgentChangedData {

@@ -94,6 +94,8 @@ describe("server store", () => {
 
     store.applyEvent(serverEvent("agent.changed", { agent: agent("a1", "unauthenticated") }));
     expect(store.getSnapshot().agents[0]?.availability).toBe("unauthenticated");
+    store.applyEvent(serverEvent("agent.changed", { agent: agent("a1", "removed") }));
+    expect(store.getSnapshot().agents.some((a) => a.id === "a1")).toBe(false);
     store.applyEvent(
       serverEvent("project.changed", { project: project("prj_3", "new"), removed: false }),
     );

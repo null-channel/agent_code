@@ -40,7 +40,11 @@ function M.apply(ev)
   elseif ev.type == "session.deleted" and type(d.session) == "table" then
     M.sessions[d.session.id] = nil
   elseif ev.type == "agent.changed" and type(d.agent) == "table" and d.agent.id then
-    M.agents[d.agent.id] = d.agent
+    if d.agent.availability == "removed" then
+      M.agents[d.agent.id] = nil
+    else
+      M.agents[d.agent.id] = d.agent
+    end
   else
     return
   end

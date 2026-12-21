@@ -5,7 +5,6 @@
 //! configuration (Codex, Claude; the native loop only with a provider and
 //! `[drivers.native] model`; the mock driver when enabled).
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -14,7 +13,7 @@ use ac_driver_acp::AcpDriver;
 use ac_driver_api::{DriverRegistry, MOCK_KIND, MockDriver};
 use ac_driver_codex::CodexDriver;
 use ac_driver_ext::{ExtDriver, ExtDriverOptions};
-use ac_llm::{Catalog, ProviderConfig, Registry};
+use ac_llm::{Catalog, Registry};
 use ac_protocol::DriverKind;
 use ac_server::config::{AgentFile, DefaultAgent, LoadedConfig};
 use serde_json::{Map, Value};
@@ -88,13 +87,7 @@ pub fn assemble(
     )?;
     defaults.push(DefaultAgent::new(CLAUDE_KIND)); // lint:allow(driver-name)
 
-    let providers = match providers(config) {
-        Ok(p) => p,
-        Err(e) => {
-            warnings.push(e);
-            Registry::new()
-        }
-    };
+    let providers = ac_server::local_models::registry(config, &mut warnings);
     match native_default(config, &providers) {
         Ok(Some(d)) => defaults.push(d),
         Ok(None) => {}
@@ -166,18 +159,6 @@ fn native_default(
     let mut settings = Map::new();
     settings.insert("model".into(), Value::String(model.to_owned()));
     Ok(Some(DefaultAgent::new(NATIVE_KIND).with_settings(settings)))
-}
-
-/// The model registry from the `[providers.*]` tables.
-fn providers(config: &LoadedConfig) -> Result<Registry, String> {
-    let Some(table) = config.other.get("providers") else {
-        return Ok(Registry::new());
-    };
-    let parsed: BTreeMap<String, ProviderConfig> = table
-        .clone()
-        .try_into()
-        .map_err(|e: toml::de::Error| format!("[providers]: {}", e.message()))?;
-    Registry::from_config(&parsed).map_err(|e| format!("[providers]: {e}"))
 }
 
 /// The native agent definitions: every agent file whose driver is the

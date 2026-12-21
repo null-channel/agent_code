@@ -34,12 +34,16 @@ type Built = (Vec<ac_agent::AgentDefinition>, Arc<dyn Driver>);
 /// Native drivers made for trusted projects (see the module
 /// documentation).
 pub struct NativeForProjects {
-    providers: Registry,
     catalog: Catalog,
     state_dir: PathBuf,
     /// The user's native agent definitions.
     user: Vec<ac_agent::AgentDefinition>,
-    built: Mutex<HashMap<ProjectId, Built>>,
+    cache: Mutex<ProjectCache>,
+}
+
+struct ProjectCache {
+    providers: Registry,
+    built: HashMap<ProjectId, Built>,
 }
 
 impl NativeForProjects {
@@ -52,12 +56,36 @@ impl NativeForProjects {
         user: Vec<ac_agent::AgentDefinition>,
     ) -> Self {
         Self {
-            providers,
             catalog,
             state_dir,
             user,
-            built: Mutex::new(HashMap::new()),
+            cache: Mutex::new(ProjectCache {
+                providers,
+                built: HashMap::new(),
+            }),
         }
+    }
+}
+
+impl ac_server::local_models::ModelDrivers for NativeForProjects {
+    fn kind(&self) -> DriverKind {
+        DriverKind::from(NATIVE_KIND)
+    }
+
+    fn tools(&self) -> Vec<String> {
+        ac_agent::builtin_tool_names()
+    }
+
+    fn reload(&self, providers: Registry) -> Arc<dyn Driver> {
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.providers = providers.clone();
+        cache.built.clear();
+        Arc::new(NativeDriver::new(NativeDriverConfig::new(
+            providers,
+            self.catalog.clone(),
+            self.state_dir.clone(),
+            self.user.clone(),
+        )))
     }
 }
 
@@ -77,21 +105,23 @@ impl ProjectDrivers for NativeForProjects {
                 None => defs.push(d),
             }
         }
-        let mut built = self.built.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((was, driver)) = built.get(p.project_id)
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((was, driver)) = cache.built.get(p.project_id)
             && *was == defs
         {
             return Some(driver.clone());
         }
         let mut config = NativeDriverConfig::new(
-            self.providers.clone(),
+            cache.providers.clone(),
             self.catalog.clone(),
             self.state_dir.clone(),
             defs.clone(),
         );
         config.protected_dirs.push(p.root.join(PROJECT_DIR));
         let driver: Arc<dyn Driver> = Arc::new(NativeDriver::new(config));
-        built.insert(p.project_id.clone(), (defs, driver.clone()));
+        cache
+            .built
+            .insert(p.project_id.clone(), (defs, driver.clone()));
         Some(driver)
     }
 }

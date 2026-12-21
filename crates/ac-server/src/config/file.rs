@@ -179,6 +179,12 @@ pub struct LoadedConfig {
 pub fn load(paths: ConfigPaths) -> Result<LoadedConfig, ConfigError> {
     let user_file = paths.config_file();
     let merged = read_file(&user_file)?.unwrap_or_default();
+    from_table(paths, merged)
+}
+
+/// Parse a proposed edit before it replaces the on-disk configuration.
+pub(crate) fn from_table(paths: ConfigPaths, merged: Table) -> Result<LoadedConfig, ConfigError> {
+    let user_file = paths.config_file();
     let from = |_: &str| user_file.clone();
 
     let empty = Table::new();

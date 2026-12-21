@@ -159,6 +159,7 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
     setup.rule_enforcing = drivers.rule_enforcing;
     setup.question_drivers = drivers.question_drivers;
     setup.default_agents = drivers.default_agents;
+    setup.local_models = Some(drivers.project_drivers.clone());
     setup.project_drivers = Some(drivers.project_drivers.clone());
     // Accept connections at once; interrupted sessions are repaired in the
     // background and wait until they are.
@@ -221,3 +222,6 @@ async fn wait_for_signal() -> CliResult {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod local_models_tests;

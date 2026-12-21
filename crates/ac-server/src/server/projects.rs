@@ -237,7 +237,24 @@ impl ProjectAgents {
                 .await
                 .unwrap_or_default();
         let global: Vec<AgentDefinition> = agents.all().iter().map(|e| e.def.clone()).collect();
-        let (resolved, bad) = resolve_project_agents(&config, &global, &self.rule_enforcing);
+        let (mut resolved, bad) = resolve_project_agents(&config, &global, &self.rule_enforcing);
+        // A trusted project may define additional agents, but must not
+        // silently route a provider-scoped agent to another server.
+        resolved.retain(|agent| {
+            let protected = global
+                .iter()
+                .any(|d| d.id == agent.def.id && agents.provider_scoped(d));
+            if protected {
+                config.file_problem(
+                    &agent.file,
+                    format!(
+                        "agent `{}` is pinned to a user-configured model server",
+                        agent.def.id
+                    ),
+                );
+            }
+            !protected
+        });
         for (rel, reason) in bad {
             config.file_problem(&rel, reason);
         }

@@ -44,6 +44,8 @@ pub(crate) struct Shared {
     pub db: Db,
     pub store: Store,
     pub agents: Agents,
+    pub local_models: Option<crate::local_models::Editor>,
+    pub config_edit: tokio::sync::Mutex<()>,
     pub question_drivers: Vec<DriverKind>,
     /// What trusted projects' own files add, per project.
     pub projects: ProjectAgents,
@@ -118,6 +120,7 @@ pub struct ServerBuilder {
     store: Store,
     registry: DriverRegistry,
     agents: Vec<AgentDefinition>,
+    local_models: Option<crate::local_models::Editor>,
     user_mcp: BTreeMap<String, McpServer>,
     question_drivers: Vec<DriverKind>,
     rule_enforcing: Vec<DriverKind>,
@@ -157,6 +160,11 @@ impl ServerBuilder {
     /// [`Server::wait_repaired`].
     pub fn background_repair(mut self, on: bool) -> Self {
         self.background_repair = on;
+        self
+    }
+
+    pub(crate) fn local_models(mut self, editor: Option<crate::local_models::Editor>) -> Self {
+        self.local_models = editor;
         self
     }
 
@@ -277,7 +285,8 @@ impl ServerBuilder {
     /// in the middle of a turn when the process last stopped, and returns
     /// the running server.
     pub async fn start(self) -> Result<Server, ServerError> {
-        let agents = match Agents::new(self.agents, &self.registry) {
+        let model_driver = self.local_models.as_ref().map(|editor| editor.kind());
+        let agents = match Agents::new(self.agents, &self.registry, model_driver) {
             Ok(a) => a,
             Err(e) => {
                 // A dropped JoinHandle would leave its task running.
@@ -314,6 +323,8 @@ impl ServerBuilder {
             store: self.store,
             config: self.config,
             agents,
+            local_models: self.local_models,
+            config_edit: tokio::sync::Mutex::new(()),
             question_drivers: self.question_drivers,
             projects,
             bindings: Bindings::default(),
@@ -383,6 +394,7 @@ impl Server {
             store,
             registry,
             agents: Vec::new(),
+            local_models: None,
             user_mcp: BTreeMap::new(),
             question_drivers: Vec::new(),
             rule_enforcing: Vec::new(),
@@ -424,16 +436,21 @@ impl Server {
     /// once, and announces each change on the server feed as it arrives.
     pub async fn probe_agents(&self) {
         let timeout = self.shared.config.limits.probe_timeout;
-        let probes = self.shared.agents.all().iter().map(|entry| async move {
-            let (info, changed) = entry.probe(self.shared.now(), timeout).await;
-            if changed {
-                self.shared
-                    .feed
-                    .publish(ac_protocol::events::EventPayload::AgentChanged(
-                        ac_protocol::events::AgentChangedData { agent: info },
-                    ));
-            }
-        });
+        let probes = self
+            .shared
+            .agents
+            .all()
+            .into_iter()
+            .map(|entry| async move {
+                let (info, changed) = entry.probe(self.shared.now(), timeout).await;
+                if changed && self.shared.agents.current(&entry) {
+                    self.shared
+                        .feed
+                        .publish(ac_protocol::events::EventPayload::AgentChanged(
+                            ac_protocol::events::AgentChangedData { agent: info },
+                        ));
+                }
+            });
         futures::future::join_all(probes).await;
     }
 

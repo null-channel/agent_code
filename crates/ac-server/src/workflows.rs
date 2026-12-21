@@ -21,7 +21,6 @@ const BYTE_BUDGET: usize = 32 * 1024 * 1024;
 
 pub(crate) struct Hooks {
     active: Mutex<Active>,
-    edit: tokio::sync::Mutex<()>,
     merges: tokio::sync::Mutex<()>,
     budget: Arc<Semaphore>,
 }
@@ -64,7 +63,6 @@ impl Hooks {
     pub fn new() -> Self {
         Self {
             active: Mutex::default(),
-            edit: tokio::sync::Mutex::new(()),
             merges: tokio::sync::Mutex::new(()),
             budget: Arc::new(Semaphore::new(BYTE_BUDGET)),
         }

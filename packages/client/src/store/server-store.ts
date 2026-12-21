@@ -188,7 +188,11 @@ function applyKnown(view: ServerView, ev: Event): ServerView {
     case "session.deleted":
       return withSessions(view, removeBy(view.sessions, ev.data.session.id));
     case "agent.changed": {
-      const agents = upsertBy(view.agents, ev.data.agent);
+      // CONTRACT: the server uses the open availability enum for removal.
+      const agents =
+        ev.data.agent.availability === "removed"
+          ? removeBy(view.agents, ev.data.agent.id)
+          : upsertBy(view.agents, ev.data.agent);
       return agents === view.agents ? view : { ...view, agents };
     }
     case "project.changed": {

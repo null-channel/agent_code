@@ -6,7 +6,7 @@ use std::time::Duration;
 use ac_driver_api::protocol::{DriverProbeParams, ProbeReport};
 use ac_driver_api::{Driver, DriverRegistry};
 use ac_protocol::model::{AgentInfo, Availability, Billing};
-use ac_protocol::{AgentId, ProjectId, Timestamp};
+use ac_protocol::{AgentId, DriverKind, ProjectId, Timestamp};
 
 use crate::config::{AgentDefinition, relative_command};
 use crate::error::ServerError;
@@ -85,6 +85,19 @@ impl AgentEntry {
             probe: Mutex::new(None),
             probing: tokio::sync::Mutex::new(None),
         }
+    }
+
+    /// Preserve the last known probe for an otherwise unchanged agent when
+    /// an unrelated endpoint is added to the registry.
+    pub(crate) fn with_driver(&self, driver: Arc<dyn Driver>) -> Self {
+        let mut entry = Self::new(self.def.clone(), driver, None);
+        entry.probe = Mutex::new(
+            self.probe
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        );
+        entry
     }
 
     /// Builder form: probes start the agent's program in `cwd`.
@@ -250,13 +263,15 @@ impl AgentEntry {
 
 /// Every configured agent, in configuration order.
 pub(crate) struct Agents {
-    list: Vec<Arc<AgentEntry>>,
+    model_driver: Option<DriverKind>,
+    list: Mutex<Vec<Arc<AgentEntry>>>,
 }
 
 impl Agents {
     pub(crate) fn new(
         defs: Vec<AgentDefinition>,
         registry: &DriverRegistry,
+        model_driver: Option<DriverKind>,
     ) -> Result<Self, ServerError> {
         let mut list: Vec<Arc<AgentEntry>> = Vec::new();
         for def in defs {
@@ -271,14 +286,39 @@ impl Agents {
             })?;
             list.push(Arc::new(AgentEntry::new(def, driver, None)));
         }
-        Ok(Self { list })
+        Ok(Self {
+            list: Mutex::new(list),
+            model_driver,
+        })
     }
 
     pub(crate) fn get(&self, id: &AgentId) -> Option<Arc<AgentEntry>> {
-        self.list.iter().find(|e| e.def.id == *id).cloned()
+        self.list
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|e| e.def.id == *id)
+            .cloned()
     }
 
-    pub(crate) fn all(&self) -> &[Arc<AgentEntry>] {
-        &self.list
+    pub(crate) fn all(&self) -> Vec<Arc<AgentEntry>> {
+        self.list
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn provider_scoped(&self, def: &AgentDefinition) -> bool {
+        self.model_driver.as_ref() == Some(&def.driver) && def.settings.contains_key("provider")
+    }
+
+    pub(crate) fn current(&self, entry: &Arc<AgentEntry>) -> bool {
+        self.get(&entry.def.id)
+            .is_some_and(|e| Arc::ptr_eq(entry, &e))
+    }
+
+    /// Open sessions keep their old Arc. New lookups see the complete update.
+    pub(crate) fn replace(&self, list: Vec<Arc<AgentEntry>>) {
+        *self.list.lock().unwrap_or_else(PoisonError::into_inner) = list;
     }
 }

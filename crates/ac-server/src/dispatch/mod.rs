@@ -113,8 +113,10 @@ pub(crate) async fn handle(
     let raw = params_value(req.params.clone());
     // CONTRACT: these server-local methods check admin scope and use a revision
     // for writes. Never forward user configuration through the relay.
+    let local_models = shared.local_models.is_some()
+        && crate::local_models::METHODS.contains(&req.method.as_str());
     if shared.config.workflow_editor
-        && crate::workflows::editor::METHODS.contains(&req.method.as_str())
+        && (local_models || crate::workflows::editor::METHODS.contains(&req.method.as_str()))
     {
         let ctx = Ctx {
             shared,
@@ -122,7 +124,12 @@ pub(crate) async fn handle(
             out,
             id: id.clone(),
         };
-        match crate::workflows::editor::handle(&ctx, &req.method, raw).await {
+        let result = if local_models {
+            crate::local_models::handle(&ctx, &req.method, raw).await
+        } else {
+            crate::workflows::editor::handle(&ctx, &req.method, raw).await
+        };
+        match result {
             Ok(Reply::Value(v)) => {
                 out.push_response(RpcResponse::success(id, v));
             }

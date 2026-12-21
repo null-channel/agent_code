@@ -86,6 +86,8 @@ pub struct ServerSetup {
     /// connections) at once; a session still being repaired makes its
     /// callers wait (default: on).
     pub background_repair: bool,
+    /// Supplies live model provider reconfiguration for the local settings editor.
+    pub local_models: Option<Arc<dyn crate::local_models::ModelDrivers>>,
     /// Drivers made for one trusted project (default: none). See
     /// [`ProjectDrivers`].
     pub project_drivers: Option<Arc<dyn ProjectDrivers>>,
@@ -142,6 +144,7 @@ impl ServerSetup {
             default_agents: Vec::new(),
             background_repair: true,
             project_drivers: None,
+            local_models: None,
             subagent_history: Default::default(),
             home_dir: home_from_env(),
             built_at: None,
@@ -164,6 +167,7 @@ impl ServerSetup {
             default_agents: wanted,
             background_repair,
             project_drivers,
+            local_models,
             subagent_history,
             home_dir,
             built_at,
@@ -187,7 +191,7 @@ impl ServerSetup {
         sources.rule_enforcing = rule_enforcing.clone();
         let (agents, bad) = resolve_agents(&sources);
         problems.extend(bad.iter().map(ToString::to_string));
-        let agents: Vec<_> = agents
+        let mut agents: Vec<_> = agents
             .into_iter()
             .filter(|a| {
                 let known = registry.get(a.driver.as_str()).is_some();
@@ -212,6 +216,9 @@ impl ServerSetup {
             }),
         };
         let data_dir = config.paths.data_dir.clone();
+        let editor = local_models.and_then(|drivers| {
+            crate::local_models::Editor::new(drivers, &config, &mut agents, &registry)
+        });
         let server_config = ServerConfig {
             identity: ServerIdentity {
                 id,
@@ -235,6 +242,7 @@ impl ServerSetup {
                 && config.paths.config_dir.to_str().is_some(),
         };
         let mut builder = Server::builder(store, registry)
+            .local_models(editor)
             .agents(agents)
             .question_drivers(question_drivers)
             .user_mcp(config.mcp_servers.clone())
