@@ -1,7 +1,7 @@
 //! Apply a single, revision-checked edit while preserving unrelated TOML.
 use std::fs;
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ac_llm::Registry;
 use ac_protocol::ErrorObject;
@@ -9,9 +9,11 @@ use serde::Deserialize;
 use toml::Table;
 use toml_edit::DocumentMut;
 
+use super::cloud::{Cloud, clean_key};
 use super::{Agent, LoadedConfig, Provider, Shared, State, invalid, registry};
 
 pub(super) enum Change {
+    SetCloud(Cloud, bool, Option<String>),
     SaveProvider(Provider),
     SaveAgent(Agent),
     RemoveProvider(String),
@@ -25,6 +27,9 @@ struct Request {
     provider: Option<Provider>,
     agent: Option<Agent>,
     id: Option<String>,
+    enabled: Option<bool>,
+    kind: Option<Cloud>,
+    api_key: Option<String>,
 }
 
 pub(super) fn parse(
@@ -36,12 +41,26 @@ pub(super) fn parse(
         provider,
         agent,
         id,
+        enabled,
+        kind,
+        api_key,
     } = serde_json::from_value(params).map_err(|_| invalid())?;
-    let change = match (method, provider, agent, id) {
-        ("localModels/setProvider", Some(p), None, None) => Change::SaveProvider(p),
-        ("localModels/setAgent", None, Some(a), None) => Change::SaveAgent(a),
-        ("localModels/removeProvider", None, None, Some(id)) => Change::RemoveProvider(id),
-        ("localModels/removeAgent", None, None, Some(id)) => Change::RemoveAgent(id),
+    let change = match (method, provider, agent, id, enabled, kind, api_key) {
+        ("localModels/setCloud", None, None, None, Some(enabled), Some(kind), key)
+            if enabled || key.is_none() =>
+        {
+            Change::SetCloud(kind, enabled, key)
+        }
+        ("localModels/setProvider", Some(p), None, None, None, None, None) => {
+            Change::SaveProvider(p)
+        }
+        ("localModels/setAgent", None, Some(a), None, None, None, None) => Change::SaveAgent(a),
+        ("localModels/removeProvider", None, None, Some(id), None, None, None) => {
+            Change::RemoveProvider(id)
+        }
+        ("localModels/removeAgent", None, None, Some(id), None, None, None) => {
+            Change::RemoveAgent(id)
+        }
         _ => return Err(invalid()),
     };
     Ok((revision, change))
@@ -51,6 +70,8 @@ pub(super) struct Patch {
     section: &'static str,
     id: String,
     value: Option<Table>,
+    new_key: Option<(Cloud, String)>,
+    old_key: Option<PathBuf>,
 }
 
 impl Patch {
@@ -60,57 +81,71 @@ impl Patch {
 }
 
 impl State {
-    pub(super) fn patch(&self, change: Change, shared: &Shared) -> Result<Patch, ErrorObject> {
-        match change {
+    pub(super) fn patch(
+        &self,
+        change: Change,
+        shared: &Shared,
+    ) -> Result<Option<Patch>, ErrorObject> {
+        let patch = match change {
+            Change::SetCloud(kind, true, api_key) => {
+                let (id, old_key) = if let Some((id, old_key)) = self.managed_cloud(kind) {
+                    if api_key.is_none() {
+                        return Ok(None);
+                    }
+                    (id.to_owned(), old_key)
+                } else {
+                    let providers = self.provider_settings();
+                    let id = (1..)
+                        .map(|n| {
+                            if n == 1 {
+                                kind.id().into()
+                            } else {
+                                format!("{}-{n}", kind.id())
+                            }
+                        })
+                        .find(|id: &String| !providers.is_some_and(|p| p.contains_key(id)))
+                        .ok_or_else(invalid)?;
+                    (id, None)
+                };
+                if api_key.is_none() && !kind.key_available() {
+                    return Err(ErrorObject::invalid_state(
+                        "Enter an API key or set the provider’s API key in the daemon environment.",
+                    ));
+                }
+                Patch {
+                    section: "providers",
+                    id,
+                    value: Some(kind.settings(None)?),
+                    new_key: api_key.map(|key| (kind, key)),
+                    old_key,
+                }
+            }
+            Change::SetCloud(kind, false, _) => {
+                let Some((id, old_key)) = self.managed_cloud(kind) else {
+                    return Ok(None);
+                };
+                Patch {
+                    old_key,
+                    ..self.remove_provider(id.to_owned(), shared)?
+                }
+            }
             Change::SaveProvider(p) => {
                 self.check_editable(&p.id, false)?;
                 let cfg = p.config()?;
                 p.check_auth(&cfg)?;
                 let mut value = Table::try_from(&cfg).map_err(|_| invalid())?;
                 value.remove("headers");
-                Ok(Patch {
+                Patch {
                     section: "providers",
                     id: p.id,
                     value: Some(value),
-                })
+                    new_key: None,
+                    old_key: None,
+                }
             }
             Change::RemoveProvider(id) => {
                 self.check_editable(&id, true)?;
-                let uses = |m: &str| m.split_once('/').is_some_and(|(p, _)| p == id);
-                if shared.agents.all().iter().any(|entry| {
-                    entry.def.driver == self.kind
-                        && (entry.def.default_config.model.as_deref().is_some_and(uses)
-                            || ["model", "title_model"].iter().any(|key| {
-                                entry
-                                    .def
-                                    .settings
-                                    .get(*key)
-                                    .and_then(serde_json::Value::as_str)
-                                    .is_some_and(uses)
-                            }))
-                }) || self
-                    .config
-                    .agent_files
-                    .iter()
-                    .any(|f| f.config.model.as_deref().is_some_and(uses))
-                    || self
-                        .config
-                        .other
-                        .get("drivers")
-                        .and_then(|d| d.get(self.kind.as_str()))
-                        .and_then(|d| d.get("model"))
-                        .and_then(toml::Value::as_str)
-                        .is_some_and(uses)
-                {
-                    return Err(ErrorObject::conflict(
-                        "Change or remove agents using this model server first.",
-                    ));
-                }
-                Ok(Patch {
-                    section: "providers",
-                    id,
-                    value: None,
-                })
+                self.remove_provider(id, shared)?
             }
             Change::SaveAgent(a) => {
                 a.validate()?;
@@ -140,23 +175,74 @@ impl State {
                     ));
                 }
                 let value = a.table(&self.kind);
-                Ok(Patch {
+                Patch {
                     section: "agents",
                     id: a.id,
                     value: Some(value),
-                })
+                    new_key: None,
+                    old_key: None,
+                }
             }
             Change::RemoveAgent(id) => {
                 if !self.agents().any(|a| a.id == id) {
                     return Err(ErrorObject::not_found(&id));
                 }
-                Ok(Patch {
+                Patch {
                     section: "agents",
                     id,
                     value: None,
-                })
+                    new_key: None,
+                    old_key: None,
+                }
             }
+        };
+        Ok(Some(patch))
+    }
+
+    fn remove_provider(&self, id: String, shared: &Shared) -> Result<Patch, ErrorObject> {
+        let uses = |m: &str| m.split_once('/').is_some_and(|(p, _)| p == id);
+        if shared.agents.all().iter().any(|entry| {
+            entry.def.driver == self.kind
+                && (entry
+                    .def
+                    .settings
+                    .get("provider")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(id.as_str())
+                    || entry.def.default_config.model.as_deref().is_some_and(uses)
+                    || ["model", "title_model"].iter().any(|key| {
+                        entry
+                            .def
+                            .settings
+                            .get(*key)
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(uses)
+                    }))
+        }) || self
+            .config
+            .agent_files
+            .iter()
+            .any(|f| f.config.model.as_deref().is_some_and(uses))
+            || self
+                .config
+                .other
+                .get("drivers")
+                .and_then(|d| d.get(self.kind.as_str()))
+                .and_then(|d| d.get("model"))
+                .and_then(toml::Value::as_str)
+                .is_some_and(uses)
+        {
+            return Err(ErrorObject::conflict(
+                "Change or remove agents using this model server first.",
+            ));
         }
+        Ok(Patch {
+            section: "providers",
+            id,
+            value: None,
+            new_key: None,
+            old_key: None,
+        })
     }
 
     fn check_editable(&self, id: &str, removing: bool) -> Result<(), ErrorObject> {
@@ -198,7 +284,7 @@ fn read(path: &Path) -> Result<String, ErrorObject> {
 
 pub(super) fn save(
     old: LoadedConfig,
-    patch: Patch,
+    mut patch: Patch,
 ) -> Result<(LoadedConfig, Option<Registry>), ErrorObject> {
     let path = old.paths.config_file();
     let text = read(&path)?;
@@ -213,6 +299,14 @@ pub(super) fn save(
             "Providers, agents or MCP servers changed in config.toml or agent files. Restart the server before editing.",
         ));
     }
+    let dir = &old.paths.config_dir;
+    let mut key_file = if let Some((kind, key)) = patch.new_key {
+        let file = kind.write_key(dir, &key)?;
+        patch.value = Some(kind.settings(Some(file.path()))?);
+        Some(file.into_temp_path())
+    } else {
+        None
+    };
     let mut doc: DocumentMut = text.parse().map_err(|_| failure())?;
     let section = doc
         .as_table_mut()
@@ -246,7 +340,6 @@ pub(super) fn save(
     let parsed = toml::from_str(&output).map_err(|_| invalid())?;
     let next = crate::config::file::from_table(old.paths.clone(), parsed).map_err(|_| invalid())?;
     let providers = (patch.section == "providers").then(|| registry(&next, &mut Vec::new()));
-    let dir = &old.paths.config_dir;
     fs::create_dir_all(dir).map_err(|_| failure())?;
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| failure())?;
     file.write_all(output.as_bytes())
@@ -256,5 +349,14 @@ pub(super) fn save(
         return Err(stale());
     }
     file.persist(path).map_err(|_| failure())?;
+    if let Some(file) = &mut key_file {
+        file.disable_cleanup(true);
+    }
+    if let Some(key) = patch.old_key
+        && read(&old.paths.config_file()).is_ok_and(|current| current == output)
+        && let Ok(value) = output.parse::<toml::Value>()
+    {
+        clean_key(&key, &value);
+    }
     Ok((next, providers))
 }

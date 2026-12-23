@@ -1,5 +1,6 @@
 //! Administrator-managed model endpoints and provider-scoped agents.
 //! CONTRACT: server-local extension like workflow/get. Never relay configuration.
+mod cloud;
 mod edit;
 mod settings;
 
@@ -20,8 +21,9 @@ use crate::config::{AgentDefinition, LoadedConfig};
 use crate::dispatch::{Ctx, Reply, ok};
 use crate::server::{Shared, agents::AgentEntry};
 
-pub(crate) const METHODS: [&str; 6] = [
+pub(crate) const METHODS: [&str; 7] = [
     "localModels/get",
+    "localModels/setCloud",
     "localModels/test",
     "localModels/setProvider",
     "localModels/removeProvider",
@@ -122,11 +124,12 @@ impl Editor {
 }
 
 impl State {
+    fn provider_settings(&self) -> Option<&toml::Table> {
+        self.config.other.get("providers")?.as_table()
+    }
+
     fn providers(&self) -> impl Iterator<Item = (Provider, ProviderConfig)> {
-        self.config
-            .other
-            .get("providers")
-            .and_then(toml::Value::as_table)
+        self.provider_settings()
             .into_iter()
             .flatten()
             .filter_map(|(id, value)| Provider::read(id, value))
@@ -151,6 +154,7 @@ impl State {
         let data = json!({
             "revision": self.revision(shared),
             "providers": self.providers().map(|(data,_)| data).collect::<Vec<_>>(),
+            "cloud": self.cloud_snapshot(),
             "agents": self.agents().collect::<Vec<_>>(),
             "reserved_ids": self.reserved,
             "tools": self.tools,
@@ -227,7 +231,9 @@ pub(crate) async fn handle(
     if revision != state.revision(shared) {
         return Err(edit::stale());
     }
-    let patch = state.patch(change, shared)?;
+    let Some(patch) = state.patch(change, shared)? else {
+        return state.snapshot(shared);
+    };
     let edited_provider = patch.provider_id().map(str::to_owned);
     let old = state.config.clone();
     let (config, providers) = tokio::task::spawn_blocking(move || edit::save(old, patch))
@@ -264,8 +270,8 @@ impl State {
                 def.origin = AgentOrigin::User;
                 prepare(&mut def);
             }
-            let affected = edited_provider
-                .is_some_and(|p| def.settings.get("provider").and_then(Value::as_str) == Some(p));
+            let scope = def.settings.get("provider").and_then(Value::as_str);
+            let affected = edited_provider.is_some_and(|id| scope.is_none() || scope == Some(id));
             if def != entry.def || affected {
                 *entry = Arc::new(AgentEntry::new(def, driver.clone(), None));
                 changed.push(entry.clone());
