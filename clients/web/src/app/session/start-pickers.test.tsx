@@ -5,6 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { AGENT, project, World } from "../sidebar/test-world";
+import { blocksSessionStart, startPickers } from "./start-config";
 import { START_CONFIG_KEY } from "./start-memory";
 import { CODEX_LIKE } from "./start-test-agent";
 
@@ -168,5 +169,63 @@ describe("a new session's model and effort", () => {
     await openPage(undefined, ["read"]);
     expect(select(main(), "Model").disabled).toBe(true);
     expect(select(main(), "Reasoning").disabled).toBe(true);
+  });
+});
+
+describe("a text model option", () => {
+  const modelAgent = {
+    ...CODEX_LIKE,
+    config: [{ key: "model", label: "Model", kind: "text" }],
+    models: [{ id: "local/coder", default: true, efforts: [] }],
+  };
+
+  it("requires a choice and offers discovered models on the project page", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(
+      START_CONFIG_KEY,
+      JSON.stringify({ coder: { model: "local/retired", t: 1 } }),
+    );
+    const w = await openPage((world) => {
+      world.agents = [modelAgent];
+    });
+    const models = select(main(), "Model");
+    expect(shown(models)).toBe("Choose a model");
+    const submit = main().getByRole<HTMLButtonElement>("button", { name: "Start session" });
+    expect(submit.disabled).toBe(true);
+    await user.selectOptions(models, "Enter model ID…");
+    await user.type(main().getByLabelText("Model"), "incomplete{Enter}");
+    expect(w.calls("session/create")).toHaveLength(0);
+    expect(submit.disabled).toBe(true);
+    await user.click(main().getByRole("button", { name: "Browse models" }));
+    const browse = select(main(), "Model");
+    await user.selectOptions(browse, "local/coder");
+    expect(shown(browse)).toBe("local/coder");
+    expect((await startFromPage(w, 1))?.config).toEqual({ model: "local/coder" });
+  });
+
+  it("requires a new choice when the selected discovery result disappears", () => {
+    const remembered = { model: "local/coder" };
+    expect(startPickers(modelAgent, {}, remembered).config).toEqual(remembered);
+    const result = startPickers(modelAgent, { model: "local/gone" }, remembered);
+    expect(blocksSessionStart(result)).toBe(true);
+    expect(result.config).toBeUndefined();
+  });
+
+  it("accepts a manual model in the dialog with no discovered models", async () => {
+    const user = userEvent.setup();
+    const w = await openPage((world) => {
+      world.agents = [{ ...modelAgent, models: [] }];
+    });
+    await user.click(
+      within(screen.getByTestId("sidebar")).getByRole("button", { name: "New session" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "New session" }));
+    expect(dialog.getByText(/Settings → Model Servers/)).toBeDefined();
+    const submit = dialog.getByRole<HTMLButtonElement>("button", { name: "Start session" });
+    expect(submit.disabled).toBe(true);
+    await user.type(dialog.getByLabelText("Model"), "server/family/model");
+    await user.click(submit);
+    await waitFor(() => expect(w.calls("session/create")).toHaveLength(1));
+    expect(w.calls("session/create")[0]?.config).toEqual({ model: "server/family/model" });
   });
 });

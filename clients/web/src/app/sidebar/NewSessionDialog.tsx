@@ -34,6 +34,7 @@ import { TrustBanner } from "../../common/trust/TrustBanner";
 import { navigate, pathOf } from "../router";
 import { AgentChoice, defaultAgent, lastAgent, selectable } from "../session/AgentChoice";
 import { StartPickers, useStartConfig } from "../session/StartPickers";
+import { blocksSessionStart } from "../session/start-config";
 import { AddProjectInline } from "./AddProjectInline";
 
 export interface NewSessionDialogProps {
@@ -132,7 +133,7 @@ function NewSessionForm({
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (info === null || busy) return;
+    if (info === null || busy || !canOperate || blocksSessionStart(startConfig.pickers)) return;
     if (group === undefined || choice === undefined) {
       setError({ text: "Add a project first: enter its directory above.", trust: false });
       return;
@@ -198,7 +199,13 @@ function NewSessionForm({
             type="submit"
             form={formId}
             disabled={
-              busy || info === null || !canOperate || project === "" || agent === "" || adding
+              busy ||
+              info === null ||
+              !canOperate ||
+              project === "" ||
+              agent === "" ||
+              adding ||
+              blocksSessionStart(startConfig.pickers)
             }
           >
             {busyLabel(phase, computer) ?? "Start session"}

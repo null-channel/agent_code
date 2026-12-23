@@ -43,6 +43,7 @@ import {
   selectable,
 } from "../session/AgentChoice";
 import { StartPickers, useStartConfig } from "../session/StartPickers";
+import { blocksSessionStart } from "../session/start-config";
 import { ProjectArchive } from "./ProjectArchive";
 import { ProjectMenu } from "./ProjectMenu";
 import { ProjectSessions } from "./ProjectSessions";
@@ -136,7 +137,15 @@ export function ProjectStart({
   };
 
   const start = async () => {
-    if (info === null || busy || !canOperate || incompatibleImages || choice === undefined) return;
+    if (
+      info === null ||
+      busy ||
+      !canOperate ||
+      incompatibleImages ||
+      choice === undefined ||
+      blocksSessionStart(startConfig.pickers)
+    )
+      return;
     if (agent === "") {
       setError({ text: "None of the agents can be started.", trust: false });
       return;
@@ -348,7 +357,14 @@ export function ProjectStart({
               variant="primary"
               icon="send"
               type="submit"
-              disabled={busy || info === null || !canOperate || agent === "" || incompatibleImages}
+              disabled={
+                busy ||
+                info === null ||
+                !canOperate ||
+                agent === "" ||
+                incompatibleImages ||
+                blocksSessionStart(startConfig.pickers)
+              }
             >
               {busyLabel(phase, computer) ?? "Start session"}
             </Button>

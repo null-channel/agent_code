@@ -4,6 +4,7 @@
 
 import type { AgentInfo } from "@agentcode/protocol";
 import { useId, useState } from "react";
+import { Button } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
 import { revealPlain } from "../../common/text/reveal";
 import {
@@ -19,6 +20,8 @@ export interface StartConfigState {
   readonly pick: (key: "model" | "effort", value: string) => void;
   /** Call once the session was created with `pickers.config`: remembers what was chosen. */
   readonly remember: () => void;
+  readonly typeModel: (value: string) => void;
+  readonly probeMessage: string | undefined;
 }
 
 /** The pickers for a new session of `agent`; picks for another agent are dropped. */
@@ -32,7 +35,13 @@ export function useStartConfig(agent: AgentInfo | undefined): StartConfigState {
   const pickers = startPickers(agent, picked, id === "" ? undefined : rememberedStart(id));
   return {
     pickers,
-    pick: (key, value) => setState({ agent: id, picked: { ...picked, [key]: value } }),
+    pick: (key, value) =>
+      setState({
+        agent: id,
+        picked: { ...picked, [key]: value, ...(key === "model" ? { manualModel: undefined } : {}) },
+      }),
+    typeModel: (value) => setState({ agent: id, picked: { ...picked, manualModel: value } }),
+    probeMessage: agent?.probe?.message ?? undefined,
     remember: () => {
       if (id !== "") rememberStart(id, pickers.chosen);
     },
@@ -56,7 +65,9 @@ export function StartPickers({
   if (model === null && effort === null) return null;
   const pickers = (
     <>
-      {model !== null ? (
+      {model?.text ? (
+        <TextModelPicker picker={model} state={state} disabled={disabled} />
+      ) : model !== null ? (
         <OnePicker
           kind="model"
           picker={model}
@@ -120,5 +131,80 @@ function OnePicker({
         ))}
       </select>
     </span>
+  );
+}
+
+function TextModelPicker({
+  picker,
+  state,
+  disabled,
+}: {
+  readonly picker: StartPicker;
+  readonly state: StartConfigState;
+  readonly disabled: boolean;
+}) {
+  const id = useId();
+  const index = picker.choices.findIndex((choice) => choice.value === picker.value);
+  const hasChoices = picker.choices.length > 0;
+  const manual = !hasChoices || picker.text?.manual === true;
+  const fieldClass =
+    "h-7 max-w-56 rounded-md border border-line bg-surface px-1.5 text-xs text-fg focus:outline-2 focus:outline-accent";
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-start-picker="model">
+      <label htmlFor={id} className="text-xs text-muted">
+        {revealPlain(picker.label)}
+      </label>
+      {manual ? (
+        <input
+          id={id}
+          value={picker.text?.input ?? ""}
+          onChange={(event) => state.typeModel(event.target.value)}
+          placeholder="provider/model"
+          required={picker.text?.required}
+          aria-invalid={picker.text?.input !== "" && picker.value === null}
+          disabled={disabled}
+          className={fieldClass}
+        />
+      ) : (
+        <select
+          id={id}
+          value={index < 0 ? "" : String(index)}
+          disabled={disabled}
+          className={fieldClass}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value === "manual") {
+              state.typeModel("");
+            } else if (value !== "") {
+              const choice = picker.choices[Number(value)];
+              if (choice) state.pick("model", choice.value);
+            }
+          }}
+        >
+          <option value="" disabled>
+            {picker.value === null || index >= 0 ? "Choose a model" : revealPlain(picker.value)}
+          </option>
+          {picker.choices.map((choice, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: an agent may list a value twice.
+            <option key={index} value={String(index)}>
+              {revealPlain(choice.value)}
+            </option>
+          ))}
+          <option value="manual">Enter model ID…</option>
+        </select>
+      )}
+      {manual && hasChoices ? (
+        <Button type="button" disabled={disabled} onClick={() => state.pick("model", "")}>
+          Browse models
+        </Button>
+      ) : null}
+      {!hasChoices ? (
+        <span className="text-xs text-muted">
+          {state.probeMessage
+            ? revealPlain(state.probeMessage)
+            : "Configure a provider in Settings → Model Servers, or enter a model ID manually."}
+        </span>
+      ) : null}
+    </div>
   );
 }

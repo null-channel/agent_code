@@ -13,6 +13,7 @@ import { useProjectAgents } from "../../common/trust/agents";
 import { matchPath, navigate, pathOf, routeFocusesMain, usePath } from "../router";
 import { AgentChoice, defaultAgent, lastAgent } from "../session/AgentChoice";
 import { StartPickers, useStartConfig } from "../session/StartPickers";
+import { blocksSessionStart } from "../session/start-config";
 import { chatPath, UNGROUPED, useChatProjects } from "../sidebar/chat-projects";
 import { useFold } from "../sidebar/folds";
 import { ArchivedSessions } from "./ProjectArchive";
@@ -35,7 +36,8 @@ export function Questions() {
   const agent = defaultAgent(agents ?? [], choice, lastAgent(view.sessionsByProject[QUESTIONS]));
   const start = useStartConfig(agents?.find((a) => a.id === agent));
   const canAsk = info?.scopes.includes("operate") === true;
-  const disabled = action.busy || !canAsk || !agent || !text.trim();
+  const disabled =
+    action.busy || !canAsk || !agent || !text.trim() || blocksSessionStart(start.pickers);
 
   function ask() {
     if (disabled || !info) return;

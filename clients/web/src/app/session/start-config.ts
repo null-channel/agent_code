@@ -16,6 +16,7 @@ import type { AgentInfo, ConfigOption, ModelInfo, SessionConfig } from "@agentco
 /** What a person chose (or this browser remembers) for a new session of one agent. */
 export interface StartChoice {
   readonly model?: string;
+  readonly manualModel?: string | undefined;
   readonly effort?: string;
 }
 
@@ -31,6 +32,7 @@ export interface StartPicker {
   readonly value: string | null;
   /** Whether the value is a pick or remembered (and is remembered), not the agent's default. */
   readonly chosen: boolean;
+  readonly text?: { readonly input: string; readonly required: boolean; readonly manual: boolean };
 }
 
 export interface StartPickers {
@@ -109,13 +111,41 @@ export function startPickers(
   if (agent === undefined) {
     return { model: null, effort: null, config: undefined, chosen: undefined };
   }
-  const modelOption = option(agent, "model");
+  const textModel = agent.config.find((o) => o.key === "model" && o.kind === "text");
+  const modelOption = textModel ?? option(agent, "model");
   const effortOption = option(agent, "effort");
 
   const mChoices = modelChoices(agent, modelOption);
-  const agentDefault = defaultModel(agent, modelOption);
+  const agentDefault = textModel
+    ? typeof textModel.default === "string" && textModel.default.trim()
+      ? textModel.default.trim()
+      : undefined
+    : defaultModel(agent, modelOption);
   let model: StartPicker | null = null;
-  if (mChoices.length > 0) {
+  if (textModel) {
+    const selection =
+      picked.model === undefined
+        ? shown(mChoices, undefined, remembered?.model, undefined)
+        : shown(mChoices, picked.model, undefined, undefined);
+    const input =
+      picked.manualModel ??
+      selection.value ??
+      (picked.model === undefined ? agentDefault : "") ??
+      "";
+    const trimmed = input.trim();
+    const value = offers(mChoices, trimmed) || /^[^/\s]+\/\S+$/.test(trimmed) ? trimmed : null;
+    model = {
+      label: textModel.label || "Model",
+      choices: mChoices,
+      text: {
+        input,
+        required: agentDefault === undefined || trimmed !== "",
+        manual: picked.manualModel !== undefined,
+      },
+      value,
+      chosen: picked.manualModel !== undefined || selection.chosen,
+    };
+  } else if (mChoices.length > 0) {
     const s = shown(mChoices, picked.model, remembered?.model, agentDefault);
     model = { label: modelOption?.label || "Model", choices: mChoices, ...s };
   }
@@ -150,4 +180,9 @@ export function startPickers(
     config: Object.keys(config).length > 0 ? config : undefined,
     chosen: Object.keys(chosen).length > 0 ? chosen : undefined,
   };
+}
+
+/** Whether the model field prevents creating a session. */
+export function blocksSessionStart(pickers: StartPickers): boolean {
+  return pickers.model?.text?.required === true && pickers.model.value === null;
 }
