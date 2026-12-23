@@ -391,3 +391,78 @@ async fn concurrent_discovery_shares_a_fetch_and_does_not_delay_a_turn() {
     assert_eq!(bed.local.calls.load(Ordering::Relaxed), 2);
     session.finish().await;
 }
+
+#[tokio::test]
+async fn prompt_picker_combines_cloud_and_local_providers_and_isolates_listing_failures() {
+    let bed = Bed::new(FakeProvider::queue(vec![]));
+    let provider = |ids: &[&str]| {
+        ListingProvider::new(
+            Ok(ids.iter().map(|id| model(id)).collect()),
+            FakeProvider::queue(vec![]),
+        )
+    };
+    let mut registry = Registry::new();
+    let responses = provider(&[
+        "gpt-text",
+        "gpt-text-codex",
+        "codex-mini",
+        "gpt-image-1",
+        "gpt-audio",
+        "text-embedding-small",
+        "gpt-text",
+    ]);
+    let messages = provider(&["claude-example"]);
+    let local = provider(&["team/chat"]);
+    registry.insert("work".into(), ProviderKind::OpenAi, responses.clone());
+    registry.insert("personal".into(), ProviderKind::Anthropic, messages.clone());
+    registry.insert("desk".into(), ProviderKind::OpenAiCompatible, local.clone());
+    let broken = provider(&[]);
+    broken.set_listing(Err(LlmError::Authentication("redact-this".into())));
+    registry.insert("expired".into(), ProviderKind::OpenAi, broken);
+    let driver = NativeDriver::new(NativeDriverConfig::new(
+        registry,
+        Catalog::bundled().unwrap(),
+        bed.state.path().to_owned(),
+        vec![],
+    ));
+    let mut params = bed.params(json!({"titles":false}));
+    let report = driver
+        .probe(&DriverProbeParams {
+            agent_id: params.agent_id.clone(),
+            agent_settings: params.agent_settings.clone(),
+            cwd: None,
+        })
+        .await;
+    let message = report.message.unwrap();
+    assert!(message.contains("expired") && !message.contains("redact-this"));
+    assert_eq!(
+        report
+            .models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "desk/team/chat",
+            "personal/claude-example",
+            "work/gpt-text",
+            "work/gpt-text-codex",
+            "work/codex-mini"
+        ]
+    );
+    assert!(report.models.iter().all(|m| !m.default));
+    assert!(report.config[0].default.is_none());
+    params.config.model = Some("work/gpt-text-codex".into());
+    let mut s = S::open(&driver, params).await;
+    s.turn("one").await;
+    assert_eq!(responses.model.requests()[0].model, "gpt-text-codex");
+    assert!(messages.model.requests().is_empty() && local.model.requests().is_empty());
+    s.session()
+        .set_config("model", "personal/claude-example".into())
+        .await
+        .unwrap();
+    s.turn("two").await;
+    assert_eq!(messages.model.requests()[0].model, "claude-example");
+    assert_eq!(responses.model.requests().len(), 1);
+    assert!(local.model.requests().is_empty());
+    s.finish().await;
+}

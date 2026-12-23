@@ -137,6 +137,20 @@ export function Pickers({
   };
 
   const choose = (spec: PickerSpec, value: ConfigValue) => {
+    // Provider-qualified choices can send the existing conversation to a
+    // different service. Switching models on the same provider stays inline.
+    const current = applied[spec.key] ?? spec.current;
+    if (
+      spec.key === "model" &&
+      typeof current === "string" &&
+      typeof value === "string" &&
+      current.includes("/") &&
+      value.includes("/") &&
+      current.split("/")[0] !== value.split("/")[0]
+    ) {
+      setConfirm({ key: spec.key, value });
+      return;
+    }
     if (spec.key === "permission_mode" && value === "full_access") {
       setConfirm({ key: spec.key, value });
       return;
@@ -172,7 +186,34 @@ export function Pickers({
         </div>
       ) : null}
       <Dialog
-        open={confirm !== null}
+        open={confirm?.key === "model"}
+        onClose={() => setConfirm(null)}
+        title="Switch model providers?"
+        footer={
+          <>
+            <Button onClick={() => setConfirm(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              disabled={disabled}
+              onClick={() => {
+                if (confirm?.key === "model")
+                  void apply({ key: "model", label: "Model" }, confirm.value);
+                setConfirm(null);
+              }}
+            >
+              Switch provider
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm break-words">
+          From the next prompt, <strong>{String(confirm?.value ?? "")}</strong> will receive this
+          conversation’s context, including earlier prompts and tool results. Start a new session to
+          keep that history private.
+        </p>
+      </Dialog>
+      <Dialog
+        open={confirm?.key === "permission_mode"}
         onClose={() => setConfirm(null)}
         title="Give the agent full access?"
         description="In full access the agent edits files and runs commands without asking."

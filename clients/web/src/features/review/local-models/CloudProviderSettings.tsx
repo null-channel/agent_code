@@ -1,3 +1,4 @@
+import type { ModelInfo } from "@agentcode/protocol";
 import { useState } from "react";
 import { Button, TextField } from "../../../common";
 import { SettingRow } from "../settings/rows";
@@ -10,11 +11,13 @@ const labels: Record<CloudKind, { name: string; models: string; environment: str
 
 export function CloudProviderSettings({
   provider,
+  models: listed,
   allowKeyEntry,
   saving,
   save,
 }: {
   provider: CloudProvider;
+  models: readonly ModelInfo[] | undefined;
   allowKeyEntry: boolean;
   saving: boolean;
   save: (change: ModelChange, success: string) => Promise<void>;
@@ -27,7 +30,10 @@ export function CloudProviderSettings({
   const canUseEnvironment = managed === null && key_available;
 
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+    <section
+      aria-labelledby={titleId}
+      className="flex flex-col gap-3 rounded-lg border border-line p-4"
+    >
       <div>
         <h3 id={titleId} className="font-semibold">
           {name}
@@ -39,6 +45,11 @@ export function CloudProviderSettings({
           {configured.map((id) => (
             <li key={id} className="flex items-center gap-2">
               <span className="font-medium">{id}</span>
+              {listed && (
+                <span className="text-xs text-muted">
+                  {listed.filter((model) => model.id.startsWith(`${id}/`)).length} listed
+                </span>
+              )}
               {id === managed ? (
                 <SettingRow inline id={`disconnect-model-cloud:${kind}`}>
                   <Button
@@ -65,15 +76,15 @@ export function CloudProviderSettings({
       )}
       {canEdit && (
         <form
-          className="flex flex-col items-start gap-2"
+          className="flex flex-wrap items-start gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            const apiKey = key.trim();
+            const apiKey = allowKeyEntry ? key.trim() : "";
             if (saving || (!apiKey && !canUseEnvironment)) return;
             setKey("");
             void save(
               { method: "setCloud", kind, enabled: true, ...(apiKey ? { api_key: apiKey } : {}) },
-              managed === null ? `Connected ${name}.` : `Updated the ${name} API key.`,
+              managed === null ? `Saved ${name} API settings.` : `Updated the ${name} API key.`,
             );
           }}
         >

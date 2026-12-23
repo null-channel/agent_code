@@ -1,9 +1,8 @@
 //! Assembling the driver registry. This is the one place driver kinds are
 //! named: each built-in driver is registered here, and the server and
 //! everything else find drivers by the kind configuration gives. It also
-//! decides which kinds get a default agent: those that work with no
-//! configuration (Codex, Claude; the native loop only with a provider and
-//! `[drivers.native] model`; the mock driver when enabled).
+//! decides which agents are built in. The native agent can take its
+//! model from the prompt instead of a saved default.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -88,11 +87,18 @@ pub fn assemble(
     defaults.push(DefaultAgent::new(CLAUDE_KIND)); // lint:allow(driver-name)
 
     let providers = ac_server::local_models::registry(config, &mut warnings);
-    match native_default(config, &providers) {
-        Ok(Some(d)) => defaults.push(d),
-        Ok(None) => {}
-        Err(e) => warnings.push(e),
-    }
+    let default = native_default(config, &providers).unwrap_or_else(|warning| {
+        warnings.push(warning);
+        None
+    });
+    defaults.push(default.unwrap_or_else(|| {
+        // The prompt picks the provider. Avoid additional model requests
+        // and cross-provider delegation unless configured explicitly.
+        let mut settings = Map::new();
+        settings.insert("titles".into(), Value::Bool(false));
+        settings.insert("subagents".into(), Value::Array(Vec::new()));
+        DefaultAgent::new(NATIVE_KIND).with_settings(settings)
+    }));
     let (agents, bad) = native_agents(&config.agent_files);
     warnings.extend(bad);
     let project_drivers = Arc::new(NativeForProjects::new(
@@ -126,8 +132,7 @@ pub fn assemble(
     })
 }
 
-/// The native driver's default agent: only when a model provider is
-/// configured and `[drivers.native] model` names one of its models.
+/// Preserve an explicit default when its provider resolves.
 fn native_default(
     config: &LoadedConfig,
     providers: &Registry,
@@ -149,8 +154,8 @@ fn native_default(
     };
     if providers.names().next().is_none() {
         return Err(format!(
-            "[drivers.{NATIVE_KIND}] model is set but no [providers] are configured; \
-             the native agent is not offered"
+            "[drivers.{NATIVE_KIND}] model is set but no [providers] are configured. \
+             Choose a model at prompt time instead"
         ));
     }
     providers
@@ -240,19 +245,19 @@ mod tests {
         "[providers.local]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:9/v1\"\n";
 
     #[test]
-    fn default_agents_are_only_those_that_work_unconfigured() {
+    fn prompt_model_is_available_without_a_default() {
         let dir = tempfile::tempdir().unwrap();
         let catalog = Catalog::bundled().unwrap();
         let d = assemble(&config(""), &catalog, dir.path(), false).unwrap();
         let codex = CodexDriver::new().descriptor().kind;
-        assert_eq!(kinds(&d), vec![codex.as_str(), CLAUDE_KIND]);
+        assert_eq!(kinds(&d), vec![codex.as_str(), CLAUDE_KIND, NATIVE_KIND]);
         // Every kind is still registered, for configuration to use.
         assert_eq!(d.registry.kinds().count(), 5);
 
         let d = assemble(&config(""), &catalog, dir.path(), true).unwrap();
         assert_eq!(kinds(&d).last(), Some(&MOCK_KIND));
 
-        // The native loop only with a provider and a default model.
+        // An explicit model is still the default.
         let with_model = format!("{PROVIDER}\n[drivers.native]\nmodel = \"local/m\"\n");
         let d = assemble(&config(&with_model), &catalog, dir.path(), false).unwrap();
         let native = d.default_agents.last().unwrap();
@@ -267,14 +272,35 @@ mod tests {
         assert!(d.warnings.is_empty(), "{:?}", d.warnings);
 
         let d = assemble(&config(PROVIDER), &catalog, dir.path(), false).unwrap();
-        assert!(!kinds(&d).contains(&NATIVE_KIND));
+        assert!(kinds(&d).contains(&NATIVE_KIND));
+        assert!(
+            !d.default_agents
+                .last()
+                .unwrap()
+                .settings
+                .contains_key("model")
+        );
         let no_provider = "[drivers.native]\nmodel = \"local/m\"\n";
         let d = assemble(&config(no_provider), &catalog, dir.path(), false).unwrap();
-        assert!(!kinds(&d).contains(&NATIVE_KIND));
+        assert!(kinds(&d).contains(&NATIVE_KIND));
+        assert!(
+            !d.default_agents
+                .last()
+                .unwrap()
+                .settings
+                .contains_key("model")
+        );
         assert_eq!(d.warnings.len(), 1, "{:?}", d.warnings);
         let unknown = format!("{PROVIDER}\n[drivers.native]\nmodel = \"other/m\"\n");
         let d = assemble(&config(&unknown), &catalog, dir.path(), false).unwrap();
-        assert!(!kinds(&d).contains(&NATIVE_KIND));
+        assert!(kinds(&d).contains(&NATIVE_KIND));
+        assert!(
+            !d.default_agents
+                .last()
+                .unwrap()
+                .settings
+                .contains_key("model")
+        );
         assert!(d.warnings[0].contains("other/m"), "{:?}", d.warnings);
     }
 }

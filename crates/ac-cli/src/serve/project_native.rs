@@ -72,6 +72,10 @@ impl ac_server::local_models::ModelDrivers for NativeForProjects {
         DriverKind::from(NATIVE_KIND)
     }
 
+    fn prompt_model(&self) -> ac_protocol::model::ConfigOption {
+        ac_agent::config::prompt_model()
+    }
+
     fn tools(&self) -> Vec<String> {
         ac_agent::builtin_tool_names()
     }

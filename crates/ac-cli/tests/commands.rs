@@ -316,8 +316,14 @@ fn doctor_reports_tools_paths_server_and_agents() {
     assert!(detail.contains("not built"), "{detail}");
     assert!(detail.contains("`just build`"), "{detail}");
     assert!(!detail.contains("MODULE_NOT_FOUND"), "{detail}");
-    // Only agents that can work without configuration are listed.
-    for kind in ["acp", "ext", "native"] {
+    // The built-in model picker is present before a provider is added.
+    assert!(
+        find("agent native")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Model Servers")
+    );
+    for kind in ["acp", "ext"] {
         let name = format!("agent {kind}");
         assert!(
             !checks
@@ -353,7 +359,11 @@ fn agents_waits_for_the_first_probes_of_a_server_it_started() {
     let agents = ok_json(&env.run(["--json", "agents"]));
     let list = agents.as_array().unwrap();
     let ids: Vec<&str> = list.iter().map(|a| a["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, vec!["codex", "claude", "mock", "slow"], "{agents}");
+    assert_eq!(
+        ids,
+        vec!["codex", "claude", "native", "mock", "slow"],
+        "{agents}"
+    );
     for a in list {
         assert_ne!(a["availability"], "unknown", "{a}");
     }

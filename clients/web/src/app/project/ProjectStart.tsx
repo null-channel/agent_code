@@ -38,6 +38,7 @@ import { navigate, pathOf, routeFocusesMain } from "../router";
 import {
   AgentChoice,
   availabilityNote,
+  choiceName,
   defaultAgent,
   lastAgent,
   selectable,
@@ -322,7 +323,7 @@ export function ProjectStart({
                   const why = availabilityNote(a);
                   return (
                     <option key={a.id} value={a.id} disabled={!selectable(a)}>
-                      {revealPlain(a.name)}
+                      {revealPlain(choiceName(a, agents))}
                       {why !== null ? ` (${why})` : ""}
                     </option>
                   );

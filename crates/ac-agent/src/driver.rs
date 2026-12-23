@@ -199,7 +199,7 @@ impl NativeDriver {
         }
         let Some(model) = &c.model else {
             return Err(invalid(
-                "no model: set `model` (provider/model) in the agent settings or the session config",
+                "Choose a model (provider/model) for this prompt. Add providers in Settings → Model Servers.",
             ));
         };
         settings

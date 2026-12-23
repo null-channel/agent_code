@@ -44,15 +44,29 @@ pub struct PeerInfo {
     /// Unix socket with mode 0600 or stdio over SSH. It needs no token and
     /// holds every scope.
     pub trusted_local: bool,
+    /// The transport verified that this connection uses TLS.
+    pub tls: bool,
     /// The peer's address, for logs. Absent when not known.
     pub remote_addr: Option<String>,
 }
 
 impl PeerInfo {
+    /// Secret entry is restricted to local transports or an encrypted link.
+    pub(crate) fn allows_key_entry(&self) -> bool {
+        self.trusted_local
+            || self.tls
+            || self
+                .remote_addr
+                .as_deref()
+                .and_then(|a| a.parse::<std::net::SocketAddr>().ok())
+                .is_some_and(|a| a.ip().to_canonical().is_loopback())
+    }
+
     /// A trusted local peer (Unix socket, stdio): no token needed.
     pub fn trusted_local() -> Self {
         Self {
             trusted_local: true,
+            tls: false,
             remote_addr: None,
         }
     }
@@ -61,6 +75,7 @@ impl PeerInfo {
     pub fn network(remote_addr: Option<String>) -> Self {
         Self {
             trusted_local: false,
+            tls: false,
             remote_addr,
         }
     }

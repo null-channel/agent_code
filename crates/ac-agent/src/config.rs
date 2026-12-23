@@ -116,6 +116,20 @@ pub fn options(models: &[String], current_model: &str) -> Vec<ConfigOption> {
     ]
 }
 
+/// Before session creation, a server may support inference without
+/// discovery. Advertise IDs through ProbeReport.models and permit a
+/// manually supplied provider/model instead of inventing a default.
+pub fn prompt_model() -> ConfigOption {
+    ConfigOption {
+        key: "model".into(),
+        label: "Model".into(),
+        description: Some("Choose a model or enter provider/model.".into()),
+        kind: ConfigOptionKind::Text,
+        choices: Vec::new(),
+        default: None,
+    }
+}
+
 fn model_option(models: &[String], current_model: Option<&str>) -> ConfigOption {
     let mut ids = models.to_vec();
     if let Some(current) = current_model

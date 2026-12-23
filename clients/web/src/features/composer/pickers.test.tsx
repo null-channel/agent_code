@@ -91,6 +91,31 @@ describe("the pickers", () => {
     );
   });
 
+  it("warns before sending the conversation to another provider", async () => {
+    const s = await openSession({
+      config: { model: "desk/local" },
+      caps: {
+        ...BARE_CAPS,
+        config: [
+          {
+            key: "model",
+            kind: "select",
+            label: "Model",
+            choices: ["desk/local", "work/gpt-text"].map((value) => ({ label: value, value })),
+          },
+        ],
+      },
+      handler: () => ({ config: { model: "work/gpt-text" }, effect: "next_turn" }),
+    });
+    const user = userEvent.setup();
+    const model = await screen.findByLabelText<HTMLSelectElement>("Model");
+    await user.selectOptions(model, "work/gpt-text");
+    const dialog = await screen.findByRole("dialog", { name: "Switch model providers?" });
+    expect(s.calls("session/set_config")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Switch provider" }));
+    await waitFor(() => expect(s.calls("session/set_config")[0]?.value).toBe("work/gpt-text"));
+  });
+
   it("ask before full access", async () => {
     const s = await openSession({
       handler: (req) =>

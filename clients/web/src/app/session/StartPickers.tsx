@@ -198,7 +198,7 @@ function TextModelPicker({
           Browse models
         </Button>
       ) : null}
-      {!hasChoices ? (
+      {!hasChoices || state.probeMessage ? (
         <span className="text-xs text-muted">
           {state.probeMessage
             ? revealPlain(state.probeMessage)

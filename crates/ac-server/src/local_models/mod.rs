@@ -10,7 +10,7 @@ use std::sync::Arc;
 use ac_driver_api::Driver;
 use ac_llm::{ProviderConfig, Registry};
 use ac_protocol::events::{AgentChangedData, EventPayload};
-use ac_protocol::model::{AgentOrigin, Availability, Scope};
+use ac_protocol::model::{AgentInfo, AgentOrigin, Availability, ConfigOption, Scope};
 use ac_protocol::{DriverKind, ErrorObject};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -34,6 +34,8 @@ pub(crate) const METHODS: [&str; 7] = [
 /// Injected by the CLI so the server does not depend on a specific driver.
 pub trait ModelDrivers: Send + Sync {
     fn kind(&self) -> DriverKind;
+    /// Model input to show while discovery is pending or disabled.
+    fn prompt_model(&self) -> ConfigOption;
     /// Built-in tool names that may be offered by this driver.
     fn tools(&self) -> Vec<String>;
     /// Invalidate any project drivers and return the updated global driver.
@@ -85,6 +87,27 @@ impl Editor {
     pub(crate) fn kind(&self) -> DriverKind {
         self.drivers.kind()
     }
+    /// A trusted project can have a separate driver for its tools and
+    /// permissions. Its built-in agent still shares the server's providers.
+    pub(crate) fn listed_agent(&self, entry: &AgentEntry, shared: &Shared) -> AgentInfo {
+        let mut info = entry.info();
+        if entry.def.driver == self.kind()
+            && entry.def.origin == AgentOrigin::BuiltIn
+            && info.probe.is_none()
+        {
+            if !entry.is_servers_own()
+                && let Some(global) = shared.agents.get(&entry.def.id)
+                && global.def.settings == entry.def.settings
+            {
+                info = global.info();
+            }
+            if info.probe.is_none() && !entry.def.settings.contains_key("model") {
+                info.config = vec![self.drivers.prompt_model()];
+            }
+        }
+        info
+    }
+
     pub fn new(
         drivers: Arc<dyn ModelDrivers>,
         config: &LoadedConfig,
@@ -150,11 +173,12 @@ impl State {
         )
     }
 
-    fn snapshot(&self, shared: &Shared) -> Result<Reply, ErrorObject> {
+    fn snapshot(&self, shared: &Shared, allow_key_entry: bool) -> Result<Reply, ErrorObject> {
         let data = json!({
             "revision": self.revision(shared),
             "providers": self.providers().map(|(data,_)| data).collect::<Vec<_>>(),
             "cloud": self.cloud_snapshot(),
+            "allow_key_entry": allow_key_entry,
             "agents": self.agents().collect::<Vec<_>>(),
             "reserved_ids": self.reserved,
             "tools": self.tools,
@@ -204,10 +228,16 @@ pub(crate) async fn handle(
     if !ctx.conn.scopes.contains(&Scope::Admin) {
         return Err(ErrorObject::forbidden(Scope::Admin));
     }
+    let allow_key_entry = ctx.conn.peer.allows_key_entry();
+    if !allow_key_entry && params.get("api_key").is_some() {
+        return Err(ErrorObject::invalid_state(
+            "Use a local, SSH or TLS connection to enter an API key.",
+        ));
+    }
     let shared = ctx.shared;
     let editor = shared.local_models.as_ref().ok_or_else(invalid)?;
     if method == "localModels/get" {
-        return editor.state.lock().await.snapshot(shared);
+        return editor.state.lock().await.snapshot(shared, allow_key_entry);
     }
     if method == "localModels/test" {
         let Test { provider, model } = serde_json::from_value(params).map_err(|_| invalid())?;
@@ -232,7 +262,7 @@ pub(crate) async fn handle(
         return Err(edit::stale());
     }
     let Some(patch) = state.patch(change, shared)? else {
-        return state.snapshot(shared);
+        return state.snapshot(shared, allow_key_entry);
     };
     let edited_provider = patch.provider_id().map(str::to_owned);
     let old = state.config.clone();
@@ -245,7 +275,7 @@ pub(crate) async fn handle(
     state.config = config;
     state.version += 1;
     state.apply(shared, edited_provider.as_deref());
-    state.snapshot(shared)
+    state.snapshot(shared, allow_key_entry)
 }
 
 impl State {

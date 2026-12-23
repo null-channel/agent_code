@@ -127,7 +127,7 @@ export function Questions() {
           {agents !== null && !agent && (
             <p className="text-sm text-muted">
               Questions needs a compatible agent. Set up Claude Code 2.1.248 or later with the
-              current bridge, or configure a native model provider and agent.
+              current bridge, or add a provider in Settings → Model Servers.
             </p>
           )}
           <div className="flex flex-wrap items-center gap-3">

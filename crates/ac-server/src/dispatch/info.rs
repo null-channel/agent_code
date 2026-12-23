@@ -73,7 +73,10 @@ pub(super) async fn agent_list(
     let agents = agents_for(ctx, p.project_id)
         .await?
         .iter()
-        .map(|e| e.info())
+        .map(|e| match &ctx.shared.local_models {
+            Some(editor) => editor.listed_agent(e, ctx.shared),
+            None => e.info(),
+        })
         .collect();
     ok(AgentListResult { agents })
 }

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use ac_llm::{LlmError, ModelId, Registry};
+use ac_llm::{LlmError, ModelId, ProviderKind, Registry};
 use ac_protocol::driver::ProbeReport;
 use ac_protocol::model::ModelInfo;
 use tokio::time::Instant;
@@ -27,6 +27,38 @@ pub(crate) struct ModelEntry {
     pub id: String,
     pub context_window: Option<u64>,
     pub max_output_tokens: Option<u64>,
+}
+
+// OpenAI lists non-conversational products alongside text models. Only
+// suggest likely text families. A custom ID can still be entered manually.
+// Compatible endpoints choose their own naming conventions.
+fn suggest(kind: Option<ProviderKind>, id: &str) -> bool {
+    if kind != Some(ProviderKind::OpenAi) {
+        return true;
+    }
+    let family = id
+        .strip_prefix("ft:")
+        .unwrap_or(id)
+        .split(':')
+        .next()
+        .unwrap_or(id);
+    (family.starts_with("gpt-")
+        || family.starts_with("codex-")
+        || family
+            .strip_prefix('o')
+            .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit())))
+        && ![
+            "image",
+            "audio",
+            "realtime",
+            "transcribe",
+            "tts",
+            "instruct",
+            "search",
+            "deep-research",
+        ]
+        .iter()
+        .any(|suffix| family.contains(suffix))
 }
 
 type ModelList = Result<Vec<ModelEntry>, LlmError>;
@@ -93,9 +125,16 @@ impl ModelDiscovery {
         };
         let result = result.map(|models| {
             let mut ids = HashSet::new();
+            let kind = registry.kind(name);
             models
                 .into_iter()
-                .filter(|model| !model.id.trim().is_empty() && ids.insert(model.id.clone()))
+                .filter(|model| {
+                    !model.id.trim().is_empty()
+                        && model.id.len() <= 512
+                        && !model.id.chars().any(char::is_control)
+                        && suggest(kind, &model.id)
+                        && ids.insert(model.id.clone())
+                })
                 .map(|model| ModelEntry {
                     id: format!("{name}/{}", model.id),
                     context_window: model.context_window,
@@ -103,8 +142,8 @@ impl ModelDiscovery {
                 })
                 .collect()
         });
-        if let Err(error) = &result {
-            tracing::debug!(provider = %name, "listing models failed: {error}");
+        if result.is_err() {
+            tracing::debug!(provider = %name, "listing models failed");
         }
         *lock(&listing.cached) = Some(CachedList {
             generation: generation.wrapping_add(1),
@@ -133,6 +172,30 @@ impl ModelDiscovery {
         .filter_map(Result::ok)
         .flatten()
         .collect()
+    }
+
+    /// Summarize failures without copying response bodies or credentials.
+    fn discovery_message(&self, registry: &Registry) -> Option<String> {
+        if self.listings.is_empty() {
+            return Some("Add a provider in Settings → Model Servers to choose a model.".into());
+        }
+        let failures = registry
+            .names()
+            .filter_map(|id| {
+                let cache = lock(&self.listings.get(id)?.cached);
+                let reason = match &cache.as_ref()?.result {
+                    Ok(models) if !models.is_empty() => return None,
+                    Ok(_) => "returned no suggested models",
+                    Err(LlmError::Authentication(_) | LlmError::Permission(_)) => {
+                        "denied access. Check the API key"
+                    }
+                    Err(LlmError::Network(_)) => "could not be reached",
+                    Err(_) => "could not list models",
+                };
+                Some(format!("{id} {reason}."))
+            })
+            .collect::<Vec<_>>();
+        (!failures.is_empty()).then(|| failures.join(" "))
     }
 
     pub fn limits(&self, model: &str) -> Option<ModelEntry> {
@@ -194,7 +257,20 @@ pub(crate) async fn probe(
             let subagents = driver.agents.iter().any(|a| a.mode.is_subagent());
             report.capabilities = Some(config::capabilities(report.config.clone(), subagents));
         } else {
-            report.message = Some("no default model: set `model` in the agent settings".into());
+            report.message = driver.models.discovery_message(&driver.registry);
+            report.config = vec![config::prompt_model()];
+            let subagents = settings
+                .subagents
+                .as_ref()
+                .is_none_or(|ids| !ids.is_empty())
+                && driver.agents.iter().any(|a| a.mode.is_subagent());
+            report.capabilities = Some(config::capabilities(report.config.clone(), subagents));
+            for model in &mut report.models {
+                if driver.is_compatible(&model.id) {
+                    model.efforts.clear();
+                    model.context_size.get_or_insert(SCOPED_CONTEXT_WINDOW);
+                }
+            }
         }
     }
     report

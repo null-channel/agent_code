@@ -18,6 +18,14 @@ const AVAILABILITY: Readonly<Record<string, string>> = {
   unknown: "not checked yet",
 };
 
+/** A saved profile can share a name with a built-in agent. Keep both selectable. */
+export function choiceName(agent: AgentInfo, agents: readonly AgentInfo[]): string {
+  return agent.origin !== "built_in" &&
+    agents.some((a) => a.id !== agent.id && a.name === agent.name)
+    ? `${agent.name} (${agent.id})`
+    : agent.name;
+}
+
 /** A note shown after the agent's name, or null when it is available. */
 export function availabilityNote(agent: AgentInfo): string | null {
   if (agent.availability === "available") return null;
@@ -99,7 +107,7 @@ export function AgentChoice({
                   onChange={() => onChange(a.id)}
                 />
                 <span className="min-w-0 flex-1 break-words">
-                  <Revealed exact breaks text={a.name} />
+                  <Revealed exact breaks text={choiceName(a, agents)} />
                   {reason !== null ? <span className="text-muted"> ({reason})</span> : null}
                 </span>
                 <OriginBadge origin={a.origin} />

@@ -354,7 +354,7 @@ pub(super) fn save(
     }
     if let Some(key) = patch.old_key
         && read(&old.paths.config_file()).is_ok_and(|current| current == output)
-        && let Ok(value) = output.parse::<toml::Value>()
+        && let Ok(value) = toml::from_str::<toml::Value>(&output)
     {
         clean_key(&key, &value);
     }

@@ -59,7 +59,13 @@ pub async fn run(ctx: &Ctx, args: RunArgs) -> CliResult {
             project.root
         ));
     }
-    let agent = pick_agent(&client, args.agent.as_deref(), &project.id).await?;
+    let agent = pick_agent(
+        &client,
+        args.agent.as_deref(),
+        &project.id,
+        args.model.is_some(),
+    )
+    .await?;
     let config = (args.model.is_some() || args.auto_push).then(|| SessionConfig {
         model: args.model.clone(),
         auto_push: args.auto_push.then_some(true),
@@ -244,6 +250,7 @@ async fn pick_agent(
     client: &Client,
     wanted: Option<&str>,
     project: &ProjectId,
+    has_model: bool,
 ) -> CliResult<AgentInfo> {
     let agents = client
         .call::<AgentList>(AgentListParams {
@@ -260,10 +267,18 @@ async fn pick_agent(
             ))
         });
     }
-    if let Some(a) = agents
-        .iter()
-        .find(|a| a.availability == Availability::Available)
-    {
+    // A prompt-time model has no implicit provider. An unattended run
+    // without --model must keep looking for an agent with a default.
+    let ready = |a: &AgentInfo| {
+        a.availability == Availability::Available
+            && (has_model
+                || !a.config.iter().any(|o| {
+                    o.key == "model"
+                        && o.kind == ac_protocol::model::ConfigOptionKind::Text
+                        && o.default.is_none()
+                }))
+    };
+    if let Some(a) = agents.iter().find(|a| ready(a)) {
         return Ok(a.clone());
     }
     for a in agents
@@ -278,7 +293,7 @@ async fn pick_agent(
             })
             .await?
             .agent;
-        if probed.availability == Availability::Available {
+        if ready(&probed) {
             return Ok(probed);
         }
     }

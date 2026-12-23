@@ -16,6 +16,10 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 async fn start(root: &Path) -> (Server, TestClient) {
+    start_with_agents(root, true).await
+}
+
+async fn start_with_agents(root: &Path, register_agents: bool) -> (Server, TestClient) {
     let config = load(ConfigPaths {
         config_dir: root.into(),
         data_dir: root.join("data"),
@@ -35,7 +39,10 @@ async fn start(root: &Path) -> (Server, TestClient) {
         drivers.registry,
         zone,
     );
-    setup.default_agents = drivers.default_agents;
+    // Credential lifecycle tests have no agents so no provider can be probed.
+    if register_agents {
+        setup.default_agents = drivers.default_agents;
+    }
     setup.local_models = Some(drivers.project_drivers.clone());
     setup.project_drivers = Some(drivers.project_drivers);
     setup.rule_enforcing = drivers.rule_enforcing;
@@ -94,6 +101,7 @@ model = "managed/chat"
         "get",
         "test",
         "setProvider",
+        "setCloud",
         "removeProvider",
         "setAgent",
         "removeAgent",
@@ -130,7 +138,8 @@ model = "managed/chat"
         .await
         .is_err()
     );
-    let change = json!({"revision":rev,"provider":provider("http://192.168.1.10:8080/v1")});
+    let (url, _) = endpoint().await;
+    let change = json!({"revision":rev,"provider":provider(&url)});
     let next = c
         .request("localModels/setProvider", change.clone())
         .await
@@ -378,3 +387,6 @@ async fn complete_turn(c: &mut TestClient, sid: &Value) {
     };
     assert_eq!(done.turn.status, ac_protocol::model::TurnStatus::Completed);
 }
+
+#[path = "prompt_models_tests.rs"]
+mod prompt_models;

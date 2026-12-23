@@ -58,6 +58,12 @@ impl DriverInner {
         }
     }
 
+    pub fn is_compatible(&self, id: &str) -> bool {
+        id.split_once('/').is_some_and(|(name, _)| {
+            self.registry.kind(name) == Some(ac_llm::ProviderKind::OpenAiCompatible)
+        })
+    }
+
     /// A model's context window and output limit: from its provider's most
     /// recent listing, else from the catalog.
     pub fn limits(&self, model_id: &str) -> (Option<u64>, Option<u64>) {
@@ -74,7 +80,14 @@ impl DriverInner {
             .as_ref()
             .and_then(|m| m.max_output_tokens)
             .or_else(|| cat.and_then(|c| c.max_output_tokens));
-        (ctx, out)
+        if self.is_compatible(model_id) {
+            (
+                ctx.or(Some(crate::models::SCOPED_CONTEXT_WINDOW)),
+                out.or(Some(crate::models::SCOPED_OUTPUT_TOKENS.into())),
+            )
+        } else {
+            (ctx, out)
+        }
     }
 
     /// The catalog estimate for one request, in US dollars.

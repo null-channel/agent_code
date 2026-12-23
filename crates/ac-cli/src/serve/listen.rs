@@ -16,10 +16,14 @@ pub fn peer_facts(p: &ac_net::PeerInfo) -> PeerInfo {
         TransportKind::Unix | TransportKind::Stdio | TransportKind::Memory if p.trusted_local => {
             PeerInfo {
                 trusted_local: true,
+                tls: p.tls,
                 remote_addr: addr,
             }
         }
-        _ => PeerInfo::network(addr),
+        _ => PeerInfo {
+            tls: p.tls,
+            ..PeerInfo::network(addr)
+        },
     }
 }
 

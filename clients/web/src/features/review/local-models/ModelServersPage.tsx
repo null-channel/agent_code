@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { Button, Dialog, hasScope, Icon, IconButton } from "../../../common";
+import { Button, Dialog, hasScope, Icon, IconButton, useServerView } from "../../../common";
 import { activateAttrs } from "../../../common/hooks/keys";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
 import { SettingRow, useSettingRows } from "../settings/rows";
@@ -36,6 +36,9 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
+  const picker = useServerView().agents.find(
+    (a) => a.origin === "built_in" && a.config.some((o) => o.key === "model" && o.kind === "text"),
+  );
 
   function open(next: Edit | null) {
     setError(null);
@@ -96,7 +99,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
     <div className="flex max-w-4xl flex-col gap-6 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted">
-          Connect OpenAI-compatible endpoints on this machine or your LAN to{" "}
+          Manage local, LAN and cloud models for{" "}
           <strong className="font-medium text-fg">{connection.server.server.name}</strong>.
         </p>
         <SettingRow inline id="reload-model-settings">
@@ -120,10 +123,17 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
         model in the prompt picker.
       </p>
       {edit === null && error !== null && <ErrorLine error={error} />}
+      {picker?.probe?.message &&
+        (providers.length > 0 || cloud?.some((p) => p.configured.length > 0)) && (
+          <p role="status" className="text-sm text-warn">
+            {picker.probe.message}
+          </p>
+        )}
       {cloud?.map((provider) => (
         <CloudProviderSettings
           key={provider.kind}
           provider={provider}
+          models={picker?.models}
           allowKeyEntry={allow_key_entry === true}
           saving={saving}
           save={save}
@@ -133,7 +143,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
       <section aria-labelledby="model-endpoints-title" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 id="model-endpoints-title" className="font-semibold">
-            Endpoints
+            Local and LAN servers
           </h3>
           <SettingRow inline id="add-model-server">
             <Button
@@ -148,7 +158,9 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
           </SettingRow>
         </div>
         {providers.length === 0 ? (
-          <EmptyState>No endpoints configured. Add a model server to get started.</EmptyState>
+          <EmptyState>
+            No endpoints configured. Add an OpenAI-compatible server on this machine or your LAN.
+          </EmptyState>
         ) : (
           <ul className="flex flex-col gap-2">
             {providers.map((provider) => {
@@ -215,7 +227,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
       <section aria-labelledby="model-agents-title" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 id="model-agents-title" className="mr-auto font-semibold">
-            Model-backed agents
+            Custom agents
           </h3>
           {providers.length > 0 && (
             <SettingRow inline id="add-model-agent">
@@ -226,7 +238,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
           )}
         </div>
         <p className="text-muted">
-          Custom agents are optional. Each uses one endpoint and model, with its own settings.
+          Optionally save a default model, instructions and tools for a specific server.
         </p>
         {agents.length === 0 ? (
           <EmptyState>No custom agents configured.</EmptyState>
