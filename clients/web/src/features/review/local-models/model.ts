@@ -27,11 +27,22 @@ export interface ModelAgent {
   mcp?: string[] | undefined;
 }
 
+export type CloudKind = "openai" | "anthropic";
+
+export interface CloudProvider {
+  kind: CloudKind;
+  configured: string[];
+  managed: string | null;
+  key_available: boolean;
+}
+
 export interface ModelSettings {
   revision: string;
   providers: Provider[];
   agents: ModelAgent[];
   reserved_ids: string[];
+  allow_key_entry?: boolean;
+  cloud?: CloudProvider[];
   tools?: string[];
   mcp_servers?: string[];
 }
@@ -45,7 +56,6 @@ export interface ProbeResult {
   message?: string | null;
 }
 
-export const DEFAULT_AGENT_ID = "nullius";
 export const MODEL_SETTINGS_PATH = "/settings/model-servers";
 export const ID_PATTERN = "[a-z][a-z0-9_\\-]{0,62}";
 const ID = /^[a-z][a-z0-9_-]{0,62}$/;
@@ -62,10 +72,10 @@ export function providerInput(provider: Provider): ProviderInput {
   return { id, base_url, auth, stream_usage };
 }
 
-export function newAgent(provider: string, defaults: boolean): ModelAgent {
+export function newAgent(provider: string): ModelAgent {
   return {
-    id: defaults ? DEFAULT_AGENT_ID : "",
-    name: defaults ? "Nullius" : "",
+    id: "",
+    name: "",
     provider,
     model: "",
     permission_mode: "ask",
@@ -75,6 +85,7 @@ export function newAgent(provider: string, defaults: boolean): ModelAgent {
 
 export type ModelChange =
   | { method: "setProvider"; provider: ProviderInput }
+  | { method: "setCloud"; kind: CloudKind; enabled: boolean; api_key?: string }
   | { method: "setAgent"; agent: ModelAgent }
   | { method: "removeProvider" | "removeAgent"; id: string };
 

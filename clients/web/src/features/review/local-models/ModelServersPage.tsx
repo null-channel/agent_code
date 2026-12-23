@@ -6,19 +6,13 @@ import { SettingRow, useSettingRows } from "../settings/rows";
 import { connectionKey, useLoad } from "../shared/load";
 import { ErrorLine, LoadState, Muted } from "../shared/ui";
 import { AgentEditor } from "./AgentEditor";
-import {
-  DEFAULT_AGENT_ID,
-  type ModelAgent,
-  type ModelChange,
-  modelSettings,
-  newAgent,
-  type Provider,
-} from "./model";
+import { CloudProviderSettings } from "./CloudProviderSettings";
+import { type ModelAgent, type ModelChange, modelSettings, newAgent, type Provider } from "./model";
 import { ProviderEditor } from "./ProviderEditor";
 
 type Edit =
   | { kind: "provider"; provider: Provider | null }
-  | { kind: "agent"; agent: ModelAgent; editing: boolean; lockedId: boolean }
+  | { kind: "agent"; agent: ModelAgent; editing: boolean }
   | { kind: "remove"; target: "server" | "agent"; id: string; label: string };
 
 export function ModelServersPage({ connection }: SettingsPageProps) {
@@ -63,7 +57,8 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
       </div>
     );
   }
-  const { revision, providers, agents, reserved_ids, tools, mcp_servers } = loaded.value;
+  const { revision, providers, agents, reserved_ids, tools, mcp_servers, cloud, allow_key_entry } =
+    loaded.value;
   const agentIds = [...reserved_ids, ...agents.map((agent) => agent.id)];
 
   async function save(change: ModelChange, success: string) {
@@ -75,20 +70,25 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
       setStatus(success);
       open(null);
     } catch (error) {
-      setError(error);
+      setError(
+        change.method === "setCloud" && change.api_key !== undefined
+          ? new Error(
+              "Unable to save the API key. Check the key and server connection, then try again.",
+            )
+          : error,
+      );
     } finally {
       setSaving(false);
     }
   }
 
-  function addAgent(defaults: boolean) {
+  function addAgent() {
     const first = providers[0];
     if (first === undefined) return;
     open({
       kind: "agent",
-      agent: newAgent(first.id, defaults),
+      agent: newAgent(first.id),
       editing: false,
-      lockedId: defaults,
     });
   }
 
@@ -114,6 +114,21 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
           {status}
         </p>
       )}
+
+      <p className="text-muted">
+        After saving a model server or connecting a cloud provider, select Nullius and choose a
+        model in the prompt picker.
+      </p>
+      {edit === null && error !== null && <ErrorLine error={error} />}
+      {cloud?.map((provider) => (
+        <CloudProviderSettings
+          key={provider.kind}
+          provider={provider}
+          allowKeyEntry={allow_key_entry === true}
+          saving={saving}
+          save={save}
+        />
+      ))}
 
       <section aria-labelledby="model-endpoints-title" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -202,37 +217,19 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
           <h3 id="model-agents-title" className="mr-auto font-semibold">
             Model-backed agents
           </h3>
-          {providers.length > 0 && !agentIds.includes(DEFAULT_AGENT_ID) && (
-            <SettingRow inline id="setup-default-model-agent">
-              <Button
-                {...activateAttrs}
-                icon="plus"
-                variant="primary"
-                size="sm"
-                onClick={() => addAgent(true)}
-              >
-                Set up Nullius
-              </Button>
-            </SettingRow>
-          )}
           {providers.length > 0 && (
             <SettingRow inline id="add-model-agent">
-              <Button {...activateAttrs} icon="plus" size="sm" onClick={() => addAgent(false)}>
+              <Button {...activateAttrs} icon="plus" size="sm" onClick={addAgent}>
                 Add custom agent
               </Button>
             </SettingRow>
           )}
         </div>
         <p className="text-muted">
-          Each agent uses one endpoint and model. Saved changes apply to new sessions on this
-          server.
+          Custom agents are optional. Each uses one endpoint and model, with its own settings.
         </p>
         {agents.length === 0 ? (
-          <EmptyState>
-            {providers.length === 0
-              ? "Add an endpoint before configuring an agent."
-              : "Choose a model for Nullius or add a custom agent."}
-          </EmptyState>
+          <EmptyState>No custom agents configured.</EmptyState>
         ) : (
           <ul className="flex flex-col gap-2">
             {agents.map((agent) => (
@@ -258,7 +255,7 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
                       {...activateAttrs}
                       size="sm"
                       icon="edit"
-                      onClick={() => open({ kind: "agent", agent, editing: true, lockedId: true })}
+                      onClick={() => open({ kind: "agent", agent, editing: true })}
                     >
                       Edit agent
                     </Button>
@@ -285,7 +282,10 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
         <ProviderEditor
           client={connection.client}
           provider={edit.provider}
-          existingIds={providers.map((p) => p.id)}
+          existingIds={[
+            ...providers.map((p) => p.id),
+            ...(cloud?.flatMap((entry) => entry.configured) ?? []),
+          ]}
           saving={saving}
           error={error}
           onClose={() => open(null)}
@@ -302,7 +302,6 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
           unavailableIds={agentIds}
           toolCatalog={{ tools, mcpServers: mcp_servers }}
           editing={edit.editing}
-          lockedId={edit.lockedId}
           saving={saving}
           error={error}
           onClose={() => open(null)}

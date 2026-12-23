@@ -12,7 +12,12 @@ import {
 } from "./model";
 import { Discovery, ProbeFeedback, useModelProbe } from "./probes";
 
-const empty: ProviderInput = { id: "", base_url: "", auth: false, stream_usage: false };
+function suggestId(existingIds: readonly string[]): string {
+  if (!existingIds.includes("local")) return "local";
+  let suffix = 2;
+  while (existingIds.includes(`local-${suffix}`)) suffix++;
+  return `local-${suffix}`;
+}
 
 function usesRemoteHttp(address: string): boolean {
   try {
@@ -47,7 +52,9 @@ export function ProviderEditor({
   onSave: (data: ProviderInput) => void;
 }) {
   const [draft, setDraft] = useState<ProviderInput>(() =>
-    provider ? providerInput(provider) : empty,
+    provider
+      ? providerInput(provider)
+      : { id: suggestId(existingIds), base_url: "", auth: false, stream_usage: false },
   );
   const probe = useModelProbe(client);
   const form = useRef<HTMLFormElement>(null);

@@ -26,7 +26,6 @@ export function AgentEditor({
   unavailableIds,
   toolCatalog,
   editing,
-  lockedId,
   saving,
   error,
   onClose,
@@ -38,7 +37,6 @@ export function AgentEditor({
   unavailableIds: readonly string[];
   toolCatalog: ToolCatalog;
   editing: boolean;
-  lockedId: boolean;
   saving: boolean;
   error: unknown;
   onClose: () => void;
@@ -63,9 +61,7 @@ export function AgentEditor({
     <Dialog
       open
       wide
-      title={
-        editing ? "Edit model-backed agent" : lockedId ? "Set up Nullius" : "Add model-backed agent"
-      }
+      title={editing ? "Edit model-backed agent" : "Add model-backed agent"}
       onClose={() => {
         if (!saving) onClose();
       }}
@@ -106,13 +102,13 @@ export function AgentEditor({
             <TextField
               label="Agent ID"
               required
-              readOnly={editing || lockedId}
+              readOnly={editing}
               value={draft.id}
               pattern={ID_PATTERN}
               maxLength={63}
               autoCapitalize="none"
               spellCheck={false}
-              hint={editing || lockedId ? undefined : ID_HINT}
+              hint={editing ? undefined : ID_HINT}
               error={duplicate ? "This agent ID is already in use." : null}
               onChange={(event) => change({ id: event.target.value })}
             />

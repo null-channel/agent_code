@@ -1,0 +1,124 @@
+import { useState } from "react";
+import { Button, TextField } from "../../../common";
+import { SettingRow } from "../settings/rows";
+import type { CloudKind, CloudProvider, ModelChange } from "./model";
+
+const labels: Record<CloudKind, { name: string; models: string; environment: string }> = {
+  openai: { name: "OpenAI", models: "GPT and Codex", environment: "OPENAI_API_KEY" },
+  anthropic: { name: "Anthropic", models: "Claude", environment: "ANTHROPIC_API_KEY" },
+};
+
+export function CloudProviderSettings({
+  provider,
+  allowKeyEntry,
+  saving,
+  save,
+}: {
+  provider: CloudProvider;
+  allowKeyEntry: boolean;
+  saving: boolean;
+  save: (change: ModelChange, success: string) => Promise<void>;
+}) {
+  const [key, setKey] = useState("");
+  const { kind, configured, managed, key_available } = provider;
+  const { name, models, environment } = labels[kind];
+  const titleId = `model-cloud-${kind}`;
+  const canEdit = configured.length === 0 || managed !== null;
+  const canUseEnvironment = managed === null && key_available;
+
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+      <div>
+        <h3 id={titleId} className="font-semibold">
+          {name}
+        </h3>
+        <p className="text-muted">{models} models in Nullius.</p>
+      </div>
+      {configured.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {configured.map((id) => (
+            <li key={id} className="flex items-center gap-2">
+              <span className="font-medium">{id}</span>
+              {id === managed ? (
+                <SettingRow inline id={`disconnect-model-cloud:${kind}`}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => {
+                      setKey("");
+                      void save(
+                        { method: "setCloud", kind, enabled: false },
+                        `Disconnected ${name}.`,
+                      );
+                    }}
+                  >
+                    Disconnect {name}
+                  </Button>
+                </SettingRow>
+              ) : (
+                <span className="text-xs text-muted">File-managed</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canEdit && (
+        <form
+          className="flex flex-col items-start gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const apiKey = key.trim();
+            if (saving || (!apiKey && !canUseEnvironment)) return;
+            setKey("");
+            void save(
+              { method: "setCloud", kind, enabled: true, ...(apiKey ? { api_key: apiKey } : {}) },
+              managed === null ? `Connected ${name}.` : `Updated the ${name} API key.`,
+            );
+          }}
+        >
+          {allowKeyEntry ? (
+            <TextField
+              value={key}
+              onChange={(event) => setKey(event.target.value)}
+              label={`${name} API key`}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              required={!canUseEnvironment}
+              disabled={saving}
+              hint={
+                <>
+                  API keys are stored privately on the server and are separate from account sign-in.
+                  {canUseEnvironment && (
+                    <>
+                      {" "}
+                      Leave blank to use <code>{environment}</code> from the server environment.
+                    </>
+                  )}
+                </>
+              }
+            />
+          ) : (
+            <p className="text-muted">
+              Use a local, SSH or TLS connection to enter an API key.
+              {canUseEnvironment && (
+                <>
+                  {" "}
+                  The server can connect using <code>{environment}</code>.
+                </>
+              )}
+            </p>
+          )}
+          {(allowKeyEntry || canUseEnvironment) && (
+            <SettingRow inline id={`save-model-cloud:${kind}`}>
+              <Button type="submit" size="sm" disabled={saving}>
+                {managed === null ? `Connect ${name}` : `Replace ${name} API key`}
+              </Button>
+            </SettingRow>
+          )}
+        </form>
+      )}
+    </section>
+  );
+}

@@ -16,6 +16,8 @@ function setup({
   tools,
   mcpServers,
   testError,
+  cloud = [],
+  allowKeyEntry = true,
 }: {
   page?: string;
   scopes?: Scope[];
@@ -25,6 +27,8 @@ function setup({
   tools?: string[];
   mcpServers?: string[];
   testError?: string;
+  cloud?: NonNullable<ModelSettings["cloud"]>;
+  allowKeyEntry?: boolean;
 } = {}) {
   let revision = 0;
   const models = ["local/reasoner", "fast-chat"];
@@ -32,6 +36,8 @@ function setup({
     revision: String(revision),
     providers,
     agents,
+    cloud,
+    allow_key_entry: allowKeyEntry,
     reserved_ids: reservedIds,
     ...(tools === undefined ? {} : { tools }),
     ...(mcpServers === undefined ? {} : { mcp_servers: mcpServers }),
@@ -52,6 +58,17 @@ function setup({
       throw rpcError(-32602, "The settings changed. Reload and try again.");
     }
     switch (method) {
+      case "localModels/setCloud":
+        cloud = cloud.map((provider) =>
+          provider.kind === params.kind
+            ? {
+                ...provider,
+                configured: params.enabled ? [provider.kind] : [],
+                managed: params.enabled ? provider.kind : null,
+              }
+            : provider,
+        );
+        break;
       case "localModels/setProvider": {
         const provider = params.provider as ProviderInput;
         providers = [
@@ -90,7 +107,7 @@ const lan = {
   stream_usage: true,
 };
 
-it("discovers an endpoint's models, saves it, and configures and tests Nullius", async () => {
+it("discovers an endpoint's models, saves it, and optionally configures a custom agent", async () => {
   const server = setup({ page: "agents" });
   const user = userEvent.setup();
   await user.click(
@@ -98,7 +115,10 @@ it("discovers an endpoint's models, saves it, and configures and tests Nullius",
   );
   await user.click(await screen.findByRole("button", { name: "Add model server" }));
   const add = within(screen.getByRole("dialog", { name: "Add model server" }));
-  await user.type(add.getByLabelText("Server ID"), lan.id);
+  const serverId = add.getByLabelText<HTMLInputElement>("Server ID");
+  expect(serverId.value).toBe("local");
+  await user.clear(serverId);
+  await user.type(serverId, lan.id);
   await user.type(add.getByLabelText("OpenAI-compatible base URL"), lan.base_url);
   await user.click(add.getByRole("checkbox", { name: /Use a server-side API key/ }));
   expect(add.getByText("AGENTCODE_MODEL_KEY_LAN_BOX")).toBeTruthy();
@@ -113,9 +133,12 @@ it("discovers an endpoint's models, saves it, and configures and tests Nullius",
     provider: lan,
   });
 
-  await user.click(screen.getByRole("button", { name: "Set up Nullius" }));
-  const agent = within(screen.getByRole("dialog", { name: "Set up Nullius" }));
-  expect((agent.getByLabelText("Agent ID") as HTMLInputElement).readOnly).toBe(true);
+  expect(screen.getByText(/select Nullius and choose a model in the prompt picker/)).toBeTruthy();
+  expect(server.requests("localModels/setAgent")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Add custom agent" }));
+  const agent = within(screen.getByRole("dialog", { name: "Add model-backed agent" }));
+  await user.type(agent.getByLabelText("Agent ID"), "custom");
+  await user.type(agent.getByLabelText("Display name"), "Custom");
   await user.click(agent.getByRole("button", { name: "Discover models" }));
   await user.selectOptions(await agent.findByLabelText("Discovered models"), "local/reasoner");
   expect((agent.getByLabelText("Model ID") as HTMLInputElement).value).toBe("local/reasoner");
@@ -132,12 +155,12 @@ it("discovers an endpoint's models, saves it, and configures and tests Nullius",
   await user.type(agent.getByLabelText("Input context tokens"), "16384");
   await user.selectOptions(agent.getByLabelText("Permission mode"), "plan");
   await user.click(agent.getByRole("button", { name: "Save agent" }));
-  expect(await screen.findByRole("listitem", { name: "Nullius" })).toBeTruthy();
+  expect(await screen.findByRole("listitem", { name: "Custom" })).toBeTruthy();
   expect(server.requests("localModels/setAgent")[0]?.params).toEqual({
     revision: "1",
     agent: {
-      id: "nullius",
-      name: "Nullius",
+      id: "custom",
+      name: "Custom",
       provider: lan.id,
       model: "local/reasoner",
       permission_mode: "plan",
@@ -305,4 +328,64 @@ it("warns about non-loopback HTTP endpoints", async () => {
     fireEvent.change(address, { target: { value } });
     expect(dialog.getByText(warning)).toBeTruthy();
   }
+});
+
+it("connects and disconnects OpenAI using the server's API key", async () => {
+  const server = setup({
+    cloud: [{ kind: "openai", configured: [], managed: null, key_available: true }],
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Connect OpenAI" }));
+  await user.click(await screen.findByRole("button", { name: "Disconnect OpenAI" }));
+  expect(await screen.findByRole("button", { name: "Connect OpenAI" })).toBeTruthy();
+  expect(server.requests("localModels/setCloud").map(({ params }) => params)).toEqual([
+    { revision: "0", kind: "openai", enabled: true },
+    { revision: "1", kind: "openai", enabled: false },
+  ]);
+});
+
+it("shows file-managed OpenAI providers and suggests an unused local server ID", async () => {
+  setup({
+    providers: [{ ...lan, id: "local", readonly: false }],
+    cloud: [
+      { kind: "openai", configured: ["openai", "local-2"], managed: null, key_available: true },
+    ],
+  });
+  const user = userEvent.setup();
+  const openai = within(await screen.findByRole("region", { name: "OpenAI" }));
+  expect(openai.getAllByText("File-managed")).toHaveLength(2);
+  expect(openai.queryByRole("button")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Add model server" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Server ID").value).toBe("local-3");
+});
+
+it("accepts and replaces an Anthropic API key without retaining it in the input", async () => {
+  const server = setup({
+    cloud: [{ kind: "anthropic", configured: [], managed: null, key_available: false }],
+  });
+  const user = userEvent.setup();
+  const key = await screen.findByLabelText<HTMLInputElement>("Anthropic API key");
+  expect(key.type).toBe("password");
+  await user.type(key, "example-key");
+  await user.click(screen.getByRole("button", { name: "Connect Anthropic" }));
+  const replace = await screen.findByRole("button", { name: "Replace Anthropic API key" });
+  expect(key.value).toBe("");
+  await user.type(key, "replacement-key");
+  await user.click(replace);
+  expect(await screen.findByText("Updated the Anthropic API key.")).toBeTruthy();
+  expect(key.value).toBe("");
+  expect(server.requests("localModels/setCloud").map(({ params }) => params)).toEqual([
+    { revision: "0", kind: "anthropic", enabled: true, api_key: "example-key" },
+    { revision: "1", kind: "anthropic", enabled: true, api_key: "replacement-key" },
+  ]);
+});
+
+it("offers environment-based connection over connections that cannot accept keys", async () => {
+  setup({
+    cloud: [{ kind: "openai", configured: [], managed: null, key_available: true }],
+    allowKeyEntry: false,
+  });
+  expect(await screen.findByText(/Use a local, SSH or TLS connection/)).toBeTruthy();
+  expect(screen.queryByLabelText("OpenAI API key")).toBeNull();
+  expect(screen.getByRole("button", { name: "Connect OpenAI" })).toBeTruthy();
 });
