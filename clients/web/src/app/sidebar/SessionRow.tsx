@@ -1,7 +1,7 @@
 // One session in the sidebar: the link that opens it and, beside it (a menu button cannot
-// live inside a link), its menu: "Rename…" and "Archive". The menu button shows while the
-// row is hovered or holds the keyboard focus, and always on touch screens, which cannot
-// hover. The link keeps the attributes other code finds sessions by (`data-session-id`,
+// live inside a link), its menu: "Rename…" and "Archive". The menu button shows on the
+// active row, on hover or keyboard focus, and always on touch screens.
+// The link keeps the attributes other code finds sessions by (`data-session-id`,
 // `data-status`, `aria-current`, the waiting marker's test id). Under the title: the agent,
 // the computer when the session is on another one ("Codex on laptop"), and when it changed.
 
@@ -143,12 +143,18 @@ export function SessionRow({
           link
         )}
         {canOperate ? (
-          <span className="shrink-0 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+          <span
+            className={cx(
+              "mr-2 flex shrink-0",
+              !active &&
+                "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100",
+            )}
+          >
             <Menu
-              label={<Icon name="more" />}
+              label={<Icon name="more" size={20} strokeWidth={3} />}
               ariaLabel={`More actions for ${title}`}
               align="end"
-              triggerClassName="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              triggerClassName="flex size-10 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-surface hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
               items={[
                 { id: "rename", label: "Rename…", icon: "edit", onSelect: () => setRenaming(true) },
                 ...(onMoveChat
