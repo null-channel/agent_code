@@ -1,0 +1,311 @@
+:root {
+  color-scheme: light;
+  --bg: #f5f8f9;
+  --surface: #fff;
+  --raised: #eaf0f2;
+  --ink: #12283a;
+  --muted: #526575;
+  --line: #d6e0e5;
+  --accent: #006f5a;
+  --on-accent: #fff;
+  --danger: #b3273e;
+  --warn: #905400;
+  --mono: ui-monospace, "SFMono-Regular", "Roboto Mono", monospace;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px / 1.45 system-ui,
+    sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0b1822;
+    --surface: #122532;
+    --raised: #1b3343;
+    --ink: #ecf5fa;
+    --muted: #a3b9c6;
+    --line: #304855;
+    --accent: #58dfb6;
+    --on-accent: #09231a;
+    --danger: #ff96a0;
+    --warn: #ffbf69;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overscroll-behavior: none;
+}
+
+button,
+input,
+textarea,
+select {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mobile-shell {
+  max-width: 800px;
+  margin: auto;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  overflow: hidden;
+}
+
+.mobile-inbox-container:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.mobile-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px 7px 18px;
+  background: #12283a;
+  color: white;
+}
+
+.mobile-topbar > svg {
+  color: #58dfb6;
+}
+
+.mobile-identity {
+  min-width: 0;
+  flex: 1;
+}
+
+.mobile-identity > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mobile-identity span {
+  font-size: 12px;
+  color: #c5d9e5;
+}
+
+.mobile-identity span::before {
+  content: "";
+  display: inline-block;
+  border-radius: 50%;
+  background: #58dfb6;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+}
+
+.mobile-identity span[data-offline="true"]::before {
+  background: #ffbf69;
+}
+
+.mobile-topbar button,
+.mobile-confirm button {
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  min-width: 44px;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.mobile-topbar button:where(:first-child) {
+  display: grid;
+  place-items: center;
+  margin-left: -10px;
+}
+
+.mobile-confirm {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  padding: 12px 18px 4px;
+}
+
+.mobile-confirm p {
+  margin: 0;
+}
+
+.mobile-confirm button {
+  color: var(--danger);
+  padding: 0;
+}
+
+.mobile-link {
+  max-width: min(92vw, 28rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--ink);
+  background: var(--surface);
+  padding: 1.25rem;
+}
+
+.mobile-link::backdrop {
+  background: #06162299;
+}
+
+.mobile-link code {
+  display: block;
+  padding: 0.8rem;
+  border-radius: 0.6rem;
+  background: var(--raised);
+  font: 0.9rem / 1.5 var(--mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.mobile-link button {
+  min-height: 44px;
+  padding: 0 1rem;
+  margin-top: 1rem;
+  border: none;
+  border-radius: 0.6rem;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+@supports not (height: 100dvh) {
+  .mobile-shell {
+    height: 100vh;
+  }
+}
+
+.mobile-resume {
+  margin: auto;
+  width: min(100%, 25rem);
+  padding: 1.5rem;
+  display: grid;
+  gap: 1rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.mobile-forget {
+  background: transparent;
+  border: none;
+  min-height: 44px;
+  color: var(--danger);
+}
+
+.mobile-inbox-heading,
+.mobile-tools,
+.mobile-actions > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mobile-inbox-heading {
+  margin-bottom: 0.875rem;
+}
+
+.mobile-inbox .mobile-inbox-heading h1 {
+  margin: 0;
+}
+
+.mobile-inbox-heading button,
+.mobile-tools button,
+.mobile-actions > :where(header) button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 0;
+  border-radius: 0.75rem;
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 650;
+  background: transparent;
+}
+
+.mobile-inbox-heading button {
+  padding-inline: 0.875rem;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.mobile-tools {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.mobile-tools button {
+  flex: 1;
+}
+
+.mobile-tools button:disabled,
+.mobile-topbar button:disabled {
+  opacity: 0.55;
+}
+
+.mobile-actions {
+  margin: auto auto 0;
+  padding: 0;
+  width: min(100%, 42rem);
+  max-width: 100%;
+  max-height: 94dvh;
+  border-radius: 1.25rem 1.25rem 0 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.mobile-actions[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-actions::backdrop {
+  background: #08172699;
+}
+
+.mobile-actions > header {
+  padding: 0.625rem 0.65rem 0.625rem 1.125rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.mobile-actions > header h2 {
+  font-size: 1.125rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mobile-action-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1.125rem calc(1rem + env(safe-area-inset-bottom));
+}

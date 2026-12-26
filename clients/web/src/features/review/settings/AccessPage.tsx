@@ -19,9 +19,11 @@ import {
   RelativeTime,
   SelectField,
   TextField,
+  useApp,
   useWording,
 } from "../../../common";
 import { activateAttrs } from "../../../common/hooks/keys";
+import { phoneAddress } from "../../../common/mobile-endpoint";
 import type { ConnectionInfo, SettingsPageProps } from "../../../extensions/types";
 import { connectionKey, useLoad } from "../shared/load";
 import { ErrorLine, LoadState, Muted } from "../shared/ui";
@@ -104,13 +106,24 @@ function ScopePicker({
   );
 }
 
-function Secret({ label, value }: { readonly label: string; readonly value: string }) {
+function CopyValue({
+  label,
+  value,
+  secret = true,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly secret?: boolean;
+}) {
   return (
     <div
       className={cx("flex items-center gap-2 border border-line bg-raised p-2", ROW_FOCUS)}
-      {...settingRowAttrs(`secret:${label}`, value)}
+      {...settingRowAttrs(secret ? `secret:${label}` : "phone-address", value)}
     >
-      <code data-secret={label} className="min-w-0 flex-1 font-mono text-sm break-all select-all">
+      <code
+        data-secret={secret ? label : undefined}
+        className="min-w-0 flex-1 font-mono text-sm break-all select-all"
+      >
         {value}
       </code>
       <IconButton
@@ -261,7 +274,7 @@ function CreateToken({
             Token <strong>{created.token.name}</strong> created. Copy its secret now: this is the
             only time it is shown.
           </p>
-          <Secret label="Token secret" value={created.secret} />
+          <CopyValue label="Token secret" value={created.secret} />
           <div>
             <SettingRow id="token-done" inline>
               <Button size="sm" onClick={() => setCreated(null)} {...activateAttrs}>
@@ -314,6 +327,55 @@ function CreateToken({
   );
 }
 
+function PhoneAddress({ connection }: { readonly connection: ConnectionInfo }) {
+  // An active WSS URL can include the real DNS name and a reverse proxy route
+  // even when the daemon itself only sees a plaintext loopback listener.
+  const current = phoneAddress(useApp().connection.server?.url ?? "");
+  const [info] = useLoad(
+    !current && hasScope(connection.scopes, "read") ? connectionKey(connection) : null,
+    () => connection.call("server/info", {}),
+  );
+  const transports = info.state === "ok" ? info.value.transports : undefined;
+  const secure = transports?.filter((t) => t.kind === "websocket" && t.tls);
+  const address = current ?? secure?.map((t) => phoneAddress(`wss://${t.address}`)).find(Boolean);
+  if (address) {
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <h4 className="font-medium">Phone server address</h4>
+        <CopyValue label="Server address" value={address} secret={false} />
+        <Muted>
+          Port {new URL(address).port || "443"}. Enter the full address on your phone. The wss://
+          prefix is optional.
+          {!current &&
+            " If the certificate uses a DNS name, use that name in place of the IP address."}
+        </Muted>
+      </div>
+    );
+  }
+  if (info.state === "loading") return <Muted>Checking the phone server address…</Muted>;
+  const wildcard = secure?.find((t) => /^(?:0\.0\.0\.0|\[::\]):\d+$/.test(t.address));
+  if (wildcard) {
+    return (
+      <Muted>
+        Port {wildcard.address.split(":").at(-1)} on all interfaces. Replace HOST with a reachable
+        IP address or hostname on the TLS certificate and enter{" "}
+        <code>wss://HOST:{wildcard.address.split(":").at(-1)}/ws</code> on your phone.
+      </Muted>
+    );
+  }
+  if (!transports) return <Muted>Enter the server’s secure WebSocket address on your phone.</Muted>;
+  return (
+    <Muted>
+      {secure?.length
+        ? "The secure listener is local to the server."
+        : "This server has no secure WebSocket listener."}{" "}
+      No phone port is available directly. Creating a code won’t open one. Use a reachable WSS proxy
+      or start the server with <code>--listen</code>, <code>--tls-cert</code> and{" "}
+      <code>--tls-key</code>.
+    </Muted>
+  );
+}
+
 function Pairing({ connection }: { readonly connection: ConnectionInfo }) {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<Scope[]>(["read", "operate"]);
@@ -352,9 +414,10 @@ function Pairing({ connection }: { readonly connection: ConnectionInfo }) {
         A one-time code to type into a new client instead of a token. The client gets its own token
         when it redeems the code.
       </p>
+      <PhoneAddress connection={connection} />
       {code !== null ? (
         <div role="status" className="flex flex-col gap-2 rounded-md border border-ok p-3 text-sm">
-          <Secret label="Pairing code" value={code.code} />
+          <CopyValue label="Pairing code" value={code.code} />
           <p>Works once, until {formatDateTime(code.expires_at)}.</p>
         </div>
       ) : null}
@@ -374,6 +437,10 @@ function Pairing({ connection }: { readonly connection: ConnectionInfo }) {
           onChange={setScopes}
           rows="pair-scope"
         />
+        <Muted>
+          Running workflows from a phone requires read, operate and admin. Only grant admin to a
+          trusted device.
+        </Muted>
         <SettingRow id="pair-ttl">
           <SelectField
             label="Code valid for"

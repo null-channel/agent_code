@@ -125,6 +125,66 @@ describe("the Access page", () => {
     expect(server.requests("auth/token/list")).toHaveLength(0);
   });
 
+  it("copies the active WSS proxy route separately from the pairing code", async () => {
+    const url = "wss://work.example:8543/agent/ws";
+    const { server } = sessionServer({
+      handle: ({ method }) => (method === "auth/token/list" ? { tokens: [] } : {}),
+    });
+    const user = userEvent.setup();
+    window.location.hash = "#/settings/access";
+    renderApp({
+      connectorFor: server.connectorFor,
+      saved: [{ ...savedServer("act_private"), url }],
+    });
+    const panel = within(await screen.findByRole("region", { name: "Pairing" }));
+    expect(panel.getByText(url)).toBeTruthy();
+    expect(panel.getByText(/Port 8543/)).toBeTruthy();
+    await user.click(panel.getByRole("button", { name: "Copy server address" }));
+    expect(await navigator.clipboard.readText()).toBe(url);
+    expect(server.requests("server/info")).toHaveLength(0);
+  });
+
+  it.each([
+    ["192.168.1.20:7433", true, "wss://192.168.1.20:7433/ws"],
+    ["192.168.1.20:443", true, "wss://192.168.1.20/ws"],
+    ["[2001:db8::a]:7433", true, "wss://[2001:db8::a]:7433/ws"],
+    ["0.0.0.0:8443", true, "wss://HOST:8443/ws"],
+    ["[::]:443", true, "wss://HOST:443/ws"],
+    ["127.0.0.1:7433", true, "The secure listener is local"],
+    ["[::1]:7433", true, "The secure listener is local"],
+    ["devbox:7433", false, "no secure WebSocket listener"],
+    ["", false, "no secure WebSocket listener"],
+  ] as const)(
+    "explains phone access for listener %s with TLS %s",
+    async (address, tls, expected) => {
+      const { server } = sessionServer({
+        handle: ({ method }) =>
+          method === "server/info"
+            ? {
+                transports: [
+                  { kind: "unix", address: "/tmp/agentcode.sock", tls: false },
+                  ...(address ? [{ kind: "websocket", address, tls }] : []),
+                ],
+              }
+            : { tokens: [] },
+      });
+      window.location.hash = "#/settings/access";
+      renderApp({
+        connectorFor: server.connectorFor,
+        saved: [{ ...savedServer(), url: "wss://localhost:7433/ws" }],
+      });
+      const pairing = await screen.findByRole("region", { name: "Pairing" });
+      await waitFor(() => expect(pairing.textContent).toContain(expected));
+      expect(pairing.textContent).not.toContain("localhost");
+      expect(pairing.textContent).toContain(
+        expected.startsWith("wss://") ? `Port ${address.split(":").at(-1)}` : "No phone port",
+      );
+      expect(within(pairing).queryByRole("button", { name: "Copy server address" }) !== null).toBe(
+        expected.startsWith("wss://") && !expected.includes("HOST"),
+      );
+    },
+  );
+
   it("lists, creates (showing the secret once) and revokes tokens, and starts pairing", async () => {
     let tokens = [...TOKENS];
     const server = openSettings("access", {

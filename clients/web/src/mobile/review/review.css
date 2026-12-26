@@ -1,0 +1,169 @@
+.mobile-review {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-block-end: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.mobile-review :is(p, h3, dl, dd) {
+  margin: 0;
+}
+
+.mobile-review h3 {
+  font-size: 15px;
+}
+
+.mobile-review code,
+.mobile-review pre {
+  font-family: var(--mono);
+  unicode-bidi: isolate;
+}
+
+.mobile-review button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  font-weight: 650;
+}
+
+.mobile-review button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.mobile-review button.mobile-review-primary {
+  border-color: var(--accent);
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.mobile-review-refresh {
+  justify-self: start;
+}
+
+.mobile-review-target {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--raised);
+}
+
+.mobile-review-target small {
+  display: block;
+}
+
+.mobile-review-section,
+.mobile-review-confirm {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mobile-review-confirm {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.mobile-review-confirm label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.mobile-review-confirm textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.mobile-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.mobile-review-list,
+.mobile-review-file {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.mobile-review summary {
+  min-height: 44px;
+  padding: 11px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.mobile-review small,
+.mobile-review-target dt {
+  color: var(--muted);
+}
+
+.mobile-review-file small,
+.mobile-review-list li small {
+  margin-inline-start: 8px;
+}
+
+.mobile-review-list ul {
+  display: grid;
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  margin: 0 12px 12px;
+}
+
+.mobile-review-list p,
+.mobile-review-patch {
+  padding: 0 12px 12px;
+}
+
+.mobile-review-patch pre {
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  max-height: 40dvh;
+  margin: 0 0 8px;
+  padding: 6px 0;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.mobile-review-patch pre span {
+  display: block;
+  min-width: max-content;
+  padding-inline: 6px;
+}
+
+.mobile-review-patch pre span[data-line="+"],
+.mobile-review-add {
+  color: var(--accent);
+}
+
+.mobile-review-patch pre span[data-line="-"],
+.mobile-review-delete,
+.mobile-review-error {
+  color: var(--danger);
+}
+
+.mobile-review-patch pre span[data-line="@"] {
+  color: var(--muted);
+  background: var(--raised);
+}

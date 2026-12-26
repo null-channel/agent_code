@@ -1,0 +1,104 @@
+.mobile-workflows {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.mobile-workflow {
+  min-width: 0;
+  display: grid;
+  gap: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--surface);
+  padding: 0.75rem;
+}
+
+.mobile-workflow-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.mobile-workflows h3,
+.mobile-workflows h4,
+.mobile-workflows p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mobile-workflow-top h3,
+.mobile-workflow-confirm h4 {
+  font-size: 1rem;
+}
+
+.mobile-workflow-top span {
+  overflow-wrap: anywhere;
+}
+
+.mobile-workflow-note,
+.mobile-workflow-alert {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.mobile-workflow-alert {
+  color: var(--danger);
+}
+
+.mobile-workflows button {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--raised);
+  padding: 0 0.75rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.mobile-workflows button[data-primary] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.mobile-workflows button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.mobile-workflow-confirm {
+  display: grid;
+  gap: 0.55rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+
+.mobile-workflow-confirm ol {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.65rem 0.65rem 0.65rem 2rem;
+  background: var(--raised);
+  border-radius: 0.6rem;
+}
+
+.mobile-workflow-confirm li + li {
+  margin-top: 0.4rem;
+}
+
+.mobile-workflow-confirm code {
+  font: 0.85rem / 1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.mobile-workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}

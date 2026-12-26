@@ -1,0 +1,90 @@
+.mobile-new-session,
+.mobile-new-session fieldset {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.mobile-new-session fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mobile-new-session label {
+  display: grid;
+  gap: 0.35rem;
+  min-inline-size: 0;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.mobile-new-session :is(input, select) {
+  min-height: 44px;
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--surface);
+  font-size: 1rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.mobile-new-session :is(input, select):disabled {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.mobile-new-session-options {
+  padding-inline: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+}
+
+.mobile-new-session-options summary {
+  min-height: 44px;
+  padding-block: 0.65rem;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.mobile-new-session-options label {
+  margin-bottom: 0.75rem;
+}
+
+.mobile-new-session-note,
+.mobile-new-session-error {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.mobile-new-session-error {
+  color: var(--danger);
+}
+
+.mobile-new-session-start,
+.mobile-new-session-retry {
+  min-height: 44px;
+  padding: 0.55rem 1rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.mobile-new-session-start:disabled {
+  background: var(--raised);
+  color: var(--muted);
+  cursor: default;
+}
+
+.mobile-new-session-retry {
+  margin-top: 0.35rem;
+  background: var(--raised);
+  color: var(--ink);
+}

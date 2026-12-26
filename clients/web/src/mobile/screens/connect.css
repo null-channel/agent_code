@@ -1,0 +1,321 @@
+.mobile-connect {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(1.5rem, 6vh, 3rem) 1.25rem;
+  background: radial-gradient(
+    ellipse 35rem 16rem at 50% 0%,
+    color-mix(in srgb, var(--accent) 7%, var(--bg)),
+    var(--bg)
+  );
+}
+
+.mobile-connect-layout {
+  width: min(100%, 27rem);
+  margin: auto;
+}
+
+.mobile-connect-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+  color: var(--ink);
+  font: 700 1.125rem / 1 var(--mono);
+  letter-spacing: -0.04em;
+}
+
+.mobile-connect-mark {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 1rem;
+  background-color: #12283a;
+  color: #58dfb6;
+  box-shadow:
+    inset 0 1px 0 #ffffff26,
+    0 3px 7px #12283a29;
+}
+
+.mobile-connect-intro h1 {
+  margin: 0;
+  font-size: clamp(1.85rem, 7.5vw, 2.35rem);
+  font-weight: 750;
+  line-height: 1.13;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.mobile-connect-intro p {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.mobile-connect-form {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.65rem;
+}
+
+.mobile-connect-field,
+.mobile-connect-method legend {
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.mobile-connect-field {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.mobile-connect-field input {
+  width: 100%;
+  min-height: 3.125rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 1rem / 1.4 var(--mono);
+}
+
+.mobile-connect-field input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.mobile-connect-method {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mobile-connect-method legend {
+  margin-bottom: 0.4rem;
+  padding: 0;
+}
+
+.mobile-connect-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--raised);
+}
+
+.mobile-connect-options label {
+  position: relative;
+  display: grid;
+  min-height: 44px;
+  align-items: center;
+  padding: 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 0.6rem;
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.mobile-connect-options label:has(:checked) {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px #12283a12;
+}
+
+.mobile-connect-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.mobile-connect-submit {
+  display: flex;
+  min-height: 3.125rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mobile-connect-submit:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 87%, var(--ink));
+}
+
+.mobile-connect-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: -0.65rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.mobile-connect-memory {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  margin: -0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.mobile-connect-memory svg {
+  flex: none;
+}
+
+.mobile-connect-pending button {
+  min-height: 44px;
+  padding: 0 0.65rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.mobile-connect input:disabled,
+.mobile-connect button:disabled {
+  cursor: default;
+}
+
+.mobile-connect-field input:focus-visible,
+.mobile-connect button:focus-visible,
+.mobile-connect-options label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mobile-connect-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color: var(--danger);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.mobile-connect-error svg,
+.mobile-connect-help svg {
+  flex: none;
+}
+
+.mobile-connect-help {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  padding: 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--raised);
+}
+
+.mobile-connect-help svg {
+  color: var(--muted);
+}
+
+.mobile-connect-help div {
+  min-width: 0;
+}
+
+.mobile-connect-help h2,
+.mobile-connect-help p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.mobile-connect-help h2 {
+  font-weight: 700;
+}
+
+.mobile-connect-help p {
+  margin-top: 0.2rem;
+  color: var(--muted);
+}
+
+.mobile-connect-help code {
+  display: block;
+  margin-top: 0.5rem;
+  font: 500 0.8125rem / 1.5 var(--mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.mobile-connect-spinner {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-connect-spinner {
+    animation: mobile-connect-spin 900ms linear infinite;
+  }
+}
+
+@keyframes mobile-connect-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.mobile-address-help {
+  margin: -0.65rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.mobile-address-help code {
+  font-family: var(--mono);
+}
+
+.mobile-remember {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 44px;
+  margin-block: -0.5rem;
+  font-size: 0.9375rem;
+}
+
+.mobile-connect .mobile-remember input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--accent);
+}

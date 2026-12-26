@@ -1,0 +1,101 @@
+.mchat-request {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--warn);
+  border-radius: 0.8rem;
+  background: var(--surface);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.mchat-request-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--warn);
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.mchat-request-title {
+  font-weight: 650;
+  white-space: pre-wrap;
+}
+
+.mchat-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mchat-confirm {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border-radius: 0.65rem;
+  background: var(--raised);
+}
+
+.mchat-question form,
+.mchat-question fieldset {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.mchat-question legend {
+  padding: 0 0 0.4rem;
+  font-weight: 650;
+}
+
+.mchat-question label {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  padding: 0.4rem 0.65rem;
+}
+
+.mchat-question label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--raised);
+}
+
+.mchat-question label > input {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.mchat-question input:is([type="text"], [type="password"]) {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  padding: 0.4rem 0.65rem;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.mchat-question button[type="submit"] {
+  min-height: 44px;
+  border: 1px solid var(--accent);
+  border-radius: 0.7rem;
+  padding: 0.4rem 0.85rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+
+.mchat-question button[type="submit"]:disabled {
+  opacity: 0.55;
+}

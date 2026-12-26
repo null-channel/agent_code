@@ -1,0 +1,91 @@
+.mchat-bottom {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.mchat-running,
+.mchat-composer {
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+  padding-inline: 0.85rem;
+}
+
+.mchat-running {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.mchat-activity-mark {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: 0 0 0.55rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.mchat-stop {
+  margin-inline-start: auto;
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.mchat-composer {
+  display: grid;
+  gap: 0.4rem;
+  padding-block: 0.45rem 0.65rem;
+}
+
+.mchat-composer-note {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.mchat-composer-note:empty {
+  display: none;
+}
+
+.mchat-composer-note.mchat-error {
+  color: var(--danger);
+}
+
+.mchat-composer-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 0.33rem;
+  background: var(--bg);
+}
+
+.mchat-composer-field textarea {
+  min-width: 0;
+  min-height: 44px;
+  max-height: min(28dvh, 9rem);
+  flex: 1;
+  border: 0;
+  border-radius: 0.6rem;
+  padding: 0.4rem 0.55rem;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.3;
+  resize: none;
+  field-sizing: content;
+}
+
+.mchat-composer-field textarea::placeholder {
+  color: var(--muted);
+}
+
+.mchat-send {
+  flex-shrink: 0;
+  padding: 0.4rem;
+}
