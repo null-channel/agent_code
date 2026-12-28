@@ -91,7 +91,7 @@ describe("the Changes tab", () => {
     expect(within(nav).getAllByRole("listitem")).toHaveLength(3);
     // The whole session's diff.
     await screen.findByRole("list", { name: "Changed files" });
-    expect(diffs[0]).toEqual({ session_id: "ses_0001" });
+    expect(diffs[0]).toEqual({ session_id: "ses_0001", comparison: "branch" });
 
     await user.click(screen.getByRole("button", { name: "Revert to before turn 2" }));
     const dialog = await screen.findByRole("dialog", { name: "Revert to before turn 2" });
@@ -207,6 +207,7 @@ describe("the Changes tab", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(4);
     expect(server.requests("workspace/diff").at(-1)?.params).toEqual({
       session_id: "ses_0001",
+      comparison: "branch",
       from: tid(1),
       to: tid(1),
     });
@@ -274,4 +275,56 @@ describe("a project without checkpoints", () => {
     expect(await screen.findByText("No checkpoints for this project")).toBeTruthy();
     expect(scenario.errors).toEqual([]);
   });
+});
+
+it("defaults to the branch diff after a switch and can show the full checkout", async () => {
+  const { server } = sessionServer({
+    turns: [makeTurn(0)],
+    handle: (req) => {
+      if (req.method !== "workspace/diff") return {};
+      return {
+        files: req.params.comparison === "branch" ? REVERT_PREVIEW.slice(0, 1) : REVERT_PREVIEW,
+        branch_switch: {
+          from: "old",
+          to: "feature",
+          base_ref: "origin/trunk",
+          merge_base: "1234567890",
+          comparison: req.params.comparison,
+        },
+      };
+    },
+  });
+  openTab(server.connectorFor);
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Branch changes" });
+  expect(screen.getByText("origin/trunk")).toBeTruthy();
+  expect(screen.queryByText("notes.txt")).toBeNull();
+  await user.selectOptions(screen.getByRole("combobox", { name: "Compare" }), "workspace");
+  await screen.findByText("notes.txt");
+  expect(server.requests("workspace/diff").at(-1)?.params.comparison).toBe("workspace");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Compare" }), "branch");
+  await waitFor(() => expect(screen.queryByText("notes.txt")).toBeNull());
+});
+
+it("labels the full workspace diff when the branches have no known merge base", async () => {
+  const { server } = sessionServer({
+    turns: [makeTurn(0)],
+    handle: (req) =>
+      req.method === "workspace/diff"
+        ? {
+            files: REVERT_PREVIEW,
+            branch_switch: {
+              from: "old",
+              to: "other",
+              comparison: "workspace",
+              base_ref: null,
+              merge_base: null,
+            },
+          }
+        : {},
+  });
+  openTab(server.connectorFor);
+  await screen.findByText(/No merge base available/);
+  expect(screen.getByText("notes.txt")).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "Compare" })).toBeNull();
 });

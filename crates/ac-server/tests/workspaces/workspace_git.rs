@@ -350,3 +350,85 @@ async fn fs_read_and_diff_results_are_bounded() {
     assert!(total <= 8192, "{total}");
     assert_eq!(files[1]["added"], 2000, "counts are kept: {:?}", files[1]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn branch_review_separates_a_checkout_from_committed_and_uncommitted_work() {
+    let repo = Repo::new();
+    let base = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    repo.git(&["switch", "-c", "stale"]);
+    repo.write("unrelated", "old\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-m", "stale"]);
+    let ts = repo.server().start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &s.id, None).await;
+    let t = turn_with(&mut c, &s.id, || {
+        repo.git(&["switch", "-c", "feature", "main"]);
+        repo.write("committed", "one\n");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-m", "scoped"]);
+        repo.write("untracked", "two\n");
+    })
+    .await;
+    // The default branch advancing should not show its new files as deletions.
+    repo.git(&["update-ref", "refs/remotes/origin/trunk", "stale"]);
+    repo.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/trunk",
+    ]);
+    let whole = c
+        .request("workspace/diff", json!({"session_id":s.id}))
+        .await
+        .unwrap();
+    assert_eq!(whole["files"].as_array().unwrap().len(), 3);
+    assert!(whole.get("branch_switch").is_none());
+    let all = c
+        .request(
+            "workspace/diff",
+            json!({"session_id":s.id, "comparison":"workspace"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(all["files"], whole["files"]);
+    assert_eq!(all["branch_switch"]["comparison"], "workspace");
+    let branch = c
+        .request(
+            "workspace/diff",
+            json!({"session_id":s.id, "comparison":"branch"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        branch["branch_switch"],
+        json!({
+            "from":"stale", "to":"feature", "base_ref":"origin/trunk", "merge_base":base, "comparison":"branch"
+        })
+    );
+    assert_eq!(branch["files"].as_array().unwrap().len(), 2);
+    assert_eq!(branch["files"][0]["path"], "committed");
+    assert_eq!(branch["files"][1]["path"], "untracked");
+    repo.git(&["switch", "stale"]);
+    let historical = c
+        .request(
+            "workspace/diff",
+            json!({
+                "session_id": s.id, "from": t, "to": t,
+                "comparison": "branch", "paths": ["committed"]
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(historical["files"], json!([branch["files"][0]]));
+    assert_eq!(historical["branch_switch"], branch["branch_switch"]);
+    let same = c
+        .request(
+            "workspace/diff",
+            json!({"session_id":s.id, "comparison":"branch"}),
+        )
+        .await
+        .unwrap();
+    assert!(same.get("branch_switch").is_none());
+    assert_eq!(same["files"][0]["path"], "untracked");
+}

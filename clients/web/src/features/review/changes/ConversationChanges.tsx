@@ -10,8 +10,9 @@ import { rowAttrs } from "../../../common/hooks/keys";
 import type { SessionFeatureProps } from "../../../extensions/types";
 import { DiffBody, LineCounts } from "../diff/DiffView";
 import { PushControl } from "../push/PushControl";
-import { connectionKey, isNoCheckpoints, useLoad } from "../shared/load";
+import { connectionKey, isNoCheckpoints } from "../shared/load";
 import { LoadState, Muted } from "../shared/ui";
+import { useReviewDiff } from "./Comparison";
 import { turnName } from "./turns";
 
 type PreviewFile = FileDiff & { readonly truncated?: boolean };
@@ -107,9 +108,11 @@ function TurnDiff({
   const { turn, items } = latest;
   const checkpoint =
     checkpoints && turn.checkpoint?.before !== undefined ? turn.checkpoint.after : undefined;
-  const [diff, reload] = useLoad(checkpoint ?? null, () =>
-    call("workspace/diff", { session_id: turn.session_id, from: turn.id, to: turn.id }),
-  );
+  const { diff, reload, chooser, branch } = useReviewDiff(checkpoint ?? null, call, {
+    session_id: turn.session_id,
+    from: turn.id,
+    to: turn.id,
+  });
   const reported = useMemo(() => reportedFiles(items, root), [items, root]);
   const complete = checkpoint !== undefined && diff.state === "ok";
   const files = complete ? diff.value.files : reported;
@@ -121,6 +124,7 @@ function TurnDiff({
       (missingId === turn.checkpoint?.before || missingId === turn.checkpoint?.after));
   return (
     <>
+      {chooser}
       {unavailable ? (
         <Muted>
           The full diff is unavailable because this workspace is missing a checkpoint for this turn.
@@ -139,7 +143,7 @@ function TurnDiff({
           <FilePreview files={files} />
         </>
       ) : complete ? (
-        <Muted>No files changed in this turn.</Muted>
+        <Muted>{branch ? "No branch changes." : "No files changed in this turn."}</Muted>
       ) : checkpoint === undefined ? (
         <Muted>
           {turn.status === "running"

@@ -223,6 +223,17 @@ pub trait WorkspaceService: Send + Sync {
         Err(WorkspaceError::unsupported(CHECKPOINTS))
     }
 
+    /// Optional checkout context for a review, never used to restore files.
+    async fn branch_switch(
+        &self,
+        _ctx: &WorkspaceCtx,
+        _from: &str,
+        _to: Option<&str>,
+        _initial: Option<String>,
+    ) -> Result<Option<ac_workspace::BranchSwitch>, WorkspaceError> {
+        Ok(None)
+    }
+
     /// Per-file diffs from checkpoint `from` to checkpoint `to`, or to the
     /// working tree when `to` is `None`.
     async fn diff(

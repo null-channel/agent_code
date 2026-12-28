@@ -279,7 +279,7 @@ async fn run_call(
         ClientCall::TurnSteer(p) => sessions::turn_steer(ctx, p).await,
         ClientCall::TurnInterrupt(p) => sessions::turn_interrupt(ctx, p).await,
         ClientCall::RequestRespond(p) => sessions::respond(ctx, p).await,
-        ClientCall::WorkspaceDiff(p) => workspace::diff(ctx, p).await,
+        ClientCall::WorkspaceDiff(p) => workspace::diff(ctx, p, params).await,
         ClientCall::WorkspaceRevert(p) => workspace::revert(ctx, p).await,
         ClientCall::WorkspaceStatus(p) => push::status(ctx, p).await,
         ClientCall::WorkspacePush(p) => push::push(ctx, p).await,

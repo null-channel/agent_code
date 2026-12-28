@@ -192,6 +192,18 @@ impl Workspace {
 
     // ---- diffs -------------------------------------------------------
 
+    /// Compare checkpoint branches. The original worktree branch is a
+    /// fallback for sessions created before checkpoints recorded it.
+    pub async fn branch_switch(
+        &self,
+        from: String,
+        to: Option<String>,
+        initial: Option<String>,
+    ) -> Result<Option<crate::BranchSwitch>> {
+        self.with_repo(move |r| r.branch_switch(&from, to.as_deref(), initial))
+            .await
+    }
+
     /// Per-file diffs from `from` to `to`, optionally only under `paths`
     /// (relative to the root; field `paths`). Rename detection only pairs
     /// paths that both pass the filter.

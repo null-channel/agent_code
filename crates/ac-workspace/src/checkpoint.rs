@@ -171,6 +171,7 @@ impl<'a> Repo<'a> {
             turn.as_str(),
             side.as_str()
         );
+        let message = message + &self.checkout_note()?;
         let cp = self.snapshot_to_ref(&git_ref, &message)?;
         if side == Side::Before {
             let start = repo::start_ref(session)?;

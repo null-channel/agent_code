@@ -85,6 +85,7 @@ mod remote_git;
 pub mod remote_url;
 mod repo;
 mod revert;
+mod review;
 mod service;
 mod share;
 mod snapshot;
@@ -105,6 +106,7 @@ pub use fs::FsLimits;
 pub use git::{GitConfig, MIN_GIT_VERSION};
 pub use repo::{CHECKPOINT_REF_ROOT, RepoInfo};
 pub use revert::RevertOutcome;
+pub use review::BranchSwitch;
 pub use service::{Workspace, WorkspaceOptions};
 pub use worktree::{
     CREATED_BRANCH_MARKER, DEFAULT_BRANCH_PREFIX, WorktreeInfo, WorktreeRemoval, WorktreeRequest,

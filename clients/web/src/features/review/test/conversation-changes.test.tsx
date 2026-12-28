@@ -95,7 +95,7 @@ it("shows streamed edits, then the full checkpoint diff without moving out of Co
   act(() => s.event("turn.completed", { turn: makeTurn(0) }));
   await within(pane()).findByRole("table", { name: "Diff of src/lib.rs" });
   expect(s.calls("workspace/diff")).toEqual([
-    { session_id: running.session_id, from: running.id, to: running.id },
+    { session_id: running.session_id, from: running.id, to: running.id, comparison: "branch" },
   ]);
   expect(within(pane()).queryByText("preview.txt")).toBeNull();
   await userEvent.click(within(pane()).getByRole("button", { name: "logo.png" }));

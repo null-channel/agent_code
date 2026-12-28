@@ -257,6 +257,20 @@ impl WorkspaceService for GitWorkspace {
         .map_err(wrap)
     }
 
+    async fn branch_switch(
+        &self,
+        ctx: &WorkspaceCtx,
+        from: &str,
+        to: Option<&str>,
+        initial: Option<String>,
+    ) -> Result<Option<ac_workspace::BranchSwitch>, WorkspaceError> {
+        self.at(&ctx.path)
+            .await?
+            .branch_switch(from.to_owned(), to.map(str::to_owned), initial)
+            .await
+            .map_err(wrap)
+    }
+
     async fn diff(
         &self,
         ctx: &WorkspaceCtx,

@@ -90,7 +90,41 @@ fn checkpoint(
     }
 }
 
-pub(super) async fn diff(ctx: &mut Ctx<'_>, p: WorkspaceDiffParams) -> Result<Reply, ErrorObject> {
+// CONTRACT: optional workspace/diff comparison and branch_switch metadata.
+// Unextended callers always receive the exact checkpoint diff.
+#[derive(serde::Serialize)]
+struct ReviewDiff {
+    #[serde(flatten)]
+    diff: WorkspaceDiffResult,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    branch_switch: Option<Switch>,
+}
+
+#[derive(serde::Serialize)]
+struct Switch {
+    from: String,
+    to: String,
+    base_ref: Option<String>,
+    merge_base: Option<String>,
+    comparison: &'static str,
+}
+
+pub(super) async fn diff(
+    ctx: &mut Ctx<'_>,
+    p: WorkspaceDiffParams,
+    params: &serde_json::Value,
+) -> Result<Reply, ErrorObject> {
+    let comparison = match params.get("comparison").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) if v == "branch" => Some(true),
+        Some(v) if v == "workspace" => Some(false),
+        _ => {
+            return Err(ErrorObject::invalid_param(
+                "comparison",
+                "expected branch or workspace",
+            ));
+        }
+    };
     let session = load_session(ctx, &p.session_id).await?;
     let turns = turns(ctx, &p.session_id).await?;
     let caps = ctx.shared.services.workspace.capabilities();
@@ -111,11 +145,50 @@ pub(super) async fn diff(ctx: &mut Ctx<'_>, p: WorkspaceDiffParams) -> Result<Re
     };
     let to = checkpoint(&turns, &to, false)?;
     let wctx = session_ctx(ctx, &session).await?;
+    let mut baseline = from;
+    let mut branch_switch = None;
+    if let Some(prefer_branch) = comparison {
+        let initial = match &session.workspace {
+            ac_protocol::model::Workspace::Worktree(w)
+                if turns
+                    .first()
+                    .and_then(|t| t.checkpoint.as_ref())
+                    .and_then(|cp| cp.before.as_ref())
+                    == Some(&baseline) =>
+            {
+                Some(w.branch.clone())
+            }
+            _ => None,
+        };
+        if let Some(change) = ctx
+            .shared
+            .services
+            .workspace
+            .branch_switch(&wctx, &baseline, to.as_deref(), initial)
+            .await
+            .map_err(|e| e.to_error_object())?
+        {
+            let (base_ref, merge_base) = change.base.unzip();
+            let comparison = if prefer_branch && let Some(id) = &merge_base {
+                baseline = id.clone();
+                "branch"
+            } else {
+                "workspace"
+            };
+            branch_switch = Some(Switch {
+                from: change.from,
+                to: change.to,
+                base_ref,
+                merge_base,
+                comparison,
+            });
+        }
+    }
     let mut files = ctx
         .shared
         .services
         .workspace
-        .diff(&wctx, &from, to.as_deref(), p.paths.as_deref())
+        .diff(&wctx, &baseline, to.as_deref(), p.paths.as_deref())
         .await
         .map_err(|e| e.to_error_object())?;
     crate::fit::fit_diffs(&mut files, ctx.shared.config.limits.result_bytes);
@@ -132,7 +205,10 @@ pub(super) async fn diff(ctx: &mut Ctx<'_>, p: WorkspaceDiffParams) -> Result<Re
             ),
         ));
     }
-    ok(result)
+    ok(ReviewDiff {
+        diff: result,
+        branch_switch,
+    })
 }
 
 pub(super) async fn revert(

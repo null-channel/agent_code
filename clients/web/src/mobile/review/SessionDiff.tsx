@@ -1,5 +1,10 @@
 import type { FileDiff, SessionId } from "@agentcode/protocol";
 import { useState } from "react";
+import {
+  type Comparison,
+  reviewDiff,
+  useReviewDiff,
+} from "../../features/review/changes/Comparison";
 import { DIFF_CHUNK, DIFF_LINE_LIMIT } from "../../features/review/diff/limits";
 import { useLoad } from "../../features/review/shared/load";
 import type { Active } from "../connection";
@@ -15,25 +20,34 @@ export function SessionDiff({
   sessionId: SessionId;
   snapshot: string;
 }) {
-  const [diff] = useLoad(snapshot, () =>
-    client.call("workspace/diff", { session_id: sessionId, from: "start", to: "now" }),
-  );
+  const { diff, chooser, branch, comparison } = useReviewDiff(snapshot, client.call.bind(client), {
+    session_id: sessionId,
+    from: "start",
+    to: "now",
+  });
   const [limit, setLimit] = useState(FILE_PAGE);
 
   return (
     <section className="mobile-review-section">
-      <h3>Changes since session start</h3>
+      <h3>{branch ? "Branch changes" : "Changes since session start"}</h3>
+      {chooser}
       {diff.state === "loading" && <p role="status">Loading diff…</p>}
       {diff.state === "error" && (
         <p role="status">The server couldn’t provide a session diff. Refresh to try again.</p>
       )}
       {diff.state === "ok" &&
         (diff.value.files.length === 0 ? (
-          <p>No changes since the first checkpoint.</p>
+          <p>{branch ? "No branch changes." : "No changes since the first checkpoint."}</p>
         ) : (
           <>
             {diff.value.files.slice(0, limit).map((file) => (
-              <FilePatch key={file.path} file={file} client={client} sessionId={sessionId} />
+              <FilePatch
+                key={JSON.stringify([comparison, file.path])}
+                comparison={comparison}
+                file={file}
+                client={client}
+                sessionId={sessionId}
+              />
             ))}
             {limit < diff.value.files.length && (
               <button type="button" onClick={() => setLimit(limit + FILE_PAGE)}>
@@ -47,11 +61,13 @@ export function SessionDiff({
 }
 
 function FilePatch({
+  comparison,
   file,
   client,
   sessionId,
 }: {
   file: FileDiff;
+  comparison: Comparison;
   client: Active["client"];
   sessionId: SessionId;
 }) {
@@ -59,12 +75,16 @@ function FilePatch({
   const [narrow, setNarrow] = useState(false);
   const [limit, setLimit] = useState(DIFF_LINE_LIMIT);
   const [full, retry] = useLoad(narrow ? file.path : null, () =>
-    client.call("workspace/diff", {
-      session_id: sessionId,
-      from: "start",
-      to: "now",
-      paths: file.old_path ? [file.old_path, file.path] : [file.path],
-    }),
+    reviewDiff(
+      client.call.bind(client),
+      {
+        session_id: sessionId,
+        from: "start",
+        to: "now",
+        paths: file.old_path ? [file.old_path, file.path] : [file.path],
+      },
+      comparison,
+    ),
   );
   const patch =
     full.state === "ok" ? full.value.files.find((entry) => entry.path === file.path) : file;

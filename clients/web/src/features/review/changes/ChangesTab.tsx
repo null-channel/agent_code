@@ -14,9 +14,10 @@ import type { SessionFeatureProps } from "../../../extensions/types";
 import { LineCounts } from "../diff/DiffView";
 import { CHANGES_KEYS } from "../keys";
 import { PushControl } from "../push/PushControl";
-import { isNoCheckpoints, useLoad } from "../shared/load";
+import { isNoCheckpoints } from "../shared/load";
 import { changesRequests, focusSoon } from "../shared/requests";
 import { LoadState } from "../shared/ui";
+import { useReviewDiff } from "./Comparison";
 import { FileList } from "./FileList";
 import { RevertDialog } from "./RevertDialog";
 import { canRevertTo, changesKey, promptSnippet, turnName } from "./turns";
@@ -51,13 +52,12 @@ export function ChangesTab(props: SessionFeatureProps) {
   const pending = turn !== undefined && turn.checkpoint?.after === undefined;
 
   const key = !hasCheckpoints || pending ? null : `${session.id}|${sel}|${changesKey(view)}`;
-  const [diff, reload] = useLoad(key, () =>
-    call(
-      "workspace/diff",
-      turn === undefined
-        ? { session_id: session.id }
-        : { session_id: session.id, from: turn.id, to: turn.id },
-    ),
+  const { diff, reload, chooser, branch } = useReviewDiff(
+    key,
+    call,
+    turn === undefined
+      ? { session_id: session.id }
+      : { session_id: session.id, from: turn.id, to: turn.id },
   );
 
   // `:diff [turn]`: show that turn, the cursor on its row.
@@ -83,8 +83,11 @@ export function ChangesTab(props: SessionFeatureProps) {
   }
 
   const canOperate = hasScope(scopes, "operate");
-  const heading =
-    turn === undefined
+  const heading = branch
+    ? turn === undefined
+      ? "Branch changes"
+      : `Branch changes through ${turnName(turn).toLowerCase()}`
+    : turn === undefined
       ? "Changes since the session began"
       : `Changes in ${turnName(turn).toLowerCase()}`;
 
@@ -109,6 +112,9 @@ export function ChangesTab(props: SessionFeatureProps) {
         >
           Whole session
         </button>
+        {chooser && (
+          <p className="px-2 text-xs text-muted">Turn counts include all workspace changes.</p>
+        )}
         <ul className="flex flex-col gap-1">
           {view.turns.map((tv) => {
             const t = tv.turn;
@@ -188,6 +194,7 @@ export function ChangesTab(props: SessionFeatureProps) {
           </Button>
           <PushControl {...props} />
         </div>
+        {chooser}
         {pending ? (
           <p className="text-sm text-muted">
             This turn is still running. Its changes show when it ends.
