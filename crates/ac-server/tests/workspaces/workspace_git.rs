@@ -432,3 +432,42 @@ async fn branch_review_separates_a_checkout_from_committed_and_uncommitted_work(
     assert!(same.get("branch_switch").is_none());
     assert_eq!(same["files"][0]["path"], "untracked");
 }
+
+#[tokio::test(start_paused = true)]
+async fn revert_across_branches_restores_the_full_preview_and_leaves_head_alone() {
+    let repo = Repo::new();
+    repo.git(&["switch", "-c", "old"]);
+    repo.write("old-file", "original\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-m", "old branch"]);
+    let ts = repo.server().start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    let s = create(&ts, &mut c, "mock").await;
+    subscribe(&mut c, &s.id, None).await;
+    let turn = turn_with(&mut c, &s.id, || {
+        repo.git(&["switch", "-c", "work", "main"]);
+        repo.write("new-file", "new\n");
+    })
+    .await;
+    let preview = c
+        .request(
+            "workspace/diff",
+            json!({"session_id": s.id, "from": turn, "comparison": "workspace"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview["branch_switch"]["from"], "old");
+    assert_eq!(preview["branch_switch"]["to"], "work");
+    assert_eq!(preview["files"].as_array().unwrap().len(), 2);
+    let result = c
+        .request(
+            "workspace/revert",
+            json!({"session_id": s.id, "to_turn": turn, "files_only": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["files"], json!(["new-file", "old-file"]));
+    assert_eq!(repo.read("new-file"), None);
+    assert_eq!(repo.read("old-file").as_deref(), Some("original\n"));
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "work");
+}

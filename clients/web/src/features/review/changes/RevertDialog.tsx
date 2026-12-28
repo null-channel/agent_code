@@ -18,7 +18,8 @@ import { ChangeBadge, LineCounts } from "../diff/DiffView";
 import { touchWorkspace } from "../push/state";
 import { useLoad } from "../shared/load";
 import { ErrorLine, LoadState } from "../shared/ui";
-import { namesOf, turnName, turnRange, turnsUndoneBy } from "./turns";
+import { reviewDiff } from "./Comparison";
+import { changesKey, namesOf, turnName, turnRange, turnsUndoneBy } from "./turns";
 
 type Phase =
   | { readonly state: "asking" }
@@ -52,10 +53,12 @@ export function RevertDialog({
   const range = turnRange(undone);
   const running = view.runningTurn !== null;
 
-  // What reverting will change: the difference between before the turn and now.
-  const [preview] = useLoad(`${session.id}:${turn.id}`, () =>
-    call("workspace/diff", { session_id: session.id, from: turn.id }),
+  // Revert always restores the checkpoint, even when review is showing a merge base.
+  const [preview, retry] = useLoad(
+    phase.state === "done" ? null : `${session.id}:${turn.id}:${changesKey(view)}`,
+    () => reviewDiff(call, { session_id: session.id, from: turn.id }, "workspace"),
   );
+  const checkout = preview.state === "ok" ? preview.value.branch_switch : undefined;
 
   const revert = () => {
     setPhase({ state: "running" });
@@ -123,7 +126,11 @@ export function RevertDialog({
           <Button onClick={close} disabled={phase.state === "running"}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={phase.state === "running" || running} onClick={revert}>
+          <Button
+            variant="danger"
+            disabled={phase.state === "running" || running || files === null}
+            onClick={revert}
+          >
             {rewinds ? "Revert files and conversation" : "Revert files only"}
           </Button>
         </>
@@ -133,6 +140,15 @@ export function RevertDialog({
         <section aria-label="Files that will change" className="flex flex-col gap-1">
           <h3 className="font-medium">Files that will change</h3>
           <LoadState loaded={preview} what="the files" />
+          {preview.state === "error" && <Button onClick={retry}>Retry preview</Button>}
+          {checkout && files && (
+            <p role="alert" className="rounded border border-warn p-2 text-warn break-words">
+              <strong>This revert crosses a branch switch.</strong> The checkpoint was taken on{" "}
+              <code>{checkout.from}</code>. The checkout stays on <code>{checkout.to}</code>.
+              Reverting restores the full checkpoint, including differences from switching branches.{" "}
+              {files.length === 1 ? "1 file" : `${files.length} files`} will change.
+            </p>
+          )}
           {files !== null && files.length === 0 ? (
             <p className="text-muted">No files differ from before this turn.</p>
           ) : null}

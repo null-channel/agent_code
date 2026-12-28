@@ -368,3 +368,24 @@ h.test("review: a revert that deletes files open in buffers marks the buffers", 
   end)
   t.eq(vim.b[buf].agentcode_changed_on_disk, nil, "writing clears the mark")
 end)
+
+h.test("review: reverting across a branch switch warns before restoring", function(env)
+  h.setup(env)
+  local s = h.new_session()
+  turn_changing(s, 1, function()
+    h.git(env, { "switch", "-c", "feature" })
+    vim.fn.writefile({ "changed" }, env.project .. "/README.md")
+  end)
+  local prompt
+  vim.ui.select = function(_, opts, on_choice)
+    prompt = opts.prompt
+    on_choice(nil)
+  end
+  require("agentcode").revert("1")
+  h.wait(function()
+    return prompt ~= nil
+  end, "the revert warning")
+  t.contains(prompt, "branch switch from main to feature")
+  t.contains(prompt, "1 file will change")
+  t.eq(vim.fn.readfile(env.project .. "/README.md"), { "changed" })
+end)

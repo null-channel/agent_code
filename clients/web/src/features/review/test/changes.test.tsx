@@ -97,7 +97,11 @@ describe("the Changes tab", () => {
     const dialog = await screen.findByRole("dialog", { name: "Revert to before turn 2" });
     await within(dialog).findByText("new.txt");
     expect(within(dialog).getByText("notes.txt")).toBeTruthy();
-    expect(diffs.at(-1)).toEqual({ session_id: "ses_0001", from: "trn_0002" });
+    expect(diffs.at(-1)).toEqual({
+      session_id: "ses_0001",
+      from: "trn_0002",
+      comparison: "workspace",
+    });
     expect(dialog.querySelector("[data-rewind]")?.getAttribute("data-rewind")).toBe("conversation");
     expect(dialog.textContent).toContain("turns 2 to 3 will be undone");
 
@@ -327,4 +331,62 @@ it("labels the full workspace diff when the branches have no known merge base", 
   await screen.findByText(/No merge base available/);
   expect(screen.getByText("notes.txt")).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "Compare" })).toBeNull();
+});
+
+it("warns with the full restore scope even while reviewing the smaller branch diff", async () => {
+  const { server } = sessionServer({
+    turns: [makeTurn(0)],
+    handle: (req) => {
+      if (req.method !== "workspace/diff") return {};
+      return {
+        files: req.params.comparison === "workspace" ? REVERT_PREVIEW : REVERT_PREVIEW.slice(0, 1),
+        branch_switch: {
+          from: "stale",
+          to: "feature",
+          base_ref: "origin/trunk",
+          merge_base: "1234567890",
+          comparison: req.params.comparison,
+        },
+      };
+    },
+  });
+  openTab(server.connectorFor);
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Branch changes" });
+  await user.click(screen.getByRole("button", { name: "Revert to before turn 1" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const warning = await dialog.findByRole("alert");
+  expect(warning.textContent).toContain("branch switch");
+  expect(warning.textContent).toContain("stale");
+  expect(warning.textContent).toContain("feature");
+  expect(warning.textContent).toContain("2 files will change");
+  expect(dialog.getByText("notes.txt")).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(server.requests("workspace/revert")).toHaveLength(0);
+});
+
+it("waits for a successful workspace preview before allowing a revert", async () => {
+  let fail = true;
+  const { server } = sessionServer({
+    turns: [makeTurn(0)],
+    handle: (req) => {
+      if (req.method !== "workspace/diff") return {};
+      if (fail && req.params.comparison === "workspace") {
+        throw { code: ERROR_CODES.conflict, message: "Cannot preview" };
+      }
+      return { files: REVERT_PREVIEW };
+    },
+  });
+  openTab(server.connectorFor);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Revert to before turn 1" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText("Cannot preview");
+  const revert = dialog.getByRole("button", { name: /Revert files/ });
+  expect(revert).toHaveProperty("disabled", true);
+  fail = false;
+  await user.click(dialog.getByRole("button", { name: "Retry preview" }));
+  await dialog.findByText("notes.txt");
+  expect(revert).toHaveProperty("disabled", false);
+  expect(dialog.queryByRole("alert")).toBeNull();
 });

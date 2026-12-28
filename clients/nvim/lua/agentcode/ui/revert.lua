@@ -29,16 +29,16 @@ function M.revert_points(session)
   return out
 end
 
---- What reverting to before `turn` would change: `cb(err, files)`.
+--- What reverting to before `turn` would change: `cb(err, files, branch_switch)`.
 ---@param session agentcode.Session
 ---@param turn table
----@param cb fun(err: table|nil, files: table[]|nil)
+---@param cb fun(err: table|nil, files: table[]|nil, branch_switch: table|nil)
 function M.revert_preview(session, turn, cb)
   client.call(
     "workspace/diff",
-    { session_id = session.id, from = turn.id, to = "now" },
+    { session_id = session.id, from = turn.id, to = "now", comparison = "workspace" },
     function(err, result)
-      cb(err, not err and ((result and result.files) or {}) or nil)
+      cb(err, not err and ((result and result.files) or {}) or nil, result and result.branch_switch)
     end
   )
 end
@@ -74,7 +74,7 @@ function M.revert(session, turn, cb)
     end)
     return
   end
-  M.revert_preview(session, turn, function(err, files)
+  M.revert_preview(session, turn, function(err, files, switch)
     if err then
       notify("could not compute the revert: " .. tostring(err.message), vim.log.levels.ERROR)
       return cb(err)
@@ -93,6 +93,14 @@ function M.revert(session, turn, cb)
         .. " will change: "
         .. table.concat(names, ", ")
       )
+    if switch then
+      what = string.format(
+        "Warning: branch switch from %s to %s. Restoring the full checkpoint keeps the current checkout. %s",
+        switch.from,
+        switch.to,
+        what
+      )
+    end
     local rewind = session:capabilities().rewind
     local choices = {}
     if rewind and rewind ~= "none" then
