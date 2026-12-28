@@ -45,7 +45,7 @@ function AddProjectForm({ onClose }: { onClose: () => void }) {
             variant="primary"
             type="submit"
             form={formId}
-            disabled={p.busy !== null || info === null}
+            disabled={p.busy !== null || p.loadingOwners || info === null}
           >
             {p.busy ?? p.label}
           </Button>

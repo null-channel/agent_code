@@ -115,16 +115,18 @@ pub(crate) async fn handle(
     // for writes. Never forward user configuration through the relay.
     let local_models = shared.local_models.is_some()
         && crate::local_models::METHODS.contains(&req.method.as_str());
-    if shared.config.workflow_editor
-        && (local_models || crate::workflows::editor::METHODS.contains(&req.method.as_str()))
-    {
+    let editor = shared.config.workflow_editor
+        && (local_models || crate::workflows::editor::METHODS.contains(&req.method.as_str()));
+    if editor || req.method == project_create::GITHUB_OWNERS {
         let ctx = Ctx {
             shared,
             conn,
             out,
             id: id.clone(),
         };
-        let result = if local_models {
+        let result = if req.method == project_create::GITHUB_OWNERS {
+            project_create::github_owners(&ctx, &raw).await
+        } else if local_models {
             crate::local_models::handle(&ctx, &req.method, raw).await
         } else {
             crate::workflows::editor::handle(&ctx, &req.method, raw).await
@@ -195,7 +197,7 @@ pub(crate) async fn handle(
     // code works once anyway.
     let outcome = match (info.mutating && ctx.conn.initialized, key) {
         (true, Some(key)) => idempotency::run_keyed(&mut ctx, key, raw, call).await,
-        _ => run(&mut ctx, call).await,
+        _ => run(&mut ctx, call, &raw).await,
     };
     match outcome {
         Ok(Reply::Value(v)) => {
@@ -222,8 +224,12 @@ fn params_value(p: Option<Value>) -> Value {
 /// becomes `invalid_params` asking the caller to narrow the request
 /// (handlers that can cut a result short, with a field saying so, already
 /// did).
-pub(crate) async fn run(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObject> {
-    match run_call(ctx, call).await? {
+pub(crate) async fn run(
+    ctx: &mut Ctx<'_>,
+    call: ClientCall,
+    params: &Value,
+) -> Result<Reply, ErrorObject> {
+    match run_call(ctx, call, params).await? {
         Reply::Value(v) if !crate::fit::fits_in_response(&v) => {
             tracing::warn!("a result over the message size limit");
             Err(ErrorObject::invalid_params(
@@ -234,7 +240,11 @@ pub(crate) async fn run(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, Er
     }
 }
 
-async fn run_call(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObject> {
+async fn run_call(
+    ctx: &mut Ctx<'_>,
+    call: ClientCall,
+    params: &Value,
+) -> Result<Reply, ErrorObject> {
     match call {
         ClientCall::Initialize(p) => auth::initialize(ctx, p).await,
         ClientCall::Ping(_) => ok(PingResult {}),
@@ -251,7 +261,9 @@ async fn run_call(ctx: &mut Ctx<'_>, call: ClientCall) -> Result<Reply, ErrorObj
         ClientCall::ProjectUpdate(p) => projects::project_update(ctx, p).await,
         ClientCall::ProjectReorder(p) => projects::project_reorder(ctx, p).await,
         ClientCall::ProjectBrowse(p) => projects::project_browse(ctx, p).await,
-        ClientCall::ProjectCreate(p) => project_create::create(ctx, p).await,
+        ClientCall::ProjectCreate(p) => {
+            project_create::create(ctx, p, params.get("github_owner")).await
+        }
         ClientCall::SessionList(p) => sessions::list(ctx, p).await,
         ClientCall::SessionCreate(p) => sessions::create(ctx, p).await,
         ClientCall::SessionGet(p) => sessions::get(ctx, p).await,

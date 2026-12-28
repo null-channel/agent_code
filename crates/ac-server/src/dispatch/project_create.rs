@@ -15,14 +15,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ac_protocol::ErrorObject;
 use ac_protocol::methods::{
     ProjectAddParams, ProjectAddResult, ProjectCapabilities, ProjectCreateParams,
     ProjectCreateResult, RepositoryKind, RepositoryVisibility,
 };
-use ac_protocol::model::{Project, ProjectRemote};
+use ac_protocol::model::{Project, ProjectRemote, Scope};
+use ac_protocol::{ErrorObject, MachineId};
 use ac_workspace::RemoteGit;
 use ac_workspace::remote_url::{is_directory_url, project_remote, repository_name};
+use serde_json::Value;
 
 use super::{Ctx, Reply, ok};
 use crate::server::Shared;
@@ -41,6 +42,71 @@ pub(crate) fn capabilities(shared: &Arc<Shared>) -> ProjectCapabilities {
         create,
         github: create && gh_program(shared).is_some(),
     }
+}
+
+// CONTRACT: project/github_owners and ProjectCreateParams.github_owner
+// are local extensions until the protocol includes owner selection.
+pub(super) const GITHUB_OWNERS: &str = "project/github_owners";
+
+pub(super) async fn github_owners(ctx: &Ctx<'_>, raw: &Value) -> Result<Reply, ErrorObject> {
+    if !ctx.conn.scopes.contains(&Scope::Operate) {
+        return Err(ErrorObject::forbidden(Scope::Operate));
+    }
+    #[derive(serde::Deserialize)]
+    struct Params {
+        machine_id: Option<MachineId>,
+    }
+    let params: Params = serde_json::from_value(raw.clone())
+        .map_err(|e| ErrorObject::invalid_params(e.to_string()))?;
+    if let Some(mid) = params.machine_id {
+        return crate::relay::route::route(
+            ctx.shared,
+            ctx.conn,
+            ctx.out,
+            &ctx.id,
+            GITHUB_OWNERS,
+            raw,
+        )
+        .await
+        .unwrap_or_else(|| Err(ErrorObject::not_found(mid.as_str())));
+    }
+    let rg = remote_git(ctx.shared)
+        .filter(|rg| rg.gh.is_some())
+        .ok_or_else(|| ErrorObject::unsupported(GITHUB))?;
+    let (login, organizations) = blocking(move || rg.github_owners())
+        .await?
+        .map_err(|e| e.to_error_object())?;
+    ok(serde_json::json!({ "login": login, "organizations": organizations }))
+}
+
+fn github_owner(
+    raw: Option<&Value>,
+    p: &ProjectCreateParams,
+) -> Result<Option<String>, ErrorObject> {
+    let Some(value) = raw.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    if p.url.is_some() || p.repository != Some(RepositoryKind::Github) {
+        return Err(ErrorObject::invalid_param(
+            "github_owner",
+            "requires a new GitHub repository",
+        ));
+    }
+    // A single login, never a path, hostname or command-line flag.
+    let owner = value
+        .as_str()
+        .filter(|login| {
+            login.len() <= 100
+                && login
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                && login
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+        .ok_or_else(|| ErrorObject::invalid_param("github_owner", "expected a GitHub login"))?;
+    Ok(Some(owner.to_owned()))
 }
 
 /// Checks a project's name (see `ProjectCreateParams::name`).
@@ -177,8 +243,10 @@ async fn project_with_key(shared: &Arc<Shared>, key: &str) -> Result<Option<Proj
 pub(super) async fn create(
     ctx: &mut Ctx<'_>,
     p: ProjectCreateParams,
+    raw_owner: Option<&Value>,
 ) -> Result<Reply, ErrorObject> {
     let rg = remote_git(ctx.shared).ok_or_else(|| ErrorObject::unsupported(CREATE))?;
+    let owner = github_owner(raw_owner, &p)?;
     let dir_typed = p
         .directory
         .clone()
@@ -186,7 +254,7 @@ pub(super) async fn create(
     let directory = absolute(ctx.shared, "directory", &dir_typed)?;
     let project = match p.url.clone() {
         Some(url) => from_url(ctx, rg, &directory, url, p.name).await?,
-        None => from_name(ctx, rg, &directory, p).await?,
+        None => from_name(ctx, rg, &directory, p, owner).await?,
     };
     ok(ProjectCreateResult { project })
 }
@@ -278,6 +346,7 @@ async fn from_name(
     rg: RemoteGit,
     directory: &Path,
     p: ProjectCreateParams,
+    owner: Option<String>,
 ) -> Result<Project, ErrorObject> {
     let name = p
         .name
@@ -308,7 +377,8 @@ async fn from_name(
         }
     };
     let target = directory.join(&name);
-    let (t, n) = (target.clone(), name.clone());
+    let t = target.clone();
+    let repo = owner.map_or_else(|| name.clone(), |o| format!("{o}/{name}"));
     blocking(move || -> Result<(), ErrorObject> {
         if t.symlink_metadata().is_ok() {
             return Err(ErrorObject::conflict(format!(
@@ -323,7 +393,7 @@ async fn from_name(
             RepositoryKind::Github => rg
                 .init(&t)
                 .and_then(|()| rg.first_commit(&t))
-                .and_then(|()| rg.github_create(&t, &n, public)),
+                .and_then(|()| rg.github_create(&t, &repo, public)),
             _ => Ok(()),
         };
         r.map_err(|e| {

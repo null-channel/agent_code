@@ -57,7 +57,7 @@ export function AddProjectInline({ first, onAdded, onBack }: AddProjectInlinePro
         <Button
           type="button"
           onClick={() => void add()}
-          disabled={p.busy !== null || info === null}
+          disabled={p.busy !== null || p.loadingOwners || info === null}
         >
           {p.busy ?? p.label}
         </Button>

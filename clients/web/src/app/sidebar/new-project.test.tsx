@@ -106,6 +106,93 @@ describe("the new-project field", () => {
     expect(w.calls("project/create")[0]).not.toHaveProperty("visibility");
   });
 
+  it("offers the personal account and organizations and creates under the chosen owner", async () => {
+    const { w, user, dialog, field } = await openDialog({ capabilities: caps(true) });
+    expect(w.calls("project/github_owners")).toEqual([]);
+    await user.click(dialog.getByLabelText("Create GitHub repository"));
+    await dialog.findByRole("option", { name: "tools" });
+    const owner = dialog.getByLabelText<HTMLSelectElement>("Repository owner");
+    expect(Array.from(owner.options, (o) => o.textContent)).toEqual([
+      "alice (personal)",
+      "acme",
+      "tools",
+    ]);
+    expect(owner.selectedIndex).toBe(0);
+    await user.selectOptions(owner, "tools");
+    await user.type(field, "site");
+    expect(w.calls("project/github_owners")).toEqual([{}]);
+    await user.click(dialog.getByRole("button", { name: "Create project" }));
+    await waitFor(() =>
+      expect(w.calls("project/create")).toMatchObject([
+        { name: "site", repository: "github", github_owner: "tools" },
+      ]),
+    );
+  });
+
+  it("discards late results and clears the organization after changing computers", async () => {
+    const { w, user, dialog, field } = await openDialog({
+      capabilities: caps(true, true),
+      machines: [machine("mch_a", "laptop", { capabilities: caps(true) })],
+    });
+    w.holding.add("project/github_owners");
+    await user.click(dialog.getByLabelText("Create GitHub repository"));
+    await user.type(field, "tool");
+    expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Create project" }).disabled).toBe(
+      true,
+    );
+    await user.click(dialog.getByRole("button", { name: "Options" }));
+    const computer = dialog.getByLabelText("Computer");
+    w.holding.delete("project/github_owners");
+    await user.selectOptions(computer, "mch_a");
+    await dialog.findByRole("option", { name: "remote-org" });
+    expect(w.calls("project/github_owners")).toEqual([{}, { machine_id: "mch_a" }]);
+    const owner = dialog.getByLabelText<HTMLSelectElement>("Repository owner");
+    await user.selectOptions(owner, "remote-org");
+    w.release();
+    await user.click(field);
+    expect(owner.value).toBe("remote-org");
+    await user.selectOptions(computer, "");
+    await dialog.findByRole("option", { name: "alice (personal)" });
+    expect(owner.selectedIndex).toBe(0);
+    await user.click(dialog.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(w.calls("project/create")).toHaveLength(1));
+    expect(w.calls("project/create")[0]).not.toHaveProperty("github_owner");
+  });
+
+  it("can retry a failed lookup and keeps the owner out of local projects", async () => {
+    const { w, user, dialog, field } = await openDialog({ capabilities: caps(true) });
+    w.failing.set("project/github_owners", {
+      code: ERROR_CODES.invalid_state,
+      message: "Sign in to gh",
+    });
+    await user.click(dialog.getByLabelText("Create GitHub repository"));
+    await dialog.findByText(/Sign in to gh/);
+    w.failing.delete("project/github_owners");
+    await user.click(dialog.getByRole("button", { name: "Retry" }));
+    await dialog.findByRole("option", { name: "acme" });
+    await user.selectOptions(dialog.getByLabelText("Repository owner"), "acme");
+    await user.click(dialog.getByLabelText("Create GitHub repository"));
+    expect(dialog.queryByLabelText("Repository owner")).toBeNull();
+    await user.type(field, "site");
+    await user.click(dialog.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(w.calls("project/create")).toHaveLength(1));
+    expect(w.calls("project/create")[0]).not.toHaveProperty("github_owner");
+  });
+
+  it("still creates under the signed-in account on older servers", async () => {
+    const { w, user, dialog, field } = await openDialog({ capabilities: caps(true) });
+    w.failing.set("project/github_owners", {
+      code: ERROR_CODES.method_not_found,
+      message: "Unknown method",
+    });
+    await user.click(dialog.getByLabelText("Create GitHub repository"));
+    await dialog.findByText(/Update the server/);
+    await user.type(field, "tool");
+    await user.click(dialog.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(w.calls("project/create")).toHaveLength(1));
+    expect(w.calls("project/create")[0]).not.toHaveProperty("github_owner");
+  });
+
   it("makes it public when Options says so", async () => {
     const { w, user, dialog, field } = await openDialog({ capabilities: caps(true) });
     await user.click(dialog.getByLabelText("Create GitHub repository"));
@@ -244,6 +331,25 @@ describe("the new-project field", () => {
 });
 
 describe("the new-project form in the new-session dialog", () => {
+  it("uses the selected organization when Enter creates the project inline", async () => {
+    const w = new World([], [], { capabilities: caps(true) }).render();
+    const user = userEvent.setup();
+    await waitFor(() => expect(w.calls("agent/list").length).toBeGreaterThan(0));
+    await user.click(
+      await within(screen.getByTestId("sidebar")).findByRole("button", { name: "New session" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "New session" }));
+    await user.click(dialog.getByLabelText("Create GitHub repository"));
+    await dialog.findByRole("option", { name: "acme" });
+    await user.selectOptions(dialog.getByLabelText("Repository owner"), "acme");
+    await user.type(dialog.getByLabelText("New project"), "site{Enter}");
+    await waitFor(() =>
+      expect(w.calls("project/create")).toMatchObject([
+        { name: "site", repository: "github", github_owner: "acme" },
+      ]),
+    );
+  });
+
   it("starts a session in a plain folder without requesting a worktree", async () => {
     const w = new World([], [], {
       capabilities: { ...caps(false), workspace: { checkpoints: true, worktrees: true } },

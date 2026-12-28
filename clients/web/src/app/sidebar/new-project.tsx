@@ -22,6 +22,7 @@ import { actionErrorMessage } from "../../common/hooks/action";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { Icon } from "../../common/icons/icons";
 import { browserStorage, createRepoDefault, rememberCreateRepo } from "./create-repo";
+import { useGithubOwner } from "./github-owner";
 import { type ProjectInput, projectAction, readProjectInput } from "./project-input";
 
 /** Who can see a new GitHub repository. */
@@ -47,6 +48,7 @@ export interface NewProject {
   readonly setError: (error: string | null) => void;
   /** What is under way ("Cloning…"); null when nothing is. */
   readonly busy: string | null;
+  readonly loadingOwners: boolean;
   /** What the button says. */
   readonly label: string;
   /** The computer the project goes on: null for this one. */
@@ -98,6 +100,8 @@ export function useNewProject(): NewProject {
   // What the repository controls are about: a new project, not a path or a clone.
   const fromName = oneField && canCreate && input.kind !== "path" && input.kind !== "url";
 
+  const owner = useGithubOwner(fromName && repository === "github", machineId, busy !== null);
+
   const setRepository = (next: RepositoryKind) => {
     setError(null);
     setChoice(next);
@@ -110,7 +114,7 @@ export function useNewProject(): NewProject {
   };
 
   const submit = async (): Promise<Project | null> => {
-    if (info === null || busy !== null) return null;
+    if (info === null || busy !== null || owner.loading) return null;
     const on = machineId !== null ? { machine_id: machineId } : {};
     const dir = directory.trim();
     let run: () => Promise<{ project: Project }>;
@@ -144,6 +148,7 @@ export function useNewProject(): NewProject {
             {
               name: input.name,
               repository,
+              ...(owner.organization ? { github_owner: owner.organization } : {}),
               ...(repository === "github" && visibility === "public" ? { visibility } : {}),
               ...(dir ? { directory: dir } : {}),
               ...on,
@@ -192,6 +197,7 @@ export function useNewProject(): NewProject {
           Create GitHub repository
         </label>
       ) : null}
+      {owner.field}
     </div>
   ) : null;
 
@@ -221,6 +227,7 @@ export function useNewProject(): NewProject {
     error,
     setError,
     busy,
+    loadingOwners: owner.loading,
     label: action.label,
     machineId,
     submit,

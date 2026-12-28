@@ -1,7 +1,10 @@
 //! Making a project's repository: `git init`, the empty first commit,
 //! `git clone` and `gh repo create`.
 
+use std::collections::BTreeMap;
 use std::path::Path;
+
+use serde_json::Value;
 
 use crate::remote_error::RemoteError;
 use crate::remote_git::{Reach, RemoteGit};
@@ -73,9 +76,53 @@ impl RemoteGit {
         Ok(())
     }
 
-    /// `gh repo create <name> --private|--public --source <dir> --remote
-    /// origin --push`: a GitHub repository for the account `gh` is signed
-    /// in to, as `dir`'s `origin`, with what `dir` holds pushed.
+    /// Personal login and organizations where this login can create repositories.
+    /// `gh` follows the GraphQL cursor and prints one JSON object per page.
+    pub fn github_owners(&self) -> Result<(String, Vec<String>), RemoteError> {
+        const QUERY: &str = "query=query($endCursor: String) {
+            viewer {
+                login
+                organizations(first: 100, after: $endCursor) {
+                    nodes { login viewerCanCreateRepositories }
+                    pageInfo { hasNextPage endCursor }
+                }
+            }
+        }";
+        let out = self.gh_with_limit(
+            Path::new("."),
+            &["api", "graphql", "--paginate", "-f", QUERY],
+            self.limits.fetch,
+        )?;
+        let invalid = || RemoteError::Parse {
+            what: "gh api graphql".into(),
+            detail: "expected a GitHub login and organizations".into(),
+        };
+        let mut login = None;
+        let mut orgs = BTreeMap::new();
+        for page in serde_json::Deserializer::from_str(&out).into_iter::<Value>() {
+            let page = page.map_err(|_| invalid())?;
+            let viewer = &page["data"]["viewer"];
+            let user = viewer["login"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(invalid)?;
+            if login.get_or_insert_with(|| user.to_owned()) != user {
+                return Err(invalid());
+            }
+            for org in viewer["organizations"]["nodes"]
+                .as_array()
+                .ok_or_else(invalid)?
+            {
+                if org["viewerCanCreateRepositories"] == true {
+                    let name = org["login"].as_str().ok_or_else(invalid)?;
+                    orgs.insert(name.to_ascii_lowercase(), name.to_owned());
+                }
+            }
+        }
+        Ok((login.ok_or_else(invalid)?, orgs.into_values().collect()))
+    }
+
+    /// `gh repo create [owner/]name`, with what `dir` holds pushed to `origin`.
     pub fn github_create(&self, dir: &Path, name: &str, public: bool) -> Result<(), RemoteError> {
         let visibility = if public { "--public" } else { "--private" };
         let source = dir.as_os_str().to_owned();

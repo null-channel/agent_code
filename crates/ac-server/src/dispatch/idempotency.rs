@@ -111,7 +111,7 @@ pub(crate) async fn run_keyed(
         Ok(Idempotency::Hit(stored)) => replay(stored),
         Ok(Idempotency::Conflict { .. }) => Err(conflict()),
         Ok(Idempotency::Miss) => {
-            let out = run(ctx, call).await;
+            let out = run(ctx, call, &params).await;
             let record = match &out {
                 Ok(Reply::Sent) => None,
                 Ok(Reply::Value(_) | Reply::Pushed(Ok(_))) if carries_secret(&method) => {

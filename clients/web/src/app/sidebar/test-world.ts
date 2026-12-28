@@ -268,6 +268,10 @@ export class World {
         this.emit("machine.changed", { machine: next, removed: false });
         return { machine: next };
       }
+      case "project/github_owners":
+        return p.machine_id
+          ? { login: "remote-user", organizations: ["remote-org"] }
+          : { login: "alice", organizations: ["acme", "tools"] };
       case "project/browse":
         return { entries: [], truncated: false };
       case "project/create":

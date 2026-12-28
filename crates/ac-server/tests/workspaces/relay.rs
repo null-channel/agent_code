@@ -520,3 +520,18 @@ async fn a_removed_machine_leaves_the_lists() {
     let v = c.request("machine/list", json!({})).await.unwrap();
     assert!(v["machines"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn github_owners_require_operate_before_routing() {
+    let t = two().await;
+    let secret = token(&t.near, vec![Scope::Read]).await;
+    let mut ro = t.near.raw_client(PeerInfo::network(None));
+    ro.initialize(Some(&secret)).await.unwrap();
+    for params in [json!({}), json!({"machine_id":t.mid})] {
+        let err = ro
+            .request("project/github_owners", params)
+            .await
+            .unwrap_err();
+        assert_eq!(code(&err), ac_protocol::ErrorCode::FORBIDDEN.0);
+    }
+}

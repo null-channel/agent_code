@@ -404,3 +404,29 @@ async fn every_project_shows_its_remote() {
         .clone();
     assert_eq!(p.get("remote"), None);
 }
+
+#[tokio::test(start_paused = true)]
+async fn invalid_github_owners_are_rejected_before_creating_a_directory() {
+    let r = Remote::new();
+    let gh = r.script("gh", "exit 0");
+    let ts = r.server(r.limits(Some(&gh))).start().await.unwrap();
+    let mut c = ts.client().await.unwrap();
+    for owner in ["", "../org", "a/b", "--help", "a b", "a:b"] {
+        let err = c
+            .request(
+                "project/create",
+                json!({
+                    "name":"tool", "repository":"github", "github_owner":owner
+                }),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(code(&err), ErrorCode::INVALID_PARAMS);
+    }
+    assert!(!r.base.join("code").exists());
+    let err = c
+        .request("project/github_owners", json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&err), ErrorCode::INTERNAL_ERROR);
+}

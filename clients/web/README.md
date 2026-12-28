@@ -762,7 +762,12 @@ project is offered; Settings > Projects lists them in a section of their own wit
   `readProjectInput` (`project-input.ts`). Under the field, where the chosen computer's
   capabilities say `projects.github` and the field is not a path or a URL, is a "Create
   GitHub repository" checkbox: off until checked, then as it was last left
-  (`create-repo.ts`, local storage). "Options", closed at first, has the computer (this one
+  (`create-repo.ts`, local storage). Checking it shows "Repository owner". The selected
+  computer's `gh` supplies the signed-in account (the default) and organizations where it
+  can create repositories. Selecting an organization sends `github_owner` separately from
+  the folder name. Changing computers reloads the owners. If the lookup fails, the user
+  can retry or continue with the signed-in account.
+  "Options", closed at first, has the computer (this one
   and the connected others; shown only when there are others), for a new project the
   repository's visibility (private or public) when the box is checked or else the
   repository (local git or none), and the directory (empty: the computer's default). The chosen computer's `machine_id` goes on the call and on `project/browse`.

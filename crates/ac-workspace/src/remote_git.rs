@@ -113,6 +113,15 @@ impl RemoteGit {
         cwd: &Path,
         args: &[S],
     ) -> Result<String, RemoteError> {
+        self.gh_with_limit(cwd, args, self.limits.push)
+    }
+
+    pub(crate) fn gh_with_limit<S: AsRef<std::ffi::OsStr>>(
+        &self,
+        cwd: &Path,
+        args: &[S],
+        limit: Duration,
+    ) -> Result<String, RemoteError> {
         let gh = self
             .gh
             .as_ref()
@@ -127,7 +136,7 @@ impl RemoteGit {
             cwd,
             args: args.iter().map(|a| a.as_ref().to_owned()).collect(),
             env: net::git_env(&self.git, &extra),
-            limit: self.limits.push,
+            limit,
             what: w.clone(),
             secrets: &[],
         })?

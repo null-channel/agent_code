@@ -20,9 +20,13 @@ struct Pair {
 
 /// A near server relaying a far one whose project is `r`'s checkout.
 async fn pair(r: &Remote) -> Pair {
+    pair_with_gh(r, None).await
+}
+
+async fn pair_with_gh(r: &Remote, gh: Option<&std::path::Path>) -> Pair {
     let net = MemoryMachines::new();
     let far = r
-        .server(r.limits(None))
+        .server(r.limits(gh))
         .maintenance_off()
         .start()
         .await
@@ -191,4 +195,42 @@ async fn each_computer_answers_for_what_it_can_do() {
     let caps = &m["machines"][0]["capabilities"];
     assert_eq!(caps["projects"]["create"], true);
     assert_eq!(caps["workspace"]["push"], true);
+}
+
+#[tokio::test(start_paused = true)]
+async fn github_owners_and_creation_use_the_selected_machine() {
+    let r = Remote::new();
+    let gh = r.script("gh", r#"
+case "$1 $2" in
+  "api graphql")
+    [ "$3" = "--paginate" ] || exit 1
+    echo '{"data":{"viewer":{"login":"me","organizations":{"nodes":[{"login":"zoo","viewerCanCreateRepositories":true},{"login":"read-only","viewerCanCreateRepositories":false}]}}}}'
+    echo '{"data":{"viewer":{"login":"me","organizations":{"nodes":[{"login":"Acme","viewerCanCreateRepositories":true},{"login":"zoo","viewerCanCreateRepositories":true}]}}}}'
+    ;;
+  "repo create")
+    [ "$3" = "Acme/tool" ] && [ "$4" = "--public" ] || exit 1
+    git remote add origin https://github.com/Acme/tool.git
+    ;;
+  *) exit 1 ;;
+esac"#);
+    let t = pair_with_gh(&r, Some(&gh)).await;
+    let mut c = t.near.client().await.unwrap();
+    let owners = c
+        .request("project/github_owners", json!({"machine_id": t.mid}))
+        .await
+        .unwrap();
+    assert_eq!(
+        owners,
+        json!({"login":"me", "organizations":["Acme","zoo"]})
+    );
+    let params = json!({"machine_id": t.mid, "name":"tool", "repository":"github",
+        "github_owner":"Acme", "visibility":"public", "idempotency_key":"create-tool"});
+    let made = c.request("project/create", params.clone()).await.unwrap();
+    assert_eq!(made["project"]["name"], "tool");
+    assert_eq!(made["project"]["root"], json!(r.base.join("code/tool")));
+    assert_eq!(
+        made["project"]["remote"]["url"],
+        "https://github.com/Acme/tool.git"
+    );
+    assert_eq!(c.request("project/create", params).await.unwrap(), made);
 }
