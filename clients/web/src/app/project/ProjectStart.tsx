@@ -16,6 +16,7 @@ import { type RepoGroup, sessionsOfGroup } from "@agentcode/client";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { cx } from "../../common/components/cx";
+import { WorktreeBase } from "../../common/components/WorktreeBase";
 import { type EditorKey, PromptEditor, type PromptEditorHandle } from "../../common/editor";
 import { queueFirstPrompt } from "../../common/first-prompt";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
@@ -73,6 +74,7 @@ export function ProjectStart({
   const prompt = useProjectPrompt(group.key);
   const { text, images } = prompt.draft;
   const [agentChoice, setAgent] = useState("");
+  const [base, setBase] = useState("");
   const [worktree, setWorktree] = useState(true);
   const [error, setError] = useState<StartError | null>(null);
   const [phase, setPhase] = useState<"cloning" | "starting" | null>(null);
@@ -168,7 +170,9 @@ export function ProjectStart({
         capabilities: runOn.capabilities,
         agentId: agent,
         config: startConfig.pickers.config,
-        ...(canWorktree && worktree ? { workspace: { mode: "worktree" } } : {}),
+        ...(canWorktree && worktree
+          ? { workspace: { mode: "worktree", ...(base.trim() ? { base_ref: base.trim() } : {}) } }
+          : {}),
         onPhase: setPhase,
       });
       if (!result.ok) {
@@ -340,6 +344,7 @@ export function ProjectStart({
             onPicked={() => {
               setError(null);
               setWorktree(true);
+              setBase("");
             }}
           />
           {canWorktree ? (
@@ -352,6 +357,9 @@ export function ProjectStart({
               />
               New git worktree
             </label>
+          ) : null}
+          {canWorktree && worktree ? (
+            <WorktreeBase value={base} onChange={setBase} disabled={!canOperate || busy} />
           ) : null}
           <div className="ml-auto">
             <Button

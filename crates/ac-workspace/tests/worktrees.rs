@@ -245,3 +245,38 @@ async fn a_branch_that_cannot_be_deleted_is_reported_separately() {
             .contains("agentcode/locked")
     );
 }
+
+#[tokio::test]
+async fn fresh_worktrees_prefer_origin_default_with_explicit_override_and_local_fallback() {
+    let r = TestRepo::new();
+    let ws = r.ws().await;
+    let data = r.home.join("worktrees");
+    r.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+    r.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/trunk",
+    ]);
+    r.git(&["switch", "-c", "stale"]);
+    r.write("local-only", "unrelated\n");
+    r.git(&["add", "local-only"]);
+    r.git(&["commit", "-m", "local branch"]);
+    r.git(&["branch", "origin/trunk"]);
+    let fresh = ws.create_worktree(&data, req("fresh")).await.unwrap();
+    assert_eq!(fresh.base_ref, "origin/trunk");
+    assert!(
+        !std::path::Path::new(&fresh.path)
+            .join("local-only")
+            .exists()
+    );
+
+    for name in ["HEAD", "stale"] {
+        let mut request = req(&format!("from-{name}"));
+        request.base_ref = Some(name.into());
+        let wt = ws.create_worktree(&data, request).await.unwrap();
+        assert!(std::path::Path::new(&wt.path).join("local-only").exists());
+    }
+    r.git(&["update-ref", "-d", "refs/remotes/origin/trunk"]);
+    let fallback = ws.create_worktree(&data, req("fallback")).await.unwrap();
+    assert_eq!(fallback.base_ref, "stale");
+}

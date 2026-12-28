@@ -220,6 +220,7 @@ describe("sidebar", () => {
       "checked",
       true,
     );
+    await user.type(within(dialog).getByLabelText(/Start from/), "HEAD");
     await user.type(within(dialog).getByLabelText("Branch"), "feature/x");
     await user.click(within(dialog).getByRole("button", { name: "Start session" }));
 
@@ -229,7 +230,7 @@ describe("sidebar", () => {
       expect.objectContaining({
         project_id: "prj_0001",
         agent_id: "helper",
-        workspace: { mode: "worktree", branch: "feature/x" },
+        workspace: { mode: "worktree", branch: "feature/x", base_ref: "HEAD" },
       }),
     );
   });

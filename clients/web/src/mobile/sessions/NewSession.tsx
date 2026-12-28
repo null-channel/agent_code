@@ -10,6 +10,7 @@ import type { Project, ProjectId, SessionCreateParams, SessionId } from "@agentc
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { availabilityNote, defaultAgent, selectable } from "../../app/session/AgentChoice";
 import { type StartChoice, type StartPicker, startPickers } from "../../app/session/start-config";
+import { WorktreeBase } from "../../common/components/WorktreeBase";
 import { QUESTIONS } from "../../common/questions";
 import { needsTrust, originLabel } from "../../common/trust/trust";
 import { describeError } from "../../features/composer/errors";
@@ -37,6 +38,7 @@ export function NewSession({ active, view, onCreated }: NewSessionProps) {
   const { client, info, online } = active;
   const [projectChoice, setProjectChoice] = useState<ProjectId | null>(null);
   const [agentChoice, setAgentChoice] = useState("");
+  const [base, setBase] = useState("");
   const [workspace, setWorkspace] = useState<Workspace>("worktree");
   const [branch, setBranch] = useState("");
   const [title, setTitle] = useState("");
@@ -94,6 +96,7 @@ export function NewSession({ active, view, onCreated }: NewSessionProps) {
     if (title.trim()) params.title = title.trim();
     if (inWorktree) {
       params.workspace = { mode: "worktree" };
+      if (base.trim()) params.workspace.base_ref = base.trim();
       if (branch.trim()) params.workspace.branch = branch.trim();
     }
     if (pickers.config !== undefined) params.config = pickers.config;
@@ -161,6 +164,7 @@ export function NewSession({ active, view, onCreated }: NewSessionProps) {
               setAgentChoice("");
               setWorkspace("worktree");
               setBranch("");
+              setBase("");
               setPicked({});
               setError(null);
             }}
@@ -228,6 +232,7 @@ export function NewSession({ active, view, onCreated }: NewSessionProps) {
             </select>
           </label>
         )}
+        {inWorktree && <WorktreeBase value={base} onChange={setBase} disabled={busy} />}
         {inWorktree && (
           <label>
             Branch (optional)

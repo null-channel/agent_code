@@ -31,8 +31,8 @@ pub struct WorktreeRequest {
     pub name: String,
     /// The branch to create. Absent for `agentcode/<name>`.
     pub branch: Option<String>,
-    /// The ref to branch from. Absent for the repository's current branch
-    /// (or its `HEAD` commit when detached).
+    /// The ref to branch from. Fresh worktrees prefer the local origin/HEAD
+    /// target. Forks and repositories without one use the current checkout.
     pub base_ref: Option<String>,
 }
 
@@ -114,26 +114,29 @@ pub(crate) fn create(
             "the branch `{branch}` already exists"
         )));
     }
-    let base_name = match &req.base_ref {
-        Some(b) => b.clone(),
-        None => repo
-            .top_cmd()
-            .args(["symbolic-ref", "-q", "--short", "HEAD"])
-            .probe()?
-            .unwrap_or_else(|| "HEAD".to_owned()),
-    };
-    let base_commit = if !valid_base(repo, &base_name)? {
-        None
+    // A fork overlays its checkpoint on the original checkout, not on origin.
+    let default = if req.base_ref.is_none() && start.is_none() {
+        repo.origin_default()?
     } else {
-        repo.top_cmd()
-            .args([
-                "rev-parse",
-                "--verify",
-                "-q",
-                "--end-of-options",
-                &format!("{base_name}^{{commit}}"),
-            ])
-            .probe()?
+        None
+    };
+    let (base_name, base_commit) = if let Some((name, commit)) = default {
+        (name, Some(commit))
+    } else {
+        let name = match &req.base_ref {
+            Some(b) => b.clone(),
+            None => repo
+                .top_cmd()
+                .args(["symbolic-ref", "-q", "--short", "HEAD"])
+                .probe()?
+                .unwrap_or_else(|| "HEAD".to_owned()),
+        };
+        let commit = if valid_base(repo, &name)? {
+            repo.ref_commit(&name)?
+        } else {
+            None
+        };
+        (name, commit)
     };
     let Some(base_commit) = base_commit else {
         return Err(WorkspaceError::param(

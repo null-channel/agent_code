@@ -24,6 +24,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Button } from "../../common/components/Button";
 import { Dialog } from "../../common/components/Dialog";
 import { SelectField, TextField } from "../../common/components/Field";
+import { WorktreeBase } from "../../common/components/WorktreeBase";
 import { useConnectionInfo, useServerView } from "../../common/hooks/app";
 import { useRunOnAgents } from "../../common/run-on/agents";
 import { RunOnMenu } from "../../common/run-on/RunOnMenu";
@@ -110,6 +111,7 @@ function NewSessionForm({
     lastAgent(group === undefined ? undefined : sessionsOfGroup(view, group)),
   );
   const startConfig = useStartConfig(agents.find((a) => a.id === agent));
+  const [base, setBase] = useState("");
   const [worktree, setWorktree] = useState(true);
   const [branch, setBranch] = useState("");
   const [error, setError] = useState<StartError | null>(null);
@@ -119,6 +121,7 @@ function NewSessionForm({
   function resetWorktree() {
     setWorktree(true);
     setBranch("");
+    setBase("");
   }
 
   const canWorktree =
@@ -163,6 +166,7 @@ function NewSessionForm({
           ? {
               workspace: {
                 mode: "worktree",
+                ...(base.trim() ? { base_ref: base.trim() } : {}),
                 ...(branch.trim() ? { branch: branch.trim() } : {}),
               },
             }
@@ -288,13 +292,16 @@ function NewSessionForm({
               Work in a new git worktree
             </label>
             {worktree ? (
-              <TextField
-                label="Branch"
-                placeholder="Optional; the server names it otherwise"
-                value={branch}
-                onChange={(e) => setBranch(e.target.value)}
-                spellCheck={false}
-              />
+              <>
+                <WorktreeBase value={base} onChange={setBase} disabled={busy} />
+                <TextField
+                  label="Branch"
+                  placeholder="Optional; the server names it otherwise"
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  spellCheck={false}
+                />
+              </>
             ) : null}
           </div>
         ) : null}

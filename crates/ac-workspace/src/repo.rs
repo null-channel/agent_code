@@ -138,3 +138,22 @@ pub(crate) fn safety_ref_dir(session: &SessionId) -> Result<String> {
 pub(crate) fn safety_ref(session: &SessionId, stamp: u128) -> Result<String> {
     Ok(format!("{}{stamp:032}", safety_ref_dir(session)?))
 }
+
+impl crate::checkpoint::Repo<'_> {
+    /// The local remote-tracking branch named by origin/HEAD and its tip.
+    /// Resolve the full ref so a similarly named local branch cannot shadow it.
+    pub(crate) fn origin_default(&self) -> Result<Option<(String, String)>> {
+        let Some(target) = self
+            .top_cmd()
+            .no_filters()
+            .args(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])
+            .probe()?
+            .filter(|name| name.starts_with("refs/remotes/origin/"))
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .ref_commit(&target)?
+            .map(|id| (target.trim_start_matches("refs/remotes/").to_owned(), id)))
+    }
+}
