@@ -1,10 +1,10 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { Button, IconButton } from "../../common/components/Button";
+import { Button, type ButtonProps, IconButton } from "../../common/components/Button";
 import { ErrorBoundary } from "../../common/components/ErrorBoundary";
 import { Link } from "../../common/components/Link";
 import { useApp, useConnectionInfo, useServerView, useStore } from "../../common/hooks/app";
 import { activateAttrs, rowAttrs } from "../../common/hooks/keys";
-import { Icon } from "../../common/icons/icons";
+import { Icon, type IconName } from "../../common/icons/icons";
 import { QUESTIONS } from "../../common/questions";
 import type { SidebarAction } from "../../extensions/types";
 import { SessionSearch } from "../frame/SessionSearch";
@@ -18,6 +18,20 @@ import { NewSessionDialog } from "./NewSessionDialog";
 import { ProjectTree } from "./ProjectTree";
 import { SidebarBar } from "./SidebarBar";
 import { useSidebarKeys } from "./sidebar-keys";
+
+// The resizable bar fits icons, labels, or both as it widens.
+function CreationButton({
+  icon,
+  label,
+  ...props
+}: ButtonProps & { icon: IconName; label: string }) {
+  return (
+    <Button {...props} size="sm" className="@max-[19rem]:px-1.5" aria-label={label} title={label}>
+      <Icon name={icon} className="@min-[16.75rem]:hidden @min-[22rem]:block" />
+      <span className="hidden @min-[16.75rem]:inline">{label}</span>
+    </Button>
+  );
+}
 
 export interface SidebarProps {
   readonly query: string;
@@ -83,28 +97,26 @@ export function Sidebar({
       icon="folder"
       {...bar("projects")}
       actions={
-        !shown.includes("projects") && (
-          <IconButton
+        <div className="flex shrink-0 items-center gap-1.5">
+          <CreationButton
+            variant="primary"
             icon="plus"
-            size="sm"
             label="New session"
             disabled={!connected}
             onClick={() => setDialog("session")}
           />
-        )
+          <div className="flex" {...rowAttrs("add-project")}>
+            <CreationButton
+              {...activateAttrs}
+              icon="folderPlus"
+              label="Add project"
+              disabled={!connected}
+              onClick={() => setDialog("project")}
+            />
+          </div>
+        </div>
       }
     >
-      <div className="mb-3 flex px-3">
-        <Button
-          className="flex-1"
-          variant="primary"
-          icon="plus"
-          onClick={() => setDialog("session")}
-          disabled={!connected}
-        >
-          New session
-        </Button>
-      </div>
       <ProjectTree
         view={view}
         query={query}
@@ -112,18 +124,6 @@ export function Sidebar({
         connected={connected}
         {...(onNavigate !== undefined ? { onNavigate } : {})}
       />
-      <div className="mt-3 px-3" {...rowAttrs("add-project")}>
-        <Button
-          {...activateAttrs}
-          variant="ghost"
-          size="sm"
-          icon="folder"
-          onClick={() => setDialog("project")}
-          disabled={!connected}
-        >
-          Add project
-        </Button>
-      </div>
     </SidebarBar>,
     <SidebarBar
       key="chats"

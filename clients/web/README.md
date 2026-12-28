@@ -699,7 +699,10 @@ follow the eye. The phone's drawer opens from the same side; the key towards it 
 
 The sidebar keeps Projects, Chats, Usage and Settings in that order. Each
 section expands below its heading. Two sections can stay open and scroll
-independently. Opening a third closes the oldest.
+independently. Opening a third closes the oldest. The Projects bar keeps
+**New session** and **Add project** side by side even when the list is
+collapsed. In a narrow sidebar, use the plus for a session and the folder
+with a plus for a project.
 
 The sidebar (`src/app/sidebar`) lists the projects in the server's order (`position`, then
 name; `ServerView.projects` is kept in it) with their sessions, newest first. A project

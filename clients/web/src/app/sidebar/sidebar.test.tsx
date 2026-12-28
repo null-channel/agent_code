@@ -292,6 +292,25 @@ describe("sidebar", () => {
     expect(within(dialog).queryByLabelText("Work in a new git worktree")).toBeNull();
   });
 
+  it("keeps both creation buttons in the Projects bar when the list is collapsed", async () => {
+    const server = feedServer([]);
+    const user = userEvent.setup();
+    renderApp({ connectorFor: server.connectorFor, saved: [savedServer("act_good")] });
+    await sidebar().findByRole("region", { name: "webapp" });
+    const toggle = sidebar().getByRole("button", { name: "Projects" });
+    const session = sidebar().getByRole("button", { name: "New session" });
+    const project = sidebar().getByRole("button", { name: "Add project" });
+
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await user.click(project);
+    await screen.findByRole("dialog", { name: "Add a project" });
+    await user.keyboard("{Escape}");
+    await user.click(session);
+    await screen.findByRole("dialog", { name: "New session" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("adds a project by path", async () => {
     const server = feedServer([]);
     const user = userEvent.setup();

@@ -372,7 +372,7 @@ describe("the drawer on a narrow window", () => {
     // l on a session opens it and closes the drawer.
     await user.keyboard("l");
     await within(panel).findByRole("link", { name: /Write the guide/ });
-    await user.keyboard("ggjjl");
+    await user.keyboard("ggjjjl");
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
     expect(within(drawer).queryByRole("link", { name: /Write the guide/ })).toBeNull();
   });
@@ -392,7 +392,7 @@ describe("the drawer on a narrow window", () => {
     await user.keyboard("j");
     expect(panel.contains(active())).toBe(true);
     expect(active().getAttribute("data-keys-row")).not.toBeNull();
-    await user.keyboard("G3k");
+    await user.keyboard("ggj");
     expect(active().getAttribute("data-keys-row")).toBe("add-project");
     await user.keyboard("l");
     await waitFor(() =>
@@ -401,7 +401,7 @@ describe("the drawer on a narrow window", () => {
     // l on a session opens it and closes the drawer.
     await user.keyboard("h");
     await within(panel).findByRole("link", { name: /Write the guide/ });
-    await user.keyboard("ggjjl");
+    await user.keyboard("ggjjjl");
     await waitFor(() => expect(window.location.hash).toBe("#/s/ses_2"));
     expect(within(drawer).queryByRole("link", { name: /Write the guide/ })).toBeNull();
   });

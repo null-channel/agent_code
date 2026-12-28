@@ -57,7 +57,7 @@ export function SidebarBar({
       <div
         {...rowAttrs(row, { copy: name })}
         className={cx(
-          "flex h-12 shrink-0 items-center gap-0.5 border-t border-line px-2",
+          "@container flex h-12 shrink-0 items-center gap-0.5 border-t border-line px-2",
           open ? "bg-raised" : "bg-surface",
         )}
       >
@@ -67,9 +67,12 @@ export function SidebarBar({
           aria-expanded={open}
           aria-controls={id}
           onClick={toggle}
-          className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent"
+          className="@container flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md pl-2 pr-1 text-left text-sm hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent"
         >
-          <Icon name={icon} className={cx("shrink-0", open && "text-accent")} />
+          <Icon
+            name={icon}
+            className={cx("hidden shrink-0 @min-[6.5rem]:block", open && "text-accent")}
+          />
           <span className={cx("min-w-0 truncate", open && "font-medium")}>{name}</span>
           <Icon
             name="chevronDown"
