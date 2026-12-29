@@ -52,6 +52,9 @@ pub struct Global {
 /// The commands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Private stdio endpoint used by the daemon.
+    #[command(hide = true)]
+    NativeWorker,
     /// Run the server.
     Serve(ServeArgs),
     /// Stop the local server. Sessions are kept; a turn that is running is

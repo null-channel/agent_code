@@ -53,7 +53,7 @@ binary = '{}'
 profile = 'review'
 credentials = ['test-api']
 allow_endpoints = ['test-api:GET:/widgets/*']
-agents = ['helper', 'local', 'native', 'inline']
+agents = ['helper', 'local', 'inline']
 [agents.helper]
 driver = 'acp'
 command = ['missing helper', '--allow-net', 'one argument']
@@ -251,17 +251,25 @@ async fn all_process_drivers_use_the_workspace_and_the_selected_profile() {
         &Catalog::bundled().unwrap(),
         &crate::claude::locate(&toml::Table::new()),
         &mut hosts,
+        &super::super::project_native::NativeForProjects::new(
+            BTreeMap::new(),
+            Catalog::bundled().unwrap(),
+            tmp.path().join("state"),
+            Vec::new(),
+        ),
     )
     .unwrap();
     let registry = registries.values().next().unwrap();
-    assert_eq!(registry.kinds().count(), 4);
+    assert_eq!(registry.kinds().count(), 5);
     for kind in registry.kinds() {
         let driver = registry.get(kind.as_str()).unwrap();
         let mut settings = serde_json::Map::new();
-        settings.insert(
-            "command".into(),
-            json!(["nonexistent-test-program", "two words"]),
-        );
+        if kind.as_str() != ac_agent::NATIVE_KIND {
+            settings.insert(
+                "command".into(),
+                json!(["nonexistent-test-program", "two words"]),
+            );
+        }
         driver
             .probe(&DriverProbeParams {
                 agent_id: "example".into(),
@@ -271,9 +279,180 @@ async fn all_process_drivers_use_the_workspace_and_the_selected_profile() {
             .await;
         let args = fs::read_to_string(root.join("args")).unwrap();
         fs::remove_file(root.join("args")).unwrap();
+        if kind.as_str() == ac_agent::NATIVE_KIND {
+            assert!(args.contains("--allow-cwd\n--allow\n"));
+            assert!(args.ends_with("native-worker\n"));
+            continue;
+        }
         assert!(args.starts_with(&format!(
             "--silent\nrun\n--profile\nmy-pack/review\n--workdir\n{}\n--allow-cwd\n--\nnonexistent-test-program\ntwo words\n",
             root.display()
         )), "{kind}: {args}");
     }
+}
+
+// Exercise the actual CLI as a worker. The fake supervisor substitutes a
+// loopback mock for nono's HTTP proxy and captures the private stdio traffic.
+#[tokio::test]
+async fn nullius_uses_only_temporary_auth_and_project_state() {
+    use axum::{
+        Json, Router,
+        http::HeaderMap,
+        routing::{get, post},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("workspace");
+    fs::create_dir_all(root.join(".agentcode/agents")).unwrap();
+    fs::write(
+        root.join(".agentcode/agents/scout.md"),
+        "---\ndriver: native\nmode: subagent\ndescription: Scout\n---\nprivate scout prompt",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".agentcode/agents/reviewer.md"),
+        "---\ndriver: native\nmode: subagent\ndescription: Reviewer\n---\nallowed reviewer prompt",
+    )
+    .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let chat = post(
+        move |headers: HeaderMap, Json(body): Json<Value>| async move {
+            tx.send((headers, body)).unwrap();
+            let reply =
+                json!({"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]});
+            (
+                [("content-type", "text/event-stream")],
+                format!("data: {reply}\n\ndata: [DONE]\n\n"),
+            )
+        },
+    );
+    let app = Router::new()
+        .route(
+            "/desk/v1/models",
+            get(|| async { Json(json!({"data":[{"id":"mock"}]})) }),
+        )
+        .route("/desk/v1/chat/completions", chat);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let binary = tmp.path().join("fake-nono");
+    fs::write(
+        &binary,
+        format!(
+            r#"#!/bin/sh
+set -eu
+while [ "$1" != "--" ]; do shift; done
+shift
+test "$2" = native-worker
+echo $$ >> launches
+export NONO_PROXY_TOKEN=session-only
+export DESK_BASE_URL=http://{addr}/desk
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> wire
+    printf '%s\n' "$line"
+    case "$line" in *'"method":"driver/shutdown"'*) break ;; esac
+done | "$@"
+"#
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    let paths = ConfigPaths {
+        config_dir: tmp.path().into(),
+        data_dir: tmp.path().join("data"),
+    };
+    fs::write(
+        paths.config_file(),
+        format!(
+            r#"
+[server]
+telemetry_endpoint = ""
+[nono]
+binary='{}'
+[nono.projects.prj_review]
+profile='review'
+credentials=['desk']
+agents=['native','reviewer']
+[providers.desk]
+kind='openai_compatible'
+base_url='http://127.0.0.1:9/private-origin'
+headers={{"X-Private"="private-header"}}
+api_key={{file='/private-key'}}
+"#,
+            binary.display()
+        ),
+    )
+    .unwrap();
+    let config = load(paths).unwrap();
+    let zone = config.server.usage_time_zone.resolve();
+    let store = Store::open_in_memory().await.unwrap();
+    let project = json!({
+        "id":"prj_review","root":root,"name":"Review","created_at":Timestamp::now()
+    });
+    store
+        .insert_project(serde_json::from_value(project).unwrap())
+        .await
+        .unwrap();
+    let state = tmp.path().join("state");
+    let d = super::super::registry::assemble(&config, &Catalog::bundled().unwrap(), &state, false)
+        .unwrap();
+    let mut setup = ServerSetup::new(config, store, d.registry, zone);
+    setup.default_agents = d.default_agents;
+    setup.nono_drivers = d.nono_drivers;
+    setup.local_models = Some(d.project_drivers.clone());
+    setup.project_drivers = Some(d.project_drivers);
+    setup.rule_enforcing = d.rule_enforcing;
+    let server = setup.start().await.unwrap().server;
+    let mut c = TestClient::new(server.connect(PeerInfo::trusted_local()));
+    c.initialize(None).await.unwrap();
+    let params = json!({"project_id":"prj_review","agent_id":"native"});
+    let result = c.request("agent/probe", params.clone()).await.unwrap();
+    assert_eq!(result["agent"]["models"][0]["id"], "desk/mock", "{result}");
+    c.request(
+        "project/trust",
+        json!({"project_id":"prj_review","trusted":true}),
+    )
+    .await
+    .unwrap();
+    let mut create = params.clone();
+    create["config"] = json!({"model":"desk/mock"});
+    let opened = c.request("session/create", create.clone()).await.unwrap();
+    super::super::local_models_tests::complete_turn(&mut c, &opened["session"]["id"]).await;
+    let (headers, body) = rx.try_recv().unwrap();
+    assert_eq!(headers["authorization"], "Bearer session-only");
+    assert!(!headers.contains_key("x-private"));
+    assert_eq!(body["model"], "mock");
+    c.request("session/create", create.clone()).await.unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("launches"))
+            .unwrap()
+            .lines()
+            .count(),
+        3
+    );
+    assert!(state.join("sandbox/prj_review/sessions").exists());
+    assert!(!state.join("sessions").exists());
+    let wire = fs::read_to_string(root.join("wire")).unwrap();
+    assert!(wire.contains("allowed reviewer prompt"));
+    assert!(
+        !wire
+            .lines()
+            .next()
+            .unwrap()
+            .contains("allowed reviewer prompt")
+    );
+    for forbidden in [
+        "private-header",
+        "private-key",
+        "private-origin",
+        "session-only",
+        "private scout prompt",
+    ] {
+        assert!(
+            !wire.contains(forbidden),
+            "{forbidden} escaped into the worker bootstrap"
+        );
+    }
+    fs::remove_file(binary).unwrap();
+    assert!(c.request("session/create", create).await.is_err());
+    server.shutdown().await;
 }

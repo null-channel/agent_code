@@ -1,30 +1,23 @@
-//! The native loop for a trusted project.
+//! Nullius launchers for global, trusted and sandboxed sessions.
 //!
-//! The native driver is built with the list of agent definitions its `task`
-//! tool may run as subagents. The server hands each session its own
-//! settings and system prompt at `open`, but not that list, so a project's
-//! subagent definitions would be unknown to the driver built at start-up.
-//! For a trusted project this builds a native driver of its own, with the
-//! user's definitions and the project's native ones (a project's definition
-//! takes the place of the user's with the same id), and gives it to the
-//! server through [`ProjectDrivers`]; the server only asks for trusted
-//! projects. It is rebuilt when the project's definitions change; sessions
-//! already open keep the one they opened on.
-//!
-//! The project's driver also never writes to the project's own
-//! `.agentcode/` directory without asking, as for the user's configuration
-//! directory: a trusted project's files are loaded again as they change, so
-//! an agent that could rewrite them unasked could widen its own rules.
+//! Trusted project definitions override user definitions of the same ID
+//! for the task tool. Protect the project's configuration against unapproved
+//! edits. With a nono policy, keep the supervisor pinned and pass the same
+//! definitions through the private settings hook. Untrusted repositories
+//! contribute no definitions.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use ac_agent::{NATIVE_KIND, NativeDriver, NativeDriverConfig};
+use super::native_worker::{Definitions, PROJECT, Worker};
+use super::nono::Supervisor;
+use ac_agent::NATIVE_KIND;
 use ac_driver_api::Driver;
-use ac_llm::{Catalog, Registry};
+use ac_llm::Catalog;
 use ac_protocol::{DriverKind, ProjectId};
 use ac_server::config::paths::PROJECT_DIR;
+use ac_server::local_models::ProviderConfigs;
 use ac_server::services::{ProjectDriverContext, ProjectDrivers};
 
 use super::registry::native_agents;
@@ -38,19 +31,15 @@ pub struct NativeForProjects {
     state_dir: PathBuf,
     /// The user's native agent definitions.
     user: Vec<ac_agent::AgentDefinition>,
-    cache: Mutex<ProjectCache>,
-}
-
-struct ProjectCache {
-    providers: Registry,
-    built: HashMap<ProjectId, Built>,
+    cache: Mutex<HashMap<ProjectId, Built>>,
+    providers: Arc<RwLock<ProviderConfigs>>,
 }
 
 impl NativeForProjects {
     /// Builds drivers like the start-up one: same providers, catalog and
     /// state directory, with `user`'s definitions under the project's.
     pub fn new(
-        providers: Registry,
+        providers: ProviderConfigs,
         catalog: Catalog,
         state_dir: PathBuf,
         user: Vec<ac_agent::AgentDefinition>,
@@ -59,11 +48,56 @@ impl NativeForProjects {
             catalog,
             state_dir,
             user,
-            cache: Mutex::new(ProjectCache {
-                providers,
-                built: HashMap::new(),
-            }),
+            cache: Mutex::new(HashMap::new()),
+            providers: Arc::new(RwLock::new(providers)),
         }
+    }
+
+    fn definitions(&self, p: ProjectDriverContext<'_>) -> Definitions {
+        let (own, bad) = native_agents(p.agent_files);
+        for b in &bad {
+            tracing::warn!(project = %p.project_id, "{b}");
+        }
+        let mut defs = self.user.clone();
+        for d in own {
+            match defs.iter_mut().find(|x| x.id == d.id) {
+                Some(slot) => *slot = d,
+                None => defs.push(d),
+            }
+        }
+        Definitions {
+            agents: defs,
+            protected: Some(p.root.join(PROJECT_DIR)),
+        }
+    }
+
+    fn worker(&self) -> Worker {
+        Worker {
+            catalog: self.catalog.clone(),
+            state_dir: self.state_dir.clone(),
+            definitions: Definitions {
+                agents: self.user.clone(),
+                protected: None,
+            },
+            providers: self.providers.clone(),
+            supervisor: None,
+        }
+    }
+
+    pub(super) fn global(&self) -> Arc<dyn Driver> {
+        Arc::new(self.worker())
+    }
+
+    pub(super) fn restricted(
+        &self,
+        id: &ProjectId,
+        supervisor: Arc<Supervisor>,
+    ) -> Arc<dyn Driver> {
+        Arc::new(Worker {
+            supervisor: Some(supervisor),
+            state_dir: self.state_dir.join("sandbox").join(id.as_str()),
+            ..self.worker()
+        })
     }
 }
 
@@ -80,52 +114,44 @@ impl ac_server::local_models::ModelDrivers for NativeForProjects {
         ac_agent::builtin_tool_names()
     }
 
-    fn reload(&self, providers: Registry) -> Arc<dyn Driver> {
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        cache.providers = providers.clone();
-        cache.built.clear();
-        Arc::new(NativeDriver::new(NativeDriverConfig::new(
-            providers,
-            self.catalog.clone(),
-            self.state_dir.clone(),
-            self.user.clone(),
-        )))
+    fn reload(&self, providers: ProviderConfigs) -> Arc<dyn Driver> {
+        *self
+            .providers
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = providers;
+        self.cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.global()
     }
 }
 
 impl ProjectDrivers for NativeForProjects {
+    fn restricted_settings(
+        &self,
+        kind: &DriverKind,
+        p: ProjectDriverContext<'_>,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        (kind.as_str() == NATIVE_KIND).then(|| (PROJECT, serde_json::json!(self.definitions(p))))
+    }
+
     fn driver(&self, kind: &DriverKind, p: ProjectDriverContext<'_>) -> Option<Arc<dyn Driver>> {
         if kind.as_str() != NATIVE_KIND {
             return None;
         }
-        let (own, bad) = native_agents(p.agent_files);
-        for b in &bad {
-            tracing::warn!(project = %p.project_id, "{b}");
-        }
-        let mut defs = self.user.clone();
-        for d in own {
-            match defs.iter_mut().find(|x| x.id == d.id) {
-                Some(slot) => *slot = d,
-                None => defs.push(d),
-            }
-        }
+        let definitions = self.definitions(p);
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((was, driver)) = cache.built.get(p.project_id)
-            && *was == defs
+        if let Some((was, driver)) = cache.get(p.project_id)
+            && *was == definitions.agents
         {
             return Some(driver.clone());
         }
-        let mut config = NativeDriverConfig::new(
-            cache.providers.clone(),
-            self.catalog.clone(),
-            self.state_dir.clone(),
-            defs.clone(),
-        );
-        config.protected_dirs.push(p.root.join(PROJECT_DIR));
-        let driver: Arc<dyn Driver> = Arc::new(NativeDriver::new(config));
-        cache
-            .built
-            .insert(p.project_id.clone(), (defs, driver.clone()));
+        let driver: Arc<dyn Driver> = Arc::new(Worker {
+            definitions: definitions.clone(),
+            ..self.worker()
+        });
+        cache.insert(p.project_id.clone(), (definitions.agents, driver.clone()));
         Some(driver)
     }
 }
@@ -149,7 +175,7 @@ mod tests {
     fn a_project_with_native_definitions_gets_its_own_driver_rebuilt_on_change() {
         let dir = tempfile::tempdir().unwrap();
         let made = NativeForProjects::new(
-            Registry::new(),
+            ProviderConfigs::new(),
             Catalog::bundled().unwrap(),
             dir.path().to_path_buf(),
             Vec::new(),

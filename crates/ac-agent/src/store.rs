@@ -231,49 +231,64 @@ struct RulesFile {
 #[derive(Debug)]
 pub(crate) struct RuleStore {
     path: PathBuf,
-    rules: tokio::sync::Mutex<Vec<Rule>>,
 }
 
 impl RuleStore {
-    /// Loads the project's saved rules (none when the file is missing or
-    /// unreadable; a broken file is logged and replaced on the next save).
-    pub async fn open(state_dir: &Path, root: &Path) -> Self {
+    pub fn open(state_dir: &Path, root: &Path) -> Self {
         let path = state_dir
             .join("projects")
             .join(project_key(root))
             .join("rules.json");
-        let rules = match tokio::fs::read_to_string(&path).await {
-            Ok(text) => match serde_json::from_str::<RulesFile>(&text) {
-                Ok(f) => f.rules,
+        Self { path }
+    }
+
+    // Other workers can save or revoke approvals during this session.
+    // Atomic replacement lets readers see a complete snapshot without locking.
+    pub async fn rules(&self) -> Vec<Rule> {
+        match tokio::fs::read(&self.path).await {
+            Ok(bytes) => match serde_json::from_slice::<RulesFile>(&bytes) {
+                Ok(file) => file.rules,
                 Err(e) => {
-                    tracing::warn!(path = %path.display(), "ignoring unreadable saved rules: {e}");
+                    tracing::warn!(path = %self.path.display(), "ignoring unreadable saved rules: {e}");
                     Vec::new()
                 }
             },
             Err(_) => Vec::new(),
-        };
-        Self {
-            path,
-            rules: tokio::sync::Mutex::new(rules),
         }
     }
 
-    pub async fn rules(&self) -> Vec<Rule> {
-        self.rules.lock().await.clone()
-    }
-
-    /// Adds a rule and writes the file.
+    /// Serialize the whole read/merge/replace across worker processes. Lock
+    /// a stable sibling because the rules file itself is renamed on save.
     pub async fn add(&self, rule: Rule) -> std::io::Result<()> {
-        let mut rules = self.rules.lock().await;
-        if !rules.contains(&rule) {
-            rules.push(rule);
-        }
-        let file = RulesFile {
-            rules: rules.clone(),
-        };
-        let text = serde_json::to_string_pretty(&file)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        write_atomic(&self.path, &text).await
+        let path = self.path.clone();
+        tokio::task::spawn_blocking(move || {
+            use std::fs;
+            use std::io::{Error, ErrorKind};
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            let lock = fs::File::options()
+                .create(true)
+                .append(true)
+                .open(path.with_extension("lock"))?;
+            lock.lock()?;
+            let mut file: RulesFile = match fs::read(&path) {
+                Ok(bytes) => serde_json::from_slice(&bytes)
+                    .map_err(|e| Error::new(ErrorKind::InvalidData, e))?,
+                Err(e) if e.kind() == ErrorKind::NotFound => RulesFile::default(),
+                Err(e) => return Err(e),
+            };
+            if file.rules.contains(&rule) {
+                return Ok(());
+            }
+            file.rules.push(rule);
+            let text = serde_json::to_vec_pretty(&file).map_err(Error::other)?;
+            let tmp = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
+            fs::write(&tmp, text)?;
+            fs::rename(tmp, path)
+        })
+        .await
+        .map_err(std::io::Error::other)?
     }
 }
 
@@ -359,19 +374,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_workers_merge_saved_approvals() {
+        use crate::rules::{Effect, RuleAction};
+        let dir = tempfile::tempdir().unwrap();
+        let first = RuleStore::open(dir.path(), dir.path());
+        let second = RuleStore::open(dir.path(), dir.path());
+        let a = Rule::exact(RuleAction::Execute, "ls", Effect::Allow);
+        let b = Rule::exact(RuleAction::Execute, "pwd", Effect::Allow);
+        let (one, two) = tokio::join!(first.add(a.clone()), second.add(b.clone()));
+        one.unwrap();
+        two.unwrap();
+        let saved = first.rules().await;
+        assert!(saved.contains(&a) && saved.contains(&b));
+        assert_eq!(saved, second.rules().await);
+    }
+
+    #[tokio::test]
     async fn saved_rules_persist() {
         let dir = tempfile::tempdir().unwrap();
         let root = Path::new("/some/project");
-        let s = RuleStore::open(dir.path(), root).await;
+        let s = RuleStore::open(dir.path(), root);
         let rule = Rule::exact(
             crate::rules::RuleAction::Execute,
             "ls",
             crate::rules::Effect::Allow,
         );
         s.add(rule.clone()).await.unwrap();
-        let again = RuleStore::open(dir.path(), root).await;
+        let again = RuleStore::open(dir.path(), root);
         assert_eq!(again.rules().await, vec![rule]);
-        let other = RuleStore::open(dir.path(), Path::new("/other/project")).await;
+        let other = RuleStore::open(dir.path(), Path::new("/other/project"));
         assert!(other.rules().await.is_empty());
     }
 }

@@ -21,9 +21,9 @@ use super::title_prices::codex_title_prices;
 use crate::claude::ClaudeBridge;
 use crate::error::{CliError, CliResult};
 
-struct Supervisor {
+pub(super) struct Supervisor {
     binary: PathBuf,
-    policy: Policy,
+    pub(super) policy: Policy,
 }
 
 impl Supervisor {
@@ -32,6 +32,43 @@ impl Supervisor {
         cwd: Option<&str>,
         program: &str,
         args: &[String],
+        env: &BTreeMap<String, String>,
+    ) -> Result<Command, DriverError> {
+        let mut cmd = self.supervise(cwd, env)?;
+        cmd.arg("--").arg(program).args(args);
+        Ok(cmd)
+    }
+
+    pub(super) fn worker(
+        &self,
+        cwd: Option<&str>,
+        program: &Path,
+        state: &Path,
+    ) -> Result<Command, DriverError> {
+        let mut cmd = self.supervise(cwd, &BTreeMap::new())?;
+        let bad = || DriverError::InvalidParams {
+            message: "cannot prepare private Nullius sandbox state".into(),
+        };
+        if !state.is_absolute() {
+            return Err(bad());
+        }
+        crate::paths::create_private_dir(state).map_err(|_| bad())?;
+        if state.canonicalize().map_err(|_| bad())? != state {
+            return Err(bad());
+        }
+        cmd.arg("--allow")
+            .arg(state)
+            .arg("--read-file")
+            .arg(program)
+            .arg("--")
+            .arg(program)
+            .arg("native-worker");
+        Ok(cmd)
+    }
+
+    fn supervise(
+        &self,
+        cwd: Option<&str>,
         env: &BTreeMap<String, String>,
     ) -> Result<Command, DriverError> {
         let invalid = |message: &str| DriverError::InvalidParams {
@@ -86,7 +123,6 @@ impl Supervisor {
         for rule in &self.policy.allow_endpoints {
             cmd.arg("--allow-endpoint").arg(rule);
         }
-        cmd.arg("--").arg(program).args(args);
         Ok(cmd)
     }
 }
@@ -132,6 +168,7 @@ pub(super) fn registries(
     catalog: &Catalog,
     bridge: &ClaudeBridge,
     hosts: &mut Vec<Arc<ExtDriver>>,
+    native: &super::project_native::NativeForProjects,
 ) -> CliResult<BTreeMap<ProjectId, DriverRegistry>> {
     let mut registries = BTreeMap::new();
     for (id, policy) in &config.projects {
@@ -152,6 +189,14 @@ pub(super) fn registries(
         add(Arc::new(
             AcpDriver::with_connector(supervisor.clone()).without_host_services(),
         ))?;
+        if !id
+            .as_str()
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return Err(CliError::new("invalid nono project ID for Nullius state"));
+        }
+        add(native.restricted(id, supervisor.clone()))?;
         let mut host = |opts| {
             let supervisor = supervisor.clone();
             let driver = Arc::new(ExtDriver::with_options(opts).with_command_builder(

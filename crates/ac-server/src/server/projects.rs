@@ -332,6 +332,18 @@ impl ProjectAgents {
             .remove(project);
     }
 
+    /// Policy drivers survive provider edits. Drop their cached model lists.
+    pub(crate) fn forget_probes(&self, kind: &DriverKind) {
+        for entries in self
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values_mut()
+        {
+            entries.retain(|entry| entry.def.driver != *kind);
+        }
+    }
+
     fn build(&self, agents: &Agents, project: &Project, read: Option<&ProjectRead>) -> ProjectView {
         let restricted = self.restricted.get(&project.id);
         let trusted = read.is_some();
@@ -409,6 +421,22 @@ impl ProjectAgents {
             };
             if let Some(driver) = driver {
                 plan.push((true, true, a.def.clone(), driver));
+            }
+        }
+        // Keep policy drivers pinned. Supply trusted definitions as private
+        // settings, replacing any file-supplied value even when untrusted.
+        if restricted.is_some()
+            && let Some(factory) = &self.drivers
+        {
+            let mut settings = HashMap::new();
+            for (_, depends, def, _) in &mut plan {
+                let extra = settings
+                    .entry(&def.driver)
+                    .or_insert_with(|| factory.restricted_settings(&def.driver, ctx));
+                if let Some((key, value)) = extra {
+                    def.settings.insert((*key).into(), value.clone());
+                    *depends |= trusted;
+                }
             }
         }
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);

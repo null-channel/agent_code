@@ -367,7 +367,7 @@ async fn local_agent_loads_live_reads_a_file_and_survives_restart() {
     s.shutdown().await;
 }
 
-async fn complete_turn(c: &mut TestClient, sid: &Value) {
+pub(super) async fn complete_turn(c: &mut TestClient, sid: &Value) {
     c.request("session/subscribe", json!({"session_id":sid}))
         .await
         .unwrap();

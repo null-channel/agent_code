@@ -37,6 +37,7 @@ type CommandBuilder = dyn Fn(&LaunchSpec) -> Result<Command, DriverError> + Send
 pub struct ExtDriver {
     opts: Arc<ExtDriverOptions>,
     command_builder: Option<Box<CommandBuilder>>,
+    preamble: Option<Vec<u8>>,
     pool: Mutex<HashMap<LaunchSpec, Slot>>,
 }
 
@@ -65,8 +66,17 @@ impl ExtDriver {
         Self {
             opts: Arc::new(opts),
             command_builder: None,
+            preamble: None,
             pool: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Private startup input for a bundled worker with a fixed launcher.
+    /// This precedes the JSON-RPC handshake and stays out of agent settings,
+    /// the command line, pool keys, and logs.
+    pub fn with_preamble(mut self, bytes: Vec<u8>) -> Self {
+        self.preamble = Some(bytes);
+        self
     }
 
     /// Delegate command resolution and environment setup to a supervisor.
@@ -108,7 +118,7 @@ impl ExtDriver {
                 cmd
             }
         };
-        DriverProcess::start(spec, self.opts.clone(), cmd).await
+        DriverProcess::start(spec, self.opts.clone(), cmd, self.preamble.as_deref()).await
     }
 
     /// The options in use.
@@ -179,6 +189,30 @@ impl ExtDriver {
             .collect();
         for t in tasks {
             let _ = t.await;
+        }
+    }
+
+    /// Start a private process for one session. Closing the session also
+    /// performs the shutdown handshake with the worker and its supervisor.
+    pub async fn open_dedicated(
+        &self,
+        params: OpenParams,
+        events: EventSender,
+    ) -> Result<Box<dyn DriverSession>, DriverError> {
+        let spec = self.launch_spec(&params.agent_settings, Some(&params.cwd))?;
+        let process = self.start(&spec).await?;
+        match self.open_on(process.clone(), params, events).await {
+            Ok(Some(mut session)) => {
+                session.dedicated = true;
+                Ok(Box::new(session))
+            }
+            Ok(None) => Err(DriverError::Crashed {
+                message: "worker exited before opening a session".into(),
+            }),
+            Err(error) => {
+                process.shared.shutdown().await;
+                Err(error)
+            }
         }
     }
 

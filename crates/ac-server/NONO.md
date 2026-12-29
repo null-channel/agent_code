@@ -1,8 +1,8 @@
 # Per-project nono policies
 
 The daemon can run a project's agents through the [nono CLI](https://github.com/nolabs-ai/nono).
-With no policy, agentcode launches agents exactly as before. Installing nono alone
-doesn't change permissions.
+Projects without a policy keep their usual permissions. Installing nono alone
+doesn't change them.
 
 ## Enable a policy
 
@@ -111,14 +111,57 @@ endpoints that echo credentials or return private data. The agent can see
 responses. For other confidential information, expose only the operation or
 filtered result it needs through a trusted service.
 
+## Nullius
+
+Nullius runs in a separate `agentcode native-worker` process for each open
+session. Probes use short-lived workers. The daemon retains the client
+connection, session records and approval flow. The worker runs the model
+loop, tools, MCP clients and subagents. Agent settings cannot replace the
+worker command or supply an environment.
+
+For example, to run the built-in Nullius agent with a configured OpenAI
+provider through nono, use the following policy. Set up the `openai`
+credential in nono first. The GET rule allows model discovery.
+
+```toml
+[nono.projects.prj_example]
+profile = "review"
+agents = ["native"]
+credentials = ["openai"]
+allow_endpoints = ["openai:GET:/v1/models", "openai:POST:/v1/responses"]
+```
+
+Keep the existing `[providers.openai]` entry. For a proxy-only setup it
+can contain just `kind = "openai"`. Choose `openai/<model>` in the prompt.
+The daemon's global probes and provider tests run outside project policies.
+Use `serve --no-probe` to disable automatic probes at startup.
+
+- The provider ID selects a matching service in `credentials`. Providers
+  using the default OpenAI or Anthropic endpoint can also match the service
+  by vendor. The worker uses the service's loopback URL and temporary
+  `NONO_PROXY_TOKEN`. It receives no original URL, key source or extra
+  headers for that provider. Use header-based routes with standard tokens
+  and an upstream rooted at the API origin. Nullius adds the v1 path.
+- Providers without a route are omitted, except for anonymous loopback
+  endpoints at `/` or `/v1` without extra headers. The profile must allow
+  access to any local model server you want to use.
+- The optional agent list also limits Nullius subagents. List each allowed
+  subagent ID. Repository definitions are loaded only after trust is granted.
+- The launcher grants read access to the CLI executable and write access
+  to `native/sandbox/<project-id>/` inside the daemon data directory.
+  This holds that project's Nullius journals and saved approvals. Processes
+  in the same sandbox can access that state. Keep the rest of the data
+  directory private. Ordinary sessions continue to use the original
+  `native/` store. Start a new session when switching a project into or out
+  of sandboxing. Journals and saved approvals do not migrate between stores.
+
 ## Scope and limitations
 
 - Policies apply to project probes, sessions, reopens and worktrees for that
   project ID, even when the repository is untrusted. A trusted repository can
   supply commands or replace an allowed agent by ID. Review its definitions.
-- Codex, ACP and external drivers (including the Claude bridge) run through
-  nono. ACP host filesystem and terminal calls are disabled. In-process drivers
-  such as the native loop are unavailable in restricted projects. Agent
+- Codex, ACP, Nullius and external drivers (including the Claude bridge)
+  run through nono. ACP host filesystem and terminal calls are disabled. Agent
   environment overrides and inline MCP environment variables or headers are
   rejected. Keep other settings and MCP URLs free of secrets.
 - An invalid policy or unknown project ID stops startup. A missing supervisor

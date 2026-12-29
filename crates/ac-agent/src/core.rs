@@ -2,7 +2,7 @@
 //! session and its running turn ([`Core`]).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ac_driver_api::EventEmitter;
@@ -33,7 +33,6 @@ pub(crate) struct DriverInner {
     /// Directories writes to which always ask (see `rules::guard`).
     pub protected_dirs: Vec<PathBuf>,
     pub models: ModelDiscovery,
-    rule_stores: tokio::sync::Mutex<HashMap<PathBuf, Arc<RuleStore>>>,
 }
 
 impl DriverInner {
@@ -54,7 +53,6 @@ impl DriverInner {
             agents,
             mcp_settings,
             protected_dirs,
-            rule_stores: tokio::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -95,17 +93,6 @@ impl DriverInner {
         let key = self.registry.catalog_key(model_id)?;
         self.catalog.estimate_cost(&key, usage).map(|c| c.usd)
     }
-
-    /// The saved-rule store of a project, shared by its sessions.
-    pub async fn rule_store(&self, root: &Path) -> Arc<RuleStore> {
-        let mut stores = self.rule_stores.lock().await;
-        if let Some(s) = stores.get(root) {
-            return s.clone();
-        }
-        let s = Arc::new(RuleStore::open(&self.state_dir, root).await);
-        stores.insert(root.to_path_buf(), s.clone());
-        s
-    }
 }
 
 /// A request waiting for its resolution.
@@ -138,7 +125,7 @@ pub(crate) struct Core {
     pub questions_only: bool,
     pub tools: ToolRegistry,
     pub mcp: McpClient,
-    pub saved: Arc<RuleStore>,
+    pub saved: RuleStore,
     pub subagents: Vec<AgentDefinition>,
     pub session_rules: Mutex<Vec<Rule>>,
     pub record: Mutex<SessionRecord>,

@@ -26,6 +26,7 @@ pub struct ExtSession {
     route: RouteTx,
     state: Arc<SessionState>,
     closed: bool,
+    pub(crate) dedicated: bool,
 }
 
 impl std::fmt::Debug for ExtSession {
@@ -50,6 +51,7 @@ impl ExtSession {
             route,
             state,
             closed: false,
+            dedicated: false,
         }
     }
 
@@ -200,6 +202,9 @@ impl DriverSession for ExtSession {
             }
         }
         self.detach().await;
+        if self.dedicated {
+            self.process.shared.shutdown().await;
+        }
         result
     }
 

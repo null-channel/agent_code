@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ac_agent::{NATIVE_KIND, NativeDriver, NativeDriverConfig};
+use ac_agent::NATIVE_KIND;
 use ac_driver_acp::AcpDriver;
 use ac_driver_api::{DriverRegistry, MOCK_KIND, MockDriver};
 use ac_driver_codex::CodexDriver;
@@ -92,7 +92,8 @@ pub fn assemble(
     )?;
     defaults.push(DefaultAgent::new(CLAUDE_KIND)); // lint:allow(driver-name)
 
-    let providers = ac_server::local_models::registry(config, &mut warnings);
+    let configs = ac_server::local_models::provider_configs(config, &mut warnings);
+    let providers = ac_server::local_models::registry(&configs, &mut warnings);
     let default = native_default(config, &providers).unwrap_or_else(|warning| {
         warnings.push(warning);
         None
@@ -108,18 +109,12 @@ pub fn assemble(
     let (agents, bad) = native_agents(&config.agent_files);
     warnings.extend(bad);
     let project_drivers = Arc::new(NativeForProjects::new(
-        providers.clone(),
-        catalog.clone(),
-        state_dir.to_path_buf(),
-        agents.clone(),
-    ));
-    let native = NativeDriver::new(NativeDriverConfig::new(
-        providers,
+        configs,
         catalog.clone(),
         state_dir.to_path_buf(),
         agents,
     ));
-    reg(&mut registry, Arc::new(native))?;
+    reg(&mut registry, project_drivers.global())?;
 
     if mock {
         reg(&mut registry, Arc::new(MockDriver::new()))?;
@@ -127,7 +122,8 @@ pub fn assemble(
     }
 
     let mut hosts = vec![ext, claude];
-    let nono_drivers = super::nono::registries(&config.nono, catalog, &bridge, &mut hosts)?;
+    let nono_drivers =
+        super::nono::registries(&config.nono, catalog, &bridge, &mut hosts, &project_drivers)?;
     Ok(Drivers {
         registry,
         hosts,

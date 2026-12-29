@@ -3,14 +3,14 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use ac_llm::Registry;
+use super::ProviderConfigs;
 use ac_protocol::ErrorObject;
 use serde::Deserialize;
 use toml::Table;
 use toml_edit::DocumentMut;
 
 use super::cloud::{Cloud, clean_key};
-use super::{Agent, LoadedConfig, Provider, Shared, State, invalid, registry};
+use super::{Agent, LoadedConfig, Provider, Shared, State, invalid, provider_configs};
 
 pub(super) enum Change {
     SetCloud(Cloud, bool, Option<String>),
@@ -285,7 +285,7 @@ fn read(path: &Path) -> Result<String, ErrorObject> {
 pub(super) fn save(
     old: LoadedConfig,
     mut patch: Patch,
-) -> Result<(LoadedConfig, Option<Registry>), ErrorObject> {
+) -> Result<(LoadedConfig, Option<ProviderConfigs>), ErrorObject> {
     let path = old.paths.config_file();
     let text = read(&path)?;
     let current = crate::config::load(old.paths.clone()).map_err(|_| failure())?;
@@ -339,7 +339,8 @@ pub(super) fn save(
     let output = doc.to_string();
     let parsed = toml::from_str(&output).map_err(|_| invalid())?;
     let next = crate::config::file::from_table(old.paths.clone(), parsed).map_err(|_| invalid())?;
-    let providers = (patch.section == "providers").then(|| registry(&next, &mut Vec::new()));
+    let providers =
+        (patch.section == "providers").then(|| provider_configs(&next, &mut Vec::new()));
     fs::create_dir_all(dir).map_err(|_| failure())?;
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| failure())?;
     file.write_all(output.as_bytes())

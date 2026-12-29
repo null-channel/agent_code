@@ -4,7 +4,7 @@ mod cloud;
 mod edit;
 mod settings;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ac_driver_api::Driver;
@@ -39,12 +39,14 @@ pub trait ModelDrivers: Send + Sync {
     /// Built-in tool names that may be offered by this driver.
     fn tools(&self) -> Vec<String>;
     /// Invalidate any project drivers and return the updated global driver.
-    fn reload(&self, providers: Registry) -> Arc<dyn Driver>;
+    fn reload(&self, providers: ProviderConfigs) -> Arc<dyn Driver>;
 }
 
-/// Load providers independently. One missing key must not disable other endpoints.
-pub fn registry(config: &LoadedConfig, warnings: &mut Vec<String>) -> Registry {
-    let mut registry = Registry::new();
+/// Parsed provider settings. Keep these private to the daemon and trusted workers.
+pub type ProviderConfigs = BTreeMap<String, ProviderConfig>;
+
+pub fn provider_configs(config: &LoadedConfig, warnings: &mut Vec<String>) -> ProviderConfigs {
+    let mut registry = ProviderConfigs::new();
     let Some(providers) = config.other.get("providers") else {
         return registry;
     };
@@ -61,7 +63,16 @@ pub fn registry(config: &LoadedConfig, warnings: &mut Vec<String>) -> Registry {
             warnings.push("Invalid provider ID".into());
             continue;
         }
-        match ac_llm::build_provider(&cfg) {
+        registry.insert(id.clone(), cfg);
+    }
+    registry
+}
+
+/// Load providers independently. One missing key must not disable other endpoints.
+pub fn registry(configs: &ProviderConfigs, warnings: &mut Vec<String>) -> Registry {
+    let mut registry = Registry::new();
+    for (id, cfg) in configs {
+        match ac_llm::build_provider(cfg) {
             Ok(provider) => registry.insert(id.clone(), cfg.kind, provider),
             Err(e) => warnings.push(format!("[providers.{id}]: {e}")),
         }
@@ -271,6 +282,7 @@ pub(crate) async fn handle(
         .map_err(|_| ErrorObject::internal("Saving model settings failed."))??;
     if let Some(providers) = providers {
         state.driver = editor.drivers.reload(providers);
+        shared.projects.forget_probes(&state.kind);
     }
     state.config = config;
     state.version += 1;

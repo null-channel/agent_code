@@ -22,7 +22,7 @@ use crate::prompt::{read_agents_md, system_prompt};
 use crate::rules::{canonical_root, validate};
 use crate::session::NativeSession;
 use crate::settings::{AgentDefinition, NativeSettings};
-use crate::store::{Entry, SessionRecord, TokenData};
+use crate::store::{Entry, RuleStore, SessionRecord, TokenData};
 
 /// The driver kind, as written in config (`driver = "native"`).
 pub const NATIVE_KIND: &str = "native";
@@ -405,7 +405,7 @@ impl Driver for NativeDriver {
                 &p.root,
             )
         };
-        let saved = self.inner.rule_store(&p.root).await;
+        let saved = RuleStore::open(&self.inner.state_dir, &p.root);
 
         // Nothing below fails before `ready` except the channel closing.
         let startup = McpClient::connect_all(&p.servers, &p.root, self.inner.mcp_settings).await;

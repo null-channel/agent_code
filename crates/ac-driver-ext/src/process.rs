@@ -215,6 +215,7 @@ impl DriverProcess {
         spec: &LaunchSpec,
         opts: Arc<ExtDriverOptions>,
         mut cmd: Command,
+        preamble: Option<&[u8]>,
     ) -> Result<Arc<Self>, StartError> {
         let label = spec.label();
         let program = cmd.as_std().get_program().to_string_lossy().into_owned();
@@ -265,6 +266,12 @@ impl DriverProcess {
         tokio::spawn(stderr_loop(stderr, label.clone(), pid));
         tokio::spawn(supervise(child, group, shared.clone(), guard_rx, exited_tx));
 
+        if let Some(bytes) = preamble {
+            shared
+                .out
+                .send(bytes.to_vec())
+                .map_err(|_| StartError::Failed(internal("driver closed during startup")))?;
+        }
         let init = DriverInitializeParams {
             protocol: DRIVER_PROTOCOL_VERSION,
             host: opts.host.clone(),

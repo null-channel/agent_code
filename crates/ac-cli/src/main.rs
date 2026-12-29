@@ -72,6 +72,9 @@ fn main() -> ExitCode {
 
 fn dispatch(cli: Cli) -> CliResult {
     let Cli { global, command } = cli;
+    if matches!(command, Command::NativeWorker) {
+        return serve::native_worker::run();
+    }
     let dirs = Dirs::from_env(global.socket.as_deref())?;
     match command {
         Command::Serve(args) => {
@@ -139,7 +142,7 @@ async fn client_command(ctx: &Ctx, command: Command) -> CliResult {
         Command::Doctor => doctor::doctor(ctx).await,
         Command::Setup(args) => setup::setup(ctx, args).await,
         Command::Stop(args) => stop::stop(ctx, args).await,
-        Command::Serve(_) | Command::Connect(_) | Command::Service(_) => {
+        Command::NativeWorker | Command::Serve(_) | Command::Connect(_) | Command::Service(_) => {
             Err(CliError::new("internal: command dispatched twice"))
         }
     }

@@ -32,6 +32,16 @@ pub struct ProjectDriverContext<'a> {
 
 /// Drivers made for one trusted project (see the module documentation).
 pub trait ProjectDrivers: Send + Sync {
+    /// Attach trusted project data without replacing the policy's pinned driver.
+    /// For an untrusted repository the context contains no agent files.
+    fn restricted_settings(
+        &self,
+        _kind: &DriverKind,
+        _project: ProjectDriverContext<'_>,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        None
+    }
+
     /// The driver to use for `kind` in this trusted project instead of the
     /// registered one, or `None` to use the registered one. Called each
     /// time the project's agents are worked out; return the same driver
