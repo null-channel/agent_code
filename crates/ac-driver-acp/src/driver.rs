@@ -28,6 +28,7 @@ use crate::{KIND, pump};
 #[derive(Clone)]
 pub struct AcpDriver {
     connector: Arc<dyn AgentConnector>,
+    host_services: bool,
 }
 
 impl std::fmt::Debug for AcpDriver {
@@ -57,17 +58,26 @@ impl AcpDriver {
     /// A driver that starts agents with `connector` (for tests and
     /// embeddings that reach the agent another way).
     pub fn with_connector(connector: Arc<dyn AgentConnector>) -> Self {
-        Self { connector }
+        Self {
+            connector,
+            host_services: true,
+        }
+    }
+
+    /// Do not advertise file or terminal services to a sandboxed agent.
+    pub fn without_host_services(mut self) -> Self {
+        self.host_services = false;
+        self
     }
 }
 
 /// What we offer the agent at `initialize`.
-pub(crate) fn initialize_request() -> acp::InitializeRequest {
+pub(crate) fn initialize_request(host_services: bool) -> acp::InitializeRequest {
     let caps = acp::ClientCapabilities::new()
         .fs(acp::FileSystemCapabilities::new()
-            .read_text_file(true)
-            .write_text_file(true))
-        .terminal(true)
+            .read_text_file(host_services)
+            .write_text_file(host_services))
+        .terminal(host_services)
         .session(
             acp::ClientSessionCapabilities::new().config_options(
                 acp::SessionConfigOptionsCapabilities::new()
@@ -87,10 +97,15 @@ pub(crate) fn initialize_request() -> acp::InitializeRequest {
 
 async fn initialize(
     conn: &Connection,
+    host_services: bool,
     timeout: Duration,
 ) -> Result<acp::InitializeResponse, RpcError> {
-    conn.request_typed("initialize", &initialize_request(), Some(timeout))
-        .await
+    conn.request_typed(
+        "initialize",
+        &initialize_request(host_services),
+        Some(timeout),
+    )
+    .await
 }
 
 fn supports_override(init: &acp::InitializeResponse) -> bool {
@@ -268,8 +283,8 @@ async fn setup_call(
 }
 
 /// Everything `open` does before `ready`.
-async fn setup(inner: &Inner, params: &OpenParams) -> Result<(), DriverError> {
-    let init = match initialize(&inner.conn, inner.settings.startup_timeout).await {
+async fn setup(inner: &Inner, params: &OpenParams, host_services: bool) -> Result<(), DriverError> {
+    let init = match initialize(&inner.conn, host_services, inner.settings.startup_timeout).await {
         Ok(i) => i,
         Err(e) => return Err(rpc_error(inner, e).await),
     };
@@ -332,7 +347,7 @@ impl Driver for AcpDriver {
     }
 
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
-        crate::probe::probe(self.connector.as_ref(), params).await
+        crate::probe::probe(self.connector.as_ref(), params, self.host_services).await
     }
 
     async fn open(
@@ -377,7 +392,7 @@ impl Driver for AcpDriver {
         let session = AcpSession { inner };
         let inner = &session.inner;
         // Dropping `session` on error stops the agent and every task.
-        setup(inner, &params).await?;
+        setup(inner, &params, self.host_services).await?;
         let mut phase = inner.lifecycle.lock().await;
         if *phase != Phase::Opening {
             return Err(inner

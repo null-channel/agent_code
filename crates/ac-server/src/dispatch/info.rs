@@ -85,6 +85,11 @@ pub(super) async fn agent_probe(
     ctx: &mut Ctx<'_>,
     p: AgentProbeParams,
 ) -> Result<Reply, ErrorObject> {
+    // A sandboxed probe can exercise a project's credential grants.
+    let restricted = p
+        .project_id
+        .as_ref()
+        .is_some_and(|id| ctx.shared.projects.restricted.contains_key(id));
     let entry = agents_for(ctx, p.project_id)
         .await?
         .into_iter()
@@ -92,7 +97,9 @@ pub(super) async fn agent_probe(
         .ok_or_else(|| ErrorObject::not_found(p.agent_id.as_str()))?;
     // Probing a project's own agent starts a program its files name: more
     // than the method's `read` scope allows on its own.
-    if entry.def.origin == AgentOrigin::Project && !ctx.conn.scopes.contains(&Scope::Operate) {
+    if (entry.def.origin == AgentOrigin::Project || restricted)
+        && !ctx.conn.scopes.contains(&Scope::Operate)
+    {
         return Err(ErrorObject::forbidden(Scope::Operate));
     }
     let timeout = ctx.shared.config.limits.probe_timeout;

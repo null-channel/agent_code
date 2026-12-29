@@ -214,15 +214,11 @@ impl DriverProcess {
     pub(crate) async fn start(
         spec: &LaunchSpec,
         opts: Arc<ExtDriverOptions>,
+        mut cmd: Command,
     ) -> Result<Arc<Self>, StartError> {
         let label = spec.label();
-        let mut cmd = Command::new(&spec.program);
-        if let Some(cwd) = &spec.cwd {
-            cmd.current_dir(cwd);
-        }
-        cmd.args(&spec.args)
-            .envs(&spec.env)
-            .stdin(Stdio::piped())
+        let program = cmd.as_std().get_program().to_string_lossy().into_owned();
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -230,7 +226,7 @@ impl DriverProcess {
         cmd.process_group(0);
         let mut child = cmd
             .spawn()
-            .map_err(|e| StartError::NotStarted(spawn_error(&spec.program, &e)))?;
+            .map_err(|e| StartError::NotStarted(spawn_error(&program, &e)))?;
         let pid = child.id();
         // From here on, an early return drops the group, which kills it.
         let group = Group::new(pid);

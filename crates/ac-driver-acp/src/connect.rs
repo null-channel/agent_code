@@ -101,6 +101,22 @@ impl AgentConnector for ProcessConnector {
                 .current_dir(&launch.cwd);
             process::spawn(cmd)
         });
+        Self::finish(program, spawned)
+    }
+}
+
+impl ProcessConnector {
+    /// Start a caller-prepared command with the same pipes and process
+    /// group cleanup as an ordinary ACP agent.
+    pub fn connect_command(cmd: Command) -> Result<(AgentIo, Box<dyn AgentHandle>), DriverError> {
+        let program = cmd.as_std().get_program().to_string_lossy().into_owned();
+        Self::finish(&program, process::spawn(cmd))
+    }
+
+    fn finish(
+        program: &str,
+        spawned: std::io::Result<process::Spawned>,
+    ) -> Result<(AgentIo, Box<dyn AgentHandle>), DriverError> {
         let spawned = spawned.map_err(|e| {
             // From the agent's settings: shown bounded.
             let program = shown::command(program);

@@ -330,3 +330,24 @@ async fn an_abandoned_open_leaves_nothing_behind() {
     assert_eq!(d.running_processes(), 0);
     d.shutdown().await;
 }
+
+#[tokio::test]
+async fn supervised_processes_never_share_across_workspaces() {
+    let driver = driver().with_command_builder(|spec| {
+        let mut cmd = tokio::process::Command::new(&spec.program);
+        cmd.args(&spec.args).current_dir(spec.cwd.as_ref().unwrap());
+        Ok(cmd)
+    });
+    let settings = settings(&[], json!({}));
+    let mut first = open(&driver, settings.clone()).await;
+    let mut params = common::open_params(settings);
+    params.cwd = env!("CARGO_MANIFEST_DIR").to_owned();
+    let mut second = common::open_with(&driver, params).await;
+    assert_ne!(
+        ready_pid(&first.next().await),
+        ready_pid(&second.next().await)
+    );
+    close(first).await;
+    close(second).await;
+    driver.shutdown().await;
+}

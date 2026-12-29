@@ -73,6 +73,11 @@ pub(crate) async fn for_new_session(
     if let Some(e) = view.global_agent(id) {
         return Ok((e, false));
     }
+    if shared.projects.restricted.contains_key(&project.id) && shared.agents.get(id).is_some() {
+        return Err(ErrorObject::invalid_state(format!(
+            "agent `{id}` is unavailable under this project's nono policy. Choose an allowed agent with a sandboxable process driver"
+        )));
+    }
     if !project.trusted {
         let read = shared.projects.read(&shared.agents, &project.root).await;
         if read.agents.iter().any(|a| a.def.id == *id) {

@@ -43,6 +43,10 @@
 //! on = ["turn.completed"]
 //! command = ["/opt/bin/notify"]
 //!
+//! [nono.projects.prj_example]       # see NONO.md
+//! profile = "review"
+//! credentials = ["openai"]
+//!
 //! [projects]                        # see [`super::projects`]
 //! dir = "~/code"
 //! gh = "gh"
@@ -157,6 +161,8 @@ pub struct LoadedConfig {
     pub paths: ConfigPaths,
     /// `[server]`.
     pub server: ServerSettings,
+    /// User-selected process isolation for specific projects.
+    pub nono: super::nono::Nono,
     /// The user's workflows.
     pub workflows: super::Workflows,
     /// MCP servers by name.
@@ -274,6 +280,7 @@ pub(crate) fn from_table(paths: ConfigPaths, merged: Table) -> Result<LoadedConf
     agent_files.extend(files);
     problems.extend(errs);
 
+    let nono = super::nono::read(&user_file, &merged)?;
     let workflows = super::workflows::read(&user_file, &merged)?;
     let other: Table = merged
         .into_iter()
@@ -282,6 +289,7 @@ pub(crate) fn from_table(paths: ConfigPaths, merged: Table) -> Result<LoadedConf
     Ok(LoadedConfig {
         paths,
         server: settings,
+        nono,
         workflows,
         mcp_servers,
         config_agents,
@@ -298,6 +306,7 @@ impl LoadedConfig {
         Self {
             paths,
             server: ServerSettings::default(),
+            nono: super::nono::Nono::default(),
             workflows: super::Workflows::default(),
             mcp_servers: BTreeMap::new(),
             config_agents: Vec::new(),

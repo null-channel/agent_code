@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use ac_driver_api::DriverSession;
 use ac_driver_api::protocol::{DriverError, DriverEvent, OpenParams, ReadyEvent, ResumeToken};
+use ac_protocol::driver::McpServer;
 use ac_protocol::model::{Capabilities, SessionConfig};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -134,6 +135,34 @@ pub(crate) async fn open(
     // callers put them back on what the driver reports.
     let config = super::push::for_driver(config);
     let questions = crate::questions::is_questions(&ctx.project.id);
+    // Check the actual driver at the last boundary too, including forks
+    // and sessions restored from before the policy was installed.
+    let restricted = shared.projects.restricted.get(&ctx.project.id);
+    if let Some(policy) = restricted
+        && !policy
+            .driver(&agent.def)
+            .is_some_and(|d| Arc::ptr_eq(&d, &agent.driver))
+    {
+        return Err(DriverError::InvalidParams {
+            message: "this agent cannot run under the project's nono policy".into(),
+        });
+    }
+    // MCP configuration travels over the driver protocol. Refuse these
+    // direct credential channels before any driver can receive them.
+    if restricted.is_some()
+        && agent.def.mcp_servers.iter().any(|mcp| match mcp {
+            McpServer::Stdio(s) => !s.env.is_empty(),
+            McpServer::Http(s) => !s.headers.is_empty(),
+            McpServer::Sse(s) => !s.headers.is_empty(),
+            McpServer::Unknown(_) => true,
+        })
+    {
+        return Err(DriverError::InvalidParams {
+            message:
+                "nono sessions require MCP servers without inline environment variables or headers"
+                    .into(),
+        });
+    }
     let limits = &shared.config.limits;
     let (tx, mut rx) = mpsc::channel(limits.driver_event_buffer.max(1));
     let (utx, urx) = mpsc::unbounded_channel();
@@ -182,6 +211,9 @@ pub(crate) async fn open(
     };
     let host: Arc<dyn ac_driver_api::host::DriverHost> = if questions {
         crate::questions::prepare(shared, agent, &mut params).await?;
+        Arc::new(ac_driver_api::host::NullHost)
+    } else if restricted.is_some() {
+        // No file or terminal RPCs through the unsandboxed daemon.
         Arc::new(ac_driver_api::host::NullHost)
     } else {
         shared.services.workspace.driver_host(ctx)

@@ -4,6 +4,7 @@
 
 pub mod built;
 pub mod listen;
+mod nono;
 pub mod project_native;
 pub mod registry;
 pub mod title_prices;
@@ -154,6 +155,7 @@ async fn serve(args: ServeArgs, dirs: Dirs, config: LoadedConfig, zone: LocalZon
         ac_driver_codex::CODEX_KIND.into(),
         ac_driver_codex::subagent_history::read,
     );
+    setup.nono_drivers = drivers.nono_drivers;
     setup.transports = transports;
     setup.catalog = Some(Arc::new(catalog));
     setup.rule_enforcing = drivers.rule_enforcing;

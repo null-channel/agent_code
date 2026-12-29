@@ -20,6 +20,7 @@ pub mod agents;
 pub mod command;
 pub mod digest;
 pub mod file;
+pub mod nono;
 pub mod paths;
 pub mod project;
 pub mod project_agents;

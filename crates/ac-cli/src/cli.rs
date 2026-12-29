@@ -228,8 +228,8 @@ pub struct AgentsArgs {
     /// Check every agent now (install and sign-in state).
     #[arg(long)]
     pub probe: bool,
-    /// Also list the agents this project's own configuration defines, when
-    /// it is trusted: a directory in the project, or a project id.
+    /// List agents available under this project's nono policy, including
+    /// its own definitions when trusted. Give a directory or project id.
     #[arg(long, value_name = "DIR|ID")]
     pub project: Option<String>,
 }

@@ -1,7 +1,8 @@
 //! Per-project agents: what a trusted project's own `.agentcode/` files add
 //! to the server's agents, for that project only.
 //!
-//! An untrusted project sees the server's agents unchanged and its files are
+//! User nono policies apply regardless of project trust. An untrusted
+//! project sees only eligible server agents and its files are
 //! never read for it (only `project/config` reads them, to preview). For a
 //! trusted project the files are read again each time its agents are worked
 //! out, so a change is picked up without a restart; entries whose definition
@@ -65,9 +66,29 @@ impl ProjectView {
     }
 }
 
+/// A user-imposed policy is independent of trust in the repository.
+pub(crate) struct Restricted {
+    pub drivers: DriverRegistry,
+    pub agents: Option<Vec<String>>,
+}
+
+impl Restricted {
+    pub fn driver(&self, def: &AgentDefinition) -> Option<Arc<dyn Driver>> {
+        if self
+            .agents
+            .as_ref()
+            .is_some_and(|ids| !ids.contains(&def.id.0))
+        {
+            return None;
+        }
+        self.drivers.get(def.driver.as_str())
+    }
+}
+
 /// What the server knows to work out a project's agents.
 pub(crate) struct ProjectAgents {
     registry: DriverRegistry,
+    pub restricted: BTreeMap<ProjectId, Restricted>,
     user_mcp: BTreeMap<String, McpServer>,
     rule_enforcing: Vec<DriverKind>,
     drivers: Option<Arc<dyn ProjectDrivers>>,
@@ -96,10 +117,12 @@ impl ProjectAgents {
         user_mcp: BTreeMap<String, McpServer>,
         rule_enforcing: Vec<DriverKind>,
         drivers: Option<Arc<dyn ProjectDrivers>>,
+        restricted: BTreeMap<ProjectId, Restricted>,
         limits: ProjectFileLimits,
     ) -> Self {
         Self {
             registry,
+            restricted,
             user_mcp,
             rule_enforcing,
             drivers,
@@ -268,56 +291,20 @@ impl ProjectAgents {
     /// project is trusted.
     pub(crate) async fn view(&self, agents: &Agents, project: &Project) -> ProjectView {
         if !project.trusted {
-            return self.servers_only(agents, project);
+            return self.build(agents, project, None);
         }
         // A turn running in the project changed its files: they are not
         // loaded (the turn suspends trust when it ends). Checked before and
         // after reading: what could still slip through is a change made
         // and undone again within the read itself.
         if self.changed_under_turn(project).await {
-            return self.servers_only(agents, project);
+            return self.build(agents, project, None);
         }
         let read = self.read(agents, &project.root).await;
         if self.changed_under_turn(project).await {
-            return self.servers_only(agents, project);
+            return self.build(agents, project, None);
         }
-        self.build(agents, project, &read)
-    }
-
-    /// The server's agents as they run in `project` without its own
-    /// configuration: each as it is, except one whose command line is
-    /// relative, which a session there resolves in its own directory: that
-    /// one gets an entry probed in the project's root, kept with its probe
-    /// result among the project's entries. It does not depend on the
-    /// project's configuration, so it has no `scope`.
-    fn servers_only(&self, agents: &Agents, project: &Project) -> ProjectView {
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        let kept = cache.entry(project.id.clone()).or_default();
-        let global = agents
-            .all()
-            .iter()
-            .map(|e| {
-                if !e.needs_directory() {
-                    return e.clone();
-                }
-                if let Some(k) = kept
-                    .iter()
-                    .find(|k| k.def == e.def && Arc::ptr_eq(&k.driver, &e.driver))
-                {
-                    return k.clone();
-                }
-                let entry = Arc::new(
-                    AgentEntry::new(e.def.clone(), e.driver.clone(), None)
-                        .with_cwd(project.root.clone()),
-                );
-                kept.push(entry.clone());
-                entry
-            })
-            .collect();
-        ProjectView {
-            global,
-            project: Vec::new(),
-        }
+        self.build(agents, project, Some(&read))
     }
 
     /// True when a turn running in the project, while it was trusted, saw
@@ -345,7 +332,14 @@ impl ProjectAgents {
             .remove(project);
     }
 
-    fn build(&self, agents: &Agents, project: &Project, read: &ProjectRead) -> ProjectView {
+    fn build(&self, agents: &Agents, project: &Project, read: Option<&ProjectRead>) -> ProjectView {
+        let restricted = self.restricted.get(&project.id);
+        let trusted = read.is_some();
+        let empty = ProjectRead {
+            config: ProjectConfig::default(),
+            agents: Vec::new(),
+        };
+        let read = read.unwrap_or(&empty);
         let loaded: Vec<AgentFile> = read
             .config
             .agent_files
@@ -366,6 +360,9 @@ impl ProjectAgents {
         // Drivers made for this project, asked once per kind.
         let mut made: HashMap<DriverKind, Option<Arc<dyn Driver>>> = HashMap::new();
         let mut made_for = |kind: &DriverKind| -> Option<Arc<dyn Driver>> {
+            if !trusted {
+                return None;
+            }
             made.entry(kind.clone())
                 .or_insert_with(|| self.drivers.as_ref().and_then(|d| d.driver(kind, ctx)))
                 .clone()
@@ -375,7 +372,18 @@ impl ProjectAgents {
         let mut plan: Vec<(bool, bool, AgentDefinition, Arc<dyn Driver>)> = Vec::new();
         let mut global_plain: Vec<Option<Arc<AgentEntry>>> = Vec::new();
         for e in agents.all() {
+            if !trusted && restricted.is_none() && !e.needs_directory() {
+                global_plain.push(Some(e));
+                continue;
+            }
             let def = with_project_mcp(&e.def, &read.config.mcp);
+            if let Some(policy) = restricted {
+                if let Some(driver) = policy.driver(&def) {
+                    global_plain.push(None);
+                    plan.push((false, def != e.def, def, driver));
+                }
+                continue;
+            }
             let own = made_for(&e.def.driver);
             let unchanged = def == e.def && own.is_none();
             if unchanged && !e.needs_directory() {
@@ -393,8 +401,12 @@ impl ProjectAgents {
             }
         }
         for a in &read.agents {
-            let driver =
-                made_for(&a.def.driver).or_else(|| self.registry.get(a.def.driver.as_str()));
+            let driver = match restricted {
+                Some(policy) => policy.driver(&a.def),
+                None => {
+                    made_for(&a.def.driver).or_else(|| self.registry.get(a.def.driver.as_str()))
+                }
+            };
             if let Some(driver) = driver {
                 plan.push((true, true, a.def.clone(), driver));
             }

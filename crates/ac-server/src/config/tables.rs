@@ -86,6 +86,7 @@ pub(super) const OWNED: &[&str] = &[
     "usage",
     "permissions",
     "workflows",
+    "nono",
     super::projects::PROJECTS_TABLE,
 ];
 const SERVER_KEYS: &[&str] = &[

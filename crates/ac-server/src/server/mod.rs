@@ -126,6 +126,7 @@ pub struct ServerBuilder {
     rule_enforcing: Vec<DriverKind>,
     user_rules: Vec<PermissionRule>,
     project_drivers: Option<Arc<dyn ProjectDrivers>>,
+    pub(crate) restricted: BTreeMap<ac_protocol::ProjectId, projects::Restricted>,
     services: Services,
     config: ServerConfig,
     zone: Option<LocalZone>,
@@ -306,6 +307,7 @@ impl ServerBuilder {
             self.user_mcp,
             self.rule_enforcing,
             self.project_drivers,
+            self.restricted,
             (&self.config.limits).into(),
         )
         .with_user_rules(self.user_rules)
@@ -400,6 +402,7 @@ impl Server {
             rule_enforcing: Vec::new(),
             user_rules: Vec::new(),
             project_drivers: None,
+            restricted: BTreeMap::new(),
             services: Services::default(),
             config: ServerConfig::default(),
             zone: None,

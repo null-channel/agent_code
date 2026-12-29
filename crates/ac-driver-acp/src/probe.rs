@@ -25,6 +25,7 @@ fn not_started(message: String) -> ProbeReport {
 pub(crate) async fn probe(
     connector: &dyn AgentConnector,
     params: &DriverProbeParams,
+    host_services: bool,
 ) -> ProbeReport {
     let settings = match AcpSettings::from_map(&params.agent_settings) {
         Ok(s) => s,
@@ -69,7 +70,7 @@ pub(crate) async fn probe(
     let result: Result<acp::InitializeResponse, _> = conn
         .request_typed(
             "initialize",
-            &crate::driver::initialize_request(),
+            &crate::driver::initialize_request(host_services),
             Some(timeout),
         )
         .await;

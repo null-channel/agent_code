@@ -30,6 +30,8 @@ pub const CLAUDE_KIND: &str = "claude"; // lint:allow(driver-name)
 pub struct Drivers {
     /// The registry for the server.
     pub registry: DriverRegistry,
+    /// Process drivers for the projects with a nono policy.
+    pub nono_drivers: std::collections::BTreeMap<ac_protocol::ProjectId, DriverRegistry>,
     /// Out-of-process hosts, shut down when the server stops.
     pub hosts: Vec<Arc<ExtDriver>>,
     /// Driver kinds that enforce an agent file's permission rules.
@@ -45,6 +47,15 @@ pub struct Drivers {
     /// Native drivers built for trusted projects that define native
     /// agents, with their subagent definitions.
     pub project_drivers: Arc<NativeForProjects>,
+}
+
+pub(super) fn bridge_options(bridge: &ClaudeBridge) -> ExtDriverOptions {
+    ExtDriverOptions {
+        kind: DriverKind::from(CLAUDE_KIND), // lint:allow(driver-name)
+        name: "Claude".to_owned(),
+        default_command: Some(bridge.command()),
+        ..ExtDriverOptions::default()
+    }
 }
 
 /// Builds every built-in driver, and the mock driver when asked.
@@ -74,12 +85,7 @@ pub fn assemble(
     reg(&mut registry, ext.clone())?;
 
     let bridge = claude::locate(&config.other);
-    let claude = Arc::new(ExtDriver::with_options(ExtDriverOptions {
-        kind: DriverKind::from(CLAUDE_KIND), // lint:allow(driver-name)
-        name: "Claude".to_owned(),
-        default_command: Some(bridge.command()),
-        ..ExtDriverOptions::default()
-    }));
+    let claude = Arc::new(ExtDriver::with_options(bridge_options(&bridge)));
     reg(
         &mut registry,
         Arc::new(NeedsBuild::new(claude.clone(), bridge.clone())),
@@ -120,9 +126,12 @@ pub fn assemble(
         defaults.push(DefaultAgent::new(MOCK_KIND));
     }
 
+    let mut hosts = vec![ext, claude];
+    let nono_drivers = super::nono::registries(&config.nono, catalog, &bridge, &mut hosts)?;
     Ok(Drivers {
         registry,
-        hosts: vec![ext, claude],
+        hosts,
+        nono_drivers,
         question_drivers: vec![DriverKind::from(NATIVE_KIND), DriverKind::from(CLAUDE_KIND)],
         rule_enforcing: vec![DriverKind::from(NATIVE_KIND)], // lint:allow(driver-name)
         default_agents: defaults,

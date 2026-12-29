@@ -11,6 +11,7 @@ use ac_protocol::driver::{
     DriverSessionParams, OpenParams, ProbeReport, ReadyEvent,
 };
 use async_trait::async_trait;
+use tokio::process::Command;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 
 use crate::options::{ExtDriverOptions, LaunchSpec};
@@ -21,6 +22,8 @@ use crate::session::ExtSession;
 /// One pool entry: the live process for a spec, if any. The async lock
 /// makes concurrent opens for one spec share a single start.
 type Slot = Arc<AsyncMutex<Option<Arc<DriverProcess>>>>;
+
+type CommandBuilder = dyn Fn(&LaunchSpec) -> Result<Command, DriverError> + Send + Sync;
 
 /// Runs agents whose driver is a separate program speaking the stdio driver
 /// protocol (agents.md section 6).
@@ -33,6 +36,7 @@ type Slot = Arc<AsyncMutex<Option<Arc<DriverProcess>>>>;
 /// `fatal`; the next `open` starts a fresh process.
 pub struct ExtDriver {
     opts: Arc<ExtDriverOptions>,
+    command_builder: Option<Box<CommandBuilder>>,
     pool: Mutex<HashMap<LaunchSpec, Slot>>,
 }
 
@@ -60,8 +64,51 @@ impl ExtDriver {
     pub fn with_options(opts: ExtDriverOptions) -> Self {
         Self {
             opts: Arc::new(opts),
+            command_builder: None,
             pool: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Delegate command resolution and environment setup to a supervisor.
+    /// The workspace is always part of the pool key in this mode, including
+    /// for absolute commands. The callback must resolve the program itself.
+    pub fn with_command_builder(
+        mut self,
+        build: impl Fn(&LaunchSpec) -> Result<Command, DriverError> + Send + Sync + 'static,
+    ) -> Self {
+        self.command_builder = Some(Box::new(build));
+        self
+    }
+
+    fn launch_spec(
+        &self,
+        settings: &serde_json::Map<String, serde_json::Value>,
+        cwd: Option<&str>,
+    ) -> Result<LaunchSpec, DriverError> {
+        let mut spec = LaunchSpec::from_settings(settings, self.opts.default_command.as_deref())?;
+        if self.command_builder.is_some() {
+            spec.cwd = cwd.map(str::to_owned);
+            return Ok(spec);
+        }
+        match cwd {
+            Some(cwd) => spec.for_dir(cwd),
+            None => spec.on_path(),
+        }
+    }
+
+    async fn start(&self, spec: &LaunchSpec) -> Result<Arc<DriverProcess>, StartError> {
+        let cmd = match &self.command_builder {
+            Some(build) => build(spec).map_err(StartError::NotStarted)?,
+            None => {
+                let mut cmd = Command::new(&spec.program);
+                if let Some(cwd) = &spec.cwd {
+                    cmd.current_dir(cwd);
+                }
+                cmd.args(&spec.args).envs(&spec.env);
+                cmd
+            }
+        };
+        DriverProcess::start(spec, self.opts.clone(), cmd).await
     }
 
     /// The options in use.
@@ -89,7 +136,7 @@ impl ExtDriver {
             return Ok(p.clone());
         }
         *guard = None;
-        let p = DriverProcess::start(spec, self.opts.clone()).await?;
+        let p = self.start(spec).await?;
         *guard = Some(p.clone());
         Ok(p)
     }
@@ -211,12 +258,7 @@ impl Driver for ExtDriver {
     /// protocol, refused the handshake or the probe) is failing: installed,
     /// with the reason and nothing learned.
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
-        let spec =
-            LaunchSpec::from_settings(&params.agent_settings, self.opts.default_command.as_deref())
-                .and_then(|s| match &params.cwd {
-                    Some(cwd) => s.for_dir(cwd),
-                    None => s.on_path(),
-                });
+        let spec = self.launch_spec(&params.agent_settings, params.cwd.as_deref());
         let spec = match spec {
             Ok(s) => s,
             Err(e) => return not_installed(e),
@@ -225,7 +267,7 @@ impl Driver for ExtDriver {
         // and stop it again, so a probe leaves nothing running.
         let (process, temporary) = match self.existing(&spec).await {
             Some(p) => (p, false),
-            None => match DriverProcess::start(&spec, self.opts.clone()).await {
+            None => match self.start(&spec).await {
                 Ok(p) => (p, true),
                 Err(StartError::NotStarted(e)) => return not_installed(e),
                 Err(StartError::Failed(e)) => return failing(e),
@@ -253,11 +295,7 @@ impl Driver for ExtDriver {
         let _ = host;
         // Resolved for the session's directory, as a probe given that
         // directory resolves it.
-        let spec = LaunchSpec::from_settings(
-            &params.agent_settings,
-            self.opts.default_command.as_deref(),
-        )?
-        .for_dir(&params.cwd)?;
+        let spec = self.launch_spec(&params.agent_settings, Some(&params.cwd))?;
         // A process found usable can start retiring (idle shutdown) before
         // the session registers; then start a fresh one and try once more.
         for _ in 0..2 {

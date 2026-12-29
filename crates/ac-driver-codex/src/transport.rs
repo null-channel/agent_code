@@ -93,15 +93,26 @@ pub struct ProcessLauncher;
 #[async_trait]
 impl Launcher for ProcessLauncher {
     async fn launch(&self, spec: &LaunchSpec) -> Result<Pipes, LaunchError> {
-        let spawned = command(spec)
-            .and_then(process::spawn)
-            .map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => LaunchError::NotFound(spec.program.clone()),
-                _ => LaunchError::Failed {
-                    program: spec.program.clone(),
-                    message: e.to_string(),
-                },
-            })?;
+        Self::start(&spec.program, command(spec))
+    }
+}
+
+impl ProcessLauncher {
+    /// Start a caller-prepared command with the same pipes, supervision
+    /// and process group cleanup as a regular app-server.
+    pub fn launch_command(cmd: Command) -> Result<Pipes, LaunchError> {
+        let program = cmd.as_std().get_program().to_string_lossy().into_owned();
+        Self::start(&program, Ok(cmd))
+    }
+
+    fn start(program: &str, cmd: std::io::Result<Command>) -> Result<Pipes, LaunchError> {
+        let spawned = cmd.and_then(process::spawn).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => LaunchError::NotFound(program.to_owned()),
+            _ => LaunchError::Failed {
+                program: program.to_owned(),
+                message: e.to_string(),
+            },
+        })?;
         if let Some(stderr) = spawned.stderr {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();

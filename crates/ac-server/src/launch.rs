@@ -27,13 +27,14 @@
 //! no drivers. A trusted project's own agents are worked out per project by
 //! the server, over this list, with the user's MCP servers.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use ac_driver_api::DriverRegistry;
 use ac_llm::Catalog;
 use ac_protocol::methods::{ServerIdentity, TransportInfo};
-use ac_protocol::{DriverKind, ServerId, Timestamp};
+use ac_protocol::{DriverKind, ProjectId, ServerId, Timestamp};
 use ac_store::settings::USAGE_KEEP_AFTER_DELETE;
 use ac_store::{SettingKey, Store};
 use ac_telemetry::{EnvOverride, Telemetry, TelemetryConfig};
@@ -61,6 +62,8 @@ pub struct ServerSetup {
     pub store: Store,
     /// The drivers, assembled by the caller.
     pub registry: DriverRegistry,
+    /// Dedicated process drivers built with each configured nono policy.
+    pub nono_drivers: BTreeMap<ProjectId, DriverRegistry>,
     /// The zone usage days are grouped in, determined before the runtime
     /// started (see [`crate::config::UsageTimeZone::resolve`]).
     pub zone: LocalZone,
@@ -134,6 +137,7 @@ impl ServerSetup {
             config,
             store,
             registry,
+            nono_drivers: BTreeMap::new(),
             zone,
             transports: Vec::new(),
             telemetry_env: EnvOverride::from_env(),
@@ -157,6 +161,7 @@ impl ServerSetup {
             config,
             store,
             registry,
+            mut nono_drivers,
             zone,
             transports,
             telemetry_env,
@@ -172,6 +177,24 @@ impl ServerSetup {
             home_dir,
             built_at,
         } = self;
+        let mut restricted = BTreeMap::new();
+        for (pid, policy) in &config.nono.projects {
+            let drivers = nono_drivers
+                .remove(pid)
+                .ok_or_else(|| ServerError::Config(format!("missing nono drivers for {pid}")))?;
+            if store.project(pid.clone()).await?.is_none() {
+                return Err(ServerError::Config(format!(
+                    "unknown nono project {pid}, check the id from `agentcode projects --all`"
+                )));
+            }
+            restricted.insert(
+                pid.clone(),
+                crate::server::projects::Restricted {
+                    drivers,
+                    agents: policy.agents.clone(),
+                },
+            );
+        }
         let id = server_id(&store).await?;
         if let Some(keep) = config.server.usage_keep_after_delete {
             store.set_setting(USAGE_KEEP_AFTER_DELETE, keep).await?;
@@ -248,6 +271,7 @@ impl ServerSetup {
             .user_mcp(config.mcp_servers.clone())
             .user_rules(config.permission_rules.clone())
             .rule_enforcing(rule_enforcing);
+        builder.restricted = restricted;
         for (kind, reader) in subagent_history {
             builder = builder.subagent_history(kind, reader);
         }
