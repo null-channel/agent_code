@@ -251,12 +251,12 @@ export function ProjectSection({
           ) : null}
         </h3>
         {project !== null ? (
-          <span data-project-menu={project.id} className="shrink-0">
+          <span data-project-menu={project.id} className="mr-2 flex shrink-0">
             <Menu
-              label={<Icon name="more" />}
+              label={<Icon name="more" size={20} strokeWidth={3} />}
               ariaLabel={`More actions for ${name}`}
               align="end"
-              triggerClassName="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              triggerClassName="flex size-10 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-surface hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
               items={[
                 {
                   id: "settings",
