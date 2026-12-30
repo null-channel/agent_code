@@ -12,6 +12,7 @@ publish = false
 profiling = []
 
 [dependencies]
+nono = "=0.83.0"
 ac-driver-api = { path = "../ac-driver-api" }
 ac-protocol = { path = "../ac-protocol" }
 ac-llm = { path = "../ac-llm" }

@@ -216,6 +216,9 @@ impl Loop {
             self.mcp_servers.as_deref(),
             &self.subagents,
             self.core.settings.allows_builtin(crate::QUESTION),
+            self.core.driver.request_access
+                && self.parent.is_none()
+                && self.core.settings.tools.is_none(),
         )
     }
 

@@ -83,6 +83,11 @@ function answerText(req: AnyRequest): string {
       const options =
         isKnownRequest(req) && req.kind === "permission" ? req.permission.options : [];
       const chosen = options.find((o) => o.id === res.option_id);
+      if (res.option_id === "access.temporary" && chosen?.kind === "allow_session") {
+        const minutes = res.note?.match(/^minutes=([1-9][0-9]*)$/)?.[1];
+        if (minutes) return `Granted for ${minutes} minutes`;
+        if (!res.note) return "Granted for this session";
+      }
       return withNote(chosen?.label ?? res.option_id, res.note);
     }
     case "answers": {

@@ -82,6 +82,7 @@ impl Actor {
                 (
                     r.id.clone(),
                     OpenRequest {
+                        access: None,
                         request: r,
                         driver_id,
                     },

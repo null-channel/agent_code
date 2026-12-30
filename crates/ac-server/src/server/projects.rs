@@ -332,6 +332,15 @@ impl ProjectAgents {
             .remove(project);
     }
 
+    pub(crate) fn access(
+        &self,
+        kind: &DriverKind,
+        project: &ProjectId,
+    ) -> Option<Arc<crate::config::nono::access::Access>> {
+        self.restricted.get(project)?;
+        self.drivers.as_ref()?.access(kind, project)
+    }
+
     /// Policy drivers survive provider edits. Drop their cached model lists.
     pub(crate) fn forget_probes(&self, kind: &DriverKind) {
         for entries in self

@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use ac_protocol::driver::methods::names;
 use ac_protocol::driver::{
-    DRIVER_PROTOCOL_VERSION, DriverAck, DriverDescriptor, DriverError, DriverInitializeParams,
-    DriverInitializeResult, DriverShutdownParams,
+    DRIVER_PROTOCOL_VERSION, DriverAck, DriverDescriptor, DriverError, DriverEvent,
+    DriverInitializeParams, DriverInitializeResult, DriverShutdownParams, FatalEvent,
 };
 use tokio::io::{AsyncRead, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
@@ -90,6 +90,10 @@ impl Shared {
     /// `crashed`, every live session gets one `fatal`, and the child is
     /// killed.
     pub(crate) fn fail(&self, reason: String) {
+        self.stop(reason, false);
+    }
+
+    fn stop(&self, reason: String, expired: bool) {
         let (pending, sessions, expected) = {
             let mut g = self.lock();
             if g.dead.is_some() {
@@ -102,7 +106,7 @@ impl Shared {
                 g.retiring,
             )
         };
-        if expected && sessions.is_empty() {
+        if expired || (expected && sessions.is_empty()) {
             tracing::debug!(driver = %self.label, pid = ?self.pid, "driver process stopped: {reason}");
         } else {
             tracing::warn!(
@@ -116,7 +120,17 @@ impl Shared {
             let _ = p.send(Err(crate::rpc::CallError::Dead(reason.clone())));
         }
         for (_, route) in sessions {
-            let _ = route.send(RouteMsg::Crashed(reason.clone()));
+            let event = if expired {
+                RouteMsg::Event(Box::new(DriverEvent::Fatal(FatalEvent {
+                    error: DriverError::Other {
+                        code: "sandbox_access_expired".into(),
+                        message: reason.clone(),
+                    },
+                })))
+            } else {
+                RouteMsg::Crashed(reason.clone())
+            };
+            let _ = route.send(event);
         }
         self.kill.notify_one();
     }
@@ -216,7 +230,13 @@ impl DriverProcess {
         opts: Arc<ExtDriverOptions>,
         mut cmd: Command,
         preamble: Option<&[u8]>,
+        deadline: Option<tokio::time::Instant>,
     ) -> Result<Arc<Self>, StartError> {
+        if deadline.is_some_and(|t| t <= tokio::time::Instant::now()) {
+            return Err(StartError::NotStarted(internal(
+                "temporary sandbox access expired",
+            )));
+        }
         let label = spec.label();
         let program = cmd.as_std().get_program().to_string_lossy().into_owned();
         cmd.stdin(Stdio::piped())
@@ -264,7 +284,14 @@ impl DriverProcess {
             shared.clone(),
         ));
         tokio::spawn(stderr_loop(stderr, label.clone(), pid));
-        tokio::spawn(supervise(child, group, shared.clone(), guard_rx, exited_tx));
+        tokio::spawn(supervise(
+            child,
+            group,
+            shared.clone(),
+            guard_rx,
+            exited_tx,
+            deadline,
+        ));
 
         if let Some(bytes) = preamble {
             shared
@@ -391,8 +418,17 @@ async fn supervise(
     shared: Arc<Shared>,
     guard: oneshot::Receiver<()>,
     exited: watch::Sender<bool>,
+    deadline: Option<tokio::time::Instant>,
 ) {
     tokio::select! {
+        () = async {
+            match deadline {
+                Some(t) => tokio::time::sleep_until(t).await,
+                None => std::future::pending().await,
+            }
+        } => {
+            shared.stop("temporary sandbox access expired, resume to continue with current permissions".into(), true);
+        }
         status = child.wait() => {
             let reason = match status {
                 Ok(s) => format!("driver process exited ({s})"),

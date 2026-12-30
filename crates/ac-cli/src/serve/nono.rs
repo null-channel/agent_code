@@ -1,6 +1,10 @@
 //! Dedicated process drivers for a user's nono policies. The supervisor
 //! command is built at spawn time, outside driver settings and RPC payloads.
 
+mod proxy;
+mod runner;
+pub(crate) use runner::{exec, worker};
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,7 +16,10 @@ use ac_driver_ext::ExtDriver;
 use ac_llm::Catalog;
 use ac_protocol::ProjectId;
 use ac_protocol::driver::DriverError;
-use ac_server::config::nono::{Nono, Policy};
+use ac_server::config::nono::{
+    Nono, Policy,
+    access::{Access, Grants},
+};
 use async_trait::async_trait;
 use tokio::process::Command;
 
@@ -24,6 +31,7 @@ use crate::error::{CliError, CliResult};
 pub(super) struct Supervisor {
     binary: PathBuf,
     pub(super) policy: Policy,
+    pub(super) access: Option<Arc<Access>>,
 }
 
 impl Supervisor {
@@ -34,7 +42,12 @@ impl Supervisor {
         args: &[String],
         env: &BTreeMap<String, String>,
     ) -> Result<Command, DriverError> {
-        let mut cmd = self.supervise(cwd, env)?;
+        let grants = self
+            .access
+            .as_ref()
+            .map(|a| a.snapshot(None))
+            .unwrap_or_default();
+        let mut cmd = self.supervise(cwd, env, &grants, None)?;
         cmd.arg("--").arg(program).args(args);
         Ok(cmd)
     }
@@ -44,8 +57,8 @@ impl Supervisor {
         cwd: Option<&str>,
         program: &Path,
         state: &Path,
+        grants: &Grants,
     ) -> Result<Command, DriverError> {
-        let mut cmd = self.supervise(cwd, &BTreeMap::new())?;
         let bad = || DriverError::InvalidParams {
             message: "cannot prepare private Nullius sandbox state".into(),
         };
@@ -56,13 +69,8 @@ impl Supervisor {
         if state.canonicalize().map_err(|_| bad())? != state {
             return Err(bad());
         }
-        cmd.arg("--allow")
-            .arg(state)
-            .arg("--read-file")
-            .arg(program)
-            .arg("--")
-            .arg(program)
-            .arg("native-worker");
+        let mut cmd = self.supervise(cwd, &BTreeMap::new(), grants, Some(state))?;
+        cmd.arg("--").arg(program).arg("native-worker");
         Ok(cmd)
     }
 
@@ -70,6 +78,8 @@ impl Supervisor {
         &self,
         cwd: Option<&str>,
         env: &BTreeMap<String, String>,
+        grants: &Grants,
+        state: Option<&Path>,
     ) -> Result<Command, DriverError> {
         let invalid = |message: &str| DriverError::InvalidParams {
             message: message.into(),
@@ -108,21 +118,13 @@ impl Supervisor {
             ));
         }
         cmd.env("PATH", path);
-        cmd.args([
-            "--silent",
-            "run",
-            "--profile",
-            &self.policy.profile,
-            "--workdir",
-            cwd,
-            "--allow-cwd",
-        ]);
-        for name in &self.policy.credentials {
-            cmd.arg("--credential").arg(name);
-        }
-        for rule in &self.policy.allow_endpoints {
-            cmd.arg("--allow-endpoint").arg(rule);
-        }
+        let plan = ac_server::sandbox::Launch {
+            policy: self.policy.clone(),
+            grants: grants.resources.clone(),
+            state: state.map(Path::to_owned),
+        };
+        let encoded = serde_json::to_string(&plan).map_err(|_| invalid("invalid sandbox plan"))?;
+        cmd.arg("sandbox-worker").env(runner::PLAN, encoded);
         Ok(cmd)
     }
 }
@@ -169,12 +171,14 @@ pub(super) fn registries(
     bridge: &ClaudeBridge,
     hosts: &mut Vec<Arc<ExtDriver>>,
     native: &super::project_native::NativeForProjects,
+    executable: &Path,
 ) -> CliResult<BTreeMap<ProjectId, DriverRegistry>> {
     let mut registries = BTreeMap::new();
     for (id, policy) in &config.projects {
         let supervisor = Arc::new(Supervisor {
-            binary: config.binary.clone().unwrap_or_else(|| "nono".into()),
+            binary: executable.to_owned(),
             policy: policy.clone(),
+            access: native.access.get(id).cloned(),
         });
         let mut registry = DriverRegistry::new();
         let mut add = |driver: Arc<dyn ac_driver_api::Driver>| {
@@ -219,3 +223,6 @@ pub(super) fn registries(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod access_tests;

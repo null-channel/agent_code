@@ -53,6 +53,33 @@ function M.decline(session, request, cb)
   session:respond(request.id, { type = "declined" }, cb)
 end
 
+local function permission_answer(session, request, option, cb)
+  local answer = { type = "option", option_id = option.id }
+  if option.id ~= "access.temporary" or option.kind ~= "allow_session" then
+    session:respond(request.id, answer, cb)
+    return
+  end
+  pickers.select({ "This session", "Timed access" }, {
+    prompt = "Temporary access",
+  }, function(scope)
+    if scope == "This session" then
+      session:respond(request.id, answer, cb)
+    elseif scope == "Timed access" then
+      vim.ui.input({ prompt = "Minutes from approval (expiry stops the worker): " }, function(input)
+        if not input then
+          return
+        end
+        if not input:match("^[1-9]%d*$") then
+          notify("Enter a positive number of minutes", vim.log.levels.WARN)
+          return
+        end
+        answer.note = "minutes=" .. input
+        session:respond(request.id, answer, cb)
+      end)
+    end
+  end)
+end
+
 --- Answers a permission request with the option of the given kind.
 ---@param session agentcode.Session
 ---@param request table
@@ -62,7 +89,7 @@ end
 function M.answer_kind(session, request, kind, cb)
   for _, o in ipairs((request.permission or {}).options or {}) do
     if o.kind == kind then
-      session:respond(request.id, { type = "option", option_id = o.id }, cb)
+      permission_answer(session, request, o, cb)
       return true
     end
   end
@@ -128,7 +155,7 @@ local function choose_permission(session, request, cb)
     if choice.id == false then
       M.decline(session, request, cb)
     else
-      session:respond(request.id, { type = "option", option_id = choice.id }, cb)
+      permission_answer(session, request, choice, cb)
     end
   end)
 end

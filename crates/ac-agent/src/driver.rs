@@ -45,6 +45,8 @@ pub struct NativeDriverConfig {
     /// fills in the state directory and the user's agentcode config
     /// directory (`$XDG_CONFIG_HOME/agentcode` or `~/.config/agentcode`).
     pub protected_dirs: Vec<PathBuf>,
+    /// The daemon supports interactive sandbox access requests.
+    pub request_access: bool,
 }
 
 impl NativeDriverConfig {
@@ -64,6 +66,7 @@ impl NativeDriverConfig {
             agents,
             mcp: McpSettings::default(),
             protected_dirs,
+            request_access: false,
         }
     }
 }
@@ -163,6 +166,7 @@ impl NativeDriver {
                 config.agents,
                 config.mcp,
                 with_canonical(config.protected_dirs),
+                config.request_access,
             )),
         }
     }

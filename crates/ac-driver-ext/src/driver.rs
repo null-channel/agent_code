@@ -38,6 +38,7 @@ pub struct ExtDriver {
     opts: Arc<ExtDriverOptions>,
     command_builder: Option<Box<CommandBuilder>>,
     preamble: Option<Vec<u8>>,
+    deadline: Option<tokio::time::Instant>,
     pool: Mutex<HashMap<LaunchSpec, Slot>>,
 }
 
@@ -67,8 +68,15 @@ impl ExtDriver {
             opts: Arc::new(opts),
             command_builder: None,
             preamble: None,
+            deadline: None,
             pool: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Hard lifetime for supervised processes with expiring permissions.
+    pub fn with_deadline(mut self, deadline: Option<tokio::time::Instant>) -> Self {
+        self.deadline = deadline;
+        self
     }
 
     /// Private startup input for a bundled worker with a fixed launcher.
@@ -118,7 +126,14 @@ impl ExtDriver {
                 cmd
             }
         };
-        DriverProcess::start(spec, self.opts.clone(), cmd, self.preamble.as_deref()).await
+        DriverProcess::start(
+            spec,
+            self.opts.clone(),
+            cmd,
+            self.preamble.as_deref(),
+            self.deadline,
+        )
+        .await
     }
 
     /// The options in use.

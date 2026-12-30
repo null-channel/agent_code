@@ -9,6 +9,7 @@ import { forwardRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, cx, IconButton, Revealed, Tooltip } from "../../common";
 import { Progress } from "../../common/prompt/PromptPreview";
 import { isAsyncQuestion } from "../../common/requests";
+import { temporary, useAccessDuration } from "./AccessDuration";
 import { enterCard, useCardKeys } from "./card-keys";
 import { describeError } from "./errors";
 import { PermissionBody } from "./PermissionBody";
@@ -69,6 +70,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
 ) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const duration = useAccessDuration();
   const [note, setNote] = useState("");
   const open = request.status === "open";
   const disabled = busy || !canAnswer || !open;
@@ -95,11 +97,10 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
   const withNote = <T extends object>(r: T): T & { note?: string } =>
     note.trim() === "" ? r : { ...r, note: note.trim() };
   const choose = (o: PermissionOption) => {
+    if (temporary(o) && !duration.valid) return;
     const deny = o.kind === "deny" || o.kind === "deny_always";
     void send(
-      deny
-        ? withNote({ type: "option" as const, option_id: o.id })
-        : { type: "option", option_id: o.id },
+      deny ? withNote({ type: "option" as const, option_id: o.id }) : duration.resolution(o),
     );
   };
   const dismiss = () => void send(withNote({ type: "declined" as const }));
@@ -139,6 +140,7 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
   } else if (request.kind === "permission") {
     body = (
       <PermissionBody
+        duration={duration}
         prompt={request.permission}
         item={item}
         linked={request.item_id !== undefined}

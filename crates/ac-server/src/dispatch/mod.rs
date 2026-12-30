@@ -28,7 +28,7 @@ mod workspace;
 use std::sync::Arc;
 
 use ac_protocol::methods::{PingResult, client_method};
-use ac_protocol::model::RequiredScope;
+use ac_protocol::model::{RequiredScope, Scope};
 use ac_protocol::{ClientCall, ErrorObject, RpcId, RpcRequest, RpcResponse};
 use serde::Serialize;
 use serde_json::Value;
@@ -155,6 +155,18 @@ pub(crate) async fn handle(
         && let Some(scope) = info.scope.scope()
     {
         out.push_response(RpcResponse::error(Some(id), ErrorObject::forbidden(scope)));
+        return;
+    }
+    // Check sandbox expansions before routing. A remote machine sees
+    // the relay's scopes, which may exceed the original caller's.
+    if let ClientCall::RequestRespond(p) = &call
+        && crate::config::nono::access::is_approval(&p.resolution)
+        && !conn.scopes.contains(&Scope::Admin)
+    {
+        out.push_response(RpcResponse::error(
+            Some(id),
+            ErrorObject::forbidden(Scope::Admin),
+        ));
         return;
     }
     // A call for another machine is passed on as it came, before the local

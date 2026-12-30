@@ -52,6 +52,7 @@
 pub mod config;
 pub mod launch;
 pub mod local_models;
+pub mod sandbox;
 pub mod services;
 pub mod testing;
 

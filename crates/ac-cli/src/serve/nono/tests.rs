@@ -12,6 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 // Stand in for the supervisor and the child. No credential, agent or
 // external service is needed. Record argument boundaries and ACP requests.
 const FAKE: &str = r#"#!/bin/sh
+printf '%s\n' "$_AGENTCODE_SANDBOX_PLAN" > plan
 printf '%s\n' "$@" > args
 if [ -n "$CARGO_MANIFEST_DIR" ]; then exit 12; fi
 while IFS= read -r line; do
@@ -43,12 +44,9 @@ async fn user_policy_applies_to_scoped_probes_and_opens_regardless_of_trust() {
     };
     fs::write(
         paths.config_file(),
-        format!(
-            r#"
+        r#"
 [server]
 telemetry_endpoint = ""
-[nono]
-binary = '{}'
 [nono.projects.prj_restricted]
 profile = 'review'
 credentials = ['test-api']
@@ -61,8 +59,6 @@ command = ['missing helper', '--allow-net', 'one argument']
 driver = 'acp'
 command = ['other']
 "#,
-            binary.display()
-        ),
     )
     .unwrap();
     fs::write(
@@ -100,9 +96,14 @@ command = ['local-tool']
             .await
             .unwrap();
     }
-    let drivers =
-        super::super::registry::assemble(&config, &Catalog::bundled().unwrap(), dir, false)
-            .unwrap();
+    let drivers = super::super::registry::assemble_with_executable(
+        &config,
+        &Catalog::bundled().unwrap(),
+        dir,
+        false,
+        || Ok(binary.clone()),
+    )
+    .unwrap();
     let mut setup = ServerSetup::new(config, store, drivers.registry, zone);
     setup.default_agents = drivers.default_agents;
     setup.nono_drivers = drivers.nono_drivers;
@@ -141,24 +142,21 @@ command = ['local-tool']
     let probe = c.request("agent/probe", params.clone()).await.unwrap();
     assert_eq!(probe["agent"]["probe"]["installed"], true, "{probe}");
     let args = fs::read_to_string(root.join("args")).unwrap();
+    let plan: Value = serde_json::from_slice(&fs::read(root.join("plan")).unwrap()).unwrap();
+    assert_eq!(plan["policy"]["profile"], "review");
+    assert_eq!(plan["policy"]["credentials"], json!(["test-api"]));
+    assert_eq!(
+        plan["policy"]["allow_endpoints"],
+        json!(["test-api:GET:/widgets/*"])
+    );
     assert_eq!(
         args.lines().collect::<Vec<_>>(),
         [
-            "--silent",
-            "run",
-            "--profile",
-            "review",
-            "--workdir",
-            root.to_str().unwrap(),
-            "--allow-cwd",
-            "--credential",
-            "test-api",
-            "--allow-endpoint",
-            "test-api:GET:/widgets/*",
+            "sandbox-worker",
             "--",
             "missing helper",
             "--allow-net",
-            "one argument",
+            "one argument"
         ]
     );
     c.request("session/create", params.clone()).await.unwrap();
@@ -185,8 +183,10 @@ command = ['local-tool']
     assert!(!err.rpc().unwrap().message.contains("private-value"));
     let args = fs::read_to_string(root.join("args")).unwrap();
     assert!(args.ends_with("--\nlocal-tool\n"));
-    assert!(args.contains("\nreview\n"));
-    assert!(!args.contains("ungranted"));
+    let trusted_plan: Value =
+        serde_json::from_slice(&fs::read(root.join("plan")).unwrap()).unwrap();
+    assert_eq!(plan, trusted_plan);
+    assert!(!trusted_plan.to_string().contains("ungranted"));
     let requests = fs::read_to_string(root.join("requests")).unwrap();
     assert!(!requests.contains("test-api"));
     let mut count = 0;
@@ -213,7 +213,8 @@ command = ['local-tool']
 #[test]
 fn project_environment_cannot_control_the_supervisor() {
     let supervisor = Supervisor {
-        binary: "/usr/bin/nono".into(),
+        binary: "/usr/bin/agentcode".into(),
+        access: None,
         policy: toml::from_str("profile='review'").unwrap(),
     };
     let env = BTreeMap::from([("PATH".to_string(), "private-value".to_string())]);
@@ -236,10 +237,17 @@ async fn all_process_drivers_use_the_workspace_and_the_selected_profile() {
     let root = tmp.path().join("worktree");
     fs::create_dir(&root).unwrap();
     let binary = tmp.path().join("nono");
-    fs::write(&binary, "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\nexit 1\n").unwrap();
+    fs::write(
+        &binary,
+        r#"#!/bin/sh
+printf '%s\n' "$_AGENTCODE_SANDBOX_PLAN" > plan
+printf '%s\n' "$@" > args
+exit 1
+"#,
+    )
+    .unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
     let config = Nono {
-        binary: Some(binary),
         projects: BTreeMap::from([(
             ProjectId::generate(),
             toml::from_str("profile='my-pack/review'").unwrap(),
@@ -257,6 +265,7 @@ async fn all_process_drivers_use_the_workspace_and_the_selected_profile() {
             tmp.path().join("state"),
             Vec::new(),
         ),
+        &binary,
     )
     .unwrap();
     let registry = registries.values().next().unwrap();
@@ -279,15 +288,18 @@ async fn all_process_drivers_use_the_workspace_and_the_selected_profile() {
             .await;
         let args = fs::read_to_string(root.join("args")).unwrap();
         fs::remove_file(root.join("args")).unwrap();
+        let plan: Value = serde_json::from_slice(&fs::read(root.join("plan")).unwrap()).unwrap();
+        assert_eq!(plan["policy"]["profile"], "my-pack/review");
         if kind.as_str() == ac_agent::NATIVE_KIND {
-            assert!(args.contains("--allow-cwd\n--allow\n"));
+            assert!(plan["state"].is_string());
             assert!(args.ends_with("native-worker\n"));
             continue;
         }
-        assert!(args.starts_with(&format!(
-            "--silent\nrun\n--profile\nmy-pack/review\n--workdir\n{}\n--allow-cwd\n--\nnonexistent-test-program\ntwo words\n",
-            root.display()
-        )), "{kind}: {args}");
+        assert!(plan["state"].is_null());
+        assert!(
+            args.starts_with("sandbox-worker\n--\nnonexistent-test-program\ntwo words\n"),
+            "{kind}: {args}"
+        );
     }
 }
 
@@ -362,12 +374,9 @@ done | "$@"
     };
     fs::write(
         paths.config_file(),
-        format!(
-            r#"
+        r#"
 [server]
 telemetry_endpoint = ""
-[nono]
-binary='{}'
 [nono.projects.prj_review]
 profile='review'
 credentials=['desk']
@@ -375,11 +384,9 @@ agents=['native','reviewer']
 [providers.desk]
 kind='openai_compatible'
 base_url='http://127.0.0.1:9/private-origin'
-headers={{"X-Private"="private-header"}}
-api_key={{file='/private-key'}}
+headers={"X-Private"="private-header"}
+api_key={file='/private-key'}
 "#,
-            binary.display()
-        ),
     )
     .unwrap();
     let config = load(paths).unwrap();
@@ -393,8 +400,14 @@ api_key={{file='/private-key'}}
         .await
         .unwrap();
     let state = tmp.path().join("state");
-    let d = super::super::registry::assemble(&config, &Catalog::bundled().unwrap(), &state, false)
-        .unwrap();
+    let d = super::super::registry::assemble_with_executable(
+        &config,
+        &Catalog::bundled().unwrap(),
+        &state,
+        false,
+        || Ok(binary.clone()),
+    )
+    .unwrap();
     let mut setup = ServerSetup::new(config, store, d.registry, zone);
     setup.default_agents = d.default_agents;
     setup.nono_drivers = d.nono_drivers;

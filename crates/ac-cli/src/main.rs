@@ -75,6 +75,12 @@ fn dispatch(cli: Cli) -> CliResult {
     if matches!(command, Command::NativeWorker) {
         return serve::native_worker::run();
     }
+    if let Command::SandboxWorker { command } = command {
+        return serve::nono::worker(command);
+    }
+    if let Command::SandboxExec { command } = command {
+        return serve::nono::exec(command);
+    }
     let dirs = Dirs::from_env(global.socket.as_deref())?;
     match command {
         Command::Serve(args) => {
@@ -142,9 +148,12 @@ async fn client_command(ctx: &Ctx, command: Command) -> CliResult {
         Command::Doctor => doctor::doctor(ctx).await,
         Command::Setup(args) => setup::setup(ctx, args).await,
         Command::Stop(args) => stop::stop(ctx, args).await,
-        Command::NativeWorker | Command::Serve(_) | Command::Connect(_) | Command::Service(_) => {
-            Err(CliError::new("internal: command dispatched twice"))
-        }
+        Command::NativeWorker
+        | Command::SandboxWorker { .. }
+        | Command::SandboxExec { .. }
+        | Command::Serve(_)
+        | Command::Connect(_)
+        | Command::Service(_) => Err(CliError::new("internal: command dispatched twice")),
     }
 }
 

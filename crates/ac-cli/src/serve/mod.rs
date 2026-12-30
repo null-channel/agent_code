@@ -5,7 +5,7 @@
 pub mod built;
 pub mod listen;
 pub(crate) mod native_worker;
-mod nono;
+pub(crate) mod nono;
 pub mod project_native;
 pub mod registry;
 pub mod title_prices;

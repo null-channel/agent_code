@@ -16,6 +16,7 @@ use ac_agent::NATIVE_KIND;
 use ac_driver_api::Driver;
 use ac_llm::Catalog;
 use ac_protocol::{DriverKind, ProjectId};
+use ac_server::config::nono::access::Access;
 use ac_server::config::paths::PROJECT_DIR;
 use ac_server::local_models::ProviderConfigs;
 use ac_server::services::{ProjectDriverContext, ProjectDrivers};
@@ -33,6 +34,7 @@ pub struct NativeForProjects {
     user: Vec<ac_agent::AgentDefinition>,
     cache: Mutex<HashMap<ProjectId, Built>>,
     providers: Arc<RwLock<ProviderConfigs>>,
+    pub(super) access: HashMap<ProjectId, Arc<Access>>,
 }
 
 impl NativeForProjects {
@@ -50,6 +52,7 @@ impl NativeForProjects {
             user,
             cache: Mutex::new(HashMap::new()),
             providers: Arc::new(RwLock::new(providers)),
+            access: HashMap::new(),
         }
     }
 
@@ -128,6 +131,12 @@ impl ac_server::local_models::ModelDrivers for NativeForProjects {
 }
 
 impl ProjectDrivers for NativeForProjects {
+    fn access(&self, kind: &DriverKind, id: &ProjectId) -> Option<Arc<Access>> {
+        (kind == &ac_server::local_models::ModelDrivers::kind(self))
+            .then(|| self.access.get(id).cloned())
+            .flatten()
+    }
+
     fn restricted_settings(
         &self,
         kind: &DriverKind,

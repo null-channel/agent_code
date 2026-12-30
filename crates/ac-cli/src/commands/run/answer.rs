@@ -32,6 +32,17 @@ pub fn decide(
 ) -> Decision {
     match &r.body {
         RequestBody::Permission(p) => {
+            if p.permission
+                .options
+                .iter()
+                .any(|o| o.id == "access.temporary")
+                && permission != Some(PermissionPolicy::Deny)
+            {
+                return Decision::Stop(format!(
+                    "{}Approve sandbox access explicitly in an interactive client.",
+                    describe::permission(&p.permission, call)
+                ));
+            }
             let Some(policy) = permission else {
                 return Decision::Stop(format!(
                     "{}Rerun with `--permission allow` or `--permission deny` to answer such \

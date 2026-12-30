@@ -197,6 +197,53 @@ impl Loop {
         }
     }
 
+    /// The host validates the structured proposal and builds the actual
+    /// permission card. The worker never chooses the lifetime of a grant.
+    pub(crate) async fn request_access(&self, input: Value, item_id: &str) -> ToolResult {
+        if !self.core.driver.request_access || input.to_string().len() > 4096 {
+            return ToolResult::error("Invalid sandbox access request.");
+        }
+        let options = vec![
+            PermissionOption {
+                id: "access.deny".into(),
+                label: "Deny".into(),
+                kind: PermissionOptionKind::Deny,
+            },
+            PermissionOption {
+                id: "access.temporary".into(),
+                label: "Grant temporarily".into(),
+                kind: PermissionOptionKind::AllowSession,
+            },
+            PermissionOption {
+                id: "access.project".into(),
+                label: "Add to project".into(),
+                kind: PermissionOptionKind::AllowAlways,
+            },
+        ];
+        let ids = options.iter().map(|o| o.id.clone()).collect();
+        let body = RequestBody::Permission(PermissionRequest {
+            permission: PermissionPrompt {
+                title: "Sandbox access".into(),
+                description: Some(input.to_string()),
+                options,
+            },
+        });
+        match self.wait_for(Some(item_id), body, Some(ids)).await {
+            Some(Resolution::Option(o))
+                if matches!(o.option_id.as_str(), "access.temporary" | "access.project") =>
+            {
+                ToolResult::text(
+                    "Approved for the next turn. Finish this turn now. The daemon will reopen the sandbox before the next prompt. Do not retry until then.",
+                )
+            }
+            None => ToolResult::cancelled(),
+            Some(Resolution::Option(o)) => {
+                ToolResult::error(o.note.unwrap_or_else(|| "Access denied.".into()))
+            }
+            _ => ToolResult::error("Access denied."),
+        }
+    }
+
     /// The question tool: asks the person and returns the answers as text.
     pub(crate) async fn ask_questions(&self, input: Value, item_id: &str) -> ToolResult {
         let input: QuestionsInput = match serde_json::from_value(input) {

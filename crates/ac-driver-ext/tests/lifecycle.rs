@@ -351,3 +351,28 @@ async fn supervised_processes_never_share_across_workspaces() {
     close(second).await;
     driver.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_deadline_retires_an_open_process_and_prevents_relaunch() {
+    let driver = driver().with_deadline(Some(tokio::time::Instant::now() + Duration::from_secs(2)));
+    let mut session = open(&driver, settings(&[], json!({}))).await;
+    let event = session.until(|e| matches!(e, DriverEvent::Fatal(_))).await;
+    let DriverEvent::Fatal(e) = event else {
+        unreachable!()
+    };
+    assert!(
+        e.error
+            .to_string()
+            .contains("temporary sandbox access expired")
+    );
+    assert_eq!(driver.running_processes(), 0);
+    let report = driver
+        .probe(&DriverProbeParams {
+            agent_id: AgentId::from("test"),
+            agent_settings: settings(&[], json!({})),
+            cwd: None,
+        })
+        .await;
+    assert!(!report.installed);
+    driver.shutdown().await;
+}

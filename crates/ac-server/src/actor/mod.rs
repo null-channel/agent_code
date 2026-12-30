@@ -171,6 +171,7 @@ pub(crate) struct RunningTurn {
 pub(crate) struct OpenRequest {
     pub request: Request,
     pub driver_id: Option<String>,
+    pub access: Option<crate::config::nono::access::Grant>,
 }
 
 /// One live session.
@@ -283,6 +284,7 @@ impl Actor {
                 (
                     r.id.clone(),
                     OpenRequest {
+                        access: None,
                         request: r,
                         driver_id,
                     },

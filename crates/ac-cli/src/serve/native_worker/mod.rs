@@ -13,6 +13,7 @@ use ac_llm::Catalog;
 use ac_protocol::driver::{
     DriverDescriptor, DriverError, DriverProbeParams, OpenParams, ProbeReport,
 };
+use ac_server::config::nono::access::{Kind, SESSION};
 use ac_server::local_models::ProviderConfigs;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,7 @@ struct Bootstrap {
     state_dir: PathBuf,
     definitions: Definitions,
     providers: providers::Providers,
+    request_access: bool,
 }
 
 fn invalid(message: &str) -> DriverError {
@@ -51,6 +53,7 @@ fn driver(boot: Bootstrap) -> Result<NativeDriver, DriverError> {
         boot.state_dir,
         boot.definitions.agents,
     );
+    config.request_access = boot.request_access;
     config.protected_dirs.extend(boot.definitions.protected);
     Ok(NativeDriver::new(config))
 }
@@ -71,8 +74,9 @@ fn descriptor() -> DriverDescriptor {
     }
 }
 
-fn executable() -> Result<PathBuf, DriverError> {
-    let path = std::env::current_exe().map_err(|_| invalid("cannot locate the Nullius worker"))?;
+pub(super) fn executable() -> Result<PathBuf, DriverError> {
+    let path =
+        std::env::current_exe().map_err(|_| invalid("cannot locate the agentcode executable"))?;
     // Cargo runs unit tests in a harness under the profile directory.
     // Use the actual CLI built for the integration targets.
     #[cfg(test)]
@@ -107,17 +111,32 @@ impl Worker {
                 definitions.agents.retain(|agent| ids.contains(&agent.id));
             }
         }
+        let sid = settings
+            .remove(SESSION)
+            .and_then(|s| serde_json::from_value(s).ok());
+        let access = self.supervisor.as_ref().and_then(|s| s.access.as_ref());
+        let grants = access.map(|a| a.snapshot(sid.as_ref())).unwrap_or_default();
+        let services = self.supervisor.as_ref().map(|s| {
+            let mut names = s.policy.credentials.clone();
+            names.extend(
+                grants
+                    .resources
+                    .iter()
+                    .filter(|g| g.kind == Kind::Credential)
+                    .map(|g| g.resource.clone()),
+            );
+            names
+        });
         let providers = providers::Providers::select(
             &self
                 .providers
                 .read()
                 .unwrap_or_else(PoisonError::into_inner),
-            self.supervisor
-                .as_ref()
-                .map(|s| s.policy.credentials.as_slice()),
+            services.as_deref(),
             settings.get("provider").and_then(Value::as_str),
         );
         let boot = Bootstrap {
+            request_access: sid.is_some() && access.is_some(),
             state_dir: self.state_dir.clone(),
             catalog: self.catalog.clone(),
             definitions,
@@ -139,9 +158,10 @@ impl Worker {
         // A fresh host for each call prevents pooling across workspaces.
         Ok(ExtDriver::with_options(opts)
             .with_preamble(preamble)
+            .with_deadline(grants.deadline)
             .with_command_builder(move |spec| {
                 if let Some(supervisor) = &supervisor {
-                    return supervisor.worker(spec.cwd.as_deref(), &program, &state);
+                    return supervisor.worker(spec.cwd.as_deref(), &program, &state, &grants);
                 }
                 let mut cmd = Command::new(&program);
                 cmd.arg("native-worker");
@@ -157,6 +177,7 @@ impl Driver for Worker {
     }
     async fn probe(&self, params: &DriverProbeParams) -> ProbeReport {
         let mut params = params.clone();
+        params.agent_settings.remove(SESSION);
         match self.host(&mut params.agent_settings) {
             Ok(host) => host.probe(&params).await,
             Err(e) => ProbeReport {

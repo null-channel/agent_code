@@ -1,17 +1,16 @@
 # Per-project nono policies
 
-The daemon can run a project's agents through the [nono CLI](https://github.com/nolabs-ai/nono).
-Projects without a policy keep their usual permissions. Installing nono alone
-doesn't change them.
+Agentcode builds [nono](https://docs.rs/nono/0.83.0/nono/) 0.83.0 into
+the server executable through Cargo. A separate nono installation is
+unnecessary. Projects without a policy keep their usual permissions.
 
 ## Enable a policy
 
-1. On the machine running the project, install nono with support for
-   [the launch flags](https://www.nono.sh/docs/cli/usage/flags) below. The Linux
-   smoke test used nono 0.84.0. Check `nono run --help` and keep the binary and
-   its profiles outside agent-writable paths.
-2. Run `agentcode projects --all` and copy the project's full `prj_…` ID.
-3. Choose an installed nono profile, or create one under
+1. Run `agentcode projects --all` and copy the project's full `prj_…` ID.
+2. If migrating from the CLI launcher, remove `binary` under `[nono]`.
+   The daemon rejects this obsolete setting. Check the supported profile
+   fields below before restarting.
+3. Create a named JSON profile under
    `~/.config/nono/profiles/`. Add the policy to the daemon user's
    `~/.config/agentcode/config.toml`. Both paths respect `XDG_CONFIG_HOME`.
    Repository files under `.agentcode/` cannot set these policies.
@@ -20,12 +19,9 @@ doesn't change them.
    Probing starts the eligible agents with their grants and requires operate access.
 
 For example, to allow one configured agent to review files and call one API
-operation, replace the ID, agent name, profile and binary path as appropriate.
+operation, replace the ID, agent name and profile as appropriate.
 
 ```toml
-[nono]
-binary = "/usr/local/bin/nono"  # optional, defaults to nono on the daemon's PATH
-
 [nono.projects.prj_example]
 profile = "review"
 agents = ["reviewer"]
@@ -56,11 +52,41 @@ if the profile allows them. Keep secrets outside the repository.
 }
 ```
 
-Agentcode runs `nono --silent run --profile review --workdir <workspace> --allow-cwd`
-with any proxy flags, then `--` and the original program and arguments. The
-[profile](https://www.nono.sh/docs/cli/features/profiles-groups) controls
-filesystem and network access. Set `workdir.access` to `readwrite` for editing.
-The session's permission mode still applies inside this boundary.
+## How the embedded sandbox works
+
+The server starts its own executable in private `sandbox-worker` mode. This
+supervisor loads the profile, retains any credential routes and creates a
+private temporary directory. It launches a single-threaded `sandbox-exec`
+child in the same process group. The child builds a nono `CapabilitySet`,
+applies Landlock and seccomp on Linux or Seatbelt on macOS, then replaces
+itself with the configured program. Agent stdio stays connected to the
+driver. Neither the daemon nor another project's workers receive these
+irreversible restrictions.
+
+Agentcode interprets a subset of nono profiles. Use a simple name and
+a JSON file. The built-in `default` has system runtime access, a private
+scratch directory, no workspace access and unrestricted network access.
+A user `default.json` overrides it. Unsupported fields, JSONC and pack names
+fail closed. Convert CLI groups, inheritance and other extensions to explicit
+supported fields first.
+
+- `meta` is descriptive. `workdir.access` accepts `none` (default), `read`,
+  `write` or `readwrite`. The session permission mode still applies.
+- `filesystem` accepts `allow`, `read`, `write` and the corresponding
+  `allow_file`, `read_file`, `write_file` arrays. Use existing absolute
+  paths. Include any additional runtime files the agent needs. System
+  executables, libraries and common runtime files are available by default.
+- `environment.allow_vars` and `deny_vars` filter the sanitized environment.
+  The child also receives `TMPDIR` and any temporary proxy settings.
+- **Network access is unrestricted by default.** Set `network.block` to
+  `true` for an offline project. Port grants (`connect_port`, `listen_port`,
+  `open_port`) and broker routes restrict networking to the resulting
+  exceptions. TCP port filtering requires Linux Landlock V4 or newer.
+  Linux filters ports independently of the destination IP.
+- `network.allow_domain` enables authenticated HTTPS CONNECT on port 443.
+  `deny_domain` entries take precedence. A broker without allowed domains
+  rejects tunnels. Configure `credentials` and `custom_credentials` under
+  `network` for header-based API access.
 
 ## Give an agent API access without sharing the key
 
@@ -70,16 +96,19 @@ Service, use `secret-tool store --label="nono OpenAI" service nono username open
 and enter the key at the prompt. Never paste a key into agentcode settings,
 arguments, chat or files the agent can read.
 
-Each `credentials` entry names a nono proxy service. The supervisor retrieves
-the key and injects it into upstream requests. The sandboxed client needs to
-use the proxy's base URL and temporary token. Confirm that your particular tool
-honors them. See [credential injection and custom routes](https://www.nono.sh/docs/cli/features/credential-injection).
-Agentcode clears the inherited environment before starting nono and passes only
-absolute PATH entries, HOME, USER, LANG, XDG config/data/runtime directories
-and the session bus address. Use keyring-backed or other out-of-sandbox sources.
-Routes that require a host API key in an environment variable will need a
-custom source. Avoid profiles with `env_credentials` or secrets in
-`environment.set_vars`, which expose values to the child.
+The trusted supervisor uses nono's keystore and host filter with agentcode's
+HTTP stack. Built-in routes cover `openai` and `anthropic`. Define other
+services explicitly. Credential references can be keyring account names,
+`keyring://` references or `file://` paths. Keep the backing value outside
+all grants. Profiles cannot inject arbitrary environment variables or run
+secret commands.
+
+The client must use the loopback `<SERVICE>_BASE_URL` and session token.
+Upstreams use HTTPS, with HTTP allowed for numeric loopback hosts. The
+broker checks the token and endpoint before adding the upstream credential.
+It does not follow redirects. Use `*` for one path segment and a final
+`**` for a subtree. Encoded and ambiguous paths are rejected. Test the
+specific API and client, especially if they need nonstandard headers.
 
 For a custom API, add a route like this to the top level of the nono profile.
 Replace the upstream and the path with your own. Keep the file private and
@@ -155,6 +184,48 @@ Use `serve --no-probe` to disable automatic probes at startup.
   `native/` store. Start a new session when switching a project into or out
   of sandboxing. Journals and saved approvals do not migrate between stores.
 
+## Request additional access
+
+In a sandboxed project, the main Nullius agent can call `request_access`
+with one resource and a reason. For example, it can request
+`{"kind":"read_file","resource":"/srv/specs/api.yaml","reason":"Check the response fields"}`.
+The tool is absent from subagents, question sessions and agents with an
+explicit tool list. A failed operation does not request access automatically.
+
+The daemon validates the target and presents three choices in the web,
+mobile and Neovim clients. Granting access requires the admin scope.
+`agentcode run --permission allow` cannot approve a sandbox expansion.
+
+- **Deny** leaves permissions unchanged.
+- **Grant temporarily** applies only to this session. Choose the session
+  lifetime or a positive number of minutes from approval. Session access
+  survives idle worker restarts. Deleting the session or restarting the
+  daemon clears all temporary grants.
+- **Add to project** saves the grant for future sandbox launches of all
+  permitted agents in this project, including after daemon restarts.
+  Other running workers keep their current permissions.
+
+The sandbox reopens after the requesting turn finishes. Continue with the
+next prompt to use the grant. When a timer expires, the daemon stops the
+worker and its process group, interrupting any active turn. The next prompt
+reopens the session without the expired grant. Expiry cannot undo writes
+or remove information already seen or saved in the session.
+
+File and directory requests (`read_file`, `write_file`, `read_directory`,
+`write_directory`) require existing, canonical absolute paths. Write includes
+read and directory access is recursive. A `domain` allows proxy access to
+the host, while `connect_port` allows outbound TCP to **any host** on that
+port. A `credential` names an existing nono proxy service. Check its allowed
+operations before approval. Never grant file access to the backing key.
+All grants apply to the sandbox process tree and remain subject to nono's
+profile and platform limits.
+
+The daemon stores project grants as resource kinds and names in
+`nono-grants/<project-id>.json` beside `config.toml`. To revoke a saved
+grant, stop the daemon, remove the entry from the JSON array (or remove the
+file to clear all saved grants for this project), then restart. This leaves
+the project's configured policy unchanged.
+
 ## Scope and limitations
 
 - Policies apply to project probes, sessions, reopens and worktrees for that
@@ -164,8 +235,8 @@ Use `serve --no-probe` to disable automatic probes at startup.
   run through nono. ACP host filesystem and terminal calls are disabled. Agent
   environment overrides and inline MCP environment variables or headers are
   rejected. Keep other settings and MCP URLs free of secrets.
-- An invalid policy or unknown project ID stops startup. A missing supervisor
-  or failed sandbox launch never retries outside nono. Remove the policy if
+- An invalid policy or unknown project ID stops startup. A failed sandbox
+  launch never retries outside nono. Remove the policy if
   deleting a project. Adding the same directory again with a new ID requires
   a new policy.
 - The policy covers the agent process tree. Daemon operations such as Git,

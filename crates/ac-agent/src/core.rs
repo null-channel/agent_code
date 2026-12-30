@@ -33,6 +33,7 @@ pub(crate) struct DriverInner {
     /// Directories writes to which always ask (see `rules::guard`).
     pub protected_dirs: Vec<PathBuf>,
     pub models: ModelDiscovery,
+    pub request_access: bool,
 }
 
 impl DriverInner {
@@ -43,6 +44,7 @@ impl DriverInner {
         agents: Vec<AgentDefinition>,
         mcp_settings: McpSettings,
         protected_dirs: Vec<PathBuf>,
+        request_access: bool,
     ) -> Self {
         Self {
             models: ModelDiscovery::new(&registry),
@@ -53,6 +55,7 @@ impl DriverInner {
             agents,
             mcp_settings,
             protected_dirs,
+            request_access,
         }
     }
 

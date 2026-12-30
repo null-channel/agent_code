@@ -26,11 +26,18 @@ ac-store = { path = "../ac-store" }
 ac-usage = { path = "../ac-usage" }
 async-trait = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 clap = { workspace = true }
 futures = { workspace = true }
+getrandom = { workspace = true }
+hyper = { version = "1.13.0", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
 nix = { workspace = true, features = ["signal", "process", "fs"] }
+nono = "=0.83.0"
+reqwest = { workspace = true, features = ["stream"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+subtle = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }

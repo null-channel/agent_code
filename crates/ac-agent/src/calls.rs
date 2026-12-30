@@ -168,6 +168,7 @@ impl Loop {
 
     async fn run_tool(&self, tool: &Offered, input: Value, item_id: &str) -> ToolResult {
         match tool.imp {
+            ToolImpl::Access => self.request_access(input, item_id).await,
             ToolImpl::Question => self.ask_questions(input, item_id).await,
             ToolImpl::Task => self.run_task(input, item_id).await,
             ToolImpl::Registry => {

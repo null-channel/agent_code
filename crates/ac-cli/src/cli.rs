@@ -55,6 +55,18 @@ pub enum Command {
     /// Private stdio endpoint used by the daemon.
     #[command(hide = true)]
     NativeWorker,
+    /// Private launch process. The application never runs in the daemon.
+    #[command(hide = true)]
+    SandboxWorker {
+        #[arg(last = true, required = true)]
+        command: Vec<std::ffi::OsString>,
+    },
+    /// Single-threaded process that applies the kernel sandbox before exec.
+    #[command(hide = true)]
+    SandboxExec {
+        #[arg(last = true, required = true)]
+        command: Vec<std::ffi::OsString>,
+    },
     /// Run the server.
     Serve(ServeArgs),
     /// Stop the local server. Sessions are kept; a turn that is running is

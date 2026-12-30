@@ -1,8 +1,9 @@
 //! The tools offered to the model on one request.
 //!
 //! The candidates are the session's [`ToolRegistry`] (built-ins and MCP
-//! tools) plus two tools the loop implements itself: `question` (asks the
-//! person structured questions) and `task` (runs a subagent). A candidate
+//! tools) plus tools the loop implements itself: `question` (asks the
+//! person structured questions), `request_access` (asks for a sandbox grant)
+//! and `task` (runs a subagent). A candidate
 //! whose action the rules deny outright is left out; an MCP tool is left out
 //! when its `server:tool` is denied or its server is not among the loop's.
 //! Names are translated once for the whole candidate list
@@ -37,6 +38,8 @@ pub fn builtin_tool_names() -> Vec<String> {
 pub(crate) enum ToolImpl {
     /// The session's tool registry.
     Registry,
+    /// Ask the daemon for additional sandbox access.
+    Access,
     /// The question tool.
     Question,
     /// The subagent tool.
@@ -128,6 +131,32 @@ pub(crate) fn question_spec() -> ToolSpec {
     }
 }
 
+fn access_spec() -> ToolSpec {
+    ToolSpec {
+        name: "request_access".into(),
+        description: "Ask the administrator for one additional sandbox resource. Explain why it \
+            is needed. Use a canonical absolute path, a single DNS hostname, a TCP port, or a \
+            nono credential service name. Never send a secret. Write access includes read access. \
+            Directory access is recursive. New permissions apply on the next turn."
+            .into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": [
+                    "read_file", "write_file", "read_directory", "write_directory",
+                    "domain", "connect_port", "credential"
+                ]},
+                "resource": {"type": "string", "minLength": 1, "maxLength": 1024},
+                "reason": {"type": "string", "minLength": 1, "maxLength": 1024}
+            },
+            "required": ["kind", "resource", "reason"],
+            "additionalProperties": false
+        }),
+        kind: ToolKind::Other,
+        read_only: false,
+    }
+}
+
 /// The spec of the task tool, listing the subagents it can run.
 pub(crate) fn task_spec(subagents: &[AgentDefinition]) -> ToolSpec {
     let mut description = "Run a subagent: another agent that works on a self-contained task \
@@ -170,11 +199,15 @@ impl ToolSet {
         mcp_servers: Option<&[String]>,
         subagents: &[AgentDefinition],
         questions: bool,
+        access: bool,
     ) -> Self {
         let mut candidates: Vec<(ToolSpec, ToolImpl)> = registry_specs
             .into_iter()
             .map(|s| (s, ToolImpl::Registry))
             .collect();
+        if access {
+            candidates.push((access_spec(), ToolImpl::Access));
+        }
         if questions {
             candidates.push((question_spec(), ToolImpl::Question));
         }

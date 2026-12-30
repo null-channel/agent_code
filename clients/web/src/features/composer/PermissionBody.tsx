@@ -14,6 +14,7 @@ import {
   useOverflows,
 } from "../../common";
 import { own } from "../../common/lookup";
+import { AccessDuration, temporary, type useAccessDuration } from "./AccessDuration";
 import { ToolCallDetail } from "./ToolCallDetail";
 
 type Style = { variant: NonNullable<ButtonProps["variant"]>; className?: string; hint?: string };
@@ -82,6 +83,7 @@ export function isDenial(kind: string): boolean {
 }
 
 export function PermissionBody({
+  duration,
   prompt,
   item,
   linked = true,
@@ -90,6 +92,7 @@ export function PermissionBody({
   onNote,
   onChoose,
 }: {
+  readonly duration: ReturnType<typeof useAccessDuration>;
   readonly prompt: PermissionPrompt;
   readonly item: AnyItem | undefined;
   /** Whether the request names an item (`item_id`); `item` is that item when held. */
@@ -130,10 +133,11 @@ export function PermissionBody({
         </div>
       ) : null}
       <ToolCallDetail item={item} linked={linked} promptTitle={prompt.title} />
+      {options.some(temporary) ? <AccessDuration duration={duration} disabled={disabled} /> : null}
       <fieldset className="flex flex-wrap gap-2">
         <legend className="sr-only">Options</legend>
         {options.map((o) => {
-          const style = optionStyle(o.kind);
+          const style = temporary(o) ? NEUTRAL : optionStyle(o.kind);
           const button = (
             <Button
               key={o.id}
@@ -141,11 +145,11 @@ export function PermissionBody({
               variant={style.variant}
               className={style.className}
               data-option-kind={o.kind}
-              disabled={disabled}
+              disabled={disabled || (temporary(o) && !duration.valid)}
               onClick={() => onChoose(o)}
             >
               <Revealed text={o.label} exact />
-              <OptionDoes option={o} />
+              {temporary(o) && o.label === "Grant temporarily" ? null : <OptionDoes option={o} />}
             </Button>
           );
           // What the option means, on hover and on keyboard focus alike.

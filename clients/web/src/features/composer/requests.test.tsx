@@ -183,6 +183,38 @@ describe("request cards", () => {
     );
   });
 
+  it("chooses a duration without falling back to a session for invalid input", async () => {
+    const s = await withRequest(
+      permissionRequest({
+        permission: {
+          title: "Read file — /tmp/example",
+          options: [
+            { id: "access.deny", kind: "deny", label: "Deny" },
+            { id: "access.temporary", kind: "allow_session", label: "Grant temporarily" },
+            { id: "access.project", kind: "allow_always", label: "Add to project" },
+          ],
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    const card = within(await screen.findByRole("region", { name: "Permission request" }));
+    const picker = card.getByRole("combobox", { name: "Temporary access" });
+    const grant = card.getByRole("button", { name: "Grant temporarily" });
+    expect((picker as HTMLSelectElement).value).toBe("session");
+    await user.selectOptions(picker, "custom");
+    await user.click(grant);
+    expect(s.calls("request/respond")).toHaveLength(0);
+    await user.type(card.getByRole("spinbutton", { name: "Minutes" }), "35");
+    await user.click(grant);
+    await waitFor(() =>
+      expect(s.calls("request/respond")[0]?.resolution).toEqual({
+        type: "option",
+        option_id: "access.temporary",
+        note: "minutes=35",
+      }),
+    );
+  });
+
   it("send a note with a denial", async () => {
     const s = await withRequest(permissionRequest());
     const user = userEvent.setup();

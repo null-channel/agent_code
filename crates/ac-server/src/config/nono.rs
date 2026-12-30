@@ -1,11 +1,13 @@
 //! Only the daemon user's configuration may select profiles or grant proxy
 //! credentials. These settings never become part of an agent definition.
 
+pub mod access;
+
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ac_protocol::ProjectId;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use toml::Table;
 
 use super::ConfigError;
@@ -15,15 +17,13 @@ use super::tables::invalid;
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Nono {
-    /// Absolute path to the supervisor. Absent means the server's PATH.
-    pub binary: Option<PathBuf>,
     /// No entry means normal launches.
     #[serde(default)]
     pub projects: BTreeMap<ProjectId, Policy>,
 }
 
 /// A named, user-controlled nono profile and optional proxy routes.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
     /// A local profile name or installed pack/profile.
@@ -38,7 +38,7 @@ pub struct Policy {
     pub agents: Option<Vec<String>>,
 }
 
-fn name(value: &str) -> bool {
+pub(crate) fn name(value: &str) -> bool {
     value.starts_with(|c: char| c.is_ascii_alphanumeric())
         && value
             .bytes()
@@ -51,12 +51,16 @@ pub(super) fn read(file: &Path, table: &Table) -> Result<Nono, ConfigError> {
     };
     // Do not include TOML values in diagnostics: a user might have put
     // a literal secret where a service name belongs.
-    let config = Nono::deserialize(value.clone()).map_err(|_| {
-        invalid(file, "nono", "expected optional binary and [nono.projects.prj_…] with profile and optional credentials, allow_endpoints and agents arrays")
-    })?;
-    if config.binary.as_ref().is_some_and(|p| !p.is_absolute()) {
-        return Err(invalid(file, "nono.binary", "must be an absolute path"));
+    if value.get("binary").is_some() {
+        return Err(invalid(
+            file,
+            "nono.binary",
+            "remove this setting, agentcode now embeds nono",
+        ));
     }
+    let config = Nono::deserialize(value.clone()).map_err(|_| {
+        invalid(file, "nono", "expected [nono.projects.prj_…] with profile and optional credentials, allow_endpoints and agents arrays")
+    })?;
     for (id, policy) in &config.projects {
         let bad =
             |field: &str, why: &str| invalid(file, &format!("nono.projects.{id}.{field}"), why);

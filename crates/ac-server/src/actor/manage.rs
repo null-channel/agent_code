@@ -215,6 +215,9 @@ impl Actor {
             .db
             .rpc(move |s| async move { s.delete_session(sid).await })
             .await?;
+        if let Some(access) = self.access_store() {
+            access.forget(&self.sid);
+        }
         let ws = self.shared.services.workspace.clone();
         let root = crate::services::WorkspaceCtx {
             project: self.project.clone(),

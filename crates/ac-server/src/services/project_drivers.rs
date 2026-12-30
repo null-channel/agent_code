@@ -32,6 +32,15 @@ pub struct ProjectDriverContext<'a> {
 
 /// Drivers made for one trusted project (see the module documentation).
 pub trait ProjectDrivers: Send + Sync {
+    /// The daemon-owned sandbox policy, for drivers supporting explicit access requests.
+    fn access(
+        &self,
+        _kind: &DriverKind,
+        _project: &ProjectId,
+    ) -> Option<Arc<crate::config::nono::access::Access>> {
+        None
+    }
+
     /// Attach trusted project data without replacing the policy's pinned driver.
     /// For an untrusted repository the context contains no agent files.
     fn restricted_settings(

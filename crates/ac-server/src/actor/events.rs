@@ -183,6 +183,7 @@ impl Actor {
         let id = RequestId::generate();
         self.request_ids.insert(d.id.clone(), id.clone());
         let mut body = d.body;
+        let access = self.access_prompt(&mut body);
         crate::fit::fit_request_body(&mut body, self.shared.config.limits.request_bytes);
         let request = Request {
             id: id.clone(),
@@ -207,6 +208,7 @@ impl Actor {
             id.clone(),
             OpenRequest {
                 request: request.clone(),
+                access,
                 driver_id: Some(d.id.clone()),
             },
         );
@@ -231,16 +233,22 @@ impl Actor {
     pub(super) async fn on_fatal(&mut self, error: DriverError) {
         let mut message = error.to_string();
         crate::fit::shorten(&mut message, self.shared.config.limits.error_bytes);
-        tracing::warn!(session = %self.sid, error = %message, "driver session died");
-        self.shared
-            .services
-            .observer
-            .driver_crash(&self.driver_kind());
+        let expired = matches!(&error, DriverError::Other { code, .. } if code == "sandbox_access_expired")
+            && self.access_store().is_some();
+        if !expired {
+            tracing::warn!(session = %self.sid, error = %message, "driver session died");
+            self.shared
+                .services
+                .observer
+                .driver_crash(&self.driver_kind());
+        }
         if let Some(link) = self.driver.take() {
             link.close(self.timeout()).await;
         }
         self.item_ids.clear();
-        self.error = Some(message.clone());
+        // A planned expiry ends the worker, not the session. A running
+        // turn still records the interruption, while an idle session stays idle.
+        self.error = (!expired).then(|| message.clone());
         let mut batch = self.batch();
         // Items in progress outside the running turn (emitted after a turn
         // ended) end here; the running turn's are ended with the turn.

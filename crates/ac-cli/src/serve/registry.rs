@@ -65,6 +65,22 @@ pub fn assemble(
     state_dir: &Path,
     mock: bool,
 ) -> CliResult<Drivers> {
+    assemble_with_executable(
+        config,
+        catalog,
+        state_dir,
+        mock,
+        super::native_worker::executable,
+    )
+}
+
+pub(super) fn assemble_with_executable(
+    config: &LoadedConfig,
+    catalog: &Catalog,
+    state_dir: &Path,
+    mock: bool,
+    executable: impl FnOnce() -> Result<std::path::PathBuf, ac_protocol::driver::DriverError>,
+) -> CliResult<Drivers> {
     let mut warnings = Vec::new();
     let mut registry = DriverRegistry::new();
     let reg = |r: &mut DriverRegistry, d: Arc<dyn ac_driver_api::Driver>| {
@@ -108,12 +124,14 @@ pub fn assemble(
     }));
     let (agents, bad) = native_agents(&config.agent_files);
     warnings.extend(bad);
-    let project_drivers = Arc::new(NativeForProjects::new(
-        configs,
-        catalog.clone(),
-        state_dir.to_path_buf(),
-        agents,
-    ));
+    let mut project_drivers =
+        NativeForProjects::new(configs, catalog.clone(), state_dir.to_path_buf(), agents);
+    for id in config.nono.projects.keys() {
+        let access = ac_server::config::nono::access::Access::load(&config.paths, id)
+            .map_err(CliError::new)?;
+        project_drivers.access.insert(id.clone(), Arc::new(access));
+    }
+    let project_drivers = Arc::new(project_drivers);
     reg(&mut registry, project_drivers.global())?;
 
     if mock {
@@ -122,8 +140,19 @@ pub fn assemble(
     }
 
     let mut hosts = vec![ext, claude];
-    let nono_drivers =
-        super::nono::registries(&config.nono, catalog, &bridge, &mut hosts, &project_drivers)?;
+    let nono_drivers = if config.nono.projects.is_empty() {
+        Default::default()
+    } else {
+        let exe = executable().map_err(|e| CliError::new(e.to_string()))?;
+        super::nono::registries(
+            &config.nono,
+            catalog,
+            &bridge,
+            &mut hosts,
+            &project_drivers,
+            &exe,
+        )?
+    };
     Ok(Drivers {
         registry,
         hosts,

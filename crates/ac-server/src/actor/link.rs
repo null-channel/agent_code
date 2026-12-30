@@ -186,6 +186,18 @@ pub(crate) async fn open(
     };
     let project_trusted = project.as_ref().is_some_and(|p| p.trusted);
     let mut agent_settings = agent.def.settings.clone();
+    // A repository may never choose which session's temporary grants to use.
+    let key = crate::config::nono::access::SESSION;
+    agent_settings.remove(key);
+    if !questions
+        && shared
+            .projects
+            .access(&agent.def.driver, &ctx.project.id)
+            .is_some()
+        && let Some(sid) = &ctx.session_id
+    {
+        agent_settings.insert(key.into(), serde_json::json!(sid));
+    }
     if !questions && shared.projects.enforces_rules(&agent.def.driver) {
         // Always set, so an agent file cannot set these layers itself.
         // The project could not be read: the user's rules still apply.

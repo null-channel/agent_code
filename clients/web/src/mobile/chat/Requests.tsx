@@ -2,6 +2,11 @@ import type { AnyItem, PermissionOption, Request, Resolution } from "@agentcode/
 import { isKnownItem, isKnownRequest } from "@agentcode/protocol";
 import { useId, useRef, useState } from "react";
 import { Icon } from "../../common/icons/icons";
+import {
+  AccessDuration,
+  temporary,
+  useAccessDuration,
+} from "../../features/composer/AccessDuration";
 import { describeError } from "../../features/composer/errors";
 import { QuestionForm } from "../../features/composer/QuestionForm";
 
@@ -29,6 +34,7 @@ function optionScope(kind: PermissionOption["kind"]): string | null {
 }
 
 export function RequestCard({ request, item, blocked, respond }: RequestCardProps) {
+  const duration = useAccessDuration();
   const titleId = useId();
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -95,8 +101,12 @@ export function RequestCard({ request, item, blocked, respond }: RequestCardProp
           ) : (
             <div className="mchat-confirm">
               <p>
-                <strong>{confirm.label}</strong> · {optionScope(confirm.kind)}
+                <strong>{confirm.label}</strong>
+                {temporary(confirm) ? null : ` · ${optionScope(confirm.kind)}`}
               </p>
+              {temporary(confirm) ? (
+                <AccessDuration duration={duration} disabled={disabled} />
+              ) : null}
               <div className="mchat-request-actions">
                 <button
                   type="button"
@@ -109,8 +119,8 @@ export function RequestCard({ request, item, blocked, respond }: RequestCardProp
                 <button
                   type="button"
                   className="mchat-button mchat-button-primary"
-                  disabled={disabled}
-                  onClick={() => void send({ type: "option", option_id: confirm.id })}
+                  disabled={disabled || (temporary(confirm) && !duration.valid)}
+                  onClick={() => void send(duration.resolution(confirm))}
                 >
                   Confirm
                 </button>
