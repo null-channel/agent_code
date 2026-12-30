@@ -13,6 +13,9 @@ profiling = []
 
 [dependencies]
 nono = "=0.83.0"
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
+keyring = "4.2.0"
+zeroize = { version = "1.9.2", features = ["serde"] }
 ac-driver-api = { path = "../ac-driver-api" }
 ac-protocol = { path = "../ac-protocol" }
 ac-llm = { path = "../ac-llm" }

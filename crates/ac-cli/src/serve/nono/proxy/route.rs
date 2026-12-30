@@ -44,7 +44,21 @@ fn builtin(service: &str) -> Option<Credential> {
 }
 
 impl Route {
-    pub fn load(service: &str, custom: Option<Credential>, rules: &[String]) -> CliResult<Self> {
+    pub fn load(
+        service: &str,
+        custom: Option<Credential>,
+        rules: &[String],
+        vault: Option<&str>,
+    ) -> CliResult<Self> {
+        // Vault-backed built-ins always use the built-in host. A custom
+        // route must opt into using the vault without a second key source.
+        if vault.is_some()
+            && custom
+                .as_ref()
+                .is_some_and(|c| c.credential_key.is_some() || builtin(service).is_some())
+        {
+            return Err(failed());
+        }
         let def = custom.or_else(|| builtin(service)).ok_or_else(failed)?;
         let upstream = Url::parse(&def.upstream).map_err(|_| failed())?;
         if !(upstream.scheme() == "https"
@@ -94,12 +108,18 @@ impl Route {
         {
             return Err(failed());
         }
-        let secret = nono::load_secret_by_ref("nono", reference, None).map_err(|_| failed())?;
+        let stored;
+        let secret = if let Some(value) = vault {
+            value
+        } else {
+            stored = nono::load_secret_by_ref("nono", reference, None).map_err(|_| failed())?;
+            stored.as_str()
+        };
         if secret.is_empty() {
             return Err(failed());
         }
         let mut value =
-            HeaderValue::from_str(&template.replace("{}", &secret)).map_err(|_| failed())?;
+            HeaderValue::from_str(&template.replace("{}", secret)).map_err(|_| failed())?;
         value.set_sensitive(true);
         let mut endpoints = Vec::new();
         for rule in rules {

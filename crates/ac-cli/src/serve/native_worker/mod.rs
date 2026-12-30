@@ -118,6 +118,7 @@ impl Worker {
         let grants = access.map(|a| a.snapshot(sid.as_ref())).unwrap_or_default();
         let services = self.supervisor.as_ref().map(|s| {
             let mut names = s.policy.credentials.clone();
+            names.extend(s.policy.vault_services().map(str::to_owned));
             names.extend(
                 grants
                     .resources

@@ -19,6 +19,7 @@ mod machines;
 pub(crate) mod pairing;
 pub(crate) mod project_create;
 mod project_preview;
+mod project_sandbox;
 mod projects;
 mod push;
 mod sessions;
@@ -115,8 +116,13 @@ pub(crate) async fn handle(
     // for writes. Never forward user configuration through the relay.
     let local_models = shared.local_models.is_some()
         && crate::local_models::METHODS.contains(&req.method.as_str());
+    let secrets = crate::vault::METHODS.contains(&req.method.as_str());
+    let sandbox = project_sandbox::METHODS.contains(&req.method.as_str());
     let editor = shared.config.workflow_editor
-        && (local_models || crate::workflows::editor::METHODS.contains(&req.method.as_str()));
+        && (secrets
+            || sandbox
+            || local_models
+            || crate::workflows::editor::METHODS.contains(&req.method.as_str()));
     if editor || req.method == project_create::GITHUB_OWNERS {
         let ctx = Ctx {
             shared,
@@ -126,6 +132,10 @@ pub(crate) async fn handle(
         };
         let result = if req.method == project_create::GITHUB_OWNERS {
             project_create::github_owners(&ctx, &raw).await
+        } else if secrets {
+            crate::vault::handle(&ctx, &req.method, raw).await
+        } else if sandbox {
+            project_sandbox::handle(&ctx, &req.method, raw).await
         } else if local_models {
             crate::local_models::handle(&ctx, &req.method, raw).await
         } else {

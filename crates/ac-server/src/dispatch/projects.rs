@@ -168,6 +168,11 @@ pub(super) async fn project_remove(
     p: ProjectRemoveParams,
 ) -> Result<Reply, ErrorObject> {
     crate::questions::require_workspace(&p.project_id)?;
+    // Startup rejects orphan policies. Serialize removal with sandbox edits.
+    let _guard = ctx.shared.config_edit.lock().await;
+    if ctx.shared.config.workflow_editor {
+        super::project_sandbox::check_removal(ctx, &p.project_id).await?;
+    }
     let id = p.project_id.clone();
     let removed = ctx
         .shared

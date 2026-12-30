@@ -143,6 +143,7 @@ command = ['local-tool']
     assert_eq!(probe["agent"]["probe"]["installed"], true, "{probe}");
     let args = fs::read_to_string(root.join("args")).unwrap();
     let plan: Value = serde_json::from_slice(&fs::read(root.join("plan")).unwrap()).unwrap();
+    assert_eq!(plan["project_id"], "prj_restricted");
     assert_eq!(plan["policy"]["profile"], "review");
     assert_eq!(plan["policy"]["credentials"], json!(["test-api"]));
     assert_eq!(
@@ -213,6 +214,7 @@ command = ['local-tool']
 #[test]
 fn project_environment_cannot_control_the_supervisor() {
     let supervisor = Supervisor {
+        project_id: ProjectId::generate(),
         binary: "/usr/bin/agentcode".into(),
         access: None,
         policy: toml::from_str("profile='review'").unwrap(),

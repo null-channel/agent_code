@@ -191,7 +191,7 @@ impl ServerSetup {
                 pid.clone(),
                 crate::server::projects::Restricted {
                     drivers,
-                    agents: policy.agents.clone(),
+                    policy: policy.clone(),
                 },
             );
         }

@@ -23,6 +23,12 @@ pub enum Error {
         "cannot load nono profile. Use a supported JSON profile in the daemon user's nono/profiles directory"
     )]
     Profile,
+    #[error(transparent)]
+    Vault(#[from] crate::vault::Error),
+    #[error(
+        "Use a built-in vault service or define a custom route without credential_key in the nono profile."
+    )]
+    VaultRoute,
     #[error("invalid or unavailable nono filesystem grant")]
     Path,
     #[error("invalid or unsupported nono network policy")]
@@ -31,10 +37,24 @@ pub enum Error {
     Enforcement,
 }
 
+pub(crate) fn check_profile(policy: &Policy, dir: &std::path::Path) -> Result<(), Error> {
+    let profile = Profile::load(&policy.profile, dir)?;
+    for service in policy.vault_services() {
+        match (service, profile.network.custom_credentials.get(service)) {
+            ("openai" | "anthropic", None) => {}
+            ("openai" | "anthropic", Some(_)) | (_, None) => return Err(Error::VaultRoute),
+            (_, Some(route)) if route.credential_key.is_some() => return Err(Error::VaultRoute),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Private launch data. No provider settings, environment overrides or secrets.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Launch {
+    pub project_id: Option<ac_protocol::ProjectId>,
     pub policy: Policy,
     pub grants: BTreeSet<Grant>,
     pub state: Option<PathBuf>,
@@ -57,6 +77,7 @@ pub struct Restrictions {
 }
 
 pub struct Prepared {
+    pub secrets: crate::vault::Secrets,
     pub restrictions: Restrictions,
     pub network: Network,
     pub endpoints: Vec<String>,
@@ -71,6 +92,14 @@ impl Launch {
             &paths.config_dir.with_file_name("nono"),
         )?;
         let mut network = profile.network;
+        let secrets = if self.policy.vault_endpoints.is_empty() {
+            Default::default()
+        } else {
+            let id = self.project_id.as_ref().ok_or(Error::Profile)?;
+            let services = self.policy.vault_services().collect::<Vec<_>>();
+            crate::vault::for_proxy(&paths.config_dir, id, &services)?
+        };
+        network.credentials.extend(secrets.keys().cloned());
         network.credentials.extend(self.policy.credentials);
         let mut files = Vec::new();
         for grant in self.grants {
@@ -164,10 +193,13 @@ impl Launch {
             proxy_port: None,
             protected,
         };
+        let mut endpoints = self.policy.allow_endpoints;
+        endpoints.extend(self.policy.vault_endpoints);
         Ok(Prepared {
+            secrets,
             restrictions,
             network,
-            endpoints: self.policy.allow_endpoints,
+            endpoints,
             environment,
         })
     }

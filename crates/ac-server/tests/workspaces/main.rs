@@ -15,6 +15,7 @@ mod relay;
 mod relay_events;
 mod relay_git;
 mod relay_ssh;
+mod sandbox_editor;
 mod workflow_buttons;
 mod workflow_finish;
 mod workflows;

@@ -4,7 +4,76 @@ Agentcode builds [nono](https://docs.rs/nono/0.83.0/nono/) 0.83.0 into
 the server executable through Cargo. A separate nono installation is
 unnecessary. Projects without a policy keep their usual permissions.
 
-## Enable a policy
+## Enable a sandbox in the web or desktop app
+
+Open the project menu and choose **Project settings → Sandbox**. An admin
+can select the built-in `default` or a JSON profile on the server, then
+choose **Enable sandbox**. The built-in default grants no access to the
+workspace and leaves networking unrestricted. For a coding agent, create a
+profile with the workspace and runtime access it needs, then choose
+**Reload profiles**. The example below grants read access.
+
+The page shows the active profile and any change saved for the next
+restart. Finish active turns, restart the agentcode server and open a new
+session. Until restart the previous policy still applies, including when
+it was off. A profile change preserves the agent list and existing nono
+routes. Selecting **Off** and choosing **Disable sandbox** removes the
+whole policy from the user configuration. Saved access grants and encrypted
+secrets remain. Clear them separately if needed.
+
+Each checkout has its own policy. Connect directly to the server running
+that checkout. These admin methods are never relayed. Repository trust
+does not control sandboxing.
+
+## Encrypted secrets
+
+1. In **Settings → Secrets**, create a named organization and add the
+   checkouts that should share its secrets. A checkout belongs to at most
+   one organization on this server. Membership and values stay local.
+2. Enter a service name such as `openai` and the secret value, then choose
+   **Save secret**. Use a local, SSH or TLS connection with admin access.
+   Only names are shown after saving. Replace or delete a value here.
+3. In **Project settings → Sandbox → Manage project secrets**, set an
+   optional project value for a service. A project value overrides the
+   organization's value. Deleting the override restores inheritance.
+4. In **Vault proxy endpoints**, enter one allowed operation per line.
+   For example, to allow model listing and the Responses API, enter
+
+   ```text
+   openai:GET:/v1/models
+   openai:POST:/v1/responses
+   ```
+
+   Save the sandbox policy and restart the server. These lines are stored
+   in `vault_endpoints` in the project's nono table. For a given service,
+   use either vault endpoints or the regular `credentials` mechanism.
+   Custom services require a trusted profile's `network.custom_credentials`
+   route without a `credential_key`. Review the route's upstream before
+   granting access. Vault-backed built-in services use their built-in hosts.
+
+Saving a secret alone grants no operations. A new supervisor resolves
+the services named in the policy and supplies only temporary proxy tokens
+to the agent. A missing value or locked vault prevents launch. Secret and
+membership changes apply on the next worker launch. Already running
+proxies keep their current values until stopped. Revoke compromised keys
+with the provider. Any sandbox process can use granted operations and
+read responses, so avoid operations that echo secrets.
+
+The daemon encrypts the vault in `secrets.v1` beside `config.toml` using
+AES-256-GCM with a random nonce per write. The separate random key is
+stored under `agentcode-vault` in the server user's OS keyring, scoped
+to the config directory. Linux requires an available, unlocked Secret
+Service and macOS uses Keychain. There is no plaintext fallback. Keep a
+separate secure backup of your credentials. Losing the key makes the file
+unreadable. This protects the file at rest. It does not protect against
+other programs with access to the same unlocked keyring. Existing
+provider key files and nono credentials are not migrated.
+
+Before removing a checkout, disable its sandbox, remove its organization
+membership and delete any project secrets. This avoids leaving settings
+bound to a project ID that no longer exists.
+
+## Enable a policy in config.toml
 
 1. Run `agentcode projects --all` and copy the project's full `prj_…` ID.
 2. If migrating from the CLI launcher, remove `binary` under `[nono]`.
@@ -93,8 +162,8 @@ supported fields first.
 Keep the actual value in a nono-supported secret store. For the example above,
 store the key under service `nono`, account `openai`. On Linux with Secret
 Service, use `secret-tool store --label="nono OpenAI" service nono username openai`
-and enter the key at the prompt. Never paste a key into agentcode settings,
-arguments, chat or files the agent can read.
+and enter the key at the prompt. For this method, enter the key only at the secret store prompt. Keep keys
+out of config files, command arguments, chat and agent-readable files.
 
 The trusted supervisor uses nono's keystore and host filter with agentcode's
 HTTP stack. Built-in routes cover `openai` and `anthropic`. Define other
@@ -165,7 +234,7 @@ can contain just `kind = "openai"`. Choose `openai/<model>` in the prompt.
 The daemon's global probes and provider tests run outside project policies.
 Use `serve --no-probe` to disable automatic probes at startup.
 
-- The provider ID selects a matching service in `credentials`. Providers
+- The provider ID selects a matching service in `credentials` or `vault_endpoints`. Providers
   using the default OpenAI or Anthropic endpoint can also match the service
   by vendor. The worker uses the service's loopback URL and temporary
   `NONO_PROXY_TOKEN`. It receives no original URL, key source or extra

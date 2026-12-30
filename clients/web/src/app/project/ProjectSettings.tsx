@@ -19,6 +19,7 @@ import { Exact } from "../../common/trust/ConfigPreview";
 import { pathOf } from "../router";
 import { ArchivedSessions, ProjectArchive } from "./ProjectArchive";
 import { ProjectCheckouts } from "./ProjectCheckouts";
+import { ProjectSandbox } from "./ProjectSandbox";
 import { ProjectTrust } from "./ProjectTrust";
 
 export function ProjectSettings({
@@ -57,7 +58,10 @@ export function ProjectSettings({
       {several ? (
         <ProjectCheckouts group={group} projectId={projectId} />
       ) : (
-        <ProjectTrust project={project} />
+        <>
+          <ProjectSandbox project={project} />
+          <ProjectTrust project={project} />
+        </>
       )}
       <ProjectArchive projectIds={ids} archived={group.archived} />
       <ArchivedSessions projectIds={ids} />

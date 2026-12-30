@@ -14,6 +14,7 @@
 
 import { hasScope } from "../../common";
 import { QUESTIONS } from "../../common/questions";
+import { SecretsPage } from "../../common/secrets/Secrets";
 import { defineFeature } from "../../extensions/types";
 import { ChangesTab } from "./changes/ChangesTab";
 import { ConversationChanges } from "./changes/ConversationChanges";
@@ -81,6 +82,13 @@ export const feature = defineFeature({
       order: 32,
       visible: ({ connection }) => connection !== null && hasScope(connection.scopes, "admin"),
       component: ModelServersPage,
+    },
+    {
+      id: "secrets",
+      title: "Secrets",
+      order: 39,
+      component: SecretsPage,
+      visible: ({ connection }) => connection !== null && hasScope(connection.scopes, "admin"),
     },
     {
       id: "access",

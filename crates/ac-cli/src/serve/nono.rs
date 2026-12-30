@@ -29,6 +29,7 @@ use crate::claude::ClaudeBridge;
 use crate::error::{CliError, CliResult};
 
 pub(super) struct Supervisor {
+    project_id: ProjectId,
     binary: PathBuf,
     pub(super) policy: Policy,
     pub(super) access: Option<Arc<Access>>,
@@ -119,6 +120,7 @@ impl Supervisor {
         }
         cmd.env("PATH", path);
         let plan = ac_server::sandbox::Launch {
+            project_id: Some(self.project_id.clone()),
             policy: self.policy.clone(),
             grants: grants.resources.clone(),
             state: state.map(Path::to_owned),
@@ -176,6 +178,7 @@ pub(super) fn registries(
     let mut registries = BTreeMap::new();
     for (id, policy) in &config.projects {
         let supervisor = Arc::new(Supervisor {
+            project_id: id.clone(),
             binary: executable.to_owned(),
             policy: policy.clone(),
             access: native.access.get(id).cloned(),

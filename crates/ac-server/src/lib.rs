@@ -55,6 +55,7 @@ pub mod local_models;
 pub mod sandbox;
 pub mod services;
 pub mod testing;
+pub mod vault;
 
 mod actor;
 mod conn;

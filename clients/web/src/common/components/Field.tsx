@@ -43,6 +43,7 @@ function FieldFrame({ id, label, hint, error, children }: FieldFrameProps) {
 }
 
 export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
+  readonly ref?: Ref<HTMLInputElement>;
   readonly label: string;
   readonly hint?: ReactNode;
   readonly error?: string | null;

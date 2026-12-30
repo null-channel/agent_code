@@ -23,7 +23,7 @@ pub struct Nono {
 }
 
 /// A named, user-controlled nono profile and optional proxy routes.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
     /// A local profile name or installed pack/profile.
@@ -34,8 +34,19 @@ pub struct Policy {
     /// Optional SERVICE:METHOD:/path restrictions on those proxy routes.
     #[serde(default)]
     pub allow_endpoints: Vec<String>,
+    /// Explicit SERVICE:METHOD:/path grants backed by scoped encrypted secrets.
+    #[serde(default)]
+    pub vault_endpoints: Vec<String>,
     /// If set, only these agent ids may run in this project.
     pub agents: Option<Vec<String>>,
+}
+
+impl Policy {
+    pub fn vault_services(&self) -> impl Iterator<Item = &str> {
+        self.vault_endpoints
+            .iter()
+            .filter_map(|s| s.split_once(':').map(|(service, _)| service))
+    }
 }
 
 pub(crate) fn name(value: &str) -> bool {
@@ -45,7 +56,7 @@ pub(crate) fn name(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
-pub(super) fn read(file: &Path, table: &Table) -> Result<Nono, ConfigError> {
+pub(crate) fn read(file: &Path, table: &Table) -> Result<Nono, ConfigError> {
     let Some(value) = table.get("nono") else {
         return Ok(Nono::default());
     };
@@ -70,11 +81,16 @@ pub(super) fn read(file: &Path, table: &Table) -> Result<Nono, ConfigError> {
         if !policy.credentials.iter().all(|s| name(s)) {
             return Err(bad("credentials", "expected proxy service names only"));
         }
-        for rule in &policy.allow_endpoints {
+        for (vault, rule) in policy
+            .allow_endpoints
+            .iter()
+            .map(|r| (false, r))
+            .chain(policy.vault_endpoints.iter().map(|r| (true, r)))
+        {
             let mut parts = rule.splitn(3, ':');
             if !parts
                 .next()
-                .is_some_and(|s| policy.credentials.iter().any(|c| c == s))
+                .is_some_and(|s| name(s) && policy.credentials.iter().any(|c| c == s) != vault)
                 || !parts.next().is_some_and(|m| {
                     m == "*" || (!m.is_empty() && m.bytes().all(|b| b.is_ascii_uppercase()))
                 })
@@ -83,8 +99,12 @@ pub(super) fn read(file: &Path, table: &Table) -> Result<Nono, ConfigError> {
                     .is_some_and(|p| p.starts_with('/') && !p.contains(char::is_whitespace))
             {
                 return Err(bad(
-                    "allow_endpoints",
-                    "expected SERVICE:METHOD:/path for a listed credential",
+                    if vault {
+                        "vault_endpoints"
+                    } else {
+                        "allow_endpoints"
+                    },
+                    "expected SERVICE:METHOD:/path with exactly one credential source",
                 ));
             }
         }

@@ -83,13 +83,31 @@ describe("a project's page", () => {
 describe("a project's settings", () => {
   it("are rows: Space on Revoke trust asks, with Cancel focused", async () => {
     window.location.hash = "#/p/prj_c/settings";
-    world().render();
-    await screen.findByTestId("project-trust");
+    const w = world();
+    const base = w.server.handler;
+    w.server.handler = (req, server) =>
+      req.method === "project/sandbox/get"
+        ? {
+            revision: "1",
+            active: null,
+            saved: null,
+            profiles: ["default"],
+            builtin_default: true,
+            vault_endpoints: [],
+            restart_required: false,
+          }
+        : base(req, server);
+    w.render();
+    await screen.findByLabelText("nono profile");
     await screen.findByTestId("bottom-line");
     screen.getByRole("main").focus();
     const user = userEvent.setup();
     await user.keyboard("j");
     expect(activeRow()).toBe("start");
+    for (const row of ["reload", "profile", "endpoints", "save-sandbox", "secrets", "orgs"]) {
+      await user.keyboard("j");
+      expect(activeRow()).toBe(`prj_c:${row}`);
+    }
     await user.keyboard("j");
     expect(activeRow()).toBe("revoke-trust");
     await user.keyboard(" ");

@@ -1,6 +1,6 @@
 import type { ModelInfo } from "@agentcode/protocol";
 import { useState } from "react";
-import { Button, TextField } from "../../../common";
+import { Button, Link, TextField } from "../../../common";
 import { SettingRow } from "../settings/rows";
 import type { CloudKind, CloudProvider, ModelChange } from "./model";
 
@@ -100,7 +100,12 @@ export function CloudProviderSettings({
               disabled={saving}
               hint={
                 <>
-                  API keys are stored privately on the server and are separate from account sign-in.
+                  Keys entered here use a private, unencrypted server file. For encrypted
+                  credentials in sandboxed projects, use{" "}
+                  <Link to="/settings/secrets" className="text-accent underline">
+                    Settings → Secrets
+                  </Link>{" "}
+                  or Project settings.
                   {canUseEnvironment && (
                     <>
                       {" "}

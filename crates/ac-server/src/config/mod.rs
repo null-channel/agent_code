@@ -276,8 +276,8 @@ pub struct ServerConfig {
     pub usage_offset: UtcOffset,
     /// The user's event hooks and archive rule.
     pub workflows: Workflows,
-    /// Expose workflow administration. Only enable when config_dir is
-    /// the user's real configuration directory and workflows came from it.
+    /// Expose user configuration editors. Only enable when config_dir is the
+    /// user's real configuration directory and workflows came from it.
     pub workflow_editor: bool,
     /// Bounds and timeouts.
     pub limits: Limits,

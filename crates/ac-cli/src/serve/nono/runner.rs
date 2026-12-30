@@ -55,7 +55,12 @@ pub(crate) fn worker(command: Vec<OsString>) -> CliResult {
         || !prepared.network.allow_domain.is_empty()
         || !prepared.network.deny_domain.is_empty()
     {
-        let handle = proxy::start(&runtime, prepared.network, &prepared.endpoints)?;
+        let handle = proxy::start(
+            &runtime,
+            prepared.network,
+            &prepared.endpoints,
+            prepared.secrets,
+        )?;
         prepared.restrictions.proxy_port = Some(handle.port);
         child.envs(&handle.environment);
     }

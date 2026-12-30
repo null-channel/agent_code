@@ -69,12 +69,13 @@ impl ProjectView {
 /// A user-imposed policy is independent of trust in the repository.
 pub(crate) struct Restricted {
     pub drivers: DriverRegistry,
-    pub agents: Option<Vec<String>>,
+    pub policy: crate::config::nono::Policy,
 }
 
 impl Restricted {
     pub fn driver(&self, def: &AgentDefinition) -> Option<Arc<dyn Driver>> {
         if self
+            .policy
             .agents
             .as_ref()
             .is_some_and(|ids| !ids.contains(&def.id.0))

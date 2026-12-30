@@ -45,6 +45,7 @@ pub(super) fn start(
     runtime: &Runtime,
     mut network: Network,
     endpoints: &[String],
+    mut secrets: ac_server::vault::Secrets,
 ) -> CliResult<Handle> {
     let mut random = [0; 32];
     getrandom::fill(&mut random).map_err(|_| failed())?;
@@ -53,7 +54,13 @@ pub(super) fn start(
     let mut routes = BTreeMap::new();
     for service in network.credentials {
         let custom = network.custom_credentials.remove(&service);
-        let route = Route::load(&service, custom, endpoints)?;
+        let secret = secrets.remove(&service);
+        let route = Route::load(
+            &service,
+            custom,
+            endpoints,
+            secret.as_deref().map(String::as_str),
+        )?;
         routes.insert(service, route);
     }
     let hosts =
@@ -169,6 +176,11 @@ mod tests {
 
     #[test]
     fn only_the_authorized_endpoint_receives_the_backing_value() {
+        check_proxy(false);
+        check_proxy(true);
+    }
+
+    fn check_proxy(vault: bool) {
         let dir = tempfile::tempdir().unwrap();
         let key = dir.path().join("service-key");
         std::fs::write(&key, "dummy-key-material").unwrap();
@@ -188,7 +200,7 @@ mod tests {
         rt.spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
-        let network = serde_json::from_value(json!({
+        let mut network: Network = serde_json::from_value(json!({
             "credentials":["desk"],
             "custom_credentials":{"desk":{
                 "credential_key": format!("file://{}",key.display()),
@@ -196,7 +208,16 @@ mod tests {
             }}
         }))
         .unwrap();
-        let handle = start(&rt, network, &["desk:GET:/items/*".to_owned()]).unwrap();
+        let mut secrets = ac_server::vault::Secrets::new();
+        if vault {
+            network
+                .custom_credentials
+                .get_mut("desk")
+                .unwrap()
+                .credential_key = None;
+            secrets.insert("desk".into(), String::from("dummy-key-material").into());
+        }
+        let handle = start(&rt, network, &["desk:GET:/items/*".to_owned()], secrets).unwrap();
         let token = &handle.environment["NONO_PROXY_TOKEN"];
         assert_eq!(&handle.environment["DESK_API_KEY"], token);
         assert!(

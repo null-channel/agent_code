@@ -12,6 +12,7 @@ import { useConnectionInfo } from "../../common/hooks/app";
 import { useComputerName } from "../../common/run-on/run-on";
 import { Exact } from "../../common/trust/ConfigPreview";
 import { navigate, pathOf } from "../router";
+import { ProjectSandbox } from "./ProjectSandbox";
 import { ProjectTrust } from "./ProjectTrust";
 
 export function ProjectCheckouts({
@@ -92,6 +93,7 @@ function Checkout({
           {remove.error}
         </p>
       ) : null}
+      <ProjectSandbox project={project} />
       <ProjectTrust project={project} rowPrefix={`${project.id}:`} />
     </section>
   );
