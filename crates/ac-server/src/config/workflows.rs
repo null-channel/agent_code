@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ConfigError;
+pub(crate) use super::deployment::Deployment;
 use super::tables::invalid;
 
 /// Which pushes can archive a session once the work reaches origin/main.
@@ -51,6 +52,8 @@ pub(crate) struct Hook {
     /// Manual, reviewed Git operation. Never fall back to archive alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub commit_push_archive: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment: Option<Deployment>,
     pub on: Vec<String>,
     #[serde(default)]
     pub command: Vec<String>,
@@ -73,6 +76,10 @@ impl Hook {
 
     pub fn manual(&self) -> bool {
         self.on.len() == 1 && self.on[0] == "manual"
+    }
+
+    pub fn exclusive(&self) -> bool {
+        self.workspace || self.deployment.is_some() || self.commit_push_archive
     }
 
     pub fn commands(&self) -> impl Iterator<Item = &Vec<String>> {
@@ -106,7 +113,18 @@ impl Hook {
         if self.workspace && self.project_id.is_none() {
             return Err("choose a project to run in the workspace".into());
         }
-        if self.commit_push_archive {
+        if let Some(deployment) = &self.deployment {
+            if !self.manual()
+                || self.project_id.is_none()
+                || self.workspace
+                || self.archive
+                || self.commit_push_archive
+                || self.commands().next().is_some()
+            {
+                return Err("deployments require a dedicated manual project button".into());
+            }
+            deployment.validate()?;
+        } else if self.commit_push_archive {
             if !self.manual() || self.archive || self.workspace || self.commands().next().is_some()
             {
                 return Err(

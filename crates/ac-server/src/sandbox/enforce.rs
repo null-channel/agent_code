@@ -76,8 +76,13 @@ impl Restrictions {
         #[cfg(target_os = "linux")]
         {
             use nono::sandbox::{SeccompNetFallback, SeccompOpts};
-            let fallback = Sandbox::apply_seccomp(&caps, SeccompOpts::network_baseline())
-                .map_err(|_| Error::Enforcement)?;
+            let abi = Sandbox::detect_abi().map_err(|_| Error::Enforcement)?;
+            if abi.has_resolve_unix() {
+                isolate_sockets()?;
+            }
+            let fallback =
+                Sandbox::apply_seccomp_with_abi(&caps, &abi, SeccompOpts::network_baseline())
+                    .map_err(|_| Error::Enforcement)?;
             // ProxyOnly fallback requires a separate seccomp notification
             // broker. Never continue with only the filesystem filter active.
             if matches!(fallback, SeccompNetFallback::ProxyOnly { .. }) {
@@ -163,5 +168,55 @@ impl Restrictions {
             caps.add_localhost_port(port);
         }
         Ok(caps)
+    }
+}
+
+// The daemon, Docker Engine, keyring and SSH agent can all use local
+// sockets. Ordinary read/write filesystem grants don't mediate connect().
+// Apply a separate layer to every sandbox worker, including workers that
+// predate a deployment being added in the live workflow editor.
+#[cfg(target_os = "linux")]
+fn isolate_sockets() -> Result<(), Error> {
+    use landlock::{AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetStatus, Scope};
+    let status = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(AccessFs::ResolveUnix)
+        .and_then(|rules| rules.scope(Scope::AbstractUnixSocket))
+        .and_then(|rules| rules.create())
+        .and_then(|rules| rules.restrict_self())
+        .map_err(|_| Error::Enforcement)?;
+    if status.ruleset != RulesetStatus::FullyEnforced {
+        return Err(Error::Enforcement);
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    #[test]
+    fn sandbox_cannot_connect_to_a_host_socket_even_with_directory_access() {
+        if !Sandbox::detect_abi().is_ok_and(|abi| abi.has_resolve_unix()) {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let socket = tmp.path().join("host");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        UnixStream::connect(&socket).unwrap();
+        // Landlock restrictions are irreversible and thread-local.
+        std::thread::spawn(move || {
+            isolate_sockets().unwrap();
+            assert_eq!(
+                UnixStream::connect(&socket).unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
+            let local = tmp.path().join("own");
+            let _own = UnixListener::bind(&local).unwrap();
+            UnixStream::connect(&local).unwrap();
+        })
+        .join()
+        .unwrap();
     }
 }

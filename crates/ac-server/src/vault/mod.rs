@@ -1,4 +1,4 @@
-//! Daemon-local secret scopes. Only the supervisor resolves proxy credentials.
+//! Daemon-local secret scopes. Deployment entries cannot be used as proxy credentials.
 mod storage;
 
 use std::collections::BTreeMap;
@@ -59,7 +59,7 @@ impl Vault {
             .map(|(id, entries)| (id, entries.keys().collect::<Vec<_>>()))
             .collect();
         json!({"revision":self.revision, "organizations": organizations, "membership": self.membership,
-               "projects": projects, "allow_entry":allow_entry})
+               "projects": projects, "allow_entry":allow_entry, "supports_deployments":crate::sandbox::deployment_supported()})
     }
 }
 
@@ -83,11 +83,60 @@ pub(crate) fn for_proxy(
     if services.is_empty() {
         return Ok(BTreeMap::new());
     }
+    // Deployment names contain a colon, which is never a proxy service name.
+    if !services.iter().all(|s| crate::config::nono::name(s)) {
+        return Err(Error::Missing);
+    }
     let file = storage::File::open(dir)?;
     services
         .iter()
         .map(|name| Ok(((*name).to_owned(), file.vault.resolve(project, name)?)))
         .collect()
+}
+
+pub(crate) struct DeploymentSecrets {
+    pub token: Option<Zeroizing<String>>,
+    pub key: Option<Zeroizing<String>>,
+}
+
+pub(crate) fn for_deployment(
+    dir: &Path,
+    project: &ProjectId,
+    deployment: &crate::config::workflows::Deployment,
+) -> Result<DeploymentSecrets, Error> {
+    let vault = storage::File::open(dir)?.vault;
+    Ok(DeploymentSecrets {
+        token: deployment
+            .push
+            .as_ref()
+            .map(|push| vault.resolve(project, &format!("docr:{}", push.secret)))
+            .transpose()?,
+        key: deployment
+            .ssh
+            .as_ref()
+            .map(|ssh| vault.resolve(project, &format!("ssh:{}", ssh.secret)))
+            .transpose()?,
+    })
+}
+
+fn valid_entry(name: &str, value: &str) -> bool {
+    let valid = |s: &str| s.len() <= 100 && crate::config::nono::name(s);
+    if let Some(key) = name.strip_prefix("ssh:") {
+        return valid(key)
+            && value.len() <= 32768
+            && value.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----\n")
+            && value
+                .trim_end()
+                .ends_with("\n-----END OPENSSH PRIVATE KEY-----")
+            && value
+                .bytes()
+                .all(|c| c.is_ascii_graphic() || c == b' ' || c == b'\n');
+    }
+    valid(name.strip_prefix("docr:").unwrap_or(name))
+        && !value.is_empty()
+        && value.len() <= 8192
+        && value.bytes().all(|c| c.is_ascii_graphic() || c == b' ')
+        && value.trim() == value
 }
 
 #[derive(Deserialize)]
@@ -115,6 +164,10 @@ enum Change {
         name: String,
         value: Zeroizing<String>,
     },
+    RestrictToRegistry {
+        target: Target,
+        name: String,
+    },
     Delete {
         target: Target,
         name: String,
@@ -126,6 +179,10 @@ impl Change {
         match self {
             Self::Assign { project_id, .. }
             | Self::Put {
+                target: Target::Project(project_id),
+                ..
+            }
+            | Self::RestrictToRegistry {
                 target: Target::Project(project_id),
                 ..
             }
@@ -195,18 +252,19 @@ impl Vault {
                 name,
                 value,
             } => {
-                if name.len() > 100
-                    || !crate::config::nono::name(&name)
-                    || value.is_empty()
-                    || value.len() > 8192
-                    || !value.bytes().all(|c| c.is_ascii_graphic() || c == b' ')
-                    || value.trim() != value.as_str()
-                {
-                    return Err(ErrorObject::invalid_params(
-                        "Use a service name and a nonempty, single-line API secret.",
-                    ));
+                if !valid_entry(&name, &value) {
+                    return Err(invalid());
                 }
                 self.entries(target)?.insert(name, value);
+            }
+            Change::RestrictToRegistry { target, name } => {
+                let entries = self.entries(target)?;
+                let new = format!("docr:{name}");
+                if !crate::config::nono::name(&name) || entries.contains_key(&new) {
+                    return Err(invalid());
+                }
+                let value = entries.remove(&name).ok_or_else(invalid)?;
+                entries.insert(new, value);
             }
             Change::Delete { target, name } => {
                 self.entries(target)?.remove(&name).ok_or_else(invalid)?;

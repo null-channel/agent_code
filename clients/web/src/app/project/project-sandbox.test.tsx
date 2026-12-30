@@ -186,3 +186,56 @@ describe("project sandbox and encrypted secrets", () => {
     );
   });
 });
+
+it("moves an existing token to deployment-only use without requesting its value", async () => {
+  const user = userEvent.setup();
+  const w = world();
+  const handler = w.server.handler;
+  w.server.handler = (req, s) =>
+    req.method === "secrets/get"
+      ? { ...secrets, supports_deployments: true, projects: { prj_a: ["publish"] } }
+      : handler(req, s);
+  w.render();
+  await user.click(await screen.findByRole("button", { name: "Manage project secrets" }));
+  await user.click(await screen.findByRole("button", { name: "Move to registry only" }));
+  expect(w.calls("secrets/set")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Confirm move" }));
+  await waitFor(() =>
+    expect(w.calls("secrets/set")).toEqual([
+      {
+        revision: "1",
+        change: { kind: "restrict_to_registry", name: "publish", target: { project: "prj_a" } },
+      },
+    ]),
+  );
+});
+
+it("imports a deployment key through secrets/set and clears the file on failure", async () => {
+  const user = userEvent.setup();
+  const w = world();
+  const handler = w.server.handler;
+  w.server.handler = (req, s) => {
+    if (req.method === "secrets/get") return { ...secrets, supports_deployments: true };
+    if (req.method === "secrets/set") throw { code: -32602, message: "sensitive-content" };
+    return handler(req, s);
+  };
+  w.render();
+  await user.click(await screen.findByRole("button", { name: "Manage project secrets" }));
+  await user.selectOptions(await screen.findByLabelText("Use for"), "ssh:");
+  await user.type(screen.getByLabelText("Secret name"), "deploy");
+  const input = screen.getByLabelText("OpenSSH private key file") as HTMLInputElement;
+  const value =
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nsensitive-content\n-----END OPENSSH PRIVATE KEY-----\n";
+  const file = new File([value], "key");
+  await user.upload(input, file);
+  await user.click(screen.getByRole("button", { name: "Save secret" }));
+  await screen.findByRole("alert");
+  expect(w.calls("secrets/set")).toEqual([
+    {
+      revision: "1",
+      change: { kind: "put", target: { project: "prj_a" }, name: "ssh:deploy", value },
+    },
+  ]);
+  expect(input.value).toBe("");
+  expect(document.body.textContent).not.toContain("sensitive-content");
+});

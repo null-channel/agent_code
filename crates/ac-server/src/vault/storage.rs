@@ -198,3 +198,56 @@ mod tests {
         assert!(File::load(dir, || Ok(key())).is_err());
     }
 }
+
+#[cfg(test)]
+mod deployment_tests {
+    use super::*;
+    use crate::vault::{Change, for_proxy};
+    use ac_protocol::ProjectId;
+    use serde_json::json;
+
+    #[test]
+    fn deployment_credentials_are_write_only_and_ineligible_for_agent_routes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = ProjectId::generate();
+        let target = json!({"project":project});
+        let mut file = File::open(tmp.path()).unwrap();
+        let vault = &mut file.vault;
+        let key = "-----BEGIN OPENSSH PRIVATE KEY-----\ndummy-private-key\n-----END OPENSSH PRIVATE KEY-----\n";
+        let put = |name: &str, value: &str| {
+            serde_json::from_value::<Change>(json!({
+                "kind":"put","target":target,"name":name,"value":value
+            }))
+            .unwrap()
+        };
+        assert!(vault.apply(put("desk", key)).is_err());
+        assert!(vault.apply(put("docr:desk", key)).is_err());
+        assert!(vault.apply(put("ssh:desk", "dummy-token")).is_err());
+        vault.apply(put("desk", "dummy-token")).unwrap();
+        vault.apply(put("ssh:desk", key)).unwrap();
+        vault
+            .apply(
+                serde_json::from_value(json!({
+                    "kind":"restrict_to_registry","target":target,"name":"desk"
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        assert!(vault.resolve(&project, "desk").is_err());
+        assert_eq!(
+            vault.resolve(&project, "docr:desk").unwrap().as_str(),
+            "dummy-token"
+        );
+        assert_eq!(vault.resolve(&project, "ssh:desk").unwrap().as_str(), key);
+        assert!(!vault.snapshot(true).to_string().contains("dummy"));
+        file.write(RandomizedNonceKey::new(&AES_256_GCM, &[13; 32]).unwrap())
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&fs::read(&file.path).unwrap()).contains("dummy"));
+        for name in ["ssh:desk", "docr:desk"] {
+            assert!(matches!(
+                for_proxy(tmp.path(), &project, &[name]),
+                Err(Error::Missing)
+            ));
+        }
+    }
+}

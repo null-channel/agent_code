@@ -124,3 +124,87 @@ async fn project_button_queues_and_reports_each_session_independently() {
         assert_eq!(current["session"]["archived"], false);
     }
 }
+
+#[tokio::test]
+async fn deployments_need_explicit_review_and_active_sandbox_before_vault_access() {
+    let repo = crate::common::git::Repo::new();
+    let ts = repo
+        .server()
+        .server_config(ServerConfig {
+            workflow_editor: true,
+            config_dir: repo.data.display().to_string(),
+            ..ServerConfig::default()
+        })
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let session = c
+        .request(
+            "session/create",
+            json!({"project_id":ts.project.id, "agent_id":"mock"}),
+        )
+        .await
+        .unwrap()["session"]
+        .clone();
+    let current = c.request("workflow/get", json!({})).await.unwrap();
+    let hook = json!({"on":["manual"],"project_id":ts.project.id,"deployment":{
+        "push":{"secret":"registry","image":"registry.digitalocean.com/team/web:prod"},
+        "ssh":{"secret":"deploy","host":"app.example.org","user":"deploy","port":22,"script":"/usr/local/bin/deploy"}
+    }});
+    let set = |hook: Value| json!({"revision":current["revision"],"workflows":{"hooks":[hook]}});
+    for (field, value) in [
+        ("on", json!(["*"])),
+        ("project_id", Value::Null),
+        ("workspace", json!(true)),
+        ("command", json!(["/bin/true"])),
+        ("next_commands", json!([["/bin/true"]])),
+        ("archive", json!(true)),
+        ("commit_push_archive", json!(true)),
+        ("deployment", json!({})),
+    ] {
+        let mut bad = hook.clone();
+        bad[field] = value;
+        assert!(
+            c.request("workflow/set", set(bad)).await.is_err(),
+            "{field}"
+        );
+    }
+    for (step, field, value) in [
+        (
+            "push",
+            "image",
+            "registry.digitalocean.com.evil/team/app:v1",
+        ),
+        ("push", "image", "registry.digitalocean.com/team/app"),
+        ("push", "image", "registry.digitalocean.com/team/../app:tag"),
+        (
+            "push",
+            "image",
+            "registry.digitalocean.com/team/app:tag?tag=other",
+        ),
+        ("ssh", "host", "-oProxyCommand=bad"),
+        ("ssh", "script", "/bin/true; echo bad"),
+        ("ssh", "script", "/bin/../bin/sh"),
+        ("ssh", "secret", "docr:registry"),
+    ] {
+        let mut bad = hook.clone();
+        bad["deployment"][step][field] = json!(value);
+        assert!(
+            c.request("workflow/set", set(bad)).await.is_err(),
+            "{field}"
+        );
+    }
+    let saved = c.request("workflow/set", set(hook.clone())).await.unwrap();
+    assert_eq!(
+        saved["workflows"]["hooks"][0]["deployment"],
+        hook["deployment"]
+    );
+    let mut run =
+        json!({"revision":saved["revision"],"ticket":0,"index":0,"session_id":session["id"]});
+    assert!(c.request("workflow/run", run.clone()).await.is_err());
+    run["confirm_deployment"] = json!(true);
+    c.request("workflow/run", run).await.unwrap();
+    wait(&mut c, &session, "Failed · enable the project sandbox").await;
+    assert!(!repo.data.join("secrets.v1").exists());
+}

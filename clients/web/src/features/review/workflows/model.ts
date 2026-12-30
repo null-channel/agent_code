@@ -10,7 +10,22 @@ export const rules = {
 };
 export type Rule = keyof typeof rules;
 export type Scalar = string | number | boolean;
+export interface Deployment {
+  push?: { secret: string; image: string };
+  ssh?: { secret: string; host: string; port: number; user: string; script: string };
+}
+
+export function deploymentSteps({ push, ssh }: Deployment) {
+  return [
+    ...(push ? [`Push local Docker image ${push.image} with docr:${push.secret}`] : []),
+    ...(ssh
+      ? [`Run ${ssh.script} on ${ssh.user}@${ssh.host}:${ssh.port} with ssh:${ssh.secret}`]
+      : []),
+  ];
+}
+
 export interface Hook {
+  deployment?: Deployment;
   name: string;
   disabled: boolean;
   project_id?: string;
@@ -33,6 +48,7 @@ export interface Snapshot {
   session_id?: string | null;
   revision: string;
   supports_commit_push_archive?: boolean;
+  supports_deployments?: boolean;
   workflows: Workflows;
   runs: { ticket: number; status: string | null }[];
 }
@@ -95,6 +111,18 @@ export function newHook(tests = false): Hook {
 
 export const finishLabel = "Commit, push and archive";
 
+export function deploymentHook(): Hook {
+  return {
+    ...newHook(),
+    name: "Deploy",
+    on: ["manual"],
+    command: [],
+    when: {},
+    timeout_secs: 300,
+    deployment: {},
+  };
+}
+
 export function finishHook(): Hook {
   return {
     ...newHook(),
@@ -117,6 +145,7 @@ export function commandText(args: string[]) {
 export function title(hook: Hook) {
   return (
     hook.name.trim() ||
+    (hook.deployment && "Deploy") ||
     (hook.commit_push_archive
       ? finishLabel
       : hook.command[0]?.split("/").pop() || "Archive session")

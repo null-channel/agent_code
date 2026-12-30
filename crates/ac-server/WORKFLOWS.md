@@ -118,6 +118,76 @@ archive = true
 `type` set to `manual`, `session_id` and `ts`. It has no event filters.
 A project filter matches only events with a session in that project.
 
+## Deploy from the vault
+
+Choose **Settings → Workflows → Deploy** to add a manual project button.
+It can push one existing Docker image, run one remote script over SSH, or do
+both in that order. When both are selected, a failed push stops the workflow.
+The server runs the actions directly. It never starts a local checkout script
+or a new agent turn for a deployment. The workflow records only secret names,
+targets and status. Keep credentials out of names, script paths and image tags.
+
+1. Use a trusted project with an active [sandbox](NONO.md). Restart the
+   server after enabling the sandbox. Deployments require a Linux server with
+   Landlock ABI 9 or newer to isolate host sockets. Stop older workers first.
+2. Open **Project settings → Sandbox → Manage project secrets**, or
+   **Settings → Secrets** for an organization. In **Use for**, choose
+   **DigitalOcean registry push only** or **SSH deployment only**.
+   You can also move an existing DigitalOcean token with **Move to registry
+   only**. Remove the old proxy grants and stop existing proxies first.
+   Moving a project entry can uncover an inherited entry with its old name.
+   Rotate any credential that might already have been disclosed.
+3. For a push, build and review the image separately. The server uses the
+   tagged image currently in the local Docker Engine, regardless of which
+   worktree is open. Use a unique release tag. Check that the daemon user can
+   access the root-owned `/var/run/docker.sock` and Engine API v1.44.
+   The trusted Docker Engine receives the token for this push. There is
+   no Docker login file, environment variable or registry credentials
+   endpoint exposed to the agent. Use a token scoped to the registry.
+4. For SSH, import a dedicated OpenSSH private key without a passphrase.
+   Keep the source file outside agent-accessible directories. Verify the
+   host key independently and add it to the server user's `known_hosts`.
+   Use a restricted account and a forced command on the remote host.
+   The server uses `/usr/bin/ssh-agent`, `ssh-add` and `ssh`, a private
+   temporary socket under the server config directory and strict host key
+   checking. It ignores SSH config and disables agent forwarding. The
+   script must be an absolute remote path without arguments. Set up any
+   registry pull permissions separately on that host.
+5. Choose the project, select saved entries and save. In the session's
+   **Workflows** tab, review every target and select **Run workflow**.
+   Running requires admin and operate scopes over a local, SSH or TLS
+   connection. Each step has its own timeout. Stopping the local client
+   cannot undo a push or guarantee a remote script stopped.
+
+**Isolation matters.** The vault trusts the server user, OS keyring, Docker
+Engine and OpenSSH tools. A separate unsandboxed agent, admin connection or
+workflow running unreviewed code with the same privileges can undermine these
+protections. Keep those privileges and the daemon's files and sockets away
+from untrusted code. Use a separate OS account or machine for untrusted
+workloads. Never put deployment credentials in images or build contexts.
+
+For example, a manually configured workflow can reference `docr:publish`
+and `ssh:release` by their names within each category.
+
+```toml
+[[workflows.hooks]]
+name = "Deploy"
+on = ["manual"]
+project_id = "prj_example"
+timeout_secs = 300
+
+[workflows.hooks.deployment.push]
+secret = "publish"
+image = "registry.digitalocean.com/team/app:v1"
+
+[workflows.hooks.deployment.ssh]
+secret = "release"
+host = "app.example.org"
+port = 22
+user = "deploy"
+script = "/usr/local/bin/deploy"
+```
+
 ## Archive after a push
 
 In a session worktree, **Commit and push** and **Push** fetch `origin/main`,

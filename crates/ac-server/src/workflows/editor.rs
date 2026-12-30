@@ -40,6 +40,9 @@ struct Run {
     // Required even for the default message, so older clients never push
     // without showing the Git confirmation dialog.
     commit_message: Option<String>,
+    // Older clients cannot display the deployment targets for review.
+    #[serde(default)]
+    confirm_deployment: bool,
 }
 
 fn revision(shared: &Shared, active: &Active) -> String {
@@ -54,6 +57,7 @@ fn snapshot(shared: &Shared, session_id: Option<&SessionId>) -> Result<Value, Er
     let result = json!({
         "revision": revision(shared, &state),
         "session_id": session_id,
+        "supports_deployments": crate::sandbox::deployment_supported(),
         "supports_commit_push_archive": shared.services.workspace.capabilities().push,
         "workflows": state.settings(),
         "runs": state.workers.iter().map(|w| json!({"ticket": w.runs, "status": w.status(session_id)})).collect::<Vec<_>>(),
@@ -165,16 +169,24 @@ pub(crate) async fn handle(
                         "workflow already requested, refresh its status",
                     ));
                 }
+                if worker.hook.deployment.is_some() != run.confirm_deployment
+                    || (run.confirm_deployment && !ctx.conn.peer.allows_key_entry())
+                {
+                    return Err(ErrorObject::invalid_params(
+                        "review and confirm deployment targets over a secure connection",
+                    ));
+                }
                 if worker.hook.commit_push_archive != run.commit_message.is_some() {
                     return Err(ErrorObject::invalid_params(
                         "commit_message must be supplied only for commit_push_archive",
                     ));
                 }
                 if worker.busy(&session.id)
-                    || ((worker.hook.workspace || worker.hook.commit_push_archive)
-                        && state.workers.iter().any(|w| {
-                            (w.hook.workspace || w.hook.commit_push_archive) && w.busy(&session.id)
-                        }))
+                    || (worker.hook.exclusive()
+                        && state
+                            .workers
+                            .iter()
+                            .any(|w| w.hook.exclusive() && w.busy(&session.id)))
                 {
                     return Err(ErrorObject::conflict(
                         "workflow already running for this session",

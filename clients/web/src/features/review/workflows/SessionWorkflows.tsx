@@ -130,7 +130,7 @@ function SessionPage(props: SessionFeatureProps) {
       {feedback}
       {items.map(({ id, label, hook, progress, onSelect, disabled }) => {
         const kind = installKind(hook);
-        const blocked = hook.workspace && !project.trusted;
+        const blocked = (hook.workspace || !!hook.deployment) && !project.trusted;
         return (
           <article
             key={id}

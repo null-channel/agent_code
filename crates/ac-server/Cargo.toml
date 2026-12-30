@@ -27,6 +27,8 @@ ac-telemetry = { path = "../ac-telemetry" }
 ac-usage = { path = "../ac-usage" }
 ac-workspace = { path = "../ac-workspace" }
 async-trait = { workspace = true }
+base64 = { workspace = true }
+reqwest = { workspace = true }
 futures = { workspace = true }
 # Checking a permission rule's glob when configuration is read.
 globset = { workspace = true }
@@ -46,6 +48,10 @@ toml = { workspace = true }
 # Replace just the workflows table, preserving other settings and comments.
 toml_edit = "0.25.21"
 tracing = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# nono caps its Landlock policy at ABI 6, before pathname socket mediation.
+landlock = "0.4.8"
 
 [target.'cfg(unix)'.dependencies]
 # The computer's host name, the server's default name.

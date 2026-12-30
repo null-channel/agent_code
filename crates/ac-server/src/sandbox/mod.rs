@@ -37,6 +37,19 @@ pub enum Error {
     Enforcement,
 }
 
+/// Only advertise deployments where all sandbox profiles isolate host
+/// sockets, even with unrestricted TCP. Older kernels lack ResolveUnix.
+pub(crate) fn deployment_supported() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        nono::Sandbox::detect_abi().is_ok_and(|abi| abi.has_resolve_unix())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 pub(crate) fn check_profile(policy: &Policy, dir: &std::path::Path) -> Result<(), Error> {
     let profile = Profile::load(&policy.profile, dir)?;
     for service in policy.vault_services() {

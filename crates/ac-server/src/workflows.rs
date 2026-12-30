@@ -4,6 +4,8 @@
 
 pub(crate) mod editor;
 pub(crate) mod merge;
+mod registry;
+mod ssh;
 mod worker;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

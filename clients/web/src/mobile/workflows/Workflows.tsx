@@ -5,6 +5,7 @@ import { useLoad } from "../../features/review/shared/load";
 import {
   commands,
   commandText,
+  deploymentSteps,
   type Hook,
   manual,
   readWorkflows,
@@ -94,7 +95,13 @@ export function Workflows({ active, session, project, onFinish }: Props) {
       await onCurrentConnection(active.client, (options) =>
         active.client.callRaw(
           "workflow/run",
-          { session_id: session.id, index, revision, ticket },
+          {
+            session_id: session.id,
+            index,
+            revision,
+            ticket,
+            ...(snapshot.workflows.hooks[index]?.deployment ? { confirm_deployment: true } : {}),
+          },
           options,
         ),
       );
@@ -157,7 +164,7 @@ export function Workflows({ active, session, project, onFinish }: Props) {
         items?.map(({ hook, index, result }) => {
           const label = title(hook);
           const status = scoped ? result?.status : null;
-          const blocked = hook.workspace && !project?.trusted;
+          const blocked = (hook.workspace || !!hook.deployment) && !project?.trusted;
           const finish = hook.commit_push_archive === true;
           const finishUnavailable =
             finish && (session.archived || !active.info.capabilities.workspace.push);
@@ -203,18 +210,20 @@ export function Workflows({ active, session, project, onFinish }: Props) {
               {!showingConfirmation && (
                 <p className="mobile-workflow-note">
                   {blocked
-                    ? "Trust this project on the server to run workspace commands."
+                    ? "Trust this project on the server to run this workflow."
                     : finishUnavailable
                       ? session.archived
                         ? "This chat is archived."
                         : "This server cannot push changes."
                       : finish
                         ? "Commit changes, push, then archive this chat."
-                        : hook.workspace
-                          ? "Session workspace"
-                          : hook.command.length > 0
-                            ? "Server configuration directory"
-                            : "Archive this chat"}
+                        : hook.deployment
+                          ? "Review deployment targets before running."
+                          : hook.workspace
+                            ? "Session workspace"
+                            : hook.command.length > 0
+                              ? "Server configuration directory"
+                              : "Archive this chat"}
                 </p>
               )}
               {showingConfirmation && workflow && (
@@ -267,6 +276,7 @@ function WorkflowSteps({ hook, session }: { hook: Hook; session: SessionSummary 
   const steps = commands(hook);
   return (
     <>
+      {hook.deployment && deploymentSteps(hook.deployment).map((step) => <p key={step}>{step}</p>)}
       {steps.length > 0 && (
         <>
           <p className="mobile-workflow-note">

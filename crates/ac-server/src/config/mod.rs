@@ -18,6 +18,7 @@
 pub mod agent_file;
 pub mod agents;
 pub mod command;
+pub(crate) mod deployment;
 pub mod digest;
 pub mod file;
 pub mod nono;

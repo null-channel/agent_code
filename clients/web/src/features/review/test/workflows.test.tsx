@@ -5,6 +5,7 @@ import { afterEach, expect, it } from "vitest";
 import { renderApp, savedServer } from "../../../test/render";
 import { resetPushState } from "../push/state";
 import {
+  deploymentHook,
   finishHook,
   finishLabel,
   type Hook,
@@ -20,6 +21,7 @@ function open(hooks: Hook[] = [], changes = false, rejectPush = false) {
   let changed = 2;
   let current: Snapshot = {
     revision: "first",
+    supports_deployments: true,
     supports_commit_push_archive: true,
     workflows: { archive_after_push: "commit_and_push", hooks },
     runs: hooks.map(() => ({ ticket: 0, status: null })),
@@ -27,6 +29,7 @@ function open(hooks: Hook[] = [], changes = false, rejectPush = false) {
   const { server, session } = sessionServer({
     push: true,
     workflows: true,
+    trusted: true,
     handle(req) {
       switch (req.method) {
         case "workflow/activity":
@@ -265,4 +268,87 @@ it("keeps a rejected push visible and prevents a push-only retry from finishing"
   expect(server.requests("session/update")).toHaveLength(0);
   await user.click(dialog.getByRole("button", { name: "Cancel" }));
   expect((await screen.findByTestId("push-button")).textContent).toBe("Push");
+});
+
+it("saves a manual deployment with only project and inherited credential names", async () => {
+  const { server, session } = open();
+  const handler = server.handler;
+  server.handler = (req, source) =>
+    req.method === "secrets/get"
+      ? {
+          projects: { [session.project_id]: ["ssh:deploy", "proxy-only"] },
+          membership: { [session.project_id]: "Shared" },
+          organizations: { Shared: ["docr:publish"] },
+        }
+      : handler(req, source);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Deploy" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.selectOptions(dialog.getByLabelText("Project"), session.project_id);
+  await user.click(dialog.getByLabelText("Push to DigitalOcean Container Registry"));
+  expect(dialog.queryByText("proxy-only")).toBeNull();
+  await user.selectOptions(dialog.getByLabelText("Registry token"), "publish");
+  const image = "registry.digitalocean.com/team/app:v1";
+  await user.type(dialog.getByLabelText("Local Docker image with tag"), image);
+  await user.click(dialog.getByLabelText("Run a remote script over SSH"));
+  await user.selectOptions(dialog.getByLabelText("Deploy key"), "deploy");
+  await user.type(dialog.getByLabelText("SSH user"), "deploy");
+  await user.type(dialog.getByLabelText("Host in known_hosts"), "app.example.org");
+  await user.type(dialog.getByLabelText("Remote script path"), "/bin/deploy");
+  await user.click(dialog.getByText("Save workflow"));
+  await screen.findByText("Succeeded");
+  expect(server.requests("workflow/set")[0]?.params).toMatchObject({
+    workflows: {
+      hooks: [
+        {
+          on: ["manual"],
+          command: [],
+          project_id: session.project_id,
+          deployment: {
+            push: { secret: "publish", image },
+            ssh: {
+              secret: "deploy",
+              user: "deploy",
+              host: "app.example.org",
+              port: 22,
+              script: "/bin/deploy",
+            },
+          },
+        },
+      ],
+    },
+  });
+  expect(server.requests("workflow/run")).toHaveLength(0);
+});
+
+it("shows deployment targets before sending a confirmed deployment", async () => {
+  const { server } = open(
+    [
+      {
+        ...deploymentHook(),
+        deployment: {
+          push: { secret: "publish", image: "registry.digitalocean.com/team/app:v1" },
+          ssh: {
+            secret: "deploy",
+            user: "deploy",
+            host: "app.example.org",
+            port: 22,
+            script: "/bin/deploy",
+          },
+        },
+      },
+    ],
+    true,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Deploy" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(/registry.digitalocean.com\/team\/app:v1/)).toBeTruthy();
+  expect(dialog.getByText(/deploy@app.example.org:22/)).toBeTruthy();
+  expect(server.requests("workflow/run")).toHaveLength(0);
+  await user.click(dialog.getByRole("button", { name: "Run workflow" }));
+  await waitFor(() =>
+    expect(server.requests("workflow/run")[0]?.params).toMatchObject({ confirm_deployment: true }),
+  );
+  expect(server.requests("turn/start")).toHaveLength(0);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../components/Button";
 import { ControlRow } from "../components/ControlRow";
 import { SelectField, TextField } from "../components/Field";
@@ -6,22 +6,24 @@ import { actionErrorMessage, useAction } from "../hooks/action";
 import { useConnectionInfo, useServerView } from "../hooks/app";
 import { QUESTIONS } from "../questions";
 import { Revealed } from "../text/Revealed";
+import { Entries } from "./Entries";
 
 // CONTRACT: secrets/get and secrets/set only return metadata.
-interface Metadata {
+export interface Metadata {
   revision: string;
   organizations: Record<string, string[]>;
   membership: Record<string, string>;
   projects: Record<string, string[]>;
   allow_entry: boolean;
+  supports_deployments?: boolean;
 }
 
-type Target = { organization: string } | { project: string };
+export type Target = { organization: string } | { project: string };
 type Change =
   | { kind: "create" | "remove"; organization: string }
   | { kind: "assign"; project_id: string; organization: string }
   | { kind: "put"; target: Target; name: string; value: string }
-  | { kind: "delete"; target: Target; name: string };
+  | { kind: "delete" | "restrict_to_registry"; target: Target; name: string };
 
 function metadata(value: unknown) {
   const result = value as Metadata;
@@ -110,8 +112,8 @@ export function Secrets({ projectId }: { projectId?: string }) {
         </ControlRow>
       </div>
       <p className="text-muted">
-        Encrypted on this server with a key in its OS keyring. Values are write-only. The nono proxy
-        uses them only for vault endpoints allowed in Project settings.
+        Encrypted on this server with a key in its OS keyring. Values are write-only. Only proxy
+        secrets can be granted to agents through vault endpoints.
         {!projectId &&
           " A project can belong to one organization. Project secrets take precedence."}
       </p>
@@ -175,7 +177,7 @@ export function Secrets({ projectId }: { projectId?: string }) {
   );
 }
 
-type Save = (change: Change) => Promise<void>;
+export type Save = (change: Change) => Promise<void>;
 
 function NewOrganization({ save }: { save: Save }) {
   const [name, setName] = useState("");
@@ -256,7 +258,12 @@ function Organization({ organization, data, save }: ScopeProps & { organization:
           </Button>
         </ControlRow>
       </div>
-      <Entries names={names} target={{ organization }} save={save} />
+      <Entries
+        deployments={data.supports_deployments}
+        names={names}
+        target={{ organization }}
+        save={save}
+      />
       {!members.length && !names.length && (
         <ControlRow id="remove-organization">
           <Button size="sm" onClick={() => void save({ kind: "remove", organization })}>
@@ -303,95 +310,12 @@ function Project({ project, data, save }: ScopeProps & { project: string }) {
         Project secrets override organization secrets with the same service name.
         {org && ` Inherited from ${org} · ${inherited.join(", ") || "none"}`}
       </p>
-      <Entries target={{ project }} names={names} save={save} />
-    </>
-  );
-}
-
-function Entries({ target, names, save }: { target: Target; names: string[]; save: Save }) {
-  const [name, setName] = useState("");
-  const [remove, setRemove] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  const put = () => {
-    if (!input.current) return;
-    const value = input.current.value;
-    input.current.value = "";
-    void save({ kind: "put", target, name: name.trim(), value });
-  };
-  return (
-    <>
-      <h3 className="border-t border-line pt-3 font-medium">Stored services</h3>
-      {names.length === 0 && <p className="text-muted">No secrets saved here.</p>}
-      {names.map((service) => (
-        <div key={service} className="flex flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 break-all">{service}</code>
-          <ControlRow id={`rotate:${service}`}>
-            <Button
-              size="sm"
-              onClick={() => {
-                setName(service);
-                input.current?.focus();
-              }}
-            >
-              Replace
-            </Button>
-          </ControlRow>
-          {remove === service ? (
-            <>
-              <ControlRow id="cancel">
-                <Button size="sm" onClick={() => setRemove("")}>
-                  Cancel
-                </Button>
-              </ControlRow>
-              <ControlRow id="confirm">
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={() => void save({ kind: "delete", target, name: service })}
-                >
-                  Confirm deletion
-                </Button>
-              </ControlRow>
-            </>
-          ) : (
-            <ControlRow id={`delete:${service}`}>
-              <Button size="sm" onClick={() => setRemove(service)}>
-                Delete
-              </Button>
-            </ControlRow>
-          )}
-        </div>
-      ))}
-      {remove && (
-        <p className="text-warn">
-          Deleting a secret can interrupt new launches. Removing a project override restores the
-          organization value if available.
-        </p>
-      )}
-      <div className="flex flex-wrap items-end gap-2">
-        <ControlRow id="service" className="min-w-36 flex-1">
-          <TextField
-            label="Service name"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="openai"
-            value={name}
-            onChange={(e) => setName(e.currentTarget.value)}
-          />
-        </ControlRow>
-        <ControlRow id="value" className="min-w-36 flex-1">
-          <TextField label="Secret value" type="password" autoComplete="new-password" ref={input} />
-        </ControlRow>
-        <ControlRow id="save-secret">
-          <Button variant="primary" disabled={!name.trim()} onClick={put}>
-            {names.includes(name.trim()) ? "Replace secret" : "Save secret"}
-          </Button>
-        </ControlRow>
-      </div>
-      <p className="text-xs text-muted">
-        Use openai, anthropic or a custom service from the server user’s nono profile. Only give
-        access to operations that won’t return the secret.
-      </p>
+      <Entries
+        deployments={data.supports_deployments}
+        target={{ project }}
+        names={names}
+        save={save}
+      />
     </>
   );
 }

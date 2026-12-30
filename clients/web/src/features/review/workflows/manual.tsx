@@ -95,6 +95,7 @@ export function useManualWorkflows(
         revision: data.revision,
         index,
         ticket: data.runs[index]?.ticket,
+        ...(hook?.deployment ? { confirm_deployment: true } : {}),
         ...(commit_message !== undefined ? { commit_message } : {}),
       }),
       commit_message !== undefined ? session.id : undefined,
@@ -131,7 +132,7 @@ export function useManualWorkflows(
       reload();
     }
   };
-  const blocked = hook?.workspace && !project?.trusted;
+  const blocked = (hook?.workspace || !!hook?.deployment) && !project?.trusted;
   const kind = hook && installKind(hook);
   return {
     items,

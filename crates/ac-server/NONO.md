@@ -51,6 +51,11 @@ does not control sandboxing.
    route without a `credential_key`. Review the route's upstream before
    granting access. Vault-backed built-in services use their built-in hosts.
 
+For [manual deployments](WORKFLOWS.md#deploy-from-the-vault), use the
+dedicated registry or SSH category. Entries named `docr:…` and `ssh:…`
+cannot be used as proxy services. Do not grant agents endpoints that issue
+registry credentials or other access tokens.
+
 Saving a secret alone grants no operations. A new supervisor resolves
 the services named in the policy and supplies only temporary proxy tokens
 to the agent. A missing value or locked vault prevents launch. Secret and
@@ -296,6 +301,12 @@ file to clear all saved grants for this project), then restart. This leaves
 the project's configured policy unchanged.
 
 ## Scope and limitations
+
+- On Linux with Landlock ABI 9 or newer, all sandbox workers are blocked
+  from connecting to host Unix sockets, including Docker, the keyring and
+  the server. Sockets created inside the sandbox remain usable there.
+  Older Linux kernels lack this protection. Deployment actions refuse to
+  run there, but existing agent policies still apply.
 
 - Policies apply to project probes, sessions, reopens and worktrees for that
   project ID, even when the repository is untrusted. A trusted repository can

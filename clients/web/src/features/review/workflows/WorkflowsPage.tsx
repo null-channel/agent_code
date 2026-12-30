@@ -7,9 +7,12 @@ import { SettingRow, useSettingRows } from "../settings/rows";
 import { connectionKey, errorText, useLoad } from "../shared/load";
 import { LoadState } from "../shared/ui";
 import { installKind } from "./build";
+import { DeploymentEditor } from "./DeploymentEditor";
 import {
   commands,
   commandText,
+  deploymentHook,
+  deploymentSteps,
   finishHook,
   finishLabel,
   type Hook,
@@ -33,6 +36,12 @@ export function Pipeline({ hook }: { hook: Hook }) {
         <Icon name={manual(hook) ? "execute" : "refresh"} size={13} />
         {triggerText(hook)}
       </span>
+      {hook.deployment &&
+        deploymentSteps(hook.deployment).map((step) => (
+          <code className="rounded bg-raised px-2 py-1 break-all" key={step}>
+            {step}
+          </code>
+        ))}
       {steps.map((args, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: read-only step positions, commands can repeat.
         <span className="inline-flex min-w-0 items-center gap-1" key={`step-${i + 1}`}>
@@ -212,6 +221,24 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="mr-auto font-semibold">Custom workflows</h3>
+          {data.value.supports_deployments === false && (
+            <span className="text-xs text-muted">
+              Deploy requires a Linux server with Landlock ABI 9 or newer.
+            </span>
+          )}
+          {data.value.supports_deployments && (
+            <SettingRow inline id="deploy-preset">
+              <Button
+                {...activateAttrs}
+                icon="plus"
+                size="sm"
+                disabled={busy}
+                onClick={() => add(deploymentHook())}
+              >
+                Deploy
+              </Button>
+            </SettingRow>
+          )}
           {data.value.supports_commit_push_archive && (
             <SettingRow inline id="finish-preset">
               <Button
@@ -286,7 +313,18 @@ function Page({ connection, refresh }: { connection: ConnectionInfo; refresh: ()
         Saving rewrites the workflows table in config.toml, including its comments. Editing or
         disabling a workflow stops its active commands. Refresh to see the latest run.
       </p>
-      {edit && (
+      {edit?.hook.deployment && (
+        <DeploymentEditor
+          initial={edit.hook}
+          projects={projects}
+          busy={busy}
+          error={error}
+          close={close}
+          connection={connection}
+          onSave={(hook) => update(edit.index, hook)}
+        />
+      )}
+      {edit && !edit.hook.deployment && (
         <WorkflowEditor
           initial={edit.hook}
           projects={projects}
@@ -450,7 +488,7 @@ function WorkflowCard({
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs text-muted">
         <Icon name="folder" size={14} />
         {project?.name ?? hook.project_id ?? "All projects"}
-        {hook.workspace && !project?.trusted && (
+        {(hook.workspace || hook.deployment) && !project?.trusted && (
           <span className="text-danger">Needs project trust</span>
         )}
         {hook.command.length > 0 && (

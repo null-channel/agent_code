@@ -193,6 +193,63 @@ async fn execute(
             .as_ref()
             .ok_or_else(|| io::Error::other("no session"))
     };
+    if let Some(deployment) = &hook.deployment {
+        let session = session()?;
+        let project = session.project_id.clone();
+        if !server()?.projects.restricted.contains_key(&project) {
+            return Err(io::Error::other(
+                "enable the project sandbox and restart before deploying",
+            ));
+        }
+        if !crate::sandbox::deployment_supported() {
+            return Err(io::Error::other(
+                "deployment requires Linux with Landlock ABI 9 or later to isolate host sockets",
+            ));
+        }
+        let check = || async {
+            let shared = server()?;
+            let project = current_project(&shared, &session.project_id)
+                .await
+                .map_err(|e| io::Error::other(e.message))?;
+            if !project.trusted || hook.project_id.as_ref() != Some(&project.id) {
+                return Err(io::Error::other("deployment requires a trusted project"));
+            }
+            check_session(&shared, &session.id, job.seq).await
+        };
+        check().await?;
+        let config_dir = std::path::PathBuf::from(dir);
+        let spec = deployment.clone();
+        let secrets = tokio::task::spawn_blocking(move || {
+            crate::vault::for_deployment(&config_dir, &project, &spec)
+        })
+        .await
+        .map_err(|_| io::Error::other("cannot open the deployment vault"))?
+        .map_err(io::Error::other)?;
+        let timeout = Duration::from_secs(hook.timeout_secs);
+        if let Some(push) = &deployment.push {
+            report("Running · registry push".into());
+            let token = secrets
+                .token
+                .ok_or_else(|| io::Error::other("missing registry token"))?;
+            tokio::time::timeout(timeout, super::registry::push(push, &token))
+                .await
+                .map_err(|_| io::Error::other("registry push timed out"))??;
+        }
+        if let Some(ssh) = &deployment.ssh {
+            check().await?;
+            report("Running · SSH deployment".into());
+            let key = secrets
+                .key
+                .ok_or_else(|| io::Error::other("missing deployment key"))?;
+            tokio::time::timeout(
+                timeout,
+                super::ssh::deploy(std::path::Path::new(dir), ssh, &key, hook.timeout_secs),
+            )
+            .await
+            .map_err(|_| io::Error::other("SSH deployment timed out"))??;
+        }
+        return Ok("Succeeded");
+    }
     for (index, command) in hook.commands().enumerate() {
         // Recheck trust at execution, including after time in the queue.
         let cwd = if hook.workspace {
@@ -204,14 +261,7 @@ async fn execute(
                 return Err(io::Error::other("project is not trusted"));
             }
             if hook.manual() {
-                let current = crate::hub::call(&server()?, &session.id, |reply| {
-                    crate::actor::Command::GetSession { reply }
-                })
-                .await
-                .map_err(|e| io::Error::other(e.message))?;
-                if current.last_seq != job.seq {
-                    return Err(io::Error::other("session changed, run the workflow again"));
-                }
+                check_session(&server()?, &session.id, job.seq).await?;
             }
             session
                 .workspace
@@ -253,9 +303,32 @@ async fn execute(
     Ok("Succeeded")
 }
 
+async fn check_session(server: &Arc<Shared>, id: &SessionId, seq: u64) -> io::Result<()> {
+    let current = crate::hub::call(server, id, |reply| crate::actor::Command::GetSession {
+        reply,
+    })
+    .await
+    .map_err(|e| io::Error::other(e.message))?;
+    if current.last_seq != seq {
+        return Err(io::Error::other("session changed, run the workflow again"));
+    }
+    Ok(())
+}
+
 // Drop also covers cancellation at server shutdown. A command may have
 // left descendants behind even after its own successful exit.
-struct Group(Pid);
+pub(super) struct Group(Pid);
+
+impl Group {
+    pub(super) fn new(child: &tokio::process::Child) -> io::Result<Self> {
+        child
+            .id()
+            .and_then(|id| i32::try_from(id).ok())
+            .and_then(Pid::from_raw)
+            .map(Self)
+            .ok_or_else(|| io::Error::other("missing workflow process id"))
+    }
+}
 
 impl Drop for Group {
     fn drop(&mut self) {
@@ -304,12 +377,7 @@ async fn run(
         }
     }
     let mut child = cmd.spawn()?;
-    let pid = child
-        .id()
-        .and_then(|id| i32::try_from(id).ok())
-        .and_then(Pid::from_raw)
-        .ok_or_else(|| io::Error::other("missing workflow process id"))?;
-    let group = Group(pid);
+    let group = Group::new(&child)?;
     let timeout = Duration::from_secs(timeout_secs);
     let result = tokio::time::timeout(timeout, async {
         if let Some(mut stdin) = child.stdin.take() {
