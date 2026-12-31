@@ -258,7 +258,7 @@ function SessionLayout({
         className="h-(--panel-changesHeight) max-h-[var(--panel-changesHeight,32%)] xl:h-auto min-h-0 min-w-0 overflow-auto border-t border-line xl:max-h-none xl:w-(--changes-width) xl:border-t-0 xl:border-r"
       >
         <ErrorBoundary label="The turn changes">
-          <Changes {...props} />
+          <Changes key={session.project_id} {...props} />
         </ErrorBoundary>
       </aside>
     ) : null;
@@ -436,7 +436,7 @@ function SessionLayout({
           {tabs
             .filter((t) => t.id === selected)
             .map((t) => (
-              <ErrorBoundary key={t.id} label={`The "${t.label}" tab`}>
+              <ErrorBoundary key={`${session.project_id}:${t.id}`} label={`The "${t.label}" tab`}>
                 <t.component {...props} />
               </ErrorBoundary>
             ))}

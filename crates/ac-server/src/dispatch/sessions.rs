@@ -82,6 +82,34 @@ pub(super) async fn get(ctx: &mut Ctx<'_>, p: SessionGetParams) -> Result<Reply,
     ok(SessionGetResult { session })
 }
 
+// CONTRACT: local extension until session/move is part of ac-protocol.
+pub(super) const MOVE: &str = "session/move";
+
+pub(super) async fn move_session(
+    ctx: &Ctx<'_>,
+    raw: serde_json::Value,
+) -> Result<Reply, ErrorObject> {
+    use ac_protocol::model::Scope;
+    if !ctx.conn.scopes.contains(&Scope::Operate) {
+        return Err(ErrorObject::forbidden(Scope::Operate));
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Params {
+        session_id: ac_protocol::SessionId,
+        from_project_id: ProjectId,
+        project_id: ProjectId,
+    }
+    let p: Params =
+        serde_json::from_value(raw).map_err(|e| ErrorObject::invalid_params(e.to_string()))?;
+    via_actor(ctx, &p.session_id, |reply| Command::Move {
+        from: p.from_project_id,
+        to: p.project_id,
+        reply,
+    })
+    .await
+}
+
 pub(super) async fn update(
     ctx: &mut Ctx<'_>,
     p: SessionUpdateParams,

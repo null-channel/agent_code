@@ -93,6 +93,7 @@ impl Actor {
             | Command::Respond { reply, .. }
             | Command::SetConfig { reply, .. }
             | Command::Update { reply, .. }
+            | Command::Move { reply, .. }
             | Command::Delete { reply }
             | Command::Fork { reply, .. }
             | Command::Revert { reply, .. }

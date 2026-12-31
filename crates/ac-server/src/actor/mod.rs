@@ -23,6 +23,7 @@ mod fork;
 mod items;
 pub(crate) mod link;
 mod manage;
+mod move_session;
 mod naming;
 mod publish;
 pub(crate) mod push;
@@ -46,7 +47,7 @@ use ac_protocol::methods::{
 use ac_protocol::model::{
     ConfigValue, ContentBlock, Item, Project, Request, Resolution, ResolvedBy, Session, Turn, Usage,
 };
-use ac_protocol::{ErrorObject, ItemId, RequestId, RpcId, SessionId, Timestamp, TurnId};
+use ac_protocol::{ErrorObject, ItemId, ProjectId, RequestId, RpcId, SessionId, Timestamp, TurnId};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
@@ -121,6 +122,11 @@ pub(crate) enum Command {
     Update {
         title: Option<String>,
         archived: Option<bool>,
+        reply: Responder,
+    },
+    Move {
+        from: ProjectId,
+        to: ProjectId,
         reply: Responder,
     },
     Delete {
@@ -522,6 +528,10 @@ impl Actor {
                 reply,
             } => {
                 let r = self.update(title, archived).await;
+                self.answer(reply, r);
+            }
+            Command::Move { from, to, reply } => {
+                let r = self.move_session(from, to).await;
                 self.answer(reply, r);
             }
             Command::Delete { reply } => {

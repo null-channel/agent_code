@@ -59,6 +59,13 @@ fn find<'t>(turns: &'t [Turn], point: &DiffPoint) -> Result<Option<&'t Turn>, Er
     }
 }
 
+// After a move, earlier turns have no checkpoints in this workspace.
+fn first_checkpoint(turns: &[Turn]) -> Option<&String> {
+    turns
+        .iter()
+        .find_map(|t| t.checkpoint.as_ref()?.before.as_ref())
+}
+
 /// The checkpoint a point names: as `from`, before the turn; as `to` or
 /// `at`, after it. `Ok(None)` is the working tree.
 fn checkpoint(
@@ -69,10 +76,8 @@ fn checkpoint(
     let missing = || ErrorObject::unsupported(CHECKPOINTS);
     match point {
         DiffPoint::Now => Ok(None),
-        DiffPoint::Start => turns
-            .first()
-            .and_then(|t| t.checkpoint.as_ref())
-            .and_then(|c| c.before.clone())
+        DiffPoint::Start => first_checkpoint(turns)
+            .cloned()
             .map(Some)
             .ok_or_else(missing),
         DiffPoint::Turn(_) => {
@@ -150,11 +155,7 @@ pub(super) async fn diff(
     if let Some(prefer_branch) = comparison {
         let initial = match &session.workspace {
             ac_protocol::model::Workspace::Worktree(w)
-                if turns
-                    .first()
-                    .and_then(|t| t.checkpoint.as_ref())
-                    .and_then(|cp| cp.before.as_ref())
-                    == Some(&baseline) =>
+                if first_checkpoint(&turns) == Some(&baseline) =>
             {
                 Some(w.branch.clone())
             }

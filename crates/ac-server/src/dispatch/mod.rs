@@ -123,14 +123,16 @@ pub(crate) async fn handle(
             || sandbox
             || local_models
             || crate::workflows::editor::METHODS.contains(&req.method.as_str()));
-    if editor || req.method == project_create::GITHUB_OWNERS {
+    if editor || req.method == project_create::GITHUB_OWNERS || req.method == sessions::MOVE {
         let ctx = Ctx {
             shared,
             conn,
             out,
             id: id.clone(),
         };
-        let result = if req.method == project_create::GITHUB_OWNERS {
+        let result = if req.method == sessions::MOVE {
+            sessions::move_session(&ctx, raw).await
+        } else if req.method == project_create::GITHUB_OWNERS {
             project_create::github_owners(&ctx, &raw).await
         } else if secrets {
             crate::vault::handle(&ctx, &req.method, raw).await

@@ -49,11 +49,21 @@ impl Actor {
             }
         };
         self.session = committed.session;
-        for e in &committed.events {
-            self.publish(e);
+        if before.project_id != self.session.project_id {
+            // CONTRACT: SessionPatch cannot change project_id or detach old
+            // checkpoints. Keep subscribers before the move's sequence number
+            // so they get the same fresh snapshot as reconnecting clients.
+            self.publish_ephemeral(EventPayload::SyncLost(ac_protocol::events::SyncLostData {
+                reason: Some("session moved to another project".into()),
+            }));
+        } else {
+            for e in &committed.events {
+                self.publish(e);
+            }
         }
         let after = SessionSummary::from(&self.session);
-        if before.title != after.title
+        if before.project_id != after.project_id
+            || before.title != after.title
             || before.status != after.status
             || before.archived != after.archived
             || before.workspace != after.workspace

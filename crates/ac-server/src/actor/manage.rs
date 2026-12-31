@@ -219,16 +219,7 @@ impl Actor {
             access.forget(&self.sid);
         }
         let ws = self.shared.services.workspace.clone();
-        let root = crate::services::WorkspaceCtx {
-            project: self.project.clone(),
-            session_id: Some(self.sid.clone()),
-            path: self.project.root.clone(),
-        };
-        if !crate::questions::is_questions(&self.project.id)
-            && let Err(e) = ws.forget_session(&root).await
-        {
-            tracing::warn!(error = %e, "deleting the session's checkpoints failed");
-        }
+        self.forget_checkpoints().await;
         // A worktree holding uncommitted work is kept (and logged).
         if let Workspace::Worktree(_) = &self.session.workspace
             && let Err(e) = ws
@@ -258,6 +249,26 @@ impl Actor {
         if let Some(mut rt) = self.turn.take() {
             let _ = self.settle_config(rt.config.take()).await;
         }
+        self.forget_project_baseline().await;
+        self.requests.clear();
+        self.stop = true;
+        Ok(())
+    }
+
+    pub(super) async fn forget_checkpoints(&mut self) {
+        let root = crate::services::WorkspaceCtx {
+            project: self.project.clone(),
+            session_id: Some(self.sid.clone()),
+            path: self.project.root.clone(),
+        };
+        if !crate::questions::is_questions(&self.project.id)
+            && let Err(e) = self.shared.services.workspace.forget_session(&root).await
+        {
+            tracing::warn!(error = %e, "deleting the session's checkpoints failed");
+        }
+    }
+
+    pub(super) async fn forget_project_baseline(&mut self) {
         self.shared
             .projects
             .watch()
@@ -270,8 +281,5 @@ impl Actor {
         {
             tracing::warn!(error = %e.message, "forgetting a session's configuration digest failed");
         }
-        self.requests.clear();
-        self.stop = true;
-        Ok(())
     }
 }

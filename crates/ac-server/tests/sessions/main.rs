@@ -5,6 +5,7 @@ mod durable;
 mod housekeeping;
 mod interrupt;
 mod lifecycle;
+mod move_session;
 mod questions;
 mod recovery;
 mod request_status;

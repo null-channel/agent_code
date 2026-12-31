@@ -21,6 +21,7 @@ import { Icon } from "../../common/icons/icons";
 import { Revealed } from "../../common/text/Revealed";
 import { useWorkflowActivity, WorkflowIndicator } from "../../common/WorkflowActivity";
 import { navigate, pathOf } from "../router";
+import { useMoveSession } from "../session/MoveSessionDialog";
 import { RenameSessionDialog } from "../session/RenameSessionDialog";
 import { SessionDot } from "../session/SessionDot";
 import { firstControl, focusWhenGone } from "./focus-after";
@@ -49,6 +50,7 @@ export function SessionRow({
   onNavigate,
 }: SessionRowProps) {
   const info = useConnectionInfo();
+  const move = useMoveSession(session);
   const [renaming, setRenaming] = useState(false);
   const archive = useAction();
   const row = useRef<HTMLLIElement>(null);
@@ -157,6 +159,7 @@ export function SessionRow({
               triggerClassName="flex size-10 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-surface hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
               items={[
                 { id: "rename", label: "Rename…", icon: "edit", onSelect: () => setRenaming(true) },
+                ...move.items,
                 ...(onMoveChat
                   ? ([
                       {
@@ -192,6 +195,7 @@ export function SessionRow({
           </button>
         </p>
       ) : null}
+      {move.dialog}
       <RenameSessionDialog
         open={renaming}
         onClose={() => setRenaming(false)}

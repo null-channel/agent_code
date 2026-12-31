@@ -12,6 +12,7 @@ import { useConnectionInfo } from "../../common/hooks/app";
 import { useFocusRescue } from "../../common/hooks/focus";
 import { Icon } from "../../common/icons/icons";
 import { navigate, pathOf } from "../router";
+import { useMoveSession } from "./MoveSessionDialog";
 import { RenameSessionDialog } from "./RenameSessionDialog";
 import { useSessionCommands } from "./session-commands";
 
@@ -24,6 +25,7 @@ export function SessionActions({
   readonly view?: SessionView;
 }) {
   const info = useConnectionInfo();
+  const move = useMoveSession(session);
   const [renaming, setRenaming] = useState(false);
   const action = useAction();
   const holder = useRef<HTMLDivElement | null>(null);
@@ -86,6 +88,7 @@ export function SessionActions({
         triggerClassName="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
         items={[
           { id: "rename", label: "Rename…", icon: "edit", onSelect: () => setRenaming(true) },
+          ...move.items,
           ...(session.archived
             ? []
             : [
@@ -104,6 +107,7 @@ export function SessionActions({
           {action.error}
         </p>
       ) : null}
+      {move.dialog}
       <RenameSessionDialog
         open={renaming}
         onClose={() => setRenaming(false)}

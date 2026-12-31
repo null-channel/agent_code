@@ -110,6 +110,13 @@ async fn network_peers_need_a_valid_token() {
     assert_eq!(code(&err), ErrorCode::FORBIDDEN);
     let data = err.rpc().unwrap().data.clone().unwrap();
     assert_eq!(data.required_scope, Some(Scope::Operate));
+    // The server-local move extension requires the same scope as update.
+    let err = c.request("session/move", json!({})).await.unwrap_err();
+    assert_eq!(code(&err), ErrorCode::FORBIDDEN);
+    assert_eq!(
+        err.rpc().unwrap().data.as_ref().unwrap().required_scope,
+        Some(Scope::Operate)
+    );
     // Scopes are exact: operate does not imply read.
     let op = token(&mut admin, vec![Scope::Operate]).await;
     let mut o = ts.raw_client(PeerInfo::network(None));

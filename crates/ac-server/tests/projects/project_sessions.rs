@@ -347,3 +347,46 @@ async fn a_driver_made_for_a_trusted_project_runs_its_sessions() {
         .collect();
     assert_eq!(made_opens, vec!["pa", "u"]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn moving_reopens_the_global_agent_under_destination_trust_only() {
+    let source = Root::new();
+    source.agent("local", &mock_agent_file("Local"));
+    source.config("[mcp.docs]\ncommand = [\"source-docs\"]\n");
+    let target = Root::new();
+    let rec = Recorder::new("rec");
+    let mut agent = AgentDefinition::new("user", "rec", "User");
+    agent.mcp_servers = vec![stdio("docs", "user-docs")];
+    let ts = TestServer::builder()
+        .driver("rec", rec.clone())
+        .agent(agent)
+        .start()
+        .await
+        .unwrap();
+    let mut c = ts.client().await.unwrap();
+    let a = add(&mut c, &source.root()).await;
+    let b = add(&mut c, &target.root()).await;
+    trust(&mut c, &a.id, true).await.unwrap();
+    let params = |id: &ac_protocol::SessionId| {
+        serde_json::json!({
+            "session_id": id, "from_project_id": a.id, "project_id": b.id
+        })
+    };
+    let local = create_in(&mut c, &a.id, "local").await.unwrap();
+    let err = c
+        .request("session/move", params(&local.id))
+        .await
+        .unwrap_err();
+    assert_eq!(err.rpc().unwrap().code, ErrorCode::INVALID_STATE);
+
+    let global = create_in(&mut c, &a.id, "user").await.unwrap();
+    c.request("session/move", params(&global.id)).await.unwrap();
+    let opens = rec.opened();
+    assert_eq!(opens.len(), 2);
+    assert!(opens[0].project_trusted);
+    assert_eq!(names(&opens[0].mcp_servers), vec!["docs=source-docs"]);
+    assert_eq!(opens[1].cwd, b.root);
+    assert!(opens[1].resume.is_some());
+    assert!(!opens[1].project_trusted);
+    assert_eq!(names(&opens[1].mcp_servers), vec!["docs=user-docs"]);
+}

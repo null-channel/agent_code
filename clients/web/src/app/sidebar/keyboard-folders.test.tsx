@@ -125,6 +125,8 @@ describe("the sidebar menus from the keyboard, in the phone drawer", () => {
 
     // Archive: the row goes, the focus goes to the next session, the drawer stays.
     await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(document.activeElement?.textContent).toBe("Move to project…");
+    await user.keyboard("{ArrowDown}");
     expect(document.activeElement?.textContent).toBe("Archive");
     await user.keyboard("{Enter}");
     await waitFor(() =>

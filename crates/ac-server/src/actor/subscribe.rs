@@ -69,6 +69,10 @@ impl Actor {
             if let Replay::Events {
                 events, last_seq, ..
             } = replay
+                // A workspace change marks a move. A patch alone cannot
+                // represent it (see publish), so never replay across one.
+                && !events.iter().any(|e| matches!(&e.payload,
+                    ac_protocol::events::EventPayload::SessionUpdated(p) if p.workspace.is_some()))
             {
                 let r = SessionSubscribeResult::Replay(SessionReplay {
                     events,
