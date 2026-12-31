@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=agentcode
+GenericName=Coding agents
+Comment=Coding agents on this computer and on your servers
+Exec=agentcode-desktop
+Icon=dev.agentcode.desktop
+Terminal=false
+Categories=Development;IDE;
+Keywords=agent;coding;claude;codex;ai;
+StartupNotify=true
+StartupWMClass=agentcode-desktop

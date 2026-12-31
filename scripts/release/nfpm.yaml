@@ -1,0 +1,49 @@
+name: agentcode
+version: "${VERSION}"
+release: "1"
+arch: amd64
+platform: linux
+license: MIT
+section: devel
+maintainer: agentcode maintainers <null-channel@users.noreply.github.com>
+homepage: https://github.com/null-channel/agent_code
+description: Desktop app, CLI and local server for coding agents
+archlinux:
+  packager: agentcode maintainers
+rpm:
+  packager: agentcode maintainers
+contents:
+  - src: bin
+    dst: /usr/bin
+    type: tree
+  - src: lib
+    dst: /usr/lib
+    type: tree
+  - src: share
+    dst: /usr/share
+    type: tree
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.39)
+      - libgcc-s1
+      - libgtk-3-0t64
+      - libwebkit2gtk-4.1-0
+      - git
+      - xdg-utils
+  rpm:
+    depends:
+      - glibc >= 2.39
+      - libgcc
+      - gtk3
+      - webkit2gtk4.1
+      - git
+      - xdg-utils
+  archlinux:
+    depends:
+      - glibc>=2.39
+      - gcc-libs
+      - gtk3
+      - webkit2gtk-4.1
+      - git
+      - xdg-utils

@@ -1,0 +1,103 @@
+name: Release packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # WSL uses the same Debian package as Ubuntu.
+      - name: Install Linux build and packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libdbus-1-dev libarchive-tools zip desktop-file-utils
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Build and verify packages
+        run: scripts/release/build.sh
+      - name: Check Ubuntu installation
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./target/packages/*.deb
+          desktop-file-validate /usr/share/applications/dev.agentcode.desktop.desktop
+          /usr/bin/agentcode --version
+          ldd /usr/bin/agentcode-desktop | tee "$RUNNER_TEMP/libraries"
+          if grep 'not found' "$RUNNER_TEMP/libraries"; then exit 1; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.runner }}
+          path: target/packages/
+          compression-level: 0
+          if-no-files-found: error
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: release
+      - name: Check the full set and generate SHA256SUMS
+        working-directory: release
+        run: |
+          set -euo pipefail
+          for suffix in linux-x86_64.tar.gz .pkg.tar.zst .deb .rpm \
+                        windows-wsl-x86_64.zip macos-arm64.dmg macos-x86_64.dmg; do
+            test -s agentcode*"$suffix"
+          done
+          sha256sum agentcode* > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+          compression-level: 0
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: assemble
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Create draft release for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          guide="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/scripts/release/INSTALL.md"
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --generate-notes --title "agentcode $GITHUB_REF_NAME" \
+            --notes "Unsigned builds. Windows requires WSL 2 with WSLg. [Installation guide]($guide)"
