@@ -2,7 +2,6 @@ package dev.agentcode.mobile;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -35,14 +34,10 @@ final class LoginStore extends WebMessagePort.WebMessageCallback {
         prefs = context.getSharedPreferences(ALIAS, Context.MODE_PRIVATE);
     }
 
-    void attach(WebView view) {
-        if (port != null || !BundleClient.ENTRY_URL.equals(view.getUrl())) return;
-        WebMessagePort[] channel = view.createWebMessageChannel();
-        port = channel[0];
+    void attach(WebView view, WebMessagePort channel) {
+        port = channel;
         browser = view;
         port.setWebMessageCallback(this);
-        view.postWebMessage(new WebMessage(ALIAS, new WebMessagePort[] {channel[1]}),
-                Uri.parse("https://localhost"));
     }
 
     @Override

@@ -53,14 +53,18 @@ export function portStore(port: MessagePort): LoginStore {
   };
 }
 
-export function deviceLogin(): Promise<LoginStore | undefined> {
+export function devicePorts(): Promise<{ login: LoginStore; alerts?: MessagePort } | undefined> {
   if (location.origin !== "https://localhost" || !navigator.userAgent.includes("Android"))
     return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    const finish = (store?: LoginStore) => {
+    const finish = (ports?: readonly MessagePort[]) => {
       window.removeEventListener("message", receive);
       window.clearTimeout(timer);
-      resolve(store);
+      resolve(
+        ports?.[0]
+          ? { login: portStore(ports[0]), ...(ports[1] && { alerts: ports[1] }) }
+          : undefined,
+      );
     };
     const receive = (event: MessageEvent) => {
       if (
@@ -69,7 +73,7 @@ export function deviceLogin(): Promise<LoginStore | undefined> {
         event.data === "agentcode.login.v1" &&
         event.ports[0]
       )
-        finish(portStore(event.ports[0]));
+        finish(event.ports);
     };
     const timer = window.setTimeout(() => finish(), 3500);
     window.addEventListener("message", receive);

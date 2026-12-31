@@ -5,6 +5,8 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -29,16 +31,26 @@ final class BundleClient extends WebViewClient {
     private final AssetManager assets;
     private final Consumer<WebView> onRendererExit;
     private final LoginStore login;
+    private final AgentAlerts alerts;
+    private boolean attached;
 
-    BundleClient(AssetManager assets, Consumer<WebView> onRendererExit, LoginStore login) {
+    BundleClient(AssetManager assets, Consumer<WebView> onRendererExit, LoginStore login, AgentAlerts alerts) {
         this.assets = assets;
         this.onRendererExit = onRendererExit;
         this.login = login;
+        this.alerts = alerts;
     }
 
     @Override
     public void onPageFinished(WebView view, String url) {
-        if (ENTRY_URL.equals(url)) login.attach(view);
+        if (attached || !ENTRY_URL.equals(url) || !ENTRY_URL.equals(view.getUrl())) return;
+        attached = true;
+        WebMessagePort[] storage = view.createWebMessageChannel();
+        WebMessagePort[] notifications = view.createWebMessageChannel();
+        login.attach(view, storage[0]);
+        alerts.attach(notifications[0]);
+        view.postWebMessage(new WebMessage("agentcode.login.v1",
+                new WebMessagePort[] {storage[1], notifications[1]}), Uri.parse("https://localhost"));
     }
 
     @Override

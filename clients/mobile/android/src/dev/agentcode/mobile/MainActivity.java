@@ -2,6 +2,7 @@ package dev.agentcode.mobile;
 
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -18,6 +19,7 @@ import android.window.OnBackInvokedDispatcher;
 public final class MainActivity extends Activity {
     private WebView browser;
     private LoginStore login;
+    private AgentAlerts alerts;
     private Runnable unregisterBack;
 
     @Override
@@ -38,7 +40,8 @@ public final class MainActivity extends Activity {
         browser.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         browser.setSaveEnabled(false);
         login = new LoginStore(this);
-        browser.setWebViewClient(new BundleClient(getAssets(), this::showReload, login));
+        alerts = new AgentAlerts(this);
+        browser.setWebViewClient(new BundleClient(getAssets(), this::showReload, login, alerts));
 
         WebSettings settings = browser.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -63,7 +66,10 @@ public final class MainActivity extends Activity {
         FrameLayout screen = new FrameLayout(this);
         Button reload = new Button(this);
         reload.setText(R.string.reload);
-        reload.setOnClickListener(view -> showApp());
+        reload.setOnClickListener(view -> {
+            showApp();
+            alerts.resume();
+        });
         screen.addView(reload, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         setContentView(screen);
@@ -90,9 +96,22 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (browser != null) alerts.open(intent);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (browser != null && code == AgentAlerts.PERMISSION) alerts.permissionResult();
+    }
+
+    @Override
     protected void onPause() {
         if (browser != null) {
-            browser.onPause();
+            alerts.pause();
+            if (!alerts.monitoring()) browser.onPause();
         }
         super.onPause();
     }
@@ -102,6 +121,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         if (browser != null) {
             browser.onResume();
+            alerts.resume();
         }
     }
 
@@ -116,6 +136,7 @@ public final class MainActivity extends Activity {
 
     private void destroyBrowser() {
         if (browser != null) {
+            alerts.close();
             login.close();
             ((ViewGroup) browser.getParent()).removeView(browser);
             browser.destroy();

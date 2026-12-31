@@ -7,7 +7,7 @@ to continue a chat that started on a computer. The app can be backgrounded
 without stopping remote work. It offers existing sessions, live messages,
 history, tool details, text replies, interruptions, pending requests, new sessions
 in existing projects, manual workflow runs and Git review and push.
-Creating projects, managing servers, arbitrary local files, push notifications
+Creating projects, managing servers, arbitrary local files, offline push notifications
 and on-device execution are outside this release.
 
 ```text
@@ -41,6 +41,13 @@ is loaded to manage mobile connections.
   with a bounded initial history window, pages older items on demand and releases
   the subscription on Back. Filters and drafts survive this navigation. Agent
   capabilities and request options drive the controls.
+- With alerts enabled, `watchAgents` observes the same server store across
+  navigation and reconnects. It uses the first synced list as a baseline.
+  SSH machine events arrive on this feed alongside local ones. Any future
+  connector supplying the same store inherits the same rules. Entering
+  `waiting` covers questions and permission requests. Returning to `idle`
+  can indicate success, failure or interruption. The watcher briefly takes
+  a reference to the session to check the latest turn, then releases it.
 - The client monitors the socket with pings. On transient loss it reconnects,
   reloads the server feed and resubscribes using the last sequence. The UI keeps
   the last view and disables writes during recovery. A lost acknowledgement is
@@ -67,12 +74,19 @@ storage and mixed content are disabled. Only the configured WSS connection
 carries protocol messages. The app has no native execution bridge, storage
 permission, telemetry or relay. Back sends the cancelable `mobileback` event.
 When the UI has nothing to dismiss the Activity goes to the background.
-The native host sends a private message port to the bundled main page at
-`https://localhost`. Its only operations read, save and forget a single login.
+The native host sends two private message ports to the bundled main page at
+`https://localhost`. The first can read, save and forget a single login.
 The host uses AES-GCM with a fresh IV and a key held by
 [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
 Only the encrypted record and IV go into private preferences. Backups are off.
 If secure storage is unavailable the app can still use in-memory credentials.
+
+The second port controls opt-in Android alerts and returns notification taps
+to the current connection. Each alert contains a session ID, a short title
+and a fixed kind. Android replaces or clears alerts by session ID. A foreground
+service keeps the WebView process active for the existing connection while the
+app is in the background. It holds no login and creates no network destination.
+Disconnect, renderer exit and Activity teardown stop the service.
 
 ## iOS implementation plan
 

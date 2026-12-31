@@ -20,11 +20,14 @@ grep -Fq "package: name='dev.agentcode.mobile'" <<< "$badging"
 grep -Fxq "sdkVersion:'$min_sdk'" <<< "$badging"
 grep -Fxq "targetSdkVersion:'$target_sdk'" <<< "$badging"
 grep -Fq "launchable-activity: name='dev.agentcode.mobile.MainActivity'" <<< "$badging"
-permissions=$("$tools_dir/aapt2" dump permissions "$apk" | sed '1d')
-[[ "$permissions" == "uses-permission: name='android.permission.INTERNET'" ]]
+permissions=$("$tools_dir/aapt2" dump permissions "$apk" | sed '1d' | LC_ALL=C sort)
+expected=$(printf "uses-permission: name='android.permission.%s'\n" \
+    FOREGROUND_SERVICE FOREGROUND_SERVICE_SPECIAL_USE INTERNET POST_NOTIFICATIONS)
+[[ "$permissions" == "$expected" ]]
 manifest=$("$tools_dir/aapt2" dump xmltree "$apk" --file AndroidManifest.xml)
 grep -Eq 'android:allowBackup\([^)]*\)=false$' <<< "$manifest"
 grep -Eq 'android:usesCleartextTraffic\([^)]*\)=false$' <<< "$manifest"
+grep -Fq 'MonitorService' <<< "$manifest"
 
 contents=$(unzip -Z1 "$apk")
 grep -Fxq classes.dex <<< "$contents"

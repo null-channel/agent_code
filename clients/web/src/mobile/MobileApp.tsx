@@ -4,12 +4,19 @@ import { HostContext } from "../common/host";
 import { Icon } from "../common/icons/icons";
 import "./mobile.css";
 import { Actions, type Panel } from "./Actions";
+import { watchAgents } from "./alerts";
 import { Chat } from "./chat/Chat";
 import type { Active, MobileConnection } from "./connection";
 import { Connect } from "./screens/Connect";
 import { Inbox } from "./screens/Inbox";
 
-export function MobileApp({ connection }: { connection: MobileConnection }) {
+export function MobileApp({
+  connection,
+  alerts,
+}: {
+  connection: MobileConnection;
+  alerts?: MessagePort | undefined;
+}) {
   const { active, busy, address, error, storageWarning, resuming, forgetting } =
     useSyncExternalStore(connection.subscribe, connection.getSnapshot);
   useEffect(() => {
@@ -30,7 +37,7 @@ export function MobileApp({ connection }: { connection: MobileConnection }) {
         </div>
       )}
       {active ? (
-        <Workspace active={active} disconnect={() => connection.disconnect()} />
+        <Workspace active={active} alerts={alerts} disconnect={() => connection.disconnect()} />
       ) : forgetting ? (
         <p role="status" className="mobile-resume">
           Removing saved login…
@@ -66,11 +73,20 @@ export function MobileApp({ connection }: { connection: MobileConnection }) {
   );
 }
 
-function Workspace({ active, disconnect }: { active: Active; disconnect: () => void }) {
+function Workspace({
+  active,
+  alerts,
+  disconnect,
+}: {
+  active: Active;
+  alerts: MessagePort | undefined;
+  disconnect: () => void;
+}) {
   const { client, server, info, online } = active;
   const view = useSyncExternalStore(server.subscribe, server.getSnapshot);
   const [chat, open] = useState<SessionId | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [monitoring, setMonitoring] = useState(false);
   const [panel, show] = useState<Panel | null>(null);
   const [generation, setGeneration] = useState(0);
   const link = useRef<HTMLDialogElement>(null);
@@ -87,6 +103,37 @@ function Workspace({ active, disconnect }: { active: Active; disconnect: () => v
   };
   const selected = view.sessions.find((session) => session.id === chat);
   const title = chat ? selected?.title?.trim() || "Untitled chat" : info.server.name;
+
+  useEffect(() => {
+    if (!alerts) return;
+    let stop: (() => void) | undefined;
+    alerts.onmessage = ({ data }) => {
+      if (data === "on" || data === "off") {
+        setMonitoring(data === "on");
+        if (data === "on") {
+          stop ??= watchAgents(client, server, (alert) =>
+            alerts.postMessage(JSON.stringify(alert)),
+          );
+        } else {
+          stop?.();
+          stop = undefined;
+        }
+      } else if (typeof data === "string" && data.startsWith("open:")) {
+        const session = server.getSnapshot().sessions.find((s) => s.id === data.slice(5));
+        if (!session || session.archived) return;
+        link.current?.close();
+        show(null);
+        setConfirm(false);
+        open(session.id);
+      }
+    };
+    alerts.postMessage("connect");
+    return () => {
+      stop?.();
+      alerts.onmessage = null;
+      alerts.postMessage("disconnect");
+    };
+  }, [alerts, client, server]);
 
   useEffect(() => {
     const back = (event: Event) => {
@@ -128,6 +175,16 @@ function Workspace({ active, disconnect }: { active: Active; disconnect: () => v
             {writable ? "" : " · Read only"}
           </span>
         </div>
+        {!chat && alerts && (
+          <button
+            type="button"
+            aria-label="Agent alerts"
+            aria-pressed={monitoring}
+            onClick={() => alerts.postMessage("settings")}
+          >
+            Alerts
+          </button>
+        )}
         <button type="button" aria-label="Sync chats" onClick={sync} disabled={!synced}>
           <Icon name="refresh" size={19} />
         </button>

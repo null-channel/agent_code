@@ -127,6 +127,25 @@ listener and WebSocket upgrade forwarding at the proxy. Plaintext, self-signed
 certificate exceptions and desktop fingerprint settings are unavailable here.
 See [remote use](../../docs/guide/07-remote.md) for server configuration.
 
+## Get Android notifications
+
+After connecting, open **Chats → Alerts → Turn on**. Allow notifications when
+Android asks. The phone remembers this choice. Use **Alerts → Turn off** to
+stop monitoring and clear the notifications.
+
+- You'll get an alert when a turn finishes, an agent needs an answer or
+  approval, or a turn or agent fails. Interruptions are quiet. Tap an alert
+  to open the chat. Alerts include the chat title, which can be taken from
+  the first prompt. Check Android's lock screen settings if titles are sensitive.
+- Alerts cover all unarchived chats in the connected server's feed, including
+  computers it connects to over SSH. The phone connects to that server over
+  WSS. It needs no SSH key or separate notification account.
+- A quiet **Monitoring agent chats** notification stays up while monitoring.
+  You can switch apps or lock your phone. Keeping the connection open uses
+  battery. Android power saving or a network outage can delay or drop alerts.
+  Disconnecting, removing the app from Recents or stopping it ends monitoring.
+  Open the app and reconnect to resume. There is no offline push service.
+
 ## Work from the phone
 
 - **New session** opens a project and agent picker. In Git projects that

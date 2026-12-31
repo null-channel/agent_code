@@ -96,6 +96,23 @@ button {
   color: #58dfb6;
 }
 
+.mobile-topbar button[aria-pressed="true"] {
+  color: #58dfb6;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 400px) {
+  .mobile-topbar {
+    gap: 4px;
+    padding-inline: 12px 6px;
+  }
+
+  .mobile-topbar > svg {
+    display: none;
+  }
+}
+
 .mobile-identity {
   min-width: 0;
   flex: 1;
